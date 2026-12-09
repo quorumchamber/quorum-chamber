@@ -1,0 +1,61 @@
+import { GLM } from '@/lib/glm';
+import s from './Numbers.module.css';
+
+const SPEC = [
+  ['Parameters', '744B'],
+  ['Layers', '78: 3 dense, 75 with experts'],
+  ['Experts per expert layer', '256 routed + 1 shared'],
+  ['Called per token, per layer', '8'],
+  ['Hidden size', '6,144'],
+  ['One expert', '37.7M parameters, about 20 MB at 4-bit'],
+  ['All routed experts', '19,200 seats, about 385 GB at 4-bit'],
+  ['Kept on the floor', 'about 10 GB at 4-bit'],
+];
+
+const BARS = [
+  { label: 'One 25 GB laptop alone, streaming experts from disk', lo: 10, hi: 20, kind: 'Colibri README', tone: 'dim' },
+  { label: 'The same laptop as a floor, 50 ms per round trip', lo: 3.75, hi: 3.75, kind: 'calculated', tone: 'mid' },
+  { label: 'The same laptop as a floor, 20 ms per round trip', lo: 1.5, hi: 1.5, kind: 'calculated', tone: 'hot' },
+];
+const MAX = 20;
+
+export function Numbers() {
+  return (
+    <section id="numbers" className={`section ${s.numbers}`}>
+      <div className="wrap">
+        <p className="kicker"><i className="seat" aria-hidden="true" />The arithmetic</p>
+        <div className={s.top}>
+          <h2 className="display">A 385 GB model.<br /><span className="quiet">A 10 GB floor.</span></h2>
+          <p className="lede">GLM-5.2 is already built in pieces. Quorum cuts it where the model cuts itself, so each piece is small, each call is tiny, and no single machine has to hold the whole thing.</p>
+        </div>
+        <div className={s.grid}>
+          <div>
+            <h3>{GLM.name}, from its published config</h3>
+            <table className="table">
+              <tbody>{SPEC.map(([k, v]) => <tr key={k}><td className={s.k}>{k}</td><td>{v}</td></tr>)}</tbody>
+            </table>
+          </div>
+          <div>
+            <h3>Seconds per token</h3>
+            <div className={s.chart} role="img" aria-label="Seconds per generated token: one laptop alone 10 to 20 seconds; as a floor at 50 ms per round trip about 3.8 seconds; at 20 ms about 1.5 seconds.">
+              {BARS.map((b) => (
+                <div key={b.label} className={s.bar}>
+                  <p className={s.barLabel}>{b.label}</p>
+                  <div className={s.track}>
+                    <span className={`${s.fill} ${s[b.tone]}`} style={{ width: `${(b.hi / MAX) * 100}%` }}>
+                      {b.lo !== b.hi && <span className={s.lo} style={{ width: `${(b.lo / b.hi) * 100}%` }} />}
+                    </span>
+                    <span className={s.val}>{b.lo === b.hi ? `≈ ${b.hi.toFixed(1)} s` : `${b.lo}–${b.hi} s`}</span>
+                  </div>
+                  <p className={s.kind}>{b.kind}</p>
+                </div>
+              ))}
+            </div>
+            <p className={s.call}>On paper, up to 13× faster than the same laptop on its own. No 429 GB download.</p>
+            <p className="note">Calculated as 75 round trips per token; the floor&rsquo;s own 10 GB adds a fraction of a second. Each layer moves at most 192 KB, about 14 MB per token. Live timings are published from the first seated chamber, measured, not estimated.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

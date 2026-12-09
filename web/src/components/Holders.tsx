@@ -1,0 +1,62 @@
+import s from './Holders.module.css';
+
+const FACTS = [
+  { big: '19,200', label: 'seats in GLM-5.2', sub: '75 layers × 256 experts' },
+  { big: '1,000', label: 'tokens per seat', sub: 'read from your wallet, never locked' },
+  { big: '960', label: 'front-bench seats', sub: 'the busiest 5%, for wallets with 0.1% of supply' },
+  { big: '35%', label: 'off every answer', sub: 'for holders of 1% (20% at 0.1%)' },
+  { big: '0', label: 'fee fields in the program', sub: 'there is no switch to turn one on' },
+];
+
+const RATES = [
+  { held: 'any amount', rate: 'full price' },
+  { held: '0.1% of supply', rate: '20% off' },
+  { held: '1% of supply', rate: '35% off' },
+];
+
+export function Holders() {
+  return (
+    <section id="holders" className={`paper section ${s.holders}`}>
+      <div className="wrap">
+        <p className="kicker"><i className="seat" aria-hidden="true" />Holders</p>
+        <div className={s.top}>
+          <h2 className="display">Hold the token.<br /><span className="quiet">Hold a seat.</span></h2>
+          <p className="lede">
+            Every seat in the chamber is backed by tokens in its holder&rsquo;s wallet. The program checks that balance when a seat is claimed and again every single time it pays one out. Hold enough and your machine earns. Sell below your seats and those seats go quiet until you buy back.
+          </p>
+        </div>
+
+        <dl className={s.facts}>
+          {FACTS.map((f) => (
+            <div key={f.label} className={s.fact}>
+              <dt className={s.factLabel}>{f.label}</dt>
+              <dd className={s.factBig}>{f.big}</dd>
+              <dd className={s.factSub}>{f.sub}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="note">Seat unit, front bench and holder rates are proposed launch parameters, set in the program&rsquo;s config account and readable on chain.</p>
+
+        <div className={s.three}>
+          <article>
+            <h3>Claim seats with what you hold</h3>
+            <p>A node writes the seats it serves as a bitmap on chain. 1,000 tokens covers one seat; 800,000 cover the 800 seats that fit in 16 GB of free memory. Nothing is staked and nothing can be slashed. The program just reads the wallet.</p>
+          </article>
+          <article>
+            <h3>Sit on the front bench</h3>
+            <p>A few experts take far more of the traffic than the rest. The busiest 960 seats are reserved for wallets holding 0.1% of supply, and when several holders share a seat, the floor hands out its calls in proportion to what each one holds.</p>
+          </article>
+          <article>
+            <h3>Pay less to ask</h3>
+            <p>Holders ask the chamber at a discount. The seat reads the payer&rsquo;s balance from chain and prices the call itself, so the rate follows the wallet in real time.</p>
+            <table className={`table ${s.rates}`}>
+              <tbody>
+                {RATES.map((r) => <tr key={r.held}><td>{r.held}</td><td className="r mono">{r.rate}</td></tr>)}
+              </tbody>
+            </table>
+          </article>
+        </div>
+      </div>
+    </section>
+  );
+}

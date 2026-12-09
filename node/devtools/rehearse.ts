@@ -17,6 +17,8 @@ import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey } from '@solana/web3.j
 import { createMint, getOrCreateAssociatedTokenAccount, mintTo, transfer } from '@solana/spl-token';
 import { loadKeypair, signer } from '../src/keys.ts';
 import { bitsOf, decodeSlip, decodeTab, ins, pda, programId, type Params } from '../src/chain/program.ts';
+import { voucherMessage } from '../src/chain/voucher.ts';
+import bs58 from 'bs58';
 import { ChainReader } from '../src/chain/reader.ts';
 import { sendIxs } from '../src/chain/send.ts';
 import { holderRateBp } from '../src/pricing.ts';
@@ -248,7 +250,16 @@ async function main() {
     log(`tab: deposit ${tabAcc.deposit}, paid ${tabAcc.paid}, left ${vault}: ${conserved ? 'every unit accounted for' : 'MISMATCH'}`);
     await sendIxs(conn, [ins.requestClose(user.publicKey, tab)], [user]);
 
+    const harbor = hands.find((h) => h.label === 'Harbor')!;
+    const best = harbor.seat.ledgers.get(tab.toBase58())!.best!;
+    const sampleTally = {
+      node: 'Harbor', nodeAddress: harbor.address.toBase58(), tab: tab.toBase58(), sessionKey: session.publicKey.toBase58(),
+      cumulative: best.cumulative.toString(), usageHash: best.usageHash.toString('hex'),
+      message: voucherMessage(tab, harbor.address, best.cumulative, best.usageHash).toString('hex'), signature: bs58.encode(best.signature),
+      redeemSignature: redeems.find((r) => r.label === 'Harbor' && r.ok)?.signature ?? null,
+    };
     const out = {
+      sampleTally,
       generatedAt: new Date().toISOString(),
       cluster: 'solana-test-validator on 127.0.0.1',
       programId: programId().toBase58(),

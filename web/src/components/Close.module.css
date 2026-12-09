@@ -1,0 +1,4 @@
+.close { background: var(--night); padding: var(--s10) 0; border-top: 1px solid var(--night-line); }
+.in { display: grid; grid-template-columns: 1.2fr 1fr; gap: var(--s8); align-items: end; }
+.ctas { display: flex; gap: var(--s3); flex-wrap: wrap; margin-top: var(--s5); }
+@media (max-width: 860px) { .in { grid-template-columns: 1fr; gap: var(--s5); } }

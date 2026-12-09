@@ -1,0 +1,112 @@
+# How Quorum works
+
+Quorum seats one open mixture-of-experts model across many machines. The person asking keeps the words, the context and the routing on their own machine. Token holders keep the experts in memory and are paid in USDC every time one of their experts is called. The rules that decide who may hold a seat, and who gets paid, live in a Solana program.
+
+The first model is **GLM-5.2**: 744B parameters, 78 layers, 256 routed experts per expert layer, 8 called per token.
+
+## 1. The model, cut along its natural seams
+
+A mixture-of-experts model already works in pieces. For every token, in every expert layer, a small router picks 8 of 256 experts, sends them the token's hidden vector, and adds their answers back together. The other 248 experts sit idle for that token.
+
+GLM-5.2 (from its published config):
+
+| | |
+|---|---|
+| Layers | 78 (the first 3 dense, then 75 expert layers) |
+| Routed experts per expert layer | 256, plus 1 shared expert |
+| Experts called per token, per layer | 8 |
+| Hidden size | 6,144 |
+| Expert size | 3 × 6,144 × 2,048 = 37.7M parameters, about 20 MB at 4-bit |
+| Routed experts in total | 75 × 256 = **19,200** |
+| All routed experts at 4-bit | about 385 GB |
+
+Quorum gives each routed expert a **seat**: seat `s` is layer `3 + ⌊s / 256⌋`, expert `s mod 256`. Everything that is not a routed expert (embeddings, attention, the shared experts, the routers, the output head: about 10 GB at 4-bit) stays on the asking machine. We call that machine **the floor**.
+
+## 2. One token through the chamber
+
+For each token the floor runs the dense layers itself. At each of the 75 expert layers it:
+
+1. runs the router locally and gets 8 seats and their weights,
+2. sends the layer's normalised hidden vector (6,144 numbers, 12 KB at fp16) to a holder of each of those seats,
+3. receives each expert's output (another 12 KB),
+4. adds the outputs in seat order with the router's weights, and goes on to the next layer.
+
+The words, the token ids, the attention cache and the conversation never leave the floor. What leaves is one hidden vector per called seat per layer. (A hidden vector is not the text, but it is not encrypted either: a seat sees the vectors sent to it.)
+
+**Same answer.** The weights are the same wherever they sit and the floor adds expert outputs in a fixed order, so the split model gives the same output as one machine holding everything. The rehearsal checks this bit for bit (§7).
+
+**Speed, calculated.** A token makes 75 round trips. At 20 ms per round trip that is about 1.5 s per token; at 50 ms, about 3.8 s. For comparison, Colibri on a 25 GB laptop streams the experts from disk at 10 to 20 s per token (its README: 0.05 to 0.1 tok/s cold). Big machines are still faster on their own (Colibri reports 1.83 tok/s on a 128 GB Ryzen AI Max+ 395), which is why big machines belong in the chamber as seat holders. These are calculations from published figures; network numbers are published after the first seats are live.
+
+**Bandwidth.** Each layer sends one 12 KB vector to each called seat and gets one 12 KB answer back: at most 192 KB per layer, at most about 14 MB per generated token if all 8 experts sit on 8 different machines. Fewer machines per layer means less. Answers can drop to fp8 (6 KB) where the model tolerates it.
+
+## 3. Seats are for holders
+
+Anyone can list a machine (a **node**) for a model. A node claims seats by writing a bitmap of the seats it holds.
+
+Once the network token exists, the program reads the node wallet's token balance:
+
+- **when seats are claimed**: the wallet must hold `seat_unit` tokens per seat (proposed: 1,000),
+- **every time money moves to the node**: the same check, again.
+
+Nothing is locked and nothing is slashed. The program reads the wallet. A wallet that sells below its seat count is refused payment for those seats until it holds enough again or gives seats back. Holding is how you get paid, and it is enforced by the chain, not by a promise.
+
+**Front bench.** Routing is not uniform: some experts are called far more often than others. Quorum measures routing over a public prompt set and marks the most-called 5% of seats (960 for GLM-5.2) as the **front bench**. A node may sit on the front bench only if its wallet holds `front_min` (proposed: 0.1% of supply). When several nodes hold the same seat, the floor splits that seat's calls between them in proportion to their holdings. Bigger holders get the busiest seats and the biggest share of the work on them.
+
+**Holder rate.** A wallet that asks the chamber pays less when it holds the token: 0.1% of supply takes 20% off, 1% takes 35% off. The seat reads the payer's balance from chain and applies the rate itself.
+
+**The map.** Every seat, the layer and expert it is, how often it is called, and the wallets that hold it are public on chain. The site draws it as a chamber.
+
+## 4. Paying seats: one tab, many seats
+
+A user opens one **tab**: a USDC deposit in a vault the program controls, plus a **session key** that stays on the user's machine. The wallet signs once, to open the tab. After that the session key signs a **tally** for each seat it uses: 120 bytes naming the tab, the node, the running total owed to that node, and a hash of the usage.
+
+```
+quorum/voucher/1 | tab (32) | node (32) | total, u64 LE (8) | usage hash (32)
+```
+
+A node keeps the highest tally from each tab and redeems it when it likes. The program checks the session key's ed25519 signature over exactly those bytes, checks the node still holds enough tokens for its seats, and pays the difference since its last redeem, straight to the node wallet's own token account. A tally for one node cannot pay another; a tally for one tab cannot draw on another.
+
+Seats run on short credit: a node answers up to a credit limit beyond the last tally it holds, then asks for the next one. The floor signs tallies only for calls it has already received, never ahead.
+
+To leave, the user requests a close. Nodes keep a grace period (proposed: 1 hour) to redeem their last tallies; after it, everything left in the vault goes back to the user. The program keeps no share of anything.
+
+## 5. Keeping seats honest
+
+A seat could answer with garbage to save memory. Three things make that a losing move:
+
+- **The weights root.** The model's listing stores the Merkle root of all 19,200 expert weight blobs, in seat order. Anyone can fetch one expert's 20 MB and check it against the root.
+- **Probation.** A seat's first answers to a floor are all checked against a second holder of the same seat before the floor pays it anything. After that, a share of calls are still checked at random.
+- **Settling a disagreement.** When two holders disagree, the floor fetches that expert's weights, checks them against the root, computes the answer itself, and drops whichever holder was wrong. It never pays that node again, and it recomputes every token the bad seat touched, so the final answer is exact.
+
+Experts the floor has checked stay in its cache, so every floor slowly becomes an auditor for the seats it uses most.
+
+## 6. What the program does, exactly
+
+Program `FGwCo432WnRWuxaGVf5bWRb7MzkUcAhVpPyXEMeLB87K` (Anchor 1.2, built for SBPF v2). Accounts:
+
+| Account | Seeds | Holds |
+|---|---|---|
+| Config | `config` | admin, settlement mint (USDC), seat mint (the token, set once), seat unit, front-bench minimum, price, holder rate tiers, totals |
+| Model | `model`, id | shape, weights root, front-bench bitmap, node and seat counts |
+| Node | `node`, model, wallet | node key, endpoint, region, seat bitmap, seat and front-bench counts, totals paid |
+| Tab | `tab`, payer, id | session key, deposit, paid, close time |
+| Slip | `slip`, tab, node | how much this tab has paid this node |
+
+Instructions: `initialize` (upgrade authority only), `set_params` (bounded), `set_seat_mint` (once), `create_model`, `set_front`, `register_node`, `update_node`, `set_seats`, `open_tab`, `top_up`, `redeem`, `request_close`, `close_tab`, `close_slip`.
+
+## 7. Rehearsed on a local validator
+
+`pnpm rehearse` runs the whole chamber on this machine only: the real program on `solana-test-validator`, real token accounts, six seat servers and one user, with a toy model (seeded random weights, 6 layers, 16 experts per layer, top-2: 80 seats). It checks:
+
+1. three prompts give the same logits, bit for bit, split across the seats and on one machine,
+2. a seat that answers wrong is caught on its first checked answer, dropped and paid nothing, and the answer is still exact,
+3. a node that sells its tokens is refused payment by the program (`NotEnoughForSeats`) and paid again after buying back,
+4. the tab's deposit equals what the nodes redeemed plus what is left in the vault, to the unit.
+
+Program tests (LiteSVM, 15 + 2 unit) and node tests (11) cover the rest.
+
+## 8. Not claimed
+
+- Not encrypted: seats see the hidden vectors sent to them. The text, the tokens and the conversation stay on the floor.
+- Not faster than a hosted API. Faster than one laptop streaming from disk, with no 429 GB download and no account.
+- Live speed and routing statistics for GLM-5.2 are published from measured runs, never estimated as if measured.

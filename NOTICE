@@ -1,0 +1,12 @@
+Quorum
+Copyright 2026 the Quorum contributors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The GLM-5.2 seat runtime described in docs/COLIBRI.md is planned as a fork of
+Colibri (https://github.com/JustVugg/colibri), licensed under the Apache License,
+Version 2.0. When that code lands in this repository, its copyright notices are
+kept as they are and listed here.
+
+GLM-5.2 is an open-weights model published by its authors under its own license;
+no model weights are included in this repository.

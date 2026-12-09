@@ -13,8 +13,8 @@
 //! - A user opens one tab (a USDC deposit and a session key) and pays every node from it. The session key signs a
 //!   running total per node. A node redeems its highest voucher whenever it likes, and only into its own wallet.
 //!
-//! There is no fee anywhere in this program. Every unit redeemed goes to a node's wallet and every unit not
-//! redeemed goes back to the user when the tab closes.
+//! The program keeps no share: a redeem can only move money from a tab's vault to a node wallet, and closing a tab
+//! returns whatever is left in the vault to the user.
 
 use anchor_lang::prelude::*;
 use anchor_spl::associated_token::AssociatedToken;
