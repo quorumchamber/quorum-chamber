@@ -1,0 +1,30 @@
+{
+  "name": "quorum-node",
+  "version": "0.1.0",
+  "description": "Hold a seat in a 744B model. Quorum splits one mixture-of-experts model across many machines on Solana: your machine keeps the words, holder machines keep the experts, and every expert call is paid in USDC.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "quorum": "./dist/cli.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "quorum": "tsx src/cli.ts",
+    "test": "tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "rehearse": "tsx devtools/rehearse.ts",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/cli.js"
+  },
+  "dependencies": {
+    "@solana/spl-token": "0.4.14",
+    "@solana/web3.js": "1.98.4",
+    "bs58": "6.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.1",
+    "tsx": "4.23.13",
+    "typescript": "5.9.3"
+  }
+}

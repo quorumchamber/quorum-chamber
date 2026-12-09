@@ -1,0 +1,62 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { Keypair, PublicKey } from '@solana/web3.js';
+import { ACCOUNT, IX, IX_NAMES, ins, pda, programId } from '../src/chain/program.ts';
+
+type Idl = {
+  address: string;
+  instructions: { name: string; discriminator: number[]; accounts: { name: string; writable?: boolean; signer?: boolean }[] }[];
+  accounts: { name: string; discriminator: number[] }[];
+};
+const idl = JSON.parse(readFileSync(new URL('../../program/target/idl/quorum.json', import.meta.url), 'utf8')) as Idl;
+const k = () => Keypair.generate().publicKey;
+
+test('the client talks to the program the IDL describes', () => {
+  assert.equal(idl.address, programId().toBase58());
+  assert.deepEqual(new Set(idl.instructions.map((i) => i.name)), new Set(IX_NAMES));
+  for (const i of idl.instructions) assert.deepEqual([...IX[i.name as keyof typeof IX]], i.discriminator, i.name);
+  for (const a of idl.accounts) assert.deepEqual([...ACCOUNT[a.name as keyof typeof ACCOUNT]], a.discriminator, a.name);
+});
+
+test('every encoder lists its accounts in the IDL order, with the IDL flags', () => {
+  const params = { closeGraceSecs: 3600n, minDeposit: 1n, seatUnit: 1n, frontMin: 1n, pricePerMCalls: 1n, tier1Min: 1n, tier1Bp: 1, tier2Min: 1n, tier2Bp: 1 };
+  const shape = { id: 1, name: 'x', weightsRoot: Buffer.alloc(32), layers: 2, denseLayers: 1, experts: 2, topK: 1, hidden: 1, expertBytes: 1 };
+  const tab = k();
+  const built = {
+    initialize: ins.initialize(k(), k(), params),
+    set_params: ins.setParams(k(), params),
+    set_seat_mint: ins.setSeatMint(k(), k()),
+    create_model: ins.createModel(k(), shape),
+    set_front: ins.setFront(k(), 1, 0, Buffer.from([1])),
+    set_model_active: ins.setModelActive(k(), 1, false),
+    register_node: ins.registerNode(k(), 1, k(), 'https://x', 0),
+    update_node: ins.updateNode(k(), 1, { region: 2 }),
+    set_seats: ins.setSeats(k(), 1, 0, Buffer.from([1]), k()),
+    open_tab: ins.openTab(k(), k(), 1n, 1n, k()),
+    top_up: ins.topUp(k(), tab, k(), 1n),
+    redeem: ins.redeem({ caller: k(), modelId: 1, nodeAuthority: k(), tab, mint: k(), holderTokens: k(), cumulative: 1n, usageHash: Buffer.alloc(32) }),
+    request_close: ins.requestClose(k(), tab),
+    close_tab: ins.closeTab(k(), tab, k()),
+    close_slip: ins.closeSlip(k(), 1, k(), tab),
+  } as const;
+  for (const [name, ix] of Object.entries(built)) {
+    const spec = idl.instructions.find((i) => i.name === name)!;
+    assert.equal(ix.keys.length, spec.accounts.length, `${name}: account count`);
+    spec.accounts.forEach((a, n) => {
+      assert.equal(ix.keys[n].isSigner, !!a.signer, `${name}.${a.name} signer`);
+      assert.equal(ix.keys[n].isWritable, !!a.writable, `${name}.${a.name} writable`);
+    });
+    assert.deepEqual([...ix.data.subarray(0, 8)], spec.discriminator, `${name}: discriminator`);
+  }
+});
+
+test('a left-out optional account is the program id, as Anchor expects', () => {
+  const ix = ins.setSeats(k(), 1, 0, Buffer.from([1]), undefined);
+  assert.ok(ix.keys[4].pubkey.equals(programId()));
+});
+
+test('addresses are derived from the documented seeds', () => {
+  const m = pda.model(1);
+  assert.ok(m.equals(PublicKey.findProgramAddressSync([Buffer.from('model'), Buffer.from([1, 0])], programId())[0]));
+});

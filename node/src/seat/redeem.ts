@@ -1,0 +1,37 @@
+// Turning vouchers into money: for every tab that owes this seat more than it has paid, one transaction moves the
+// difference from the tab's vault to the seat wallet's own token account.
+import { PublicKey, type Connection, type Keypair } from '@solana/web3.js';
+import { redeemInstructions } from '../chain/voucher.ts';
+import { pda, programId } from '../chain/program.ts';
+import type { ChainReader } from '../chain/reader.ts';
+import { programError, sendIxs } from '../chain/send.ts';
+import type { TabLedger } from './server.ts';
+
+export type RedeemResult = { tab: string; cumulative: bigint; ok: boolean; signature?: string; error?: string };
+
+export async function redeemAll(o: {
+  conn: Connection; reader: ChainReader; caller: Keypair; modelId: number; authority: PublicKey; ledgers: Map<string, TabLedger>; minMicro?: bigint; pid?: PublicKey;
+}): Promise<RedeemResult[]> {
+  const pid = o.pid ?? programId();
+  const cfg = await o.reader.config();
+  const node = pda.node(pda.model(o.modelId, pid), o.authority, pid);
+  const holder = cfg.seatMint.equals(PublicKey.default) ? undefined : pda.ata(o.authority, cfg.seatMint);
+  const out: RedeemResult[] = [];
+  for (const [tabKey, l] of o.ledgers) {
+    if (!l.best) continue;
+    const tab = new PublicKey(tabKey);
+    o.reader.forget(`slip:${tabKey}`);
+    const slip = await o.reader.slip(tab, node);
+    if (l.best.cumulative - (slip?.redeemed ?? 0n) <= (o.minMicro ?? 0n)) continue;
+    const t = await o.reader.tab(tab);
+    if (!t) continue;
+    try {
+      const ixs = redeemInstructions({ caller: o.caller.publicKey, modelId: o.modelId, nodeAuthority: o.authority, node, tab, mint: t.mint, sessionKey: t.sessionKey, holderTokens: holder, voucher: l.best, programId: pid });
+      const signature = await sendIxs(o.conn, ixs, [o.caller]);
+      out.push({ tab: tabKey, cumulative: l.best.cumulative, ok: true, signature });
+    } catch (err) {
+      out.push({ tab: tabKey, cumulative: l.best.cumulative, ok: false, error: programError(err) });
+    }
+  }
+  return out;
+}
