@@ -4,7 +4,7 @@
 // It pays as it goes (a voucher before a machine's unpaid total passes half its credit) and checks as it goes: the
 // floor keeps its own copy of a few experts, recomputes every answer for those seats, and compares the bytes.
 import { Keypair, PublicKey } from '@solana/web3.js';
-import { encodeVoucher, signVoucher, usageHash } from '../chain/voucher.ts';
+import { encodeVoucher, signVoucher, usageHash, type Voucher } from '../chain/voucher.ts';
 import { signer, type Sign } from '../keys.ts';
 import { owedMicro } from '../pricing.ts';
 import type { QBatch } from './arena.ts';
@@ -38,6 +38,7 @@ export class Chamber {
   checked = 0;
   identical = 0;
   onLayer?: (e: LayerEvent) => void;
+  onVoucher?: (m: Machine, v: Voucher) => void;
 
   constructor(
     readonly c: MoeConfig,
@@ -62,6 +63,7 @@ export class Chamber {
     const cumulative = this.owed(m);
     const v = signVoucher(this.sign, this.tab, m.node, cumulative, usageHash(this.tab, m.node, m.calls));
     m.paid = cumulative;
+    this.onVoucher?.(m, v);
     return encodeVoucher(v);
   }
 

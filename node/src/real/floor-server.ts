@@ -19,7 +19,7 @@ export const PROOF_PROMPTS: ProofPrompt[] = [
 ];
 
 type Msg = { role: 'system' | 'user' | 'assistant'; content: string };
-type Job = { messages: Msg[]; maxNew: number; temperature: number; seed: string; res: ServerResponse; gone: boolean };
+type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; res: ServerResponse; gone: boolean };
 
 export type FloorOptions = {
   c: MoeConfig;
@@ -118,7 +118,7 @@ export class FloorServer {
       floorBytes: this.a.bytes,
       machines: (ch?.machines ?? []).map((m) => machineView(ch!, m)),
       audit: { seats: this.audit ? [...this.audit.held.keys()] : [], checked: ch?.checked ?? 0, identical: ch?.identical ?? 0 },
-      proof: this.proof.map((r) => ({ seed: r.seed, prompt: r.prompt, text: r.text, fingerprint: r.fingerprint, ms: r.ms, reference: ref.find((x) => x.seed === r.seed)?.fingerprint ?? null })),
+      proof: this.proof.map((r) => ({ seed: r.seed, prompt: r.prompt, maxNew: r.maxNew, temperature: r.temperature, topP: r.topP, text: r.text, fingerprint: r.fingerprint, ms: r.ms, reference: ref.find((x) => x.seed === r.seed)?.fingerprint ?? null })),
       reference: this.reference ? { machine: this.reference.machine ?? null, weightsRoot: this.reference.weightsRoot ?? null } : null,
       queue: this.queue.length + (this.running ? 1 : 0),
       served: this.served,
@@ -167,12 +167,13 @@ export class FloorServer {
     const ch = this.chamber!;
     const before = ch.machines.map((m) => m.calls);
     const checked0 = ch.checked, identical0 = ch.identical;
-    sse(job.res, 'start', { promptTokens: ids.length, seed: job.seed, temperature: job.temperature, machines: ch.machines.map((m) => ({ index: m.index, label: m.label })) });
+    sse(job.res, 'start', { promptTokens: ids.length, seed: job.seed, temperature: job.temperature, topP: job.topP, maxNew: job.maxNew, proof: job.proof, tab: ch.tab.toBase58(), machines: ch.machines.map((m) => ({ index: m.index, label: m.label, node: m.node.toBase58(), seats: m.seats.size })) });
+    ch.onVoucher = (m, v) => sse(job.res, 'voucher', { m: m.index, node: m.node.toBase58(), tab: ch.tab.toBase58(), cumulative: v.cumulative.toString(), usage: v.usageHash.toString('hex'), sig: v.signature.toString('hex') });
     const dec = tok.stream();
     const t0 = performance.now();
     let n = 0;
     let firstMs = 0;
-    const r = await generate(this.a, this.floor!, ids, ch.call, { maxNew: job.maxNew, temperature: job.temperature, topP: 0.9, seed: job.seed }, (s) => {
+    const r = await generate(this.a, this.floor!, ids, ch.call, { maxNew: job.maxNew, temperature: job.temperature, topP: job.topP, seed: job.seed }, (s) => {
       if (job.gone) throw new Error('the asker left');
       if (s.prefill) {
         sse(job.res, 'prefill', { tokens: s.routes.length, ms: Math.round(s.ms), heat: heat(c, s.routes) });
@@ -186,8 +187,10 @@ export class FloorServer {
         i: n, id: s.token, text, ms: Math.round(s.ms),
         e: route.map((x) => x.seats.map((seat) => placeOf(c, seat).expert)),
         m: route.map((x) => x.seats.map((seat) => this.machineOf(seat))),
+        c: ch.machines.map((m, i) => Number(m.calls - before[i])),
+        a: [ch.checked - checked0, ch.identical - identical0],
       });
-    });
+    }).finally(() => (ch.onVoucher = undefined));
     const ms = performance.now() - t0;
     this.served.chats++;
     this.served.tokens += r.tokens.length;
@@ -197,7 +200,14 @@ export class FloorServer {
       tokPerSec: r.tokens.length / ((ms - firstMs) / 1000 || 1),
       checked: ch.checked - checked0, identical: ch.identical - identical0,
       machines: ch.machines.map((m, i) => ({ ...machineView(ch, m), thisChat: (m.calls - before[i]).toString() })),
+      proof: job.proof ? this.proofCheck(job.proof, r.fingerprint) : null,
     });
+  }
+
+  proofCheck(seed: string, fingerprint: string) {
+    const boot = this.proof.find((p) => p.seed === seed)?.fingerprint ?? null;
+    const reference = this.reference?.runs.find((p) => p.seed === seed)?.fingerprint ?? null;
+    return { seed, fingerprint, boot, reference, matchesBoot: boot === fingerprint, matchesReference: reference === null ? null : reference === fingerprint };
   }
 
   async handle(req: IncomingMessage, res: ServerResponse) {
@@ -217,12 +227,15 @@ export class FloorServer {
   private async enqueue(req: IncomingMessage, res: ServerResponse) {
     if (this.phase !== 'ready') return json(res, 503, { error: `the chamber is ${this.phase}: ${this.step}` });
     if (this.queue.length >= MAX_QUEUE) return json(res, 429, { error: 'the chamber is busy; try again in a minute' });
-    let body: { messages?: Msg[]; prompt?: string; maxTokens?: number; temperature?: number; seed?: string };
+    let body: { messages?: Msg[]; prompt?: string; maxTokens?: number; temperature?: number; seed?: string; proof?: string };
     try {
       body = JSON.parse((await readBody(req, 64 * 1024)).toString('utf8'));
     } catch {
       return json(res, 400, { error: 'body must be JSON: {messages:[{role,content}]} or {prompt}' });
     }
+    const proof = typeof body.proof === 'string' ? PROOF_PROMPTS.find((p) => p.seed === body.proof) ?? null : null;
+    if (body.proof !== undefined && !proof) return json(res, 400, { error: `unknown proof; one of ${PROOF_PROMPTS.map((p) => p.seed).join(', ')}` });
+    if (proof) body = { prompt: proof.prompt, maxTokens: proof.maxNew, temperature: proof.temperature, seed: proof.seed };
     const messages: Msg[] = Array.isArray(body.messages)
       ? body.messages.filter((m) => m && ['system', 'user', 'assistant'].includes(m.role) && typeof m.content === 'string').map((m) => ({ role: m.role, content: m.content.slice(0, 4000) })).slice(-8)
       : typeof body.prompt === 'string' ? [{ role: 'user', content: body.prompt.slice(0, 4000) }] : [];
@@ -231,7 +244,7 @@ export class FloorServer {
     const temperature = Math.max(0, Math.min(1.2, Number(body.temperature ?? 0.7)));
     const seed = typeof body.seed === 'string' && body.seed.length <= 64 ? body.seed : randomBytes(6).toString('hex');
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' });
-    const job: Job = { messages, maxNew, temperature, seed, res, gone: false };
+    const job: Job = { messages, maxNew, temperature, topP: proof?.topP ?? 0.9, seed, proof: proof?.seed ?? null, res, gone: false };
     req.on('close', () => {
       if (!res.writableEnded) job.gone = true;
       this.queue = this.queue.filter((j) => j !== job);
