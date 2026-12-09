@@ -12,7 +12,7 @@
 .out div { padding-top: var(--s4); }
 .out div + div { padding-left: var(--s4); border-left: 1px solid var(--line); }
 .out dt { font-size: 13px; color: var(--text-3); }
-.out dd { margin: var(--s2) 0 0; font-family: var(--display); font-stretch: var(--wide); font-weight: 500; letter-spacing: -0.01em; font-size: clamp(26px, 2.3vw, 36px); line-height: 1; font-variant-numeric: tabular-nums; }
+.out dd { margin: var(--s2) 0 0; font-family: var(--display); font-weight: 400; letter-spacing: -0.01em; font-size: clamp(26px, 2.3vw, 36px); line-height: 1; font-variant-numeric: tabular-nums; }
 .calc :global(.note) { margin-top: auto; }
 .cli { padding: var(--s6); min-width: 0; }
 .cli h3 { margin-bottom: var(--s4); }

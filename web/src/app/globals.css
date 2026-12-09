@@ -32,14 +32,14 @@
   --r-lg: 16px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 
-  --display: var(--font-display), 'Hubot Sans', system-ui, sans-serif;
+  --display: var(--font-display), 'Newsreader', Georgia, serif;
   --sans: var(--font-sans), 'Mona Sans', system-ui, sans-serif;
   --mono: var(--font-mono), 'JetBrains Mono', ui-monospace, monospace;
   --wide: 118%;
 }
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; background: var(--void); overflow-x: clip; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; background: var(--void); overflow-x: clip; font-feature-settings: 'lnum' 1; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 body {
   margin: 0;
@@ -63,9 +63,8 @@ button { font: inherit; color: inherit; }
 /* type */
 .display {
   font-family: var(--display);
-  font-weight: 500;
-  font-stretch: var(--wide);
-  letter-spacing: -0.015em;
+  font-weight: 300;
+  letter-spacing: -0.02em;
   line-height: 1.04;
   margin: 0;
   text-wrap: balance;
@@ -76,7 +75,7 @@ button { font: inherit; color: inherit; }
   -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
 }
 h2.display { font-size: clamp(34px, 4.2vw, 60px); }
-h3 { font-family: var(--display); font-weight: 500; font-stretch: 108%; font-size: 18px; line-height: 1.35; margin: 0 0 var(--s2); letter-spacing: -0.01em; }
+h3 { font-family: var(--sans); font-weight: 500; font-stretch: 108%; font-size: 18px; line-height: 1.35; margin: 0 0 var(--s2); letter-spacing: -0.01em; }
 p { margin: 0 0 var(--s4); }
 .lede { font-size: clamp(17px, 1.35vw, 19px); line-height: 1.6; color: var(--text-2); max-width: 44ch; text-wrap: pretty; }
 .mono { font-family: var(--mono); font-size: 0.9em; letter-spacing: 0; }
@@ -145,7 +144,7 @@ p { margin: 0 0 var(--s4); }
 /* nav */
 .nav { position: absolute; top: 0; left: 0; right: 0; z-index: 30; }
 .nav-in { display: flex; align-items: center; justify-content: space-between; height: 72px; }
-.wordmark { font-family: var(--display); font-weight: 600; font-stretch: var(--wide); font-size: 17px; letter-spacing: -0.01em; text-decoration: none; display: inline-flex; align-items: center; gap: 10px; }
+.wordmark { font-family: var(--sans); font-weight: 600; font-stretch: var(--wide); font-size: 17px; letter-spacing: -0.01em; text-decoration: none; display: inline-flex; align-items: center; gap: 10px; }
 .wordmark svg { width: 20px; height: 20px; }
 .nav-links { display: flex; gap: var(--s5); align-items: center; font-size: 14px; }
 .nav-links a { text-decoration: none; color: var(--text-2); transition: color 160ms var(--ease); }

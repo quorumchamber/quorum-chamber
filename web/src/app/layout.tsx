@@ -1,10 +1,10 @@
 import type { Metadata, Viewport } from 'next';
-import { Hubot_Sans, JetBrains_Mono, Mona_Sans } from 'next/font/google';
+import { JetBrains_Mono, Mona_Sans, Newsreader } from 'next/font/google';
 import { Motion } from '@/components/Motion';
 import { brand } from '@/lib/brand';
 import './globals.css';
 
-const display = Hubot_Sans({ subsets: ['latin'], axes: ['wdth'], variable: '--font-display', display: 'swap' });
+const display = Newsreader({ subsets: ['latin'], axes: ['opsz'], variable: '--font-display', display: 'swap' });
 const sans = Mona_Sans({ subsets: ['latin'], axes: ['wdth'], variable: '--font-sans', display: 'swap' });
 const mono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-mono', display: 'swap' });
 
