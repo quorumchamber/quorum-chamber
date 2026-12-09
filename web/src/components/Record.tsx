@@ -88,7 +88,7 @@ export function Record() {
       <div className="wrap">
         <p className="kicker">The record</p>
         <div className={s.top}>
-          <h2 className="display">Rehearsed end to end.<br /><span className="quiet">Every number below came out of it.</span></h2>
+          <h2 className="display">Rehearsed end to end.<br /><span className="lit">Every number below came out of it.</span></h2>
           <div>
             <p className="lede">
               The real program on a local Solana validator, real token accounts, six seat servers, one user with one tab. The model is the toy you just ran in the chamber above. Prices were scaled up {SCALE.toLocaleString('en-US')}× so the amounts are readable, and a {R.latencyMs} ms network delay was injected on every call.

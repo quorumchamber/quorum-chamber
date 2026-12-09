@@ -194,7 +194,7 @@ export function LiveChamber() {
       <div className="wrap">
         <p className="kicker">Live chamber</p>
         <div className={s.top}>
-          <h2 className="display">Run the chamber<br /><span className="quiet">in this tab.</span></h2>
+          <h2 className="display">Run the chamber<br /><span className="lit">in this tab.</span></h2>
           <p className="lede">
             The rehearsal&rsquo;s model, its six holders and their exact seats, running in your browser. Every expert answer is computed by the holder the floor picks. A second copy computes the whole model alone. The two have to agree to the last bit.
           </p>

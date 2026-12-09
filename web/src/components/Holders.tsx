@@ -1,3 +1,4 @@
+import { ORBIT, Photo } from './Photo';
 import s from './Holders.module.css';
 
 const FACTS = [
@@ -17,15 +18,17 @@ const RATES = [
 export function Holders() {
   return (
     <section id="holders" className={`paper section ${s.holders}`}>
-      <div className="wrap">
+      <Photo name="lights" caption={false} className={s.photo} />
+      <div className="wrap over">
         <p className="kicker">Holders</p>
         <div className={s.top}>
-          <h2 className="display">Hold the token.<br /><span className="quiet">Hold a seat.</span></h2>
+          <h2 className="display">Hold the token.<br /><span className="lit">Hold a seat.</span></h2>
           <p className="lede">
             Every seat in the chamber is backed by tokens in its holder&rsquo;s wallet. The program checks that balance when a seat is claimed and again every single time it pays one out. Hold enough and your machine earns. Sell below your seats and those seats go quiet until you buy back.
           </p>
         </div>
 
+        <p className="credit">{ORBIT.lights}</p>
         <dl className={s.facts}>
           {FACTS.map((f) => (
             <div key={f.label} className={s.fact}>

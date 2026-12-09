@@ -25,7 +25,7 @@ export function Numbers() {
       <div className="wrap">
         <p className="kicker">The arithmetic</p>
         <div className={s.top}>
-          <h2 className="display">A 385 GB model.<br /><span className="quiet">A 10 GB floor.</span></h2>
+          <h2 className="display">A 385 GB model.<br /><span className="lit">A 10 GB floor.</span></h2>
           <p className="lede">GLM-5.2 is already built in pieces. Quorum cuts it where the model cuts itself, so each piece is small, each call is tiny, and no single machine has to hold the whole thing.</p>
         </div>
         <div className={s.grid}>

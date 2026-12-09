@@ -1,17 +1,18 @@
 :root {
-  --void: #050607;
-  --deck: #0a0c0f;
-  --deck-2: #0f1216;
-  --deck-3: #151920;
-  --line: rgba(232, 238, 246, 0.08);
-  --line-2: rgba(232, 238, 246, 0.14);
-  --line-3: rgba(232, 238, 246, 0.24);
-  --text: #eef1f5;
-  --text-2: #a4abb6;
-  --text-3: #7d848f;
+  --void: #05080e;
+  --deck: #08101a;
+  --deck-2: #0c1520;
+  --deck-3: #121d2b;
+  --line: rgba(206, 224, 255, 0.08);
+  --line-2: rgba(206, 224, 255, 0.14);
+  --line-3: rgba(206, 224, 255, 0.24);
+  --text: #edf1f7;
+  --text-2: #a7b1c0;
+  --text-3: #7b8596;
 
   --air: #93f0b0;
   --air-dim: rgba(147, 240, 176, 0.16);
+  --gold: #f3c27c;
   --out: #e9eef6;
   --amber: #f2b45a;
   --red: #ff6b5e;
@@ -24,8 +25,9 @@
   --r-lg: 16px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 
-  --sans: var(--font-sans), 'Geist', system-ui, sans-serif;
-  --mono: var(--font-mono), 'Geist Mono', ui-monospace, monospace;
+  --sans: var(--font-sans), 'Archivo', system-ui, sans-serif;
+  --mono: var(--font-mono), 'IBM Plex Mono', ui-monospace, monospace;
+  --wide: 112%;
 }
 
 * { box-sizing: border-box; }
@@ -53,14 +55,15 @@ button { font: inherit; color: inherit; }
 .display {
   font-family: var(--sans);
   font-weight: 500;
-  letter-spacing: -0.035em;
-  line-height: 1.02;
+  font-stretch: var(--wide);
+  letter-spacing: -0.03em;
+  line-height: 1.04;
   margin: 0;
   text-wrap: balance;
 }
-.display .quiet { color: var(--text-3); }
-h2.display { font-size: clamp(36px, 4.6vw, 64px); }
-h3 { font-weight: 500; font-size: 18px; line-height: 1.35; margin: 0 0 var(--s2); letter-spacing: -0.01em; }
+.display .lit { color: var(--gold); }
+h2.display { font-size: clamp(34px, 4.2vw, 60px); }
+h3 { font-weight: 500; font-stretch: 106%; font-size: 18px; line-height: 1.35; margin: 0 0 var(--s2); letter-spacing: -0.01em; }
 p { margin: 0 0 var(--s4); }
 .lede { font-size: clamp(17px, 1.35vw, 19px); line-height: 1.6; color: var(--text-2); max-width: 44ch; text-wrap: pretty; }
 .mono { font-family: var(--mono); font-size: 0.9em; letter-spacing: 0; }
@@ -111,13 +114,13 @@ p { margin: 0 0 var(--s4); }
 /* nav */
 .nav { position: absolute; top: 0; left: 0; right: 0; z-index: 30; }
 .nav-in { display: flex; align-items: center; justify-content: space-between; height: 72px; }
-.wordmark { font-weight: 600; font-size: 17px; letter-spacing: -0.02em; text-decoration: none; display: inline-flex; align-items: center; gap: 10px; }
+.wordmark { font-weight: 600; font-stretch: var(--wide); font-size: 17px; letter-spacing: -0.01em; text-decoration: none; display: inline-flex; align-items: center; gap: 10px; }
 .wordmark svg { width: 20px; height: 20px; }
 .nav-links { display: flex; gap: var(--s5); align-items: center; font-size: 14px; }
 .nav-links a { text-decoration: none; color: var(--text-2); transition: color 160ms var(--ease); }
 .nav-links a:hover { color: var(--text); }
 .nav-links .btn { height: 34px; padding: 0 var(--s4); font-size: 14px; color: var(--void); }
-.nav-solid { position: sticky; top: 0; background: rgba(5, 6, 7, 0.86); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+.nav-solid { position: sticky; top: 0; background: rgba(5, 8, 14, 0.86); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
 .menu { display: none; position: relative; }
 .menu summary { list-style: none; cursor: pointer; height: 34px; padding: 0 var(--s4); display: inline-flex; align-items: center; border: 1px solid var(--line-2); border-radius: var(--r); font-size: 14px; color: var(--text); }
 .menu summary::-webkit-details-marker { display: none; }
@@ -143,6 +146,23 @@ pre.code {
 }
 pre.code .c { color: var(--text-3); }
 pre.code .p { color: var(--air); user-select: none; }
+
+/* orbital photographs (NASA, public domain) laid behind a section's opening */
+.photo { position: absolute; left: 0; right: 0; top: var(--photo-y, 0); height: var(--photo-h, 760px); margin: 0; pointer-events: none; z-index: 0; overflow: hidden; }
+.photo img { width: 100%; height: 100%; object-fit: cover; object-position: var(--photo-pos, center); max-width: none; }
+.photo::after {
+  content: ''; position: absolute; inset: 0;
+  background:
+    linear-gradient(180deg, var(--photo-top, rgba(5, 8, 14, 0.35)) 0%, rgba(5, 8, 14, 0) 28%, rgba(5, 8, 14, 0) 58%, var(--photo-under, var(--void)) 100%),
+    linear-gradient(90deg, rgba(5, 8, 14, var(--photo-left, 0.55)) 0%, rgba(5, 8, 14, 0) 60%);
+}
+.photo figcaption {
+  position: absolute; right: var(--gutter); bottom: var(--photo-cap, 32%); z-index: 1;
+  font-size: 12px; color: var(--text-3); max-width: 34ch; text-align: right;
+}
+.over { position: relative; z-index: 1; }
+.credit { position: relative; z-index: 1; margin: 0 0 var(--s4); font-size: 12px; line-height: 1.5; color: var(--text-2); text-align: right; text-shadow: 0 1px 2px rgba(5, 8, 14, 0.9), 0 0 12px rgba(5, 8, 14, 0.8); }
+@media (max-width: 899px) { .credit { text-align: left; } }
 
 /* the planet */
 .planet { position: absolute; inset: 0; }

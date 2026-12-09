@@ -3,11 +3,12 @@
 import { useEffect, useRef } from 'react';
 import { GLM } from '@/lib/glm';
 
-/* Earth at night (NASA Black Marble), turning on its own clock. Holders sit where the city lights are. Each floor is
- * someone's laptop running GLM-5.2: at every one of the 75 expert layers it sends one 12 KB vector to the 8 seats the
- * router picked and waits for 8 answers back, then moves out a layer. One floor is followed and reported through
- * onTelemetry; a few others run behind it. Routing is illustrative in GLM-5.2's exact shape. No pointer following;
- * with reduced motion it holds one frame. */
+/* Earth from orbit (NASA Blue Marble by day, Black Marble by night), turning under a fixed sun so the terminator sweeps
+ * across it. Holders sit where the city lights are. Each floor is someone's laptop running GLM-5.2: at every one of the
+ * 75 expert layers it sends one 12 KB vector to the 8 seats the router picked and waits for 8 answers back, then moves
+ * out a layer. A 12 KB vector is nine full-size packets, and that is what travels down each link. One floor is followed
+ * and reported through onTelemetry; a few others run behind it. Routing is illustrative in GLM-5.2's exact shape. No
+ * pointer following; with reduced motion it holds one frame. */
 
 export type Telemetry = {
   token: number;
@@ -15,6 +16,8 @@ export type Telemetry = {
   phase: 'out' | 'back';
   experts: number[];
   calledThisToken: number;
+  lat: number;
+  lon: number;
 };
 
 type Props = {
@@ -23,18 +26,21 @@ type Props = {
   floorTag?: React.RefObject<HTMLDivElement | null>;
 };
 
-const OUT_MS = 330;
-const HOLD_MS = 90;
-const BACK_MS = 330;
-const GAP_MS = 40;
+const OUT_MS = 1200;
+const HOLD_MS = 500;
+const BACK_MS = 1200;
+const GAP_MS = 500;
 export const LAYER_MS = OUT_MS + HOLD_MS + BACK_MS + GAP_MS;
 export const SLOWDOWN = Math.round(LAYER_MS / 20);
+export const PACKET_PAYLOAD = 1448;
+export const PACKETS = Math.ceil((GLM.hidden * 2) / PACKET_PAYLOAD);
 
 const deg = Math.PI / 180;
 const AIR = 0x93f0b0;
 const OUT = 0xe9eef6;
 const NODE_COUNT = 1600;
-const BACKGROUND_FLOORS = 4;
+const BACKGROUND_FLOORS = 3;
+const PACKET_SPACING = 0.03;
 
 type Three = typeof import('three');
 
@@ -88,6 +94,14 @@ function cityNodes(img: HTMLImageElement, n: number, rand: () => number): [numbe
   return out;
 }
 
+const loadImage = async (src: string) => {
+  const img = new Image();
+  img.decoding = 'async';
+  img.src = src;
+  await img.decode();
+  return img;
+};
+
 export default function Planet({ layout, onTelemetry, floorTag }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const tele = useRef(onTelemetry);
@@ -122,7 +136,7 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
       const world = new THREE.Group();
       scene.add(world);
       world.rotation.set(layout === 'horizon' ? -0.5 : 0.42, 0, layout === 'horizon' ? 0 : -0.16);
-      const bgFloors = layout === 'horizon' ? 7 : BACKGROUND_FLOORS;
+      const bgFloors = layout === 'horizon' ? 5 : BACKGROUND_FLOORS;
       const spin = new THREE.Group();
       spin.rotation.y = 2.35;
       world.add(spin);
@@ -134,12 +148,12 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
       };
 
       const small = window.innerWidth < 900;
-      const src = small ? '/earth/earth-night-2k.webp' : '/earth/earth-night-4k.webp';
-      const img = new Image();
-      img.decoding = 'async';
-      img.src = src;
+      let nightImg: HTMLImageElement, dayImg: HTMLImageElement;
       try {
-        await img.decode();
+        [nightImg, dayImg] = await Promise.all([
+          loadImage(small ? '/earth/earth-night-2k.webp' : '/earth/earth-night-4k.webp'),
+          loadImage(small ? '/earth/earth-day-2k.webp' : '/earth/earth-day-hi.webp'),
+        ]);
       } catch {
         el.dataset.failed = '1';
         renderer.dispose();
@@ -147,40 +161,68 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
         return;
       }
       if (gone) return;
-      const tex = new THREE.Texture(img);
-      tex.colorSpace = THREE.NoColorSpace;
-      tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-      tex.needsUpdate = true;
+      const texture = (img: HTMLImageElement) => {
+        const t = new THREE.Texture(img);
+        t.colorSpace = THREE.NoColorSpace;
+        t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+        t.needsUpdate = true;
+        return t;
+      };
+      const nightTex = texture(nightImg);
+      const dayTex = texture(dayImg);
 
-      const sun = new THREE.Vector3(-0.75, 0.55, 0.35).normalize();
+      const sun = (layout === 'wide' ? new THREE.Vector3(0.46, 0.6, -0.66)
+        : layout === 'narrow' ? new THREE.Vector3(0.38, 0.66, -0.64)
+        : new THREE.Vector3(0.42, 0.34, -0.84)).normalize();
+
+      const surfaceVertex = `
+        varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+        void main(){
+          vUv = uv;
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vN = normalize(mat3(modelMatrix) * normal);
+          vV = normalize(cameraPosition - wp.xyz);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }`;
+
       const earth = new THREE.Mesh(
         new THREE.SphereGeometry(1, 160, 120),
         new THREE.ShaderMaterial({
-          uniforms: { map: { value: tex }, sun: { value: sun } },
-          vertexShader: `
-            varying vec2 vUv; varying vec3 vN; varying vec3 vV;
-            void main(){
-              vUv = uv;
-              vec4 wp = modelMatrix * vec4(position, 1.0);
-              vN = normalize(mat3(modelMatrix) * normal);
-              vV = normalize(cameraPosition - wp.xyz);
-              gl_Position = projectionMatrix * viewMatrix * wp;
-            }`,
+          uniforms: { night: { value: nightTex }, day: { value: dayTex }, sun: { value: sun } },
+          vertexShader: surfaceVertex,
           fragmentShader: `
-            uniform sampler2D map; uniform vec3 sun;
+            uniform sampler2D night; uniform sampler2D day; uniform vec3 sun;
             varying vec2 vUv; varying vec3 vN; varying vec3 vV;
             void main(){
-              vec3 c = texture2D(map, vUv).rgb;
+              vec3 n = normalize(vN); vec3 v = normalize(vV);
+              float ndl = dot(n, sun);
+              float facing = max(dot(n, v), 0.0);
+
+              vec3 c = texture2D(night, vUv).rgb;
               float lum = dot(c, vec3(0.299, 0.587, 0.114));
               float warm = smoothstep(0.04, 0.2, c.r - c.b * 0.7);
-              vec3 land = vec3(pow(lum, 0.92)) * vec3(0.8, 0.87, 1.0) * 1.45;
+              vec3 land = vec3(pow(lum, 0.92)) * vec3(0.72, 0.82, 1.0) * 0.95;
+              land *= 0.55 + 0.45 * smoothstep(0.0, 0.45, facing);
               vec3 city = min(vec3(1.0), c * vec3(1.85, 1.3, 0.78) * 2.6);
-              float facing = max(dot(vN, vV), 0.0);
-              float lit = 0.62 + 0.38 * smoothstep(-0.3, 0.8, dot(vN, sun));
-              land *= lit * (0.6 + 0.4 * smoothstep(0.0, 0.45, facing));
-              vec3 col = mix(land, city, warm);
-              float rim = pow(1.0 - facing, 3.0);
-              col += vec3(0.42, 0.56, 0.78) * rim * 0.36;
+              vec3 nightCol = mix(land, city, warm);
+
+              vec3 d = texture2D(day, vUv).rgb;
+              float dl = dot(d, vec3(0.299, 0.587, 0.114));
+              d = mix(vec3(dl), d, 0.8) * vec3(0.92, 0.97, 1.05);
+              float ocean = smoothstep(0.03, 0.14, d.b - d.r);
+              vec3 h = normalize(sun + v);
+              float spec = pow(max(dot(n, h), 0.0), 80.0) * ocean;
+              vec3 dayCol = d * (0.04 + 1.0 * max(ndl, 0.0)) + vec3(1.0, 0.9, 0.76) * spec * 0.5;
+
+              float dayAmt = smoothstep(-0.03, 0.16, ndl);
+              vec3 col = mix(nightCol, dayCol, dayAmt);
+              float dusk = smoothstep(-0.1, 0.0, ndl) * (1.0 - smoothstep(0.0, 0.1, ndl));
+              col += vec3(1.0, 0.5, 0.22) * dusk * 0.07;
+
+              float rim = pow(1.0 - facing, 3.2);
+              float twilight = smoothstep(-0.14, 0.0, ndl) * (1.0 - smoothstep(0.0, 0.16, ndl));
+              vec3 sky = mix(vec3(0.5, 0.72, 1.0) * smoothstep(-0.05, 0.25, ndl), vec3(1.0, 0.56, 0.3), twilight);
+              col += (sky * 0.62 + vec3(0.32, 0.46, 0.7) * 0.14) * rim;
               gl_FragColor = vec4(col, 1.0);
             }`,
         }),
@@ -194,25 +236,24 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
             transparent: true,
             depthWrite: false,
             side,
-            vertexShader: `
-              varying vec3 vN; varying vec3 vV;
-              void main(){
-                vec4 wp = modelMatrix * vec4(position, 1.0);
-                vN = normalize(mat3(modelMatrix) * normal);
-                vV = normalize(cameraPosition - wp.xyz);
-                gl_Position = projectionMatrix * viewMatrix * wp;
-              }`,
+            uniforms: { sun: { value: sun } },
+            vertexShader: surfaceVertex,
             fragmentShader: frag,
           }),
         );
       world.add(
         shell(
           1.075,
-          `varying vec3 vN; varying vec3 vV;
+          `uniform vec3 sun; varying vec3 vN; varying vec3 vV;
            void main(){
              float d = clamp(-dot(vN, vV), 0.0, 1.0);
-             float a = pow(d, 2.4) * 0.5;
-             gl_FragColor = vec4(vec3(0.36, 0.52, 0.78), a);
+             float halo = pow(smoothstep(0.0, 0.37, d), 2.2);
+             float s = dot(vN, sun);
+             float lit = smoothstep(-0.3, 0.5, s);
+             float twilight = smoothstep(-0.3, -0.02, s) * (1.0 - smoothstep(-0.02, 0.3, s));
+             vec3 col = mix(vec3(0.34, 0.5, 0.78), vec3(0.46, 0.7, 1.0), lit);
+             col = mix(col, vec3(1.0, 0.6, 0.34), twilight * 0.7);
+             gl_FragColor = vec4(col, halo * (0.1 + 0.5 * lit + 0.12 * twilight));
            }`,
           THREE.BackSide,
         ),
@@ -220,18 +261,19 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
       world.add(
         shell(
           1.016,
-          `varying vec3 vN; varying vec3 vV;
+          `uniform vec3 sun; varying vec3 vN; varying vec3 vV;
            void main(){
              float rim = 1.0 - max(dot(vN, vV), 0.0);
              float band = smoothstep(0.86, 0.995, rim) * (1.0 - smoothstep(0.995, 1.0, rim));
-             gl_FragColor = vec4(vec3(0.58, 0.94, 0.69), band * 0.55);
+             float night = 1.0 - smoothstep(-0.2, 0.2, dot(vN, sun));
+             gl_FragColor = vec4(vec3(0.58, 0.94, 0.69), band * night * 0.5);
            }`,
           THREE.FrontSide,
         ),
       );
 
       const rand = seeded(19200);
-      const coords = cityNodes(img, NODE_COUNT, rand);
+      const coords = cityNodes(nightImg, NODE_COUNT, rand);
       const nodes = coords.map(([lat, lon]) => point(lat, lon, 1.003));
       const heat = new Float32Array(nodes.length);
       const nodeGeo = new THREE.BufferGeometry();
@@ -242,19 +284,20 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
       const nodeMat = new THREE.ShaderMaterial({
         transparent: true,
         depthWrite: false,
-        uniforms: { px: { value: dpr }, air: { value: new THREE.Color(AIR) } },
+        uniforms: { px: { value: dpr }, air: { value: new THREE.Color(AIR) }, sun: { value: sun } },
         vertexShader: `
-          attribute float heat; uniform float px; varying float vHeat; varying float vFace;
+          attribute float heat; uniform float px; uniform vec3 sun; varying float vHeat; varying float vFace; varying float vSun;
           void main(){
             vHeat = heat;
             vec4 wp = modelMatrix * vec4(position, 1.0);
             vec3 n = normalize(wp.xyz - (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz);
             vFace = dot(n, normalize(cameraPosition - wp.xyz));
+            vSun = dot(n, sun);
             gl_PointSize = px * (1.6 + heat * 3.4);
             gl_Position = projectionMatrix * viewMatrix * wp;
           }`,
         fragmentShader: `
-          uniform vec3 air; varying float vHeat; varying float vFace;
+          uniform vec3 air; varying float vHeat; varying float vFace; varying float vSun;
           void main(){
             if (vFace < 0.02) discard;
             vec2 d = gl_PointCoord - 0.5;
@@ -262,7 +305,8 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
             if (r > 0.5) discard;
             vec3 base = vec3(0.86, 0.9, 0.97);
             vec3 col = mix(base, air, vHeat);
-            float a = (0.36 + 0.64 * vHeat) * smoothstep(0.5, 0.18, r) * smoothstep(0.02, 0.3, vFace);
+            float day = smoothstep(-0.05, 0.25, vSun) * (1.0 - vHeat);
+            float a = (0.34 + 0.66 * vHeat) * smoothstep(0.5, 0.18, r) * smoothstep(0.02, 0.3, vFace) * (1.0 - 0.6 * day);
             gl_FragColor = vec4(col, a);
           }`,
       });
@@ -270,16 +314,16 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
 
       const zAxis = new THREE.Vector3(0, 0, 1);
       const scratchN = new THREE.Vector3();
-      type Arc = { line: import('three').Mesh; mat: import('three').ShaderMaterial; pts: import('three').Vector3[]; busy: boolean };
-      const ARC_PTS = 64;
+      type Arc = { line: import('three').Mesh; mat: import('three').ShaderMaterial; pts: import('three').Vector3[]; busy: boolean; tail: number };
+      const ARC_PTS = 72;
       const res = new THREE.Vector2(1, 1);
       const arcMat = () =>
         new THREE.ShaderMaterial({
           transparent: true,
           depthWrite: false,
           uniforms: {
-            head: { value: 0 }, tail: { value: 0.55 }, color: { value: new THREE.Color(OUT) }, alpha: { value: 1 },
-            width: { value: 1 }, res: { value: res },
+            head: { value: 0 }, tail: { value: 0.3 }, link: { value: 1 }, count: { value: PACKETS },
+            color: { value: new THREE.Color(OUT) }, alpha: { value: 1 }, width: { value: 1 }, res: { value: res },
           },
           vertexShader: `
             attribute vec3 nextP; attribute float side; attribute float t;
@@ -296,11 +340,19 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
               gl_Position = a;
             }`,
           fragmentShader: `
-            uniform float head; uniform float tail; uniform vec3 color; uniform float alpha; varying float vT;
+            uniform float head; uniform float tail; uniform float link; uniform float count;
+            uniform vec3 color; uniform float alpha; varying float vT;
             void main(){
-              if (vT > head || vT < head - tail) discard;
-              float a = smoothstep(head - tail, head, vT);
-              gl_FragColor = vec4(color, a * a * alpha);
+              if (vT > head) discard;
+              float a = link * 0.085;
+              float u = (head - vT) / tail;
+              if (u < 1.0) {
+                float cell = fract(u * count);
+                float dash = smoothstep(0.0, 0.1, cell) * (1.0 - smoothstep(0.46, 0.56, cell));
+                a = max(a, dash * (1.0 - 0.45 * u));
+              }
+              if (a < 0.004) discard;
+              gl_FragColor = vec4(color, a * alpha);
             }`,
         });
       const arcs: Arc[] = [];
@@ -316,7 +368,7 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
           index.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
         }
       }
-      for (let i = 0; i < 8 * 2 * (bgFloors + 1) + 8; i++) {
+      for (let i = 0; i < GLM.topK * 2 * (bgFloors + 1) + 8; i++) {
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ARC_PTS * 6), 3));
         geo.setAttribute('nextP', new THREE.BufferAttribute(new Float32Array(ARC_PTS * 6), 3));
@@ -328,7 +380,7 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
         line.frustumCulled = false;
         line.visible = false;
         spin.add(line);
-        arcs.push({ line, mat, pts: Array.from({ length: ARC_PTS }, () => new THREE.Vector3()), busy: false });
+        arcs.push({ line, mat, pts: Array.from({ length: ARC_PTS }, () => new THREE.Vector3()), busy: false, tail: 0.3 });
       }
       const va = new THREE.Vector3(), vb = new THREE.Vector3();
       const takeArc = (a: import('three').Vector3, b: import('three').Vector3, color: number, alpha: number, width: number): Arc | null => {
@@ -336,17 +388,20 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
         if (!arc) return null;
         arc.busy = true;
         const angle = a.angleTo(b);
-        const lift = 0.07 + 0.55 * (angle / Math.PI);
+        const lift = 0.05 + 0.42 * (angle / Math.PI);
         va.copy(a).normalize();
         vb.copy(b).normalize();
         const s = Math.sin(angle);
+        let len = 0;
         for (let i = 0; i < ARC_PTS; i++) {
           const t = i / (ARC_PTS - 1);
           const v = arc.pts[i];
           if (s < 1e-6) v.copy(va);
           else v.copy(va).multiplyScalar(Math.sin((1 - t) * angle) / s).addScaledVector(vb, Math.sin(t * angle) / s);
           v.normalize().multiplyScalar(1.004 + lift * Math.sin(Math.PI * t));
+          if (i) len += v.distanceTo(arc.pts[i - 1]);
         }
+        arc.tail = Math.min(0.85, (PACKETS * PACKET_SPACING) / Math.max(1e-3, len));
         const pos = arc.line.geometry.getAttribute('position') as import('three').BufferAttribute;
         const nxt = arc.line.geometry.getAttribute('nextP') as import('three').BufferAttribute;
         for (let i = 0; i < ARC_PTS; i++) {
@@ -359,10 +414,13 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
         }
         pos.needsUpdate = true;
         nxt.needsUpdate = true;
-        arc.mat.uniforms.color.value.setHex(color);
-        arc.mat.uniforms.alpha.value = alpha;
-        arc.mat.uniforms.width.value = width * dpr;
-        arc.mat.uniforms.head.value = 0;
+        const u = arc.mat.uniforms;
+        u.color.value.setHex(color);
+        u.alpha.value = alpha;
+        u.width.value = width * dpr;
+        u.tail.value = arc.tail;
+        u.head.value = 0;
+        u.link.value = 1;
         arc.line.visible = true;
         return arc;
       };
@@ -404,7 +462,7 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
               float r = length(gl_PointCoord - 0.5);
               if (r > 0.5) discard;
               float core = smoothstep(0.22, 0.0, r);
-              float halo = smoothstep(0.5, 0.1, r) * 0.35;
+              float halo = smoothstep(0.5, 0.1, r) * 0.3;
               gl_FragColor = vec4(mix(vC, vec3(1.0), core * 0.6), core + halo);
             }`,
         }),
@@ -413,7 +471,7 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
       spin.add(heads);
 
       type Ping = { mesh: import('three').Mesh; mat: import('three').MeshBasicMaterial; born: number; busy: boolean; size: number };
-      const ringGeo = new THREE.RingGeometry(0.0072, 0.0086, 48);
+      const ringGeo = new THREE.RingGeometry(0.0072, 0.0084, 48);
       const pings: Ping[] = Array.from({ length: 64 }, () => {
         const mat = new THREE.MeshBasicMaterial({ color: AIR, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
         const mesh = new THREE.Mesh(ringGeo, mat);
@@ -421,6 +479,7 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
         spin.add(mesh);
         return { mesh, mat, born: 0, busy: false, size: 1 };
       });
+      const PING_MS = 1500;
       const ping = (at: import('three').Vector3, now: number, color: number, size: number) => {
         const p = pings.find((x) => !x.busy) ?? pings[0];
         p.busy = true;
@@ -436,8 +495,8 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
       const floorMark = new THREE.Mesh(frameGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthWrite: false }));
       spin.add(floorMark);
 
-      type Call = { node: number; out: Arc | null; back: Arc | null; pinged: boolean };
-      type Floor = { main: boolean; at: import('three').Vector3; token: number; layer: number; started: number; calls: Call[]; experts: number[]; alpha: number; idle: number };
+      type Call = { node: number; out: Arc | null; back: Arc | null; arrived: boolean };
+      type Floor = { main: boolean; node: number; at: import('three').Vector3; token: number; layer: number; started: number; calls: Call[]; experts: number[]; alpha: number; idle: number };
 
       const scratch = new THREE.Vector3();
       const center = new THREE.Vector3();
@@ -453,8 +512,8 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
         return [(scratch.x * 0.5 + 0.5) * w, (-scratch.y * 0.5 + 0.5) * h] as const;
       };
 
-      const spot = layout === 'wide' ? { x: 0.7, y: 0.46, top: 0, bottom: 0.72, face: 0.45 }
-        : layout === 'narrow' ? { x: 0.45, y: 0.42, top: 0.1, bottom: 0.72, face: 0.45 }
+      const spot = layout === 'wide' ? { x: 0.7, y: 0.5, top: 0, bottom: 0.72, face: 0.45 }
+        : layout === 'narrow' ? { x: 0.45, y: 0.45, top: 0.1, bottom: 0.72, face: 0.45 }
         : { x: 0.5, y: 0.8, top: 0.56, bottom: 0.97, face: 0.22 };
       const pickFloorSpot = (preferX: number, w: number, h: number, preferY = 0.45) => {
         scene.updateMatrixWorld();
@@ -465,14 +524,18 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
           const f = facing(nodes[i]);
           if (f < spot.face) continue;
           const [x, y] = screenOf(nodes[i], w, h);
-          if (x < 40 || x > w - 160 || y < Math.max(layout === 'horizon' ? 0 : 90, h * spot.top) || y > h * spot.bottom) continue;
+          if (x < 40 || x > w - 200 || y < Math.max(layout === 'horizon' ? 0 : 90, h * spot.top) || y > h * spot.bottom) continue;
           const sc = f * 0.6 - Math.abs(x / w - preferX) * 1.5 - Math.abs(y / h - preferY) * 1.5 + rand() * 0.2;
           if (sc > score) {
             score = sc;
             best = i;
           }
         }
-        return nodes[best].clone();
+        return best;
+      };
+      const placeFloor = (f: Floor, node: number) => {
+        f.node = node;
+        f.at = nodes[node].clone();
       };
 
       const pickSeats = (floor: Floor) => {
@@ -487,7 +550,7 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
             if (chosen.has(i)) continue;
             const ang = nodes[i].angleTo(floor.at);
             const face = facing(nodes[i]);
-            const span = floor.main ? ang > 0.22 && ang < 1.25 : ang > 0.1 && ang < 1.5;
+            const span = floor.main ? ang > 0.16 && ang < 0.75 : ang > 0.12 && ang < 0.9;
             const sc = (floor.main ? (face > 0.25 ? face : -2) : face > -0.05 ? 0 : -2) + (span ? 0.6 : -1.5) + rand() * 0.6;
             if (sc > best) {
               best = sc;
@@ -495,7 +558,7 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
             }
           }
           chosen.add(node);
-          return { node, out: null, back: null, pinged: false };
+          return { node, out: null, back: null, arrived: false };
         });
       };
 
@@ -533,6 +596,13 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
       resize();
       scene.updateMatrixWorld();
 
+      const report = (f: Floor, phase: Telemetry['phase']) => {
+        const [lat, lon] = coords[f.node] ?? [0, 0];
+        tele.current?.({
+          token: f.token, layer: f.layer, phase, experts: f.experts, lat, lon,
+          calledThisToken: (phase === 'out' ? f.layer : f.layer + 1) * GLM.topK,
+        });
+      };
       const startLayer = (f: Floor, now: number) => {
         for (const c of f.calls) {
           freeArc(c.out);
@@ -540,23 +610,14 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
         }
         f.started = now;
         pickSeats(f);
-        if (f.main) ping(f.at, now, 0xffffff, 1.6);
         if (f.main) {
-          tele.current?.({ token: f.token, layer: f.layer, phase: 'out', experts: f.experts, calledThisToken: f.layer * GLM.topK });
+          ping(f.at, now, 0xffffff, 1.6);
+          report(f, 'out');
         }
       };
       const newFloor = (main: boolean, now: number): Floor => {
-        const f: Floor = {
-          main,
-          at: main ? pickFloorSpot(spot.x, w, h, spot.y) : pickFloorSpot(rand(), w, h, spot.top + rand() * (spot.bottom - spot.top)),
-          token: 1,
-          layer: 0,
-          started: now,
-          calls: [],
-          experts: [],
-          alpha: main ? 1 : 0.42,
-          idle: 0,
-        };
+        const f: Floor = { main, node: 0, at: new THREE.Vector3(), token: 1, layer: 0, started: now, calls: [], experts: [], alpha: main ? 1 : 0.34, idle: 0 };
+        placeFloor(f, main ? pickFloorSpot(spot.x, w, h, spot.y) : pickFloorSpot(rand(), w, h, spot.top + rand() * (spot.bottom - spot.top)));
         startLayer(f, now);
         return f;
       };
@@ -565,7 +626,7 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
       const born = performance.now();
       floors.push(newFloor(true, born));
       for (let i = 0; i < bgFloors; i++) {
-        const f = newFloor(false, born - rand() * LAYER_MS * 4);
+        const f = newFloor(false, born - rand() * LAYER_MS * 3);
         f.layer = Math.floor(rand() * GLM.sparse);
         floors.push(f);
       }
@@ -577,65 +638,64 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
           if (f.layer >= GLM.sparse) {
             f.layer = 0;
             f.token++;
-            if (!f.main && facing(f.at) < 0.15) f.at = pickFloorSpot(rand(), w, h, spot.top + rand() * (spot.bottom - spot.top));
-            if (f.main && facing(f.at) < spot.face) f.at = pickFloorSpot(spot.x, w, h, spot.y);
+            if (!f.main && facing(f.at) < 0.15) placeFloor(f, pickFloorSpot(rand(), w, h, spot.top + rand() * (spot.bottom - spot.top)));
+            if (f.main && facing(f.at) < spot.face) placeFloor(f, pickFloorSpot(spot.x, w, h, spot.y));
           }
           startLayer(f, f.started + LAYER_MS);
           age = now - f.started;
         }
+        const width = f.main ? 1.35 : 0.7;
+        const back = (age - OUT_MS - HOLD_MS) / BACK_MS;
         for (const c of f.calls) {
           const to = nodes[c.node];
-          if (age < OUT_MS) {
-            if (!c.out) c.out = takeArc(f.at, to, OUT, f.alpha, f.main ? 0.85 : 0.5);
-            if (c.out) c.out.mat.uniforms.head.value = (age / OUT_MS) * 1.5;
-          } else if (age < OUT_MS + HOLD_MS) {
-            if (c.out) c.out.mat.uniforms.head.value = 1.5;
-            if (!c.pinged) {
-              c.pinged = true;
-              heat[c.node] = 1;
-              if (f.main || rand() < 0.35) ping(to, now, 0x93f0b0, f.main ? 1.4 : 1);
-            }
-          } else {
-            freeArc(c.out);
-            c.out = null;
-            const t = (age - OUT_MS - HOLD_MS) / BACK_MS;
-            if (t <= 1.25) {
-              if (!c.back) c.back = takeArc(to, f.at, AIR, f.alpha, f.main ? 0.85 : 0.5);
-              if (c.back) c.back.mat.uniforms.head.value = t * 1.5;
-            } else {
-              freeArc(c.back);
-              c.back = null;
+          if (!c.out) c.out = takeArc(f.at, to, OUT, f.alpha, width);
+          if (c.out) {
+            const u = c.out.mat.uniforms;
+            u.head.value = Math.min(1, age / OUT_MS) * (1 + c.out.tail);
+            u.link.value = back <= 0 ? 1 : Math.max(0, 1 - back / 0.35);
+          }
+          if (age >= OUT_MS && !c.arrived) {
+            c.arrived = true;
+            heat[c.node] = 1;
+            if (f.main || rand() < 0.35) ping(to, now, AIR, f.main ? 1.4 : 1);
+          }
+          if (back > 0) {
+            if (!c.back) c.back = takeArc(to, f.at, AIR, f.alpha, width);
+            if (c.back) {
+              const u = c.back.mat.uniforms;
+              u.head.value = Math.min(1, back) * (1 + c.back.tail);
+              u.link.value = back <= 1 ? 1 : Math.max(0, 1 - ((back - 1) * BACK_MS) / GAP_MS);
             }
           }
         }
-        if (f.main && age >= OUT_MS + HOLD_MS && !f.idle) {
+        if (f.main && back > 0 && !f.idle) {
           f.idle = 1;
-          tele.current?.({ token: f.token, layer: f.layer, phase: 'back', experts: f.experts, calledThisToken: (f.layer + 1) * GLM.topK });
+          report(f, 'back');
         }
-        if (age < OUT_MS + HOLD_MS) f.idle = 0;
+        if (back <= 0) f.idle = 0;
       };
 
       const outCol = new THREE.Color(OUT);
       const airCol = new THREE.Color(AIR);
-      const drawHeads = (now: number) => {
+      const drawHeads = () => {
         let k = 0;
         for (const f of floors) {
-          const age = now - f.started;
           for (const c of f.calls) {
-            const arc = c.out ?? c.back;
-            if (!arc || k >= HEADS) continue;
-            const t = c.out ? age / OUT_MS : (age - OUT_MS - HOLD_MS) / BACK_MS;
-            if (t <= 0 || t >= 1) continue;
-            along(arc, t, scratch);
-            headPos[k * 3] = scratch.x;
-            headPos[k * 3 + 1] = scratch.y;
-            headPos[k * 3 + 2] = scratch.z;
-            const col = c.out ? outCol : airCol;
-            headCol[k * 3] = col.r;
-            headCol[k * 3 + 1] = col.g;
-            headCol[k * 3 + 2] = col.b;
-            headSize[k] = f.main ? 7 : 4.2;
-            k++;
+            for (const arc of [c.out, c.back]) {
+              if (!arc || k >= HEADS) continue;
+              const head = arc.mat.uniforms.head.value as number;
+              if (head <= 0 || head >= 1) continue;
+              along(arc, head, scratch);
+              headPos[k * 3] = scratch.x;
+              headPos[k * 3 + 1] = scratch.y;
+              headPos[k * 3 + 2] = scratch.z;
+              const col = arc === c.out ? outCol : airCol;
+              headCol[k * 3] = col.r;
+              headCol[k * 3 + 1] = col.g;
+              headCol[k * 3 + 2] = col.b;
+              headSize[k] = f.main ? 8 : 4.5;
+              k++;
+            }
           }
         }
         for (let i = k; i < HEADS; i++) headSize[i] = 0;
@@ -647,7 +707,7 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
       const drawPings = (now: number) => {
         for (const p of pings) {
           if (!p.busy) continue;
-          const t = (now - p.born) / 900;
+          const t = (now - p.born) / PING_MS;
           if (t >= 1) {
             p.busy = false;
             p.mesh.visible = false;
@@ -670,13 +730,13 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
         resize();
         const dt = Math.min(64, Math.max(0, now - last));
         last = now;
-        if (!reduce) spin.rotation.y += dt * 0.000022;
+        if (!reduce) spin.rotation.y += dt * 0.000016;
         scene.updateMatrixWorld();
         if (!reduce) {
           for (const f of floors) stepFloor(f, now);
-          for (let i = 0; i < heat.length; i++) if (heat[i] > 0) heat[i] = Math.max(0, heat[i] - dt / 1400);
+          for (let i = 0; i < heat.length; i++) if (heat[i] > 0) heat[i] = Math.max(0, heat[i] - dt / 2600);
           heatAttr.needsUpdate = true;
-          drawHeads(now);
+          drawHeads();
           drawPings(now);
         }
         const main = floors[0];
@@ -687,7 +747,7 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
           const [x, y] = screenOf(main.at, w, h);
           const f = facing(main.at);
           tag.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
-          tag.dataset.side = x > w - 150 ? 'l' : 'r';
+          tag.dataset.side = x > w - 230 ? 'l' : 'r';
           tag.style.opacity = f > 0.25 ? '1' : '0';
         }
         renderer.render(scene, camera);
@@ -703,9 +763,10 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
       if (reduce) {
         const f = floors[0];
         for (const c of f.calls) {
-          c.back = takeArc(nodes[c.node], f.at, AIR, 1, 0.85);
-          if (c.back) c.back.mat.uniforms.head.value = 1.5;
+          c.back = takeArc(nodes[c.node], f.at, AIR, 1, 1.35);
+          if (c.back) c.back.mat.uniforms.head.value = 1 + c.back.tail * 0.5;
         }
+        report(f, 'back');
       }
 
       const io = new IntersectionObserver(([e]) => {
@@ -731,7 +792,8 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
           const mat = m.material as import('three').Material | undefined;
           mat?.dispose?.();
         });
-        tex.dispose();
+        nightTex.dispose();
+        dayTex.dispose();
         renderer.dispose();
         canvas.remove();
       };

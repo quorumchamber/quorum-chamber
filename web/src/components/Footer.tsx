@@ -29,7 +29,8 @@ export function Footer() {
             <a href="https://github.com/JustVugg/colibri" rel="noreferrer">Colibri (Apache-2.0)</a>
             <span>GLM-5.2 open weights</span>
             <span>Solana</span>
-            <span>Earth at night: NASA Black Marble</span>
+            <span>Earth: NASA Blue Marble, Black Marble</span>
+            <span>Orbital photos: NASA, ISS crews</span>
           </div>
         </div>
       </div>

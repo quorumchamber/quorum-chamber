@@ -1,0 +1,4 @@
+.lost { position: relative; min-height: calc(100svh - 73px); padding: var(--s10) 0 var(--s9); overflow: hidden; }
+.photo { --photo-y: 260px; --photo-h: calc(100% - 260px); --photo-pos: center 62%; --photo-top: var(--void); --photo-left: 0.3; --photo-cap: 6%; --photo-under: rgba(5, 8, 14, 0.2); }
+.h { font-size: clamp(44px, 6vw, 84px); margin-bottom: var(--s5); }
+@media (max-width: 899px) { .photo { --photo-y: 340px; --photo-h: calc(100% - 340px); --photo-pos: 25% 70%; } }

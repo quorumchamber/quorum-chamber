@@ -1,4 +1,9 @@
-.docs { padding: var(--s9) 0 var(--s10); background: var(--void); }
+.docs { padding: 0 0 var(--s10); background: var(--void); }
+.head { position: relative; padding: var(--s10) 0 var(--s9); margin-bottom: var(--s7); overflow: hidden; }
+.head h1 { font-size: clamp(40px, 5vw, 72px); }
+.photo { --photo-h: 100%; --photo-pos: center 78%; --photo-top: rgba(5, 8, 14, 0.2); --photo-left: 0.6; --photo-cap: 12%; }
+.photo figcaption { right: auto; left: max(var(--gutter), calc((100% - var(--wrap)) / 2 + var(--gutter))); text-align: left; }
+.photo img { opacity: 0.95; }
 .grid { display: grid; grid-template-columns: 220px minmax(0, 720px); gap: var(--s9); }
 .toc { position: sticky; top: 100px; align-self: start; font-size: 14px; }
 .tocHead { color: var(--text-3); margin-bottom: var(--s3); font-size: 13px; }
@@ -23,4 +28,4 @@
 .prose :global(.table) { font-size: 14px; color: var(--text); }
 .prose strong { font-weight: 500; color: var(--text); }
 .prose a { color: var(--text); }
-@media (max-width: 900px) { .grid { grid-template-columns: 1fr; gap: var(--s6); } .toc { position: static; } }
+@media (max-width: 900px) { .head { padding: var(--s9) 0 300px; } .photo { --photo-y: auto; top: auto; bottom: 0; --photo-h: 340px; --photo-pos: 70% 100%; --photo-cap: 10%; } .grid { grid-template-columns: 1fr; gap: var(--s6); } .toc { position: static; } }

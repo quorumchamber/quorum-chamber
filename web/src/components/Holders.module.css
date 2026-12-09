@@ -1,10 +1,13 @@
-.top { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--s8); align-items: end; margin-bottom: var(--s8); }
-.facts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 0 0 var(--s4); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--deck-2); overflow: hidden; }
+
+.photo { --photo-y: 300px; --photo-h: 1040px; --photo-pos: 0% 0%; --photo-under: var(--deck); --photo-top: var(--deck); --photo-left: 0.35; --photo-cap: 30%; }
+.photo img { opacity: 0.92; transform: scale(1.12); transform-origin: 0 0; }
+.top { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--s8); align-items: start; margin-bottom: clamp(340px, 37vw, 540px); }
+.facts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 0 0 var(--s4); border: 1px solid var(--line-2); border-radius: var(--r-lg); background: var(--deck-2); overflow: hidden; }
 .fact { padding: var(--s6) var(--s5) var(--s5); border-right: 1px solid var(--line); display: flex; flex-direction: column; position: relative; }
 .fact:last-child { border-right: 0; }
 .fact:first-child::before { content: ''; position: absolute; left: 0; top: 0; width: 48px; height: 1px; background: var(--air); }
 .factLabel { font-size: 14px; color: var(--text); order: 2; margin-top: var(--s3); }
-.factBig { margin: 0; font-weight: 500; font-size: clamp(40px, 3.8vw, 60px); line-height: 1; letter-spacing: -0.04em; order: 1; font-variant-numeric: tabular-nums; }
+.factBig { margin: 0; font-weight: 500; font-stretch: var(--wide); font-size: clamp(36px, 3.4vw, 54px); line-height: 1; letter-spacing: -0.03em; order: 1; font-variant-numeric: tabular-nums; }
 .factSub { margin: var(--s1) 0 0; font-size: 13px; color: var(--text-3); order: 3; max-width: 24ch; line-height: 1.5; }
 .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s7); margin-top: var(--s8); }
 .three article { padding: var(--s5) 0 0; border-top: 1px solid var(--line-2); }
@@ -19,7 +22,8 @@
   .fact:last-child { grid-column: 1 / -1; border-bottom: 0; }
 }
 @media (max-width: 899px) {
-  .top { grid-template-columns: 1fr; gap: var(--s5); margin-bottom: var(--s6); }
+  .photo { --photo-y: 420px; --photo-h: 640px; --photo-pos: 30% 0%; --photo-cap: 24%; }
+  .top { grid-template-columns: 1fr; gap: var(--s5); margin-bottom: 320px; }
   .three { grid-template-columns: 1fr; gap: 0; margin-top: var(--s6); }
   .fact { padding: var(--s5) var(--s4) var(--s4); }
 }

@@ -1,5 +1,7 @@
-.seat { background: var(--deck); border-top: 1px solid var(--line); }
-.top { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--s8); align-items: end; margin-bottom: var(--s8); }
+.seat { background: var(--deck); border-top: 1px solid var(--line); overflow: hidden; }
+.photo { --photo-y: 260px; --photo-h: 820px; --photo-pos: 60% 45%; --photo-under: var(--deck); --photo-top: var(--deck); --photo-left: 0.5; --photo-cap: 20%; }
+.photo img { opacity: 0.8; }
+.top { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--s8); align-items: start; margin-bottom: clamp(320px, 33vw, 480px); }
 .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: var(--s5); align-items: stretch; }
 .calc { padding: var(--s6); display: flex; flex-direction: column; }
 .calcLabel { font-size: 14px; color: var(--text-2); }
@@ -10,10 +12,10 @@
 .out div { padding-top: var(--s4); }
 .out div + div { padding-left: var(--s4); border-left: 1px solid var(--line); }
 .out dt { font-size: 13px; color: var(--text-3); }
-.out dd { margin: var(--s2) 0 0; font-weight: 500; letter-spacing: -0.04em; font-size: clamp(30px, 3vw, 44px); line-height: 1; font-variant-numeric: tabular-nums; }
+.out dd { margin: var(--s2) 0 0; font-weight: 500; letter-spacing: -0.03em; font-size: clamp(26px, 2.3vw, 36px); line-height: 1; font-variant-numeric: tabular-nums; }
 .calc :global(.note) { margin-top: auto; }
 .cli { padding: var(--s6); min-width: 0; }
 .cli h3 { margin-bottom: var(--s4); }
 .cli :global(.note) { margin-top: var(--s4); }
 .cli pre { white-space: pre; }
-@media (max-width: 960px) { .top, .grid { grid-template-columns: minmax(0, 1fr); gap: var(--s5); } .out dd { font-size: 28px; } .calc, .cli { padding: var(--s5); } }
+@media (max-width: 960px) { .photo { --photo-y: 400px; --photo-h: 640px; --photo-pos: 55% 40%; } .top { margin-bottom: 300px; } .top, .grid { grid-template-columns: minmax(0, 1fr); gap: var(--s5); } .out dd { font-size: 24px; } .calc, .cli { padding: var(--s5); } }

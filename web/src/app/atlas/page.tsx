@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Atlas } from '@/components/Atlas';
 import { Footer } from '@/components/Footer';
 import { Nav } from '@/components/Nav';
+import { Photo } from '@/components/Photo';
 import s from './atlas.module.css';
 
 export const metadata: Metadata = {
@@ -14,9 +15,10 @@ export default function AtlasPage() {
     <>
       <Nav solid />
       <main className={s.page}>
-        <div className="wrap">
+        <Photo name="dawn" className={s.photo} />
+        <div className="wrap over">
           <div className={s.head}>
-            <h1 className="display">The atlas.<br /><span className="quiet">Every seat, every holder.</span></h1>
+            <h1 className="display">The atlas.<br /><span className="lit">Every seat, every holder.</span></h1>
             <p className="lede">Each dot is one expert: one ring per layer from the inside out, expert numbers running clockwise from the top. Once the model is listed, this map reads the seat bitmaps straight from the program, so anyone can see who holds what.</p>
           </div>
           <Atlas />

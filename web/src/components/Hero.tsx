@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GLM } from '@/lib/glm';
-import Planet, { LAYER_MS, SLOWDOWN, type Telemetry } from './Planet';
+import Planet, { LAYER_MS, PACKETS, SLOWDOWN, type Telemetry } from './Planet';
 import s from './Hero.module.css';
 
 const RTT_MS = 20;
@@ -11,6 +11,7 @@ const VECTOR_BYTES = GLM.hidden * 2;
 const TOKEN_BYTES = GLM.sparse * GLM.topK * 2 * VECTOR_BYTES;
 
 const mb = (bytes: number) => (bytes / 1_000_000).toFixed(1);
+const where = (lat: number, lon: number) => `${Math.abs(lat).toFixed(1)}° ${lat >= 0 ? 'N' : 'S'}  ${Math.abs(lon).toFixed(1)}° ${lon >= 0 ? 'E' : 'W'}`;
 
 function Ticks({ layer, phase }: { layer: number; phase: Telemetry['phase'] }) {
   return (
@@ -24,7 +25,7 @@ function Ticks({ layer, phase }: { layer: number; phase: Telemetry['phase'] }) {
 
 export function Hero() {
   const [layout, setLayout] = useState<'wide' | 'narrow' | null>(null);
-  const [t, setT] = useState<Telemetry>({ token: 1, layer: 0, phase: 'out', experts: [], calledThisToken: 0 });
+  const [t, setT] = useState<Telemetry>({ token: 1, layer: 0, phase: 'out', experts: [], calledThisToken: 0, lat: 0, lon: 0 });
   const tag = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -46,8 +47,9 @@ export function Hero() {
       <div className={s.stage}>
         {layout && <Planet layout={layout} onTelemetry={onTelemetry} floorTag={tag} />}
         <div ref={tag} className={s.floorTag} aria-hidden="true">
-          <span>your floor</span>
-          <b>10 GB</b>
+          <span className={s.tagHead}>Your floor <b>10 GB</b></span>
+          <span className={s.tagWhere}>{t.lat || t.lon ? where(t.lat, t.lon) : ' '}</span>
+          <span className={s.tagPhase}>{t.phase === 'out' ? `${GLM.topK} × ${GLM.vectorKB} KB out` : `${GLM.topK} answers back`}</span>
         </div>
       </div>
 
@@ -95,7 +97,7 @@ export function Hero() {
           </div>
         </div>
         <p className={`wrap ${s.foot}`}>
-          Illustrative: routing in {GLM.name}&rsquo;s exact shape, holders placed on the lights of real cities. White goes out, green comes back; one layer takes {LAYER_MS} ms here and about {RTT_MS} ms on a fast network.
+          Illustrative: routing in {GLM.name}&rsquo;s exact shape, holders placed on the lights of real cities. Each white train is one {GLM.vectorKB} KB vector on its way to a seat, {PACKETS} full-size packets long; green is the answer coming back. One layer takes {LAYER_MS.toLocaleString('en-US')} ms here and about {RTT_MS} ms on a fast network.
         </p>
       </div>
     </section>
