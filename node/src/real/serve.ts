@@ -23,8 +23,8 @@ const env = process.env;
 const source: TensorSource = env.QUORUM_WEIGHTS_DIR ? new FolderSource(env.QUORUM_WEIGHTS_DIR) : new HubSource(c.repo, c.revision);
 const host = env.HOST ?? '0.0.0.0';
 const port = Number(env.PORT ?? 10000);
-const pricePerMCalls = BigInt(env.QUORUM_PRICE_PER_M ?? '2000');
-const creditMicro = BigInt(env.QUORUM_CREDIT_MICRO ?? '20000');
+const pricePerMCalls = BigInt(env.QUORUM_PRICE_PER_M ?? '1000000');
+const creditMicro = BigInt(env.QUORUM_CREDIT_MICRO ?? '600');
 const mode = process.argv[2];
 
 if (mode === 'seat') {
