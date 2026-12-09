@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Keypair, PublicKey } from '@solana/web3.js';
-import { ACCOUNT, IX, IX_NAMES, ins, pda, programId } from '../src/chain/program.ts';
+import { getAssociatedTokenAddressSync, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from '@solana/spl-token';
+import { ACCOUNT, IX, IX_NAMES, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, ins, pda, programId } from '../src/chain/program.ts';
 
 type Idl = {
   address: string;
@@ -27,6 +28,8 @@ test('every encoder lists its accounts in the IDL order, with the IDL flags', ()
     initialize: ins.initialize(k(), k(), params),
     set_params: ins.setParams(k(), params),
     set_seat_mint: ins.setSeatMint(k(), k()),
+    propose_admin: ins.proposeAdmin(k(), k()),
+    accept_admin: ins.acceptAdmin(k()),
     create_model: ins.createModel(k(), shape),
     set_front: ins.setFront(k(), 1, 0, Buffer.from([1])),
     set_model_active: ins.setModelActive(k(), 1, false),
@@ -35,10 +38,10 @@ test('every encoder lists its accounts in the IDL order, with the IDL flags', ()
     set_seats: ins.setSeats(k(), 1, 0, Buffer.from([1]), k()),
     open_tab: ins.openTab(k(), k(), 1n, 1n, k()),
     top_up: ins.topUp(k(), tab, k(), 1n),
-    redeem: ins.redeem({ caller: k(), modelId: 1, nodeAuthority: k(), tab, mint: k(), holderTokens: k(), cumulative: 1n, usageHash: Buffer.alloc(32) }),
+    redeem: ins.redeem({ caller: k(), modelId: 1, nodeAuthority: k(), tab, sessionKey: k(), mint: k(), holderTokens: k(), cumulative: 1n, usageHash: Buffer.alloc(32) }),
     request_close: ins.requestClose(k(), tab),
     close_tab: ins.closeTab(k(), tab, k()),
-    close_slip: ins.closeSlip(k(), 1, k(), tab),
+    close_slip: ins.closeSlip(k(), 1, k(), tab, k()),
   } as const;
   for (const [name, ix] of Object.entries(built)) {
     const spec = idl.instructions.find((i) => i.name === name)!;
@@ -59,4 +62,15 @@ test('a left-out optional account is the program id, as Anchor expects', () => {
 test('addresses are derived from the documented seeds', () => {
   const m = pda.model(1);
   assert.ok(m.equals(PublicKey.findProgramAddressSync([Buffer.from('model'), Buffer.from([1, 0])], programId())[0]));
+  const [tab, node, session] = [k(), k(), k()];
+  const slip = PublicKey.findProgramAddressSync([Buffer.from('slip'), tab.toBuffer(), node.toBuffer(), session.toBuffer()], programId())[0];
+  assert.ok(pda.slip(tab, node, session).equals(slip), 'a slip belongs to one tab, one node and one session key');
+});
+
+test('holder accounts follow the token program of the mint, classic or Token-2022', () => {
+  assert.ok(TOKEN_PROGRAM.equals(TOKEN_PROGRAM_ID) && TOKEN_2022_PROGRAM.equals(TOKEN_2022_PROGRAM_ID));
+  const [owner, mint] = [k(), k()];
+  assert.ok(pda.ata(owner, mint).equals(getAssociatedTokenAddressSync(mint, owner, false, TOKEN_PROGRAM_ID)));
+  assert.ok(pda.ata(owner, mint, TOKEN_2022_PROGRAM).equals(getAssociatedTokenAddressSync(mint, owner, false, TOKEN_2022_PROGRAM_ID)));
+  assert.ok(!pda.ata(owner, mint).equals(pda.ata(owner, mint, TOKEN_2022_PROGRAM)));
 });

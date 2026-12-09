@@ -34,7 +34,9 @@ export type SeatOptions = {
   latencyMs?: number;
 };
 
-export type TabLedger = { calls: bigint; best: Voucher | null; rateBp: number };
+/** What one tab owes this seat. A tab address can be reopened under a new session key; that is a new ledger. */
+export type TabLedger = { sessionKey: PublicKey; calls: bigint; best: Voucher | null; rateBp: number };
+type SavedLedger = { sessionKey?: string; calls: string; best: string | null; rateBp: number };
 
 const MAX_BODY = 64 * 1024;
 
@@ -73,16 +75,19 @@ export class Seat {
 
   private load() {
     try {
-      const saved = JSON.parse(readFileSync(this.o.store, 'utf8')) as Record<string, { calls: string; best: string | null; rateBp: number }>;
-      for (const [tab, l] of Object.entries(saved)) this.ledgers.set(tab, { calls: BigInt(l.calls), best: l.best ? decodeVoucher(l.best) : null, rateBp: l.rateBp });
+      const saved = JSON.parse(readFileSync(this.o.store, 'utf8')) as Record<string, SavedLedger>;
+      for (const [tab, l] of Object.entries(saved)) {
+        const sessionKey = l.sessionKey ? new PublicKey(l.sessionKey) : PublicKey.default;
+        this.ledgers.set(tab, { sessionKey, calls: BigInt(l.calls), best: l.best ? decodeVoucher(l.best) : null, rateBp: l.rateBp });
+      }
     } catch {
       /* first start */
     }
   }
 
   private save() {
-    const out: Record<string, { calls: string; best: string | null; rateBp: number }> = {};
-    for (const [tab, l] of this.ledgers) out[tab] = { calls: l.calls.toString(), best: l.best ? encodeVoucher(l.best) : null, rateBp: l.rateBp };
+    const out: Record<string, SavedLedger> = {};
+    for (const [tab, l] of this.ledgers) out[tab] = { sessionKey: l.sessionKey.toBase58(), calls: l.calls.toString(), best: l.best ? encodeVoucher(l.best) : null, rateBp: l.rateBp };
     mkdirSync(dirname(this.o.store), { recursive: true });
     const tmp = `${this.o.store}.tmp`;
     writeFileSync(tmp, JSON.stringify(out));
@@ -104,8 +109,8 @@ export class Seat {
     if (!t) return { error: 'no open tab at that address' };
     if (t.closingAt !== 0n) return { error: 'that tab is closing' };
     let l = this.ledgers.get(tabKey);
-    if (!l) {
-      l = { calls: 0n, best: null, rateBp: await this.o.chain.rateBp(t.payer) };
+    if (!l || !l.sessionKey.equals(t.sessionKey)) {
+      l = { sessionKey: t.sessionKey, calls: 0n, best: null, rateBp: await this.o.chain.rateBp(t.payer) };
       this.ledgers.set(tabKey, l);
     }
     return { tab: t, l };

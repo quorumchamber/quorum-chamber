@@ -236,7 +236,7 @@ async function main() {
     let slips = 0n;
     const nodes = [];
     for (const h of hands) {
-      const slipInfo = await conn.getAccountInfo(pda.slip(tab, h.address));
+      const slipInfo = await conn.getAccountInfo(pda.slip(tab, h.address, tabAcc.sessionKey));
       const redeemed = slipInfo ? decodeSlip(slipInfo.data).redeemed : 0n;
       slips += redeemed;
       const wallet = (await conn.getTokenAccountBalance(pda.ata(h.wallet.publicKey, usdc)).catch(() => ({ value: { amount: '0' } }))).value.amount;

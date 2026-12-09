@@ -2,7 +2,7 @@
 // minute and must not ask the RPC about the same tab each time.
 import { PublicKey, type Connection } from '@solana/web3.js';
 import {
-  ACCOUNT, NODE_MODEL_OFFSET, decodeConfig, decodeModel, decodeNode, decodeSlip, decodeTab, pda, programId,
+  ACCOUNT, NODE_MODEL_OFFSET, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, decodeConfig, decodeModel, decodeNode, decodeSlip, decodeTab, pda, programId,
   type ConfigAccount, type ModelAccount, type NodeAccount, type SlipAccount, type TabAccount,
 } from './program.ts';
 import bs58 from 'bs58';
@@ -51,21 +51,38 @@ export class ChainReader {
     });
   }
 
-  slip(tab: PublicKey, node: PublicKey): Promise<SlipAccount | null> {
-    return this.cached(`slip:${tab.toBase58()}:${node.toBase58()}`, 5_000, async () => {
-      const a = await this.conn.getAccountInfo(pda.slip(tab, node, this.pid));
+  slip(tab: PublicKey, node: PublicKey, sessionKey: PublicKey): Promise<SlipAccount | null> {
+    return this.cached(`slip:${tab.toBase58()}:${node.toBase58()}:${sessionKey.toBase58()}`, 5_000, async () => {
+      const a = await this.conn.getAccountInfo(pda.slip(tab, node, sessionKey, this.pid));
       return a ? decodeSlip(a.data) : null;
     });
+  }
+
+  /** The program that owns a mint. The network token may launch as a classic SPL token or as Token-2022, and the
+   * wallet's associated account address depends on which. Read once: a mint never changes program. */
+  tokenProgram(mint: PublicKey): Promise<PublicKey> {
+    return this.cached(`tp:${mint.toBase58()}`, Number.POSITIVE_INFINITY, async () => {
+      const a = await this.conn.getAccountInfo(mint);
+      if (!a) throw new Error(`mint ${mint.toBase58()} does not exist`);
+      if (!a.owner.equals(TOKEN_PROGRAM) && !a.owner.equals(TOKEN_2022_PROGRAM)) throw new Error(`${mint.toBase58()} is not a token mint`);
+      return a.owner;
+    });
+  }
+
+  /** A wallet's associated token account for a mint, under the mint's own token program. */
+  async ata(owner: PublicKey, mint: PublicKey): Promise<PublicKey> {
+    return pda.ata(owner, mint, await this.tokenProgram(mint));
   }
 
   /** Token balances of many wallets for one mint, in one RPC call. Missing accounts read as zero. */
   async balances(owners: PublicKey[], mint: PublicKey): Promise<bigint[]> {
     if (owners.length === 0) return [];
     const key = `bal:${mint.toBase58()}:${owners.map((o) => o.toBase58()).join(',')}`;
+    const program = await this.tokenProgram(mint);
     return this.cached(key, this.ttlMs, async () => {
       const out: bigint[] = [];
       for (let i = 0; i < owners.length; i += 100) {
-        const infos = await this.conn.getMultipleAccountsInfo(owners.slice(i, i + 100).map((o) => pda.ata(o, mint)));
+        const infos = await this.conn.getMultipleAccountsInfo(owners.slice(i, i + 100).map((o) => pda.ata(o, mint, program)));
         for (const a of infos) out.push(a && a.data.length >= 72 ? a.data.readBigUInt64LE(64) : 0n);
       }
       return out;

@@ -15,7 +15,9 @@
     "test": "tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
     "rehearse": "tsx devtools/rehearse.ts",
-    "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/cli.js"
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/cli.js",
+    "mainnet": "tsx devtools/mainnet.ts",
+    "weights-root": "tsx devtools/weights-root.ts"
   },
   "dependencies": {
     "@solana/spl-token": "0.4.14",

@@ -15,16 +15,18 @@ export async function redeemAll(o: {
   const pid = o.pid ?? programId();
   const cfg = await o.reader.config();
   const node = pda.node(pda.model(o.modelId, pid), o.authority, pid);
-  const holder = cfg.seatMint.equals(PublicKey.default) ? undefined : pda.ata(o.authority, cfg.seatMint);
+  const holder = cfg.seatMint.equals(PublicKey.default) ? undefined : await o.reader.ata(o.authority, cfg.seatMint);
   const out: RedeemResult[] = [];
   for (const [tabKey, l] of o.ledgers) {
     if (!l.best) continue;
     const tab = new PublicKey(tabKey);
-    o.reader.forget(`slip:${tabKey}`);
-    const slip = await o.reader.slip(tab, node);
-    if (l.best.cumulative - (slip?.redeemed ?? 0n) <= (o.minMicro ?? 0n)) continue;
+    o.reader.forget(`tab:${tabKey}`);
     const t = await o.reader.tab(tab);
-    if (!t) continue;
+    if (!t || !t.sessionKey.equals(l.sessionKey)) continue;
+    o.reader.forget(`slip:${tabKey}`);
+    const slip = await o.reader.slip(tab, node, t.sessionKey);
+    const floor = t.closingAt !== 0n ? 0n : o.minMicro ?? 0n;
+    if (l.best.cumulative - (slip?.redeemed ?? 0n) <= floor) continue;
     try {
       const ixs = redeemInstructions({ caller: o.caller.publicKey, modelId: o.modelId, nodeAuthority: o.authority, node, tab, mint: t.mint, sessionKey: t.sessionKey, holderTokens: holder, voucher: l.best, programId: pid });
       const signature = await sendIxs(o.conn, ixs, [o.caller]);

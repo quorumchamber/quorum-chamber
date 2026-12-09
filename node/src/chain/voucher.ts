@@ -53,5 +53,5 @@ export function redeemInstructions(o: {
 }): TransactionInstruction[] {
   const message = voucherMessage(o.tab, o.node, o.voucher.cumulative, o.voucher.usageHash);
   const check = Ed25519Program.createInstructionWithPublicKey({ publicKey: o.sessionKey.toBytes(), message, signature: o.voucher.signature });
-  return [check, ins.redeem({ caller: o.caller, modelId: o.modelId, nodeAuthority: o.nodeAuthority, tab: o.tab, mint: o.mint, holderTokens: o.holderTokens, cumulative: o.voucher.cumulative, usageHash: o.voucher.usageHash }, o.programId)];
+  return [check, ins.redeem({ caller: o.caller, modelId: o.modelId, nodeAuthority: o.nodeAuthority, tab: o.tab, sessionKey: o.sessionKey, mint: o.mint, holderTokens: o.holderTokens, cumulative: o.voucher.cumulative, usageHash: o.voucher.usageHash }, o.programId)];
 }

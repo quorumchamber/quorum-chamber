@@ -5,6 +5,7 @@ import { PublicKey, SystemProgram, SYSVAR_INSTRUCTIONS_PUBKEY, TransactionInstru
 import { PROGRAM_ID } from '../brand.ts';
 
 export const TOKEN_PROGRAM = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
+export const TOKEN_2022_PROGRAM = new PublicKey('TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb');
 export const ATA_PROGRAM = new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
 export const UPGRADEABLE_LOADER = new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111');
 
@@ -28,7 +29,8 @@ export const pda = {
   model: (id: number, pid = programId()) => PublicKey.findProgramAddressSync([seed('model'), u16le(id)], pid)[0],
   node: (model: PublicKey, authority: PublicKey, pid = programId()) => PublicKey.findProgramAddressSync([seed('node'), model.toBuffer(), authority.toBuffer()], pid)[0],
   tab: (payer: PublicKey, id: bigint, pid = programId()) => PublicKey.findProgramAddressSync([seed('tab'), payer.toBuffer(), u64le(id)], pid)[0],
-  slip: (tab: PublicKey, node: PublicKey, pid = programId()) => PublicKey.findProgramAddressSync([seed('slip'), tab.toBuffer(), node.toBuffer()], pid)[0],
+  slip: (tab: PublicKey, node: PublicKey, sessionKey: PublicKey, pid = programId()) =>
+    PublicKey.findProgramAddressSync([seed('slip'), tab.toBuffer(), node.toBuffer(), sessionKey.toBuffer()], pid)[0],
   ata: (owner: PublicKey, mint: PublicKey, tokenProgram = TOKEN_PROGRAM) =>
     PublicKey.findProgramAddressSync([owner.toBuffer(), tokenProgram.toBuffer(), mint.toBuffer()], ATA_PROGRAM)[0],
   programData: (pid = programId()) => PublicKey.findProgramAddressSync([pid.toBuffer()], UPGRADEABLE_LOADER)[0],
@@ -91,7 +93,7 @@ export type NodeAccount = {
 
 export type TabAccount = { payer: PublicKey; sessionKey: PublicKey; mint: PublicKey; id: bigint; deposit: bigint; paid: bigint; openedAt: bigint; closingAt: bigint };
 
-export type SlipAccount = { tab: PublicKey; node: PublicKey; redeemed: bigint; usageHash: Buffer };
+export type SlipAccount = { tab: PublicKey; node: PublicKey; sessionKey: PublicKey; redeemed: bigint; usageHash: Buffer };
 
 export const seatCount = (m: Pick<ModelShape, 'layers' | 'denseLayers' | 'experts'>) => (m.layers - m.denseLayers) * m.experts;
 export const bitmapLen = (seats: number) => Math.ceil(seats / 8);
@@ -157,7 +159,7 @@ export function decodeTab(data: Buffer): TabAccount {
 export function decodeSlip(data: Buffer): SlipAccount {
   expectDisc(data, ACCOUNT.Slip, 'Slip');
   const r = new Reader(data);
-  return { tab: r.pk(), node: r.pk(), redeemed: r.u64(), usageHash: r.bytes(32) };
+  return { tab: r.pk(), node: r.pk(), sessionKey: r.pk(), redeemed: r.u64(), usageHash: r.bytes(32) };
 }
 
 /** Byte offset of Node.model, for listing one model's nodes with a memcmp filter. */
@@ -182,6 +184,14 @@ export const ins = {
 
   setParams(admin: PublicKey, p: Params, pid = programId()) {
     return ix(params(new Writer().bytes(IX.set_params, 8), p).done(), [[admin, true, false], [pda.config(pid), false, true]], pid);
+  },
+
+  proposeAdmin(admin: PublicKey, next: PublicKey, pid = programId()) {
+    return ix(new Writer().bytes(IX.propose_admin, 8).pk(next).done(), [[admin, true, false], [pda.config(pid), false, true]], pid);
+  },
+
+  acceptAdmin(pendingAdmin: PublicKey, pid = programId()) {
+    return ix(new Writer().bytes(IX.accept_admin, 8).done(), [[pendingAdmin, true, false], [pda.config(pid), false, true]], pid);
   },
 
   setSeatMint(admin: PublicKey, seatMint: PublicKey, pid = programId()) {
@@ -239,12 +249,12 @@ export const ins = {
     return ix(data, [[payer, true, false], [tab, false, true], [mint, false, false], [pda.ata(payer, mint), false, true], [pda.ata(tab, mint), false, true], [TOKEN_PROGRAM, false, false]], pid);
   },
 
-  redeem(o: { caller: PublicKey; modelId: number; nodeAuthority: PublicKey; tab: PublicKey; mint: PublicKey; holderTokens?: PublicKey; cumulative: bigint; usageHash: Uint8Array }, pid = programId()) {
+  redeem(o: { caller: PublicKey; modelId: number; nodeAuthority: PublicKey; tab: PublicKey; sessionKey: PublicKey; mint: PublicKey; holderTokens?: PublicKey; cumulative: bigint; usageHash: Uint8Array }, pid = programId()) {
     const model = pda.model(o.modelId, pid);
     const node = pda.node(model, o.nodeAuthority, pid);
     const data = new Writer().bytes(IX.redeem, 8).u64(o.cumulative).bytes(o.usageHash, 32).done();
     return ix(data, [
-      [o.caller, true, true], [pda.config(pid), false, true], [model, false, false], [node, false, true], [o.tab, false, true], [pda.slip(o.tab, node, pid), false, true],
+      [o.caller, true, true], [pda.config(pid), false, true], [model, false, false], [node, false, true], [o.tab, false, true], [pda.slip(o.tab, node, o.sessionKey, pid), false, true],
       [o.mint, false, false], [pda.ata(o.tab, o.mint), false, true], [o.nodeAuthority, false, false], [pda.ata(o.nodeAuthority, o.mint), false, true],
       optional(o.holderTokens, pid), [SYSVAR_INSTRUCTIONS_PUBKEY, false, false], [TOKEN_PROGRAM, false, false], [ATA_PROGRAM, false, false], [SystemProgram.programId, false, false],
     ], pid);
@@ -261,8 +271,8 @@ export const ins = {
     ], pid);
   },
 
-  closeSlip(closer: PublicKey, modelId: number, nodeAuthority: PublicKey, tab: PublicKey, pid = programId()) {
+  closeSlip(closer: PublicKey, modelId: number, nodeAuthority: PublicKey, tab: PublicKey, sessionKey: PublicKey, pid = programId()) {
     const node = pda.node(pda.model(modelId, pid), nodeAuthority, pid);
-    return ix(new Writer().bytes(IX.close_slip, 8).done(), [[closer, true, true], [node, false, false], [pda.slip(tab, node, pid), false, true], [tab, false, false], [nodeAuthority, false, true]], pid);
+    return ix(new Writer().bytes(IX.close_slip, 8).done(), [[closer, true, true], [node, false, false], [pda.slip(tab, node, sessionKey, pid), false, true], [tab, false, false], [nodeAuthority, false, true]], pid);
   },
 };

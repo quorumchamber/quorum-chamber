@@ -64,7 +64,7 @@ A user opens one **tab**: a USDC deposit in a vault the program controls, plus a
 quorum/voucher/1 | tab (32) | node (32) | total, u64 LE (8) | usage hash (32)
 ```
 
-A node keeps the highest tally from each tab and redeems it when it likes. The program checks the session key's ed25519 signature over exactly those bytes, checks the node still holds enough tokens for its seats, and pays the difference since its last redeem, straight to the node wallet's own token account. A tally for one node cannot pay another; a tally for one tab cannot draw on another.
+A node keeps the highest tally from each tab and redeems it when it likes. The program checks the session key's ed25519 signature over exactly those bytes, checks the node still holds enough tokens for its seats, and pays the difference since its last redeem, straight to the node wallet's own token account. A tally for one node cannot pay another; a tally for one tab cannot draw on another. What a node has been paid is kept per tab, node and session key, so a tab reopened at the same address under a new key starts from zero and an old key's tallies never pay twice.
 
 Seats run on short credit: a node answers up to a credit limit beyond the last tally it holds, then asks for the next one. The floor signs tallies only for calls it has already received, never ahead.
 
@@ -90,9 +90,17 @@ Program `FGwCo432WnRWuxaGVf5bWRb7MzkUcAhVpPyXEMeLB87K` (Anchor 1.2, built for SB
 | Model | `model`, id | shape, weights root, front-bench bitmap, node and seat counts |
 | Node | `node`, model, wallet | node key, endpoint, region, seat bitmap, seat and front-bench counts, totals paid |
 | Tab | `tab`, payer, id | session key, deposit, paid, close time |
-| Slip | `slip`, tab, node | how much this tab has paid this node |
+| Slip | `slip`, tab, node, session key | how much this tab, under this key, has paid this node |
 
-Instructions: `initialize` (upgrade authority only), `set_params` (bounded), `set_seat_mint` (once), `create_model`, `set_front`, `register_node`, `update_node`, `set_seats`, `open_tab`, `top_up`, `redeem`, `request_close`, `close_tab`, `close_slip`.
+Instructions: `initialize` (upgrade authority only), `set_params` (bounded), `set_seat_mint` (once), `propose_admin` and `accept_admin` (two steps), `create_model`, `set_front`, `set_model_active`, `register_node`, `update_node`, `set_seats`, `open_tab`, `top_up`, `redeem`, `request_close`, `close_tab`, `close_slip`.
+
+The network token can be a classic SPL token or a Token-2022 token; seats read the balance either way.
+
+What the admin can change: the price, the minimum deposit, the close grace (10 minutes to 7 days), the seat unit, the front-bench minimum and the holder rate tiers (at most 50% off), all inside the bounds above; which seats are on the front bench; and whether a model takes new nodes. Raising the seat unit makes every node hold more to keep its seats paid, so changes to it are announced before they are made.
+
+What the admin cannot do: pay a deposit to anyone. A deposit is only ever paid to a node for tallies the tab's own key signed, or returned to the payer when the tab closes. A model's weights root and shape are fixed when it is listed, and the network token is set once. The admin moves to a new key only when that key accepts.
+
+The program is upgradeable while its upgrade authority holds it, like most programs at launch. The upgrade authority is shown on chain and on every explorer, and any change to it is announced before it is made.
 
 ## 7. Rehearsed on a local validator
 
@@ -103,7 +111,7 @@ Instructions: `initialize` (upgrade authority only), `set_params` (bounded), `se
 3. a node that sells its tokens is refused payment by the program (`NotEnoughForSeats`) and paid again after buying back,
 4. the tab's deposit equals what the nodes redeemed plus what is left in the vault, to the unit.
 
-Program tests (LiteSVM, 15 + 2 unit) and node tests (11) cover the rest.
+Program tests (LiteSVM, 17 + 2 unit) and node tests (14) cover the rest.
 
 ## 8. Not claimed
 

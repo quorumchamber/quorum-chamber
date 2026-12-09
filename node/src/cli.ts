@@ -94,7 +94,7 @@ async function claim(f: Flags) {
     await sendIxs(conn, [ins.registerNode(wallet.publicKey, id, nodeKey, need(f, 'endpoint'), Number(str(f, 'region', '0')))], [wallet]);
     console.log(`registered ${nodeAddr.toBase58()}`);
   }
-  const holder = cfg.seatMint.equals(PublicKey.default) ? undefined : pda.ata(wallet.publicKey, cfg.seatMint);
+  const holder = cfg.seatMint.equals(PublicKey.default) ? undefined : await reader.ata(wallet.publicKey, cfg.seatMint);
   const bits = bitsOf(seats, bitmapLen(seatCount(model)));
   for (let off = 0; off < bits.length; off += 800) {
     await sendIxs(conn, [ins.setSeats(wallet.publicKey, id, off, bits.subarray(off, off + 800), holder)], [wallet]);

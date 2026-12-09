@@ -248,9 +248,11 @@ pub mod quorum {
         let tab_key = ctx.accounts.tab.key();
         let node_key = ctx.accounts.node.key();
         if ctx.accounts.slip.tab == Pubkey::default() {
+            let session_key = ctx.accounts.tab.session_key;
             let s = &mut ctx.accounts.slip;
             s.tab = tab_key;
             s.node = node_key;
+            s.session_key = session_key;
             s.redeemed = 0;
             s.usage_hash = [0u8; 32];
             s.bump = ctx.bumps.slip;
@@ -338,7 +340,8 @@ pub mod quorum {
         Ok(())
     }
 
-    /// A slip remembers how much one tab has paid one node. Once its tab is closed the node takes the rent back.
+    /// A slip remembers how much one tab has paid one node under one session key. Once its tab is closed the node
+    /// takes the rent back.
     pub fn close_slip(ctx: Context<CloseSlip>) -> Result<()> {
         let tab = &ctx.accounts.tab;
         require!(tab.data_is_empty() && tab.lamports() == 0, QuorumError::TabStillOpen);
@@ -508,6 +511,7 @@ pub struct Tab {
 pub struct Slip {
     pub tab: Pubkey,
     pub node: Pubkey,
+    pub session_key: Pubkey,
     pub redeemed: u64,
     pub usage_hash: [u8; 32],
     pub bump: u8,
@@ -696,7 +700,9 @@ pub struct Redeem<'info> {
     pub node: Box<Account<'info, Node>>,
     #[account(mut, seeds = [TAB_SEED, tab.payer.as_ref(), &tab.id.to_le_bytes()], bump = tab.bump, has_one = mint)]
     pub tab: Box<Account<'info, Tab>>,
-    #[account(init_if_needed, payer = caller, space = 8 + Slip::INIT_SPACE, seeds = [SLIP_SEED, tab.key().as_ref(), node.key().as_ref()], bump)]
+    /// One slip per tab, node and session key: a tab address reopened later under a new session key starts fresh,
+    /// and the old key's vouchers can never be paid twice.
+    #[account(init_if_needed, payer = caller, space = 8 + Slip::INIT_SPACE, seeds = [SLIP_SEED, tab.key().as_ref(), node.key().as_ref(), tab.session_key.as_ref()], bump)]
     pub slip: Box<Account<'info, Slip>>,
     #[account(mint::token_program = token_program)]
     pub mint: Box<InterfaceAccount<'info, Mint>>,
@@ -748,7 +754,7 @@ pub struct CloseSlip<'info> {
     pub closer: Signer<'info>,
     #[account(seeds = [NODE_SEED, node.model.as_ref(), node.authority.as_ref()], bump = node.bump)]
     pub node: Box<Account<'info, Node>>,
-    #[account(mut, close = node_authority, seeds = [SLIP_SEED, slip.tab.as_ref(), node.key().as_ref()], bump = slip.bump, has_one = node, has_one = tab)]
+    #[account(mut, close = node_authority, seeds = [SLIP_SEED, slip.tab.as_ref(), node.key().as_ref(), slip.session_key.as_ref()], bump = slip.bump, has_one = node, has_one = tab)]
     pub slip: Box<Account<'info, Slip>>,
     /// CHECK: the slip's tab, which must already be closed
     pub tab: UncheckedAccount<'info>,

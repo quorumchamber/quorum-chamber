@@ -15,6 +15,7 @@ use solana_signer::Signer;
 use solana_transaction::versioned::VersionedTransaction;
 
 const SPL: Pubkey = anchor_lang::pubkey!("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+const TOKEN_2022: Pubkey = anchor_lang::pubkey!("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
 const ATA: Pubkey = anchor_lang::pubkey!("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
 const SYSTEM: Pubkey = anchor_lang::pubkey!("11111111111111111111111111111111");
 const UPGRADEABLE: Pubkey = anchor_lang::pubkey!("BPFLoaderUpgradeab1e11111111111111111111111");
@@ -47,8 +48,19 @@ fn node_pda(model: &Pubkey, authority: &Pubkey) -> Pubkey {
 fn tab_pda(payer: &Pubkey, id: u64) -> Pubkey {
     pda(&[quorum::TAB_SEED, payer.as_ref(), &id.to_le_bytes()])
 }
-fn slip_pda(tab: &Pubkey, node: &Pubkey) -> Pubkey {
-    pda(&[quorum::SLIP_SEED, tab.as_ref(), node.as_ref()])
+fn slip_pda(tab: &Pubkey, node: &Pubkey, session: &Pubkey) -> Pubkey {
+    pda(&[quorum::SLIP_SEED, tab.as_ref(), node.as_ref(), session.as_ref()])
+}
+fn ata_in(owner: &Pubkey, mint: &Pubkey, program: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[owner.as_ref(), program.as_ref(), mint.as_ref()], &ATA).0
+}
+fn token_account_data(mint: &Pubkey, owner: &Pubkey, amount: u64) -> Vec<u8> {
+    let mut d = vec![0u8; 165];
+    d[0..32].copy_from_slice(mint.as_ref());
+    d[32..64].copy_from_slice(owner.as_ref());
+    d[64..72].copy_from_slice(&amount.to_le_bytes());
+    d[108] = 1;
+    d
 }
 fn mint_data(decimals: u8) -> Vec<u8> {
     let mut d = vec![0u8; 82];
@@ -99,6 +111,7 @@ struct Env {
     admin: Keypair,
     usdc: Pubkey,
     seat_mint: Pubkey,
+    sessions: std::collections::HashMap<Pubkey, Pubkey>,
 }
 
 struct NodeHand {
@@ -127,7 +140,7 @@ impl Env {
         svm.set_account(programdata(), acc).unwrap();
         let usdc = Pubkey::new_unique();
         let seat_mint = Pubkey::new_unique();
-        let mut e = Env { svm, admin, usdc, seat_mint };
+        let mut e = Env { svm, admin, usdc, seat_mint, sessions: Default::default() };
         e.put(usdc, mint_data(6), SPL);
         e.put(seat_mint, mint_data(6), SPL);
         e
@@ -257,8 +270,11 @@ impl Env {
         self.send(vec![ix], &[&wallet]).unwrap();
         NodeHand { wallet, key, pda: p, model: *model }
     }
+    fn seat_program(&self) -> Pubkey {
+        self.svm.get_account(&self.seat_mint).map(|a| a.owner).unwrap_or(SPL)
+    }
     fn holder(&self, n: &NodeHand) -> Option<Pubkey> {
-        let a = ata(&n.wallet.pubkey(), &self.seat_mint);
+        let a = ata_in(&n.wallet.pubkey(), &self.seat_mint, &self.seat_program());
         if self.exists(&a) {
             Some(a)
         } else {
@@ -266,8 +282,13 @@ impl Env {
         }
     }
     fn hold(&mut self, n: &NodeHand, amount: u64) {
-        let m = self.seat_mint;
-        self.token(&n.wallet.pubkey(), &m, amount);
+        let (m, program) = (self.seat_mint, self.seat_program());
+        if program == SPL {
+            self.token(&n.wallet.pubkey(), &m, amount);
+        } else {
+            let a = ata_in(&n.wallet.pubkey(), &m, &program);
+            self.put(a, token_account_data(&m, &n.wallet.pubkey(), amount), program);
+        }
     }
     fn seats_ix(&self, n: &NodeHand, holder: Option<Pubkey>, offset: u32, bits: Vec<u8>) -> Instruction {
         Instruction {
@@ -308,7 +329,11 @@ impl Env {
         };
         let w = u.wallet.insecure_clone();
         self.send(vec![ix], &[&w])?;
+        self.sessions.insert(tab, u.session.pubkey());
         Ok(tab)
+    }
+    fn slip_of(&self, tab: &Pubkey, node: &Pubkey) -> Pubkey {
+        slip_pda(tab, node, &self.sessions[tab])
     }
     fn top_up(&mut self, u: &User, tab: &Pubkey, amount: u64) -> Result<Vec<String>, String> {
         let ix = Instruction {
@@ -334,7 +359,7 @@ impl Env {
                 model: n.model,
                 node: n.pda,
                 tab: *tab,
-                slip: slip_pda(tab, &n.pda),
+                slip: self.slip_of(tab, &n.pda),
                 mint: self.usdc,
                 vault: ata(tab, &self.usdc),
                 node_authority: n.wallet.pubkey(),
@@ -388,7 +413,7 @@ impl Env {
     fn close_slip(&mut self, closer: &Keypair, n: &NodeHand, tab: &Pubkey) -> Result<Vec<String>, String> {
         let ix = Instruction {
             program_id: quorum::ID,
-            accounts: quorum::accounts::CloseSlip { closer: closer.pubkey(), node: n.pda, slip: slip_pda(tab, &n.pda), tab: *tab, node_authority: n.wallet.pubkey() }.to_account_metas(None),
+            accounts: quorum::accounts::CloseSlip { closer: closer.pubkey(), node: n.pda, slip: self.slip_of(tab, &n.pda), tab: *tab, node_authority: n.wallet.pubkey() }.to_account_metas(None),
             data: quorum::instruction::CloseSlip {}.data(),
         };
         self.send(vec![ix], &[closer])
@@ -635,7 +660,7 @@ fn one_tab_pays_many_nodes_and_nothing_is_taken_on_the_way() {
 
     let t: Tab = e.read(&tab);
     assert_eq!(t.paid, 2_300_000);
-    let sa: Slip = e.read(&slip_pda(&tab, &a.pda));
+    let sa: Slip = e.read(&e.slip_of(&tab, &a.pda));
     assert_eq!(sa.redeemed, 2_000_000);
     assert_eq!(sa.usage_hash, [2_000_000u64 as u8; 32]);
     let na: Node = e.read(&a.pda);
@@ -730,6 +755,25 @@ fn sell_the_tokens_and_the_seats_stop_paying() {
 }
 
 #[test]
+fn a_token_2022_network_token_seats_and_pays_like_a_classic_one() {
+    let (mut e, m, u) = chamber();
+    let mint = Pubkey::new_unique();
+    e.put(mint, mint_data(6), TOKEN_2022);
+    e.seat_mint = mint;
+    e.set_seat_mint().unwrap();
+    let n = e.register(&m, "https://seat.example.org");
+    e.hold(&n, 3 * SEAT_UNIT);
+    assert_ne!(e.holder(&n), Some(ata(&n.wallet.pubkey(), &mint)), "the holder account sits under Token-2022");
+    fails_with(e.seats(&n, 0, vec![0b1111_0000]), "NotEnoughForSeats");
+    e.seats(&n, 0, vec![0b0111_0000]).unwrap();
+    let tab = e.open(&u, 1, 10 * USD).unwrap();
+    e.redeem(&n, &u, &tab, USD).unwrap();
+    e.hold(&n, 3 * SEAT_UNIT - 1);
+    fails_with(e.redeem(&n, &u, &tab, 2 * USD), "NotEnoughForSeats");
+    assert_eq!(e.amount(&ata(&n.wallet.pubkey(), &e.usdc)), USD);
+}
+
+#[test]
 fn a_seat_moved_onto_the_front_bench_needs_the_front_bench_balance_to_keep_paying() {
     let (mut e, m, u) = chamber();
     let n = e.register(&m, "https://seat.example.org");
@@ -754,7 +798,7 @@ fn a_total_above_the_vault_pays_what_is_there_and_a_top_up_pays_the_rest() {
     let tab = e.open(&u, 1, USD).unwrap();
     e.redeem(&n, &u, &tab, 3 * USD).unwrap();
     assert_eq!(e.amount(&ata(&n.wallet.pubkey(), &e.usdc)), USD);
-    let s: Slip = e.read(&slip_pda(&tab, &n.pda));
+    let s: Slip = e.read(&e.slip_of(&tab, &n.pda));
     assert_eq!(s.redeemed, USD);
     fails_with(e.redeem(&n, &u, &tab, 3 * USD), "NothingToRedeem");
 
@@ -809,13 +853,44 @@ fn a_slip_closes_only_after_its_tab_and_only_for_its_node() {
 
     let stranger = e.wallet();
     fails_with(e.close_slip(&stranger, &n, &tab), "NotNodeOwner");
-    let slip = slip_pda(&tab, &n.pda);
+    let slip = e.slip_of(&tab, &n.pda);
     let rent = e.lamports(&slip);
     let before = e.lamports(&n.wallet.pubkey());
     let key = n.key.insecure_clone();
     e.close_slip(&key, &n, &tab).unwrap();
     assert!(!e.exists(&slip));
     assert_eq!(e.lamports(&n.wallet.pubkey()), before + rent);
+}
+
+#[test]
+fn a_reopened_tab_address_starts_fresh_slips_and_old_vouchers_pay_nothing() {
+    let (mut e, m, u) = chamber();
+    let n = e.register(&m, "https://seat.example.org");
+    let tab = e.open(&u, 1, 10 * USD).unwrap();
+    e.redeem(&n, &u, &tab, 3 * USD).unwrap();
+    let old_session = u.session.insecure_clone();
+    let old_slip = e.slip_of(&tab, &n.pda);
+    e.request_close(&u, &tab).unwrap();
+    e.advance(HOUR);
+    e.close_tab(&u, &tab).unwrap();
+
+    let again = User { wallet: u.wallet.insecure_clone(), session: Keypair::new(), tokens: u.tokens };
+    assert_eq!(e.open(&again, 1, 10 * USD).unwrap(), tab, "same payer and id give the same tab address");
+    let payout = ata(&n.wallet.pubkey(), &e.usdc);
+    let before = e.amount(&payout);
+
+    let usage = [3u8; 32];
+    let v = e.voucher(&old_session, &tab, &n.pda, 3 * USD, usage);
+    let r = e.redeem_ix(&n.key.pubkey(), &n, &tab, 3 * USD, usage);
+    let key = n.key.insecure_clone();
+    fails_with(e.send(vec![v, r], &[&key]), "BadVoucher");
+
+    e.redeem(&n, &again, &tab, USD).unwrap();
+    assert_eq!(e.amount(&payout), before + USD, "the new session's first dollar pays, though the old slip already held 3");
+    let fresh: Slip = e.read(&e.slip_of(&tab, &n.pda));
+    assert_eq!((fresh.redeemed, fresh.session_key), (USD, again.session.pubkey()));
+    let kept: Slip = e.read(&old_slip);
+    assert_eq!((kept.redeemed, kept.session_key), (3 * USD, old_session.pubkey()));
 }
 
 #[test]
