@@ -9,6 +9,8 @@ import { KERNELS_WASM } from './kernels.wasm.ts';
 export const ACT_MAX = 2047;
 export const W_MAX = 127;
 const PAGE = 65536;
+/** One arena stays under 2 GiB, so every offset is a positive 32-bit integer on both sides of the kernel call. */
+export const MAX_BYTES = 2 ** 31 - PAGE;
 
 type Kernels = { mem: WebAssembly.Memory; matmul: (w: number, rows: number, cols: number, x: number, t: number, out: number) => void };
 
@@ -35,13 +37,22 @@ export class Arena {
     return this.top;
   }
 
-  /** Reserve `n` bytes, 16-byte aligned. Grows the memory as needed. */
-  alloc(n: number): number {
-    const at = (this.top + 15) & ~15;
-    const end = at + n;
+  /** Make room for `n` more bytes up front, so loading never grows the memory one matrix at a time. */
+  reserve(n: number) {
+    this.grow(Math.ceil(this.top / 16) * 16 + n);
+  }
+
+  private grow(end: number) {
+    if (end > MAX_BYTES) throw new Error(`an arena holds at most ${MAX_BYTES} bytes; asked for ${end}`);
     const have = this.k.mem.buffer.byteLength;
     if (end > have) this.k.mem.grow(Math.ceil((end - have) / PAGE));
-    this.top = end;
+  }
+
+  /** Take `n` bytes, 16-byte aligned. Plain arithmetic, not bit operations: offsets pass 2^31. */
+  alloc(n: number): number {
+    const at = Math.ceil(this.top / 16) * 16;
+    this.grow(at + n);
+    this.top = at + n;
     return at;
   }
 

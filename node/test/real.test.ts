@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Arena, matmul, quantBatch, quantMatrix } from '../src/real/arena.ts';
-import { forward, generate, LocalExperts, loadFloor, seatCount, Session, type MoeConfig } from '../src/real/moe.ts';
+import { expertLeaf, forward, generate, LocalExperts, loadFloor, seatCount, Session, ShardedExperts, type MoeConfig } from '../src/real/moe.ts';
 import { RealSeat, bandSeats } from '../src/real/seat.ts';
 import { Chamber, discoverMachines } from '../src/real/chamber.ts';
 import { Tokenizer } from '../src/real/tokenizer.ts';
@@ -126,6 +126,26 @@ test('three seat machines over HTTP give the same bits as one machine holding ev
   assert.ok(machines.some((m) => m.paid > 0n), 'vouchers were sent');
   assert.ok(seats.every((s) => [...s.ledgers.values()].every((l) => l.best === null || l.best.cumulative <= (l.calls * 2_000_000_000n) / 1_000_000n)));
   await Promise.all(seats.map((s) => s.close()));
+});
+
+test('experts spread over several arenas answer with the same bytes as one arena', async () => {
+  const src = new RandomSource(TINY);
+  const a = new Arena({ scratchInBytes: 1 << 20, scratchOutBytes: 1 << 20 });
+  const floor = await loadFloor(a, src, TINY);
+  const one = new LocalExperts(a, TINY);
+  await one.load(src, [...Array(seatCount(TINY)).keys()]);
+  const spread = new ShardedExperts(TINY, 5);
+  await spread.load(src, [...Array(seatCount(TINY)).keys()]);
+  const o = { maxNew: 8, temperature: 0.8, topP: 0.95, seed: 'arenas', chunk: 4 };
+  const x = await generate(a, floor, [0, 7, 3, 11], one.call, o);
+  const y = await generate(a, floor, [0, 7, 3, 11], spread.call, o);
+  assert.equal(y.fingerprint, x.fingerprint);
+  assert.equal(spread.leaf(9).toString('hex'), expertLeaf(a, one.held.get(9)!).toString('hex'));
+});
+
+test('an arena refuses to pass 2 GiB instead of wrapping its offsets', () => {
+  const a = new Arena({ scratchInBytes: 1 << 10, scratchOutBytes: 1 << 10 });
+  assert.throws(() => a.reserve(2 ** 31), /at most/);
 });
 
 test('prefill in chunks gives the same logits as one token at a time', async () => {

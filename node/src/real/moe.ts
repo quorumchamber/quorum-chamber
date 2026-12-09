@@ -135,6 +135,49 @@ export class LocalExperts {
   call: ExpertCall = async (_layer, x, jobs) => this.answer(x, jobs);
 }
 
+/** Every expert on one machine: more than one arena can hold, so the experts are spread over several. The answers are
+ *  the same bytes as any single arena's, because each expert runs entirely inside the arena that holds it. */
+export class ShardedExperts {
+  readonly held = new Map<number, Expert>();
+  private where = new Map<number, LocalExperts>();
+  constructor(readonly c: MoeConfig, readonly perArena = 256) {}
+
+  async load(src: TensorSource, seats: number[], concurrency = 4, onLoad?: (done: number) => void) {
+    let done = 0;
+    for (let i = 0; i < seats.length; i += this.perArena) {
+      const chunk = seats.slice(i, i + this.perArena);
+      const a = new Arena();
+      a.reserve(chunk.length * expertBytes(this.c) + (1 << 20));
+      const part = new LocalExperts(a, this.c);
+      await part.load(src, chunk, concurrency, () => onLoad?.(++done));
+      for (const s of chunk) {
+        this.where.set(s, part);
+        this.held.set(s, part.held.get(s)!);
+      }
+    }
+  }
+
+  leaf(seat: number) {
+    const part = this.where.get(seat);
+    if (!part) throw new Error(`seat ${seat} is not held here`);
+    return expertLeaf(part.a, part.held.get(seat)!);
+  }
+
+  answer(x: QBatch, jobs: ExpertJob[]): Float32Array[] {
+    const byPart = new Map<LocalExperts, number[]>();
+    jobs.forEach((j, i) => {
+      const part = this.where.get(j.seat);
+      if (!part) throw new Error(`seat ${j.seat} is not held here`);
+      byPart.set(part, [...(byPart.get(part) ?? []), i]);
+    });
+    const out: Float32Array[] = new Array(jobs.length);
+    for (const [part, idx] of byPart) part.answer(x, idx.map((i) => jobs[i])).forEach((o, k) => (out[idx[k]] = o));
+    return out;
+  }
+
+  call: ExpertCall = async (_layer, x, jobs) => this.answer(x, jobs);
+}
+
 export function subBatch(x: QBatch, toks: number[]): QBatch {
   const q = new Int16Array(toks.length * x.n);
   const scale = new Float64Array(toks.length);

@@ -83,7 +83,7 @@ export class RealSeat {
 
   constructor(readonly o: RealSeatOptions) {
     this.a = new Arena();
-    this.a.alloc(o.seats.length * expertBytes(o.c) + (1 << 20));
+    this.a.reserve(o.seats.length * expertBytes(o.c) + (1 << 20));
     this.experts = new LocalExperts(this.a, o.c);
     this.node = o.keypair ?? Keypair.generate();
   }

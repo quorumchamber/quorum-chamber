@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { merkleRoot } from '../model/merkle.ts';
 import { Arena } from './arena.ts';
 import { FloorServer, PROOF_PROMPTS, type ProofRun } from './floor-server.ts';
-import { chatPrompt, expertBytes, expertLeaf, generate, LocalExperts, loadFloor, OLMOE, seatCount } from './moe.ts';
+import { chatPrompt, generate, loadFloor, OLMOE, seatCount, ShardedExperts } from './moe.ts';
 import { RealSeat, parseSeats } from './seat.ts';
 import { FolderSource, HubSource, type TensorSource } from './source.ts';
 import { Tokenizer } from './tokenizer.ts';
@@ -43,12 +43,12 @@ if (mode === 'seat') {
 } else if (mode === 'reference') {
   const t0 = Date.now();
   const a = new Arena();
-  a.alloc(seatCount(c) * expertBytes(c) + (600 << 20));
+  a.reserve(700 << 20);
   const tok = new Tokenizer(await source.readJson('tokenizer.json'));
   const floor = await loadFloor(a, source, c, (s) => console.log(`floor: ${s}`));
-  const all = new LocalExperts(a, c);
+  const all = new ShardedExperts(c);
   await all.load(source, [...Array(seatCount(c)).keys()], 8, (d) => d % 64 === 0 && console.log(`experts: ${d}/${seatCount(c)}`));
-  const leaves = [...Array(seatCount(c)).keys()].map((s) => expertLeaf(a, all.held.get(s)!));
+  const leaves = [...Array(seatCount(c)).keys()].map((s) => all.leaf(s));
   const runs: ProofRun[] = [];
   for (const p of PROOF_PROMPTS) {
     const ids = tok.encode(chatPrompt([{ role: 'user', content: p.prompt }]));
