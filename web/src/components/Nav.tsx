@@ -13,7 +13,7 @@ export function Nav({ solid = false }: { solid?: boolean }) {
         <nav className="nav-links" aria-label="Main">
           <Link href="/#split">How it splits</Link>
           <Link href="/#holders">Holders</Link>
-          <Link href="/#live">Live chamber</Link>
+          <Link href="/live/">Live chamber</Link>
           <Link href="/#record">Record</Link>
           <Link href="/atlas/">Atlas</Link>
           <Link href="/docs/">Docs</Link>
@@ -23,7 +23,7 @@ export function Nav({ solid = false }: { solid?: boolean }) {
             <div className="menu-list">
               <Link href="/#split">How it splits</Link>
               <Link href="/#holders">Holders</Link>
-              <Link href="/#live">Live chamber</Link>
+              <Link href="/live/">Live chamber</Link>
               <Link href="/#record">Record</Link>
               <Link href="/atlas/">Atlas</Link>
               <Link href="/docs/">Docs</Link>

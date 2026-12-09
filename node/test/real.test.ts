@@ -7,6 +7,10 @@ import { Chamber, discoverMachines } from '../src/real/chamber.ts';
 import { Tokenizer } from '../src/real/tokenizer.ts';
 import type { TensorInfo, TensorSource } from '../src/real/source.ts';
 import { decodeCall, encodeCall } from '../src/real/wire.ts';
+import { FolderSource } from '../src/real/source.ts';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const TINY: MoeConfig = {
   name: 'tiny-moe', repo: 'test/tiny', revision: '0000000', license: 'none',
@@ -67,6 +71,27 @@ class RandomSource implements TensorSource {
   async readJson<T>(): Promise<T> {
     throw new Error('no files');
   }
+  names() {
+    return [...this.shapes.keys()];
+  }
+}
+
+/** Write every tensor of a source into one .safetensors file, the format the Hub serves. */
+async function writeSafetensors(src: RandomSource, file: string) {
+  const names = src.names().sort();
+  const header: Record<string, { dtype: string; shape: number[]; data_offsets: [number, number] }> = {};
+  const blobs: Uint8Array[] = [];
+  let off = 0;
+  for (const n of names) {
+    const b = await src.read(n);
+    header[n] = { dtype: 'BF16', shape: (await src.info(n)).shape, data_offsets: [off, off + b.length] };
+    blobs.push(b);
+    off += b.length;
+  }
+  const json = Buffer.from(JSON.stringify(header));
+  const len = Buffer.alloc(8);
+  len.writeBigUInt64LE(BigInt(json.length));
+  writeFileSync(file, Buffer.concat([len, json, ...blobs]));
 }
 
 test('the SIMD kernel and plain JavaScript give the same integers', () => {
@@ -175,6 +200,33 @@ test('a seat that lies is caught by the floor copy', async () => {
   await assert.rejects(generate(a, floor, [0, 3, 5], chamber.call, { maxNew: 4, temperature: 0, topP: 1, seed: 's' }), /different bytes/);
   assert.ok(machines[0].bad);
   await liar.close();
+});
+
+test('a chamber whose machines read weights from a local folder gives the same bits, with no network to the Hub', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'quorum-offline-'));
+  try {
+    const mem = new RandomSource(TINY);
+    await writeSafetensors(mem, join(dir, 'model.safetensors'));
+    const disk = new FolderSource(dir);
+    const a = new Arena({ scratchInBytes: 1 << 20, scratchOutBytes: 1 << 20 });
+    const floorMem = await loadFloor(a, mem, TINY);
+    const all = new LocalExperts(a, TINY);
+    await all.load(mem, [...Array(seatCount(TINY)).keys()]);
+    const b = new Arena({ scratchInBytes: 1 << 20, scratchOutBytes: 1 << 20 });
+    const floorDisk = await loadFloor(b, disk, TINY);
+    const seats = [0, 1].map((i) => new RealSeat({ c: TINY, seats: bandSeats(TINY, i, 2), source: disk, label: `lan${i}`, pricePerMCalls: 1_000_000n, creditMicro: 50n }));
+    await Promise.all(seats.map((x) => x.load()));
+    const machines = await discoverMachines(await Promise.all(seats.map((x) => x.listen())));
+    const chamber = new Chamber(TINY, machines, null, 1_000_000n, 50n);
+    const o = { maxNew: 10, temperature: 0.7, topP: 0.9, seed: 'offline' };
+    const alone = await generate(a, floorMem, [0, 2, 4, 8], all.call, o);
+    const lan = await generate(b, floorDisk, [0, 2, 4, 8], chamber.call, o);
+    assert.equal(lan.fingerprint, alone.fingerprint);
+    assert.ok(machines.every((m) => m.paid > 0n), 'vouchers flowed on the local network');
+    await Promise.all(seats.map((x) => x.close()));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('byte-level BPE with added tokens', () => {

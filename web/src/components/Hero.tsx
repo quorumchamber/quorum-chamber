@@ -65,7 +65,7 @@ export function Hero() {
           Quorum splits a 744B model into 19,200 seats held on the machines of the people who hold the token. You ask from any laptop. Every time a seat answers, its holder is paid in USDC on Solana.
         </p>
         <div className={s.ctas} data-r="" style={{ ['--rd' as string]: '660ms' }}>
-          <Link href="#live" className="btn btn-primary">Run it in this tab</Link>
+          <Link href="/live/" className="btn btn-primary">Talk to the live chamber</Link>
           <Link href="#split" className="btn btn-ghost">See how it splits</Link>
         </div>
       </div>
@@ -93,7 +93,7 @@ export function Hero() {
             <span className={s.val}><Roll live value={((done * RTT_MS) / 1000).toFixed(2)} /><span className={s.of}> of {((GLM.sparse * RTT_MS) / 1000).toFixed(2)} s</span></span>
           </div>
           <div className={`${s.cell} ${s.route}`}>
-            <span className={s.label}>Layer {model} router picked</span>
+            <span className={s.label}>Layer {model} gate picked</span>
             <span className={s.experts}>
               {t.experts.length ? t.experts.map((e, i) => <Roll key={i} live spin delay={i * 40} value={String(e).padStart(3, '0')} />) : <span>&nbsp;</span>}
             </span>

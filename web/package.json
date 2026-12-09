@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "npx serve out -l ${PORT:-3940}",
     "typecheck": "tsc --noEmit",
-    "data": "cp ../node/rehearsal/rehearsal.json src/data/rehearsal.json && cp ../node/src/model/toy.ts src/lib/toy.ts && cp ../docs/MECHANISM.md src/data/mechanism.md"
+    "data": "cp ../node/rehearsal/rehearsal.json src/data/rehearsal.json && cp ../node/src/model/toy.ts src/lib/toy.ts && cp ../docs/MECHANISM.md src/data/mechanism.md && cp ../node/proof/reference.json src/data/reference.json"
   },
   "engines": {
     "node": "22.x"

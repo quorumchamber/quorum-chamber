@@ -23,12 +23,12 @@ const STEPS: Step[] = [
   {
     at: 0.2,
     title: 'Your machine is the floor',
-    body: 'The floor keeps the 10 GB every token needs: embeddings, attention, the routers, the shared experts, the context. Your words, your tokens and your conversation stay on it.',
+    body: 'The floor keeps the 10 GB every token needs: embeddings, attention, the gates, the shared experts, the context. Your words, your tokens and your conversation stay on it.',
   },
   {
     at: 0.4,
     title: 'One token, 75 rings',
-    body: 'At each layer the router on your floor picks 8 seats. Each of their holders gets one 12 KB vector and sends one back. The floor adds the answers in a fixed order and moves out a ring.',
+    body: 'At each layer the gate on your floor picks 8 seats. Each of their holders gets one 12 KB vector and sends one back. The floor adds the answers in a fixed order and moves out a ring.',
     note: 'Seats lit here are illustrative. Measured routing is published once the chamber is live.',
   },
   {

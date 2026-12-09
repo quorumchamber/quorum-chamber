@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chamber, floor, oneMachine, type ChamberEvent } from '@/lib/chamber';
 import { orbitXY, type Orbit } from '@/lib/hemi';
@@ -196,11 +197,12 @@ export function LiveChamber() {
   return (
     <section id="live" className={`section ${s.live}`}>
       <div className="wrap">
-        <p className="kicker">Live chamber</p>
+        <p className="kicker">Rehearsal</p>
         <div className={s.top}>
           <h2 className="display"><Words>Run the chamber</Words><br /><span className="lit"><Words>in this tab.</Words></span></h2>
           <p className="lede">
             The rehearsal&rsquo;s model, its six holders and their exact seats, running in your browser. Every expert answer is computed by the holder the floor picks. A second copy computes the whole model alone. The two have to agree to the last bit.
+            {' '}For a real 7B model split across six real machines, <Link className="link" href="/live/">open the live chamber</Link>.
           </p>
         </div>
 

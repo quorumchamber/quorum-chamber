@@ -1,0 +1,530 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import REF from '@/data/reference.json';
+import { chat, FLOOR, getStatus, short, usd, verifyVoucher, type DoneEv, type StartEv, type Status, type TokenEv, type VoucherEv } from '@/lib/floor';
+import { spectrumRgba } from '@/lib/spectrum';
+import { Decode } from './Decode';
+import { Roll } from './Roll';
+import s from './RealChamber.module.css';
+
+const LAYERS = 16;
+const EXPERTS = 64;
+const SUGGEST = [
+  'Explain how a mixture-of-experts model picks its experts, in three sentences.',
+  'Write a short poem about six computers finishing one sentence together.',
+  'What is Solana, in two sentences?',
+];
+
+type Tok = { text: string; e: number[][]; m: number[][]; ms: number };
+type UserTurn = { role: 'user'; text: string };
+type BotTurn = { role: 'assistant'; toks: Tok[]; queue: number | null; prefillMs: number | null; done: DoneEv | null; error: string | null };
+type Turn = UserTurn | BotTurn;
+type Lane = { calls: number; vouchers: number; verified: number; noCrypto: boolean; last: VoucherEv | null };
+type Pin = { turn: number; tok: number } | null;
+type Replay = { seed: string; text: string; done: DoneEv | null; error: string | null; running: boolean };
+
+const bandOf = (e: number, n: number) => {
+  for (let i = n - 1; i >= 0; i--) if (e >= Math.floor((i * EXPERTS) / n)) return i;
+  return 0;
+};
+const hueT = (i: number, n: number) => (n <= 1 ? 0.5 : i / (n - 1));
+const seatsOf = (t: Tok) => t.e.flatMap((row, l) => row.map((e) => l * EXPERTS + e));
+/** Show **bold** the way the model meant it, across token boundaries, without changing which token is which. */
+function boldParts(texts: string[]): { text: string; bold: boolean }[][] {
+  let on = false;
+  return texts.map((t) =>
+    t.split('**').flatMap((part, k) => {
+      if (k > 0) on = !on;
+      return part ? [{ text: part, bold: on }] : [];
+    }),
+  );
+}
+const Parts = ({ parts }: { parts: { text: string; bold: boolean }[] }) => (
+  <>{parts.map((p, i) => (p.bold ? <b key={i}>{p.text}</b> : <span key={i}>{p.text}</span>))}</>
+);
+
+const reduced = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+type MapState = { n: number; heat: Float32Array; recent: { seats: number[]; at: number }[]; pinned: number[] | null; audit: Set<number> };
+
+function drawMap(c: HTMLCanvasElement, st: MapState, now: number): boolean {
+  const rect = c.getBoundingClientRect();
+  if (!rect.width) return false;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const W = rect.width, H = rect.height;
+  if (c.width !== Math.round(W * dpr)) c.width = Math.round(W * dpr);
+  if (c.height !== Math.round(H * dpr)) c.height = Math.round(H * dpr);
+  const g = c.getContext('2d')!;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+  const left = 26, top = 26;
+  const cw = (W - left) / EXPERTS, ch = (H - top) / LAYERS;
+  const gap = cw > 6 ? 1 : 0.5;
+  const n = Math.max(1, st.n);
+
+  g.font = '10px "JetBrains Mono", ui-monospace, monospace';
+  g.textBaseline = 'middle';
+  for (let i = 0; i < n; i++) {
+    const lo = Math.floor((i * EXPERTS) / n), hi = Math.floor(((i + 1) * EXPERTS) / n);
+    const x0 = left + lo * cw, x1 = left + hi * cw;
+    g.fillStyle = spectrumRgba(hueT(i, n), 0.9);
+    g.fillRect(x0 + gap, top - 7, x1 - x0 - gap * 2, 2);
+    g.fillStyle = 'rgba(167,177,192,0.9)';
+    g.textAlign = 'left';
+    if (x1 - x0 > 40) g.fillText(`seat-${i + 1}`, x0 + gap, top - 16);
+  }
+  g.textAlign = 'right';
+  for (let l = 0; l < LAYERS; l++) {
+    if (ch < 10 && l % 3 !== 0 && l !== LAYERS - 1) continue;
+    g.fillStyle = 'rgba(123,133,150,0.85)';
+    g.fillText(String(l + 1), left - 8, top + l * ch + ch / 2);
+  }
+
+  let max = 0;
+  for (let i = 0; i < st.heat.length; i++) if (st.heat[i] > max) max = st.heat[i];
+  const bright = new Float32Array(LAYERS * EXPERTS);
+  let animating = false;
+  if (st.pinned) for (const seat of st.pinned) bright[seat] = 1;
+  else {
+    const still = reduced();
+    st.recent.forEach((r, k) => {
+      const age = now - r.at;
+      const last = k === st.recent.length - 1;
+      const a = still ? (last ? 1 : 0) : last ? Math.max(0.62, 1 - (age / 700) * 0.38) : Math.max(0, 0.62 * (1 - age / 900));
+      if (!still && (last ? age < 700 : a > 0)) animating = true;
+      for (const seat of r.seats) bright[seat] = Math.max(bright[seat], a);
+    });
+  }
+
+  for (let l = 0; l < LAYERS; l++) {
+    for (let e = 0; e < EXPERTS; e++) {
+      const seat = l * EXPERTS + e;
+      const t = hueT(bandOf(e, n), n);
+      const x = left + e * cw + gap / 2, y = top + l * ch + gap / 2;
+      const w = cw - gap, h = ch - gap;
+      const heat = max ? Math.sqrt(st.heat[seat] / max) : 0;
+      g.fillStyle = spectrumRgba(t, 0.07 + 0.38 * heat * (st.pinned ? 0.6 : 1));
+      g.fillRect(x, y, w, h);
+      const b = bright[seat];
+      if (b > 0) {
+        g.fillStyle = spectrumRgba(t, b);
+        g.fillRect(x, y, w, h);
+        if (b > 0.9 && w > 4) {
+          g.fillStyle = `rgba(255,255,255,${0.55 * b})`;
+          g.fillRect(x + w * 0.3, y + h * 0.3, w * 0.4, h * 0.4);
+        }
+      }
+      if (st.audit.has(seat)) {
+        g.fillStyle = 'rgba(237,241,247,0.85)';
+        const d = Math.max(1.5, Math.min(w, h) * 0.22);
+        g.fillRect(x + w / 2 - d / 2, y + h - d - 1, d, d);
+      }
+    }
+  }
+  return animating;
+}
+
+export function RealChamber() {
+  const [status, setStatus] = useState<Status | null>(null);
+  const [down, setDown] = useState<string | null>(null);
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [draft, setDraft] = useState('');
+  const [running, setRunning] = useState(false);
+  const [lanes, setLanes] = useState<Lane[]>([]);
+  const [start, setStart] = useState<StartEv | null>(null);
+  const [audit, setAudit] = useState<[number, number]>([0, 0]);
+  const [pin, setPin] = useState<Pin>(null);
+  const [live, setLive] = useState<{ tok: Tok; i: number } | null>(null);
+  const [replay, setReplay] = useState<Replay | null>(null);
+  const abort = useRef<AbortController | null>(null);
+  const cv = useRef<HTMLCanvasElement>(null);
+  const map = useRef<MapState>({ n: 6, heat: new Float32Array(LAYERS * EXPERTS), recent: [], pinned: null, audit: new Set() });
+  const raf = useRef(0);
+  const scroller = useRef<HTMLDivElement>(null);
+
+  const paint = useCallback(() => {
+    cancelAnimationFrame(raf.current);
+    const frame = (now: number) => {
+      const c = cv.current;
+      if (c && drawMap(c, map.current, now)) raf.current = requestAnimationFrame(frame);
+    };
+    raf.current = requestAnimationFrame(frame);
+  }, []);
+
+  useEffect(() => {
+    let stop = false;
+    const tick = async () => {
+      try {
+        const st = await getStatus(AbortSignal.timeout(15_000));
+        if (stop) return;
+        setStatus(st);
+        setDown(null);
+        map.current.n = st.machines.length || 6;
+        map.current.audit = new Set(st.audit.seats);
+        paint();
+      } catch (e) {
+        if (!stop) setDown((e as Error).message);
+      }
+    };
+    tick();
+    const id = setInterval(() => !document.hidden && !abort.current && tick(), 6000);
+    return () => {
+      stop = true;
+      clearInterval(id);
+    };
+  }, [paint]);
+
+  useEffect(() => {
+    const ro = new ResizeObserver(() => paint());
+    if (cv.current) ro.observe(cv.current);
+    return () => ro.disconnect();
+  }, [paint]);
+
+  useEffect(() => {
+    const el = scroller.current;
+    if (el && running) el.scrollTop = el.scrollHeight;
+  }, [turns, running]);
+
+  const pinned = pin && turns[pin.turn]?.role === 'assistant' ? (turns[pin.turn] as BotTurn).toks[pin.tok] ?? null : null;
+  useEffect(() => {
+    map.current.pinned = pinned ? seatsOf(pinned) : null;
+    paint();
+  }, [pinned, paint]);
+
+  const run = useCallback(
+    async (body: Parameters<typeof chat>[0], sink: { tok: (t: Tok, ev: TokenEv) => void; meta: (patch: Partial<BotTurn>) => void; done: (d: DoneEv) => void; error: (m: string) => void }) => {
+      const ac = new AbortController();
+      abort.current = ac;
+      setRunning(true);
+      setPin(null);
+      setAudit([0, 0]);
+      map.current.heat = new Float32Array(LAYERS * EXPERTS);
+      map.current.recent = [];
+      paint();
+      try {
+        await chat(
+          body,
+          {
+            queue: (d) => sink.meta({ queue: d.position }),
+            start: (d) => {
+              setStart(d);
+              map.current.n = d.machines.length;
+              setLanes(d.machines.map(() => ({ calls: 0, vouchers: 0, verified: 0, noCrypto: false, last: null })));
+              sink.meta({ queue: null });
+            },
+            prefill: (d) => {
+              d.heat.forEach((h, i) => (map.current.heat[i] += h));
+              sink.meta({ prefillMs: d.ms });
+              paint();
+            },
+            token: (d) => {
+              const t: Tok = { text: d.text, e: d.e, m: d.m, ms: d.ms };
+              const seats = seatsOf(t);
+              for (const seat of seats) map.current.heat[seat] += 1;
+              map.current.recent = [...map.current.recent.slice(-5), { seats, at: performance.now() }];
+              setLive({ tok: t, i: d.i });
+              setAudit(d.a);
+              setLanes((ls) => ls.map((l, i) => ({ ...l, calls: d.c[i] ?? l.calls })));
+              sink.tok(t, d);
+              paint();
+            },
+            voucher: (v) => {
+              setLanes((ls) => ls.map((l, i) => (i === v.m ? { ...l, vouchers: l.vouchers + 1, last: v } : l)));
+              verifyVoucher(v).then((ok) =>
+                setLanes((ls) => ls.map((l, i) => (i === v.m ? { ...l, verified: l.verified + (ok ? 1 : 0), noCrypto: l.noCrypto || ok === null } : l))),
+              );
+            },
+            done: (d) => {
+              sink.done(d);
+              getStatus().then(setStatus).catch(() => {});
+            },
+            error: (d) => sink.error(d.message),
+          },
+          ac.signal,
+        );
+      } catch (e) {
+        if ((e as Error).name !== 'AbortError') sink.error((e as Error).message);
+      } finally {
+        abort.current = null;
+        setRunning(false);
+      }
+    },
+    [paint],
+  );
+
+  const ask = (text: string) => {
+    const q = text.trim();
+    if (!q || running) return;
+    const history = turns
+      .map((t) => (t.role === 'user' ? { role: 'user' as const, content: t.text } : { role: 'assistant' as const, content: t.toks.map((x) => x.text).join('') }))
+      .filter((m) => m.content)
+      .slice(-4);
+    const at = turns.length + 1;
+    setTurns((ts) => [...ts, { role: 'user', text: q }, { role: 'assistant', toks: [], queue: null, prefillMs: null, done: null, error: null }]);
+    setDraft('');
+    const patch = (p: Partial<BotTurn>) => setTurns((ts) => ts.map((t, i) => (i === at && t.role === 'assistant' ? { ...t, ...p } : t)));
+    run(
+      { messages: [...history, { role: 'user', content: q }], maxTokens: 160 },
+      {
+        tok: (t) => setTurns((ts) => ts.map((x, i) => (i === at && x.role === 'assistant' ? { ...x, toks: [...x.toks, t] } : x))),
+        meta: patch,
+        done: (d) => patch({ done: d }),
+        error: (m) => patch({ error: m }),
+      },
+    );
+  };
+
+  const rerun = (seed: string) => {
+    if (running) return;
+    setReplay({ seed, text: '', done: null, error: null, running: true });
+    run(
+      { proof: seed },
+      {
+        tok: (t) => setReplay((r) => (r ? { ...r, text: r.text + t.text } : r)),
+        meta: () => {},
+        done: (d) => setReplay((r) => (r ? { ...r, done: d, running: false } : r)),
+        error: (m) => setReplay((r) => (r ? { ...r, error: m, running: false } : r)),
+      },
+    ).then(() => setReplay((r) => (r ? { ...r, running: false } : r)));
+  };
+
+  const cut = (seed: string) => {
+    const r = REF.runs.find((x) => x.seed === seed);
+    return !!r && r.tokens.length >= r.maxNew;
+  };
+  const ready = status?.phase === 'ready';
+  const machines = status?.machines ?? [];
+  const n = start?.machines.length ?? (machines.length || 6);
+  const shown = pinned ? { tok: pinned, i: pin!.tok + 1 } : live;
+  const rows = machines.length ? machines : Array.from({ length: 6 }, (_, i) => ({ index: i, label: `seat-${i + 1}`, seats: 0, paidMicro: '0', avgMs: null as number | null, node: '', bad: null }));
+  const proofs = (status?.proof?.length ? status.proof : REF.runs.map((r) => ({ ...r, fingerprint: '', reference: r.fingerprint }))) as Status['proof'];
+
+  return (
+    <>
+      <div className={s.bar} aria-live="polite">
+        <span className={s.state}>
+          <i className={ready ? s.dotOk : down ? s.dotBad : s.dotWait} />
+          {ready ? 'Chamber ready' : down ? 'Floor unreachable' : status ? `Starting: ${status.step}` : 'Connecting'}
+        </span>
+        <span>
+          <b className="num"><Roll value={machines.length || 6} live /></b> seat machines
+        </span>
+        <span>
+          <b className="num"><Roll value={status ? status.audit.identical.toLocaleString('en-US') : '0'} live /></b> checked answers, all identical
+        </span>
+        <span>
+          <b className="num"><Roll value={status?.served.chats ?? 0} live /></b> {status?.served.chats === 1 ? 'answer' : 'answers'} served
+        </span>
+        <a className={s.raw} href={`${FLOOR}/v1/status`} target="_blank" rel="noreferrer">Raw status</a>
+      </div>
+
+      <div className={s.grid}>
+        <div className={s.chatCol}>
+          <div className={s.scroll} ref={scroller}>
+            {!turns.length && (
+              <div className={s.empty}>
+                <p className={s.emptyHead}>Ask the chamber</p>
+                <p className="note">Every word of the answer is written by experts held on six other machines. Click any word afterwards to see which 128 experts wrote it.</p>
+                <div className={s.chips}>
+                  {SUGGEST.map((q) => (
+                    <button key={q} className={s.chip} onClick={() => ask(q)} disabled={!ready || running}>
+                      {q}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {turns.map((t, ti) =>
+              t.role === 'user' ? (
+                <div key={ti} className={s.user}>
+                  <span className={s.who}>You</span>
+                  <p>{t.text}</p>
+                </div>
+              ) : (
+                <div key={ti} className={s.bot}>
+                  <span className={s.who}>Chamber</span>
+                  <p className={s.answer}>
+                    {boldParts(t.toks.map((k) => k.text)).map((parts, i) => (
+                      <span
+                        key={i}
+                        className={pin?.turn === ti && pin.tok === i ? s.tokPin : s.tok}
+                        onMouseEnter={() => !running && setPin({ turn: ti, tok: i })}
+                        onMouseLeave={() => !running && setPin(null)}
+                        onClick={() => !running && setPin({ turn: ti, tok: i })}
+                      >
+                        <Parts parts={parts} />
+                      </span>
+                    ))}
+                    {!t.done && !t.error && <span className={s.caret} />}
+                  </p>
+                  {t.queue !== null && t.queue > 0 && <p className="note">{t.queue === 1 ? 'One answer ahead of yours' : `${t.queue} answers ahead of yours`}</p>}
+                  {!t.toks.length && !t.queue && !t.error && t.prefillMs === null && <p className="note">Reading your message</p>}
+                  {t.error && <p className={s.err}>{t.error}</p>}
+                  {t.done && (
+                    <p className={s.meta}>
+                      <span>{t.done.tokens} tokens</span>
+                      <span>{t.done.tokPerSec.toFixed(1)} tok/s</span>
+                      <span>first word {(t.done.firstMs / 1000).toFixed(1)} s</span>
+                      <span className={t.done.identical === t.done.checked ? s.good : s.bad}>
+                        {t.done.identical}/{t.done.checked} checked answers identical
+                      </span>
+                      <span title={t.done.fingerprint}>fingerprint {t.done.fingerprint.slice(0, 12)}</span>
+                    </p>
+                  )}
+                </div>
+              ),
+            )}
+          </div>
+          <form
+            className={s.composer}
+            onSubmit={(e) => {
+              e.preventDefault();
+              ask(draft);
+            }}
+          >
+            <textarea
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  ask(draft);
+                }
+              }}
+              placeholder={ready ? 'Ask anything' : 'The chamber is starting'}
+              rows={2}
+              maxLength={1200}
+              aria-label="Your message"
+            />
+            {running ? (
+              <button type="button" className="btn btn-ghost" onClick={() => abort.current?.abort()}>
+                Stop
+              </button>
+            ) : (
+              <button type="submit" className="btn btn-primary" disabled={!ready || !draft.trim()}>
+                Ask
+              </button>
+            )}
+          </form>
+        </div>
+
+        <div className={s.mapCol}>
+          <div className={s.mapHead}>
+            <span className={s.mapTitle}>Experts at work</span>
+            <span className="note mono">
+              {shown
+                ? `token ${shown.i} · ${JSON.stringify(shown.tok.text)} · ${shown.tok.e.length * (shown.tok.e[0]?.length ?? 0)} experts · ${new Set(shown.tok.m.flat()).size} machines · ${shown.tok.ms} ms`
+                : '16 layers × 64 experts = 1,024 seats'}
+            </span>
+          </div>
+          <canvas ref={cv} className={s.canvas} aria-label="A grid of 16 layers by 64 experts, colored by the seat machine that holds each one, lit when an expert answers" />
+          <div className={s.legend}>
+            <span><i className={s.lgBand} />Seat machine holding the expert</span>
+            <span><i className={s.lgLit} />Answering this word</span>
+            <span><i className={s.lgCopy} />Floor keeps its own copy and checks every answer</span>
+          </div>
+          <div className="table-scroll">
+            <table className={`table ${s.lanes}`}>
+              <thead>
+                <tr>
+                  <th>Machine</th>
+                  <th className="r">Experts</th>
+                  <th className="r">Calls<span className={s.wide}>, this answer</span></th>
+                  <th className="r">Vouchers</th>
+                  <th className={`r ${s.wide}`}>Tab total</th>
+                  <th className={`r ${s.wide}`}>ms per call</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((m, i) => {
+                  const l = lanes[i];
+                  return (
+                    <tr key={i}>
+                      <td className="nw">
+                        <i className={s.sw} style={{ background: spectrumRgba(hueT(i, n), 1) }} />
+                        {m.label}
+                        {m.node && <span className={`${s.node} ${s.wide}`} title={m.node}>{short(m.node, 4)}</span>}
+                      </td>
+                      <td className="r num">{m.seats || '…'}</td>
+                      <td className="r num">{(l?.calls ?? 0).toLocaleString('en-US')}</td>
+                      <td className="r num nw">
+                        {l?.vouchers ? (
+                          <span title={l.last ? `cumulative ${l.last.cumulative} micro-USDC, signature ${l.last.sig.slice(0, 16)}…` : ''}>
+                            {l.vouchers}<span className={s.wide}> signed</span> · {l.noCrypto ? 'no Ed25519 here' : <span className={s.good}>{l.verified}<span className={s.wide}> verified here</span> ✓</span>}
+                          </span>
+                        ) : (
+                          <span className={s.dim}>none yet</span>
+                        )}
+                      </td>
+                      <td className={`r num ${s.wide}`}>{usd(l?.last?.cumulative ?? m.paidMicro)}</td>
+                      <td className={`r num ${s.wide}`}>{m.avgMs ?? '…'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className="note">
+            Checked during this answer: <span className="num">{audit[1]}/{audit[0]}</span> identical. A voucher is a promise to pay, signed by the floor&apos;s session key: each machine checks it before answering past its credit, and this page checks it again with your browser&apos;s own Ed25519. Demo tab at $1 per million expert calls; nothing here settles on chain.
+          </p>
+        </div>
+      </div>
+
+      <section className={s.proof} id="proof">
+        <div className={s.proofHead}>
+          <h2 className="display">One machine or six, the same bits.</h2>
+          <p className="lede">
+            Three fixed prompts with fixed seeds. The fingerprint is a SHA-256 over every logit the model produced, token by token. A single machine holding all 1,024 experts, with no network in between, ran them once; the six-machine chamber runs them every time it starts. Run one again yourself.
+          </p>
+        </div>
+        <div className={s.proofs}>
+          {proofs.map((p) => {
+            const mine = replay?.seed === p.seed ? replay : null;
+            const ref = p.reference ?? REF.runs.find((r) => r.seed === p.seed)?.fingerprint ?? null;
+            return (
+              <article key={p.seed} className={s.pcard}>
+                <p className={s.pprompt}>{p.prompt}</p>
+                <p className={s.ptext}>
+                  <Parts parts={boldParts([mine ? mine.text || ' ' : p.text])[0]} />
+                  {cut(p.seed) && (!mine || mine.done) ? '…' : ''}
+                </p>
+                {cut(p.seed) && <p className={s.cap}>Stops at {p.maxNew ?? REF.runs.find((r) => r.seed === p.seed)?.maxNew} tokens, as every run of this prompt does</p>}
+                <dl className={s.prints}>
+                  <dt>Six machines</dt>
+                  <dd className="mono">{p.fingerprint ? <Decode text={p.fingerprint.slice(0, 32)} /> : '…'}</dd>
+                  <dt>One machine</dt>
+                  <dd className="mono">{ref ? <Decode text={ref.slice(0, 32)} /> : '…'}</dd>
+                  {mine?.done?.proof && (
+                    <>
+                      <dt>Your run</dt>
+                      <dd className="mono"><Decode text={mine.done.proof.fingerprint.slice(0, 32)} live /></dd>
+                    </>
+                  )}
+                </dl>
+                {mine?.done?.proof ? (
+                  <p className={mine.done.proof.matchesReference !== false && mine.done.proof.matchesBoot ? s.same : s.diffs}>
+                    {mine.done.proof.matchesReference !== false && mine.done.proof.matchesBoot ? 'Identical to both, bit for bit' : 'Different: this would be a bug, please tell us'}
+                  </p>
+                ) : p.fingerprint && ref ? (
+                  <p className={p.fingerprint === ref ? s.same : s.diffs}>{p.fingerprint === ref ? 'Identical' : 'Different'}</p>
+                ) : null}
+                {mine?.error && <p className={s.err}>{mine.error}</p>}
+                <button className="btn btn-ghost" onClick={() => rerun(p.seed)} disabled={!ready || running}>
+                  {mine?.running ? 'Running on six machines' : 'Run it again'}
+                </button>
+              </article>
+            );
+          })}
+        </div>
+        <p className="note">
+          Weights root <span className="mono" title={REF.weightsRoot}>{REF.weightsRoot.slice(0, 16)}…</span>: a Merkle root over all 1,024 experts as each machine holds them. Model{' '}
+          <a className="link" href={`https://huggingface.co/${REF.model.startsWith('OLMoE') ? 'allenai/' + REF.model : REF.model}/tree/${REF.revision}`} target="_blank" rel="noreferrer">
+            {REF.model} at {REF.revision.slice(0, 7)}
+          </a>
+          , Apache-2.0.
+        </p>
+      </section>
+    </>
+  );
+}

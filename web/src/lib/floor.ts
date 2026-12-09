@@ -1,0 +1,146 @@
+// Talks to the floor of the real chamber: status, a streamed chat, and checking each voucher's signature here.
+import { b58decode } from './b58';
+
+export const FLOOR = (process.env.NEXT_PUBLIC_FLOOR_URL ?? 'https://quorum-floor.onrender.com').replace(/\/$/, '');
+
+export type MachineView = {
+  index: number;
+  label: string;
+  node: string;
+  seats: number;
+  calls: string;
+  owedMicro: string;
+  paidMicro: string;
+  avgMs: number | null;
+  bad: string | null;
+  thisChat?: string;
+};
+
+export type ProofView = {
+  seed: string;
+  prompt: string;
+  maxNew: number;
+  temperature: number;
+  topP: number;
+  text: string;
+  fingerprint: string;
+  ms: number;
+  reference: string | null;
+};
+
+export type Status = {
+  model: { name: string; repo: string; revision: string; license: string; layers: number; experts: number; topK: number; seats: number };
+  phase: 'loading' | 'waiting' | 'proving' | 'ready' | 'error';
+  step: string;
+  error: string | null;
+  upSecs: number;
+  machines: MachineView[];
+  audit: { seats: number[]; checked: number; identical: number };
+  proof: ProofView[];
+  reference: { machine: string | null; weightsRoot: string | null } | null;
+  queue: number;
+  served: { chats: number; tokens: number; ms: number };
+  tab: string | null;
+};
+
+export type StartEv = { promptTokens: number; seed: string; temperature: number; topP: number; maxNew: number; proof: string | null; tab: string; machines: { index: number; label: string; node: string; seats: number }[] };
+export type TokenEv = { i: number; id: number; text: string; ms: number; e: number[][]; m: number[][]; c: number[]; a: [number, number] };
+export type VoucherEv = { m: number; node: string; tab: string; cumulative: string; usage: string; sig: string };
+export type DoneEv = {
+  tokens: number;
+  fingerprint: string;
+  ms: number;
+  firstMs: number;
+  tokPerSec: number;
+  checked: number;
+  identical: number;
+  machines: MachineView[];
+  proof: { seed: string; fingerprint: string; boot: string | null; reference: string | null; matchesBoot: boolean; matchesReference: boolean | null } | null;
+};
+
+export type Handlers = {
+  queue?: (d: { position: number }) => void;
+  start?: (d: StartEv) => void;
+  prefill?: (d: { tokens: number; ms: number; heat: number[] }) => void;
+  token?: (d: TokenEv) => void;
+  voucher?: (d: VoucherEv) => void;
+  done?: (d: DoneEv) => void;
+  error?: (d: { message: string }) => void;
+};
+
+export async function getStatus(signal?: AbortSignal): Promise<Status> {
+  const res = await fetch(`${FLOOR}/v1/status`, { signal, cache: 'no-store' });
+  if (!res.ok) throw new Error(`floor ${res.status}`);
+  return res.json();
+}
+
+export type ChatBody = { messages?: { role: 'user' | 'assistant'; content: string }[]; proof?: string; maxTokens?: number; temperature?: number; seed?: string };
+
+/** POST a chat and dispatch the server-sent events as they arrive. Resolves when the stream ends. */
+export async function chat(body: ChatBody, on: Handlers, signal?: AbortSignal): Promise<void> {
+  const res = await fetch(`${FLOOR}/v1/chat`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal });
+  if (!res.ok || !res.body) {
+    let msg = `the floor answered ${res.status}`;
+    try {
+      msg = ((await res.json()) as { error?: string }).error ?? msg;
+    } catch {}
+    throw new Error(msg);
+  }
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += value;
+    let cut: number;
+    while ((cut = buf.indexOf('\n\n')) >= 0) {
+      const block = buf.slice(0, cut);
+      buf = buf.slice(cut + 2);
+      let ev = 'message';
+      let data = '';
+      for (const line of block.split('\n')) {
+        if (line.startsWith('event: ')) ev = line.slice(7);
+        else if (line.startsWith('data: ')) data += line.slice(6);
+      }
+      if (!data) continue;
+      const fn = (on as Record<string, ((d: unknown) => void) | undefined>)[ev];
+      fn?.(JSON.parse(data));
+    }
+  }
+}
+
+const PREFIX = new TextEncoder().encode('quorum/voucher/1');
+const hex = (s: string) => Uint8Array.from(s.match(/../g) ?? [], (h) => parseInt(h, 16));
+
+/** The exact bytes the session key signed: prefix, tab, seat machine, cumulative micro-USDC, usage hash. */
+export function voucherMessage(v: VoucherEv): Uint8Array<ArrayBuffer> {
+  const amount = new Uint8Array(8);
+  new DataView(amount.buffer).setBigUint64(0, BigInt(v.cumulative), true);
+  const parts = [PREFIX, b58decode(v.tab), b58decode(v.node), amount, hex(v.usage)];
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.length;
+  }
+  return out;
+}
+
+const keys = new Map<string, Promise<CryptoKey>>();
+
+/** Check a voucher's Ed25519 signature in this browser. null when the browser has no Ed25519. */
+export async function verifyVoucher(v: VoucherEv): Promise<boolean | null> {
+  try {
+    let k = keys.get(v.tab);
+    if (!k) {
+      k = crypto.subtle.importKey('raw', b58decode(v.tab), { name: 'Ed25519' }, false, ['verify']);
+      keys.set(v.tab, k);
+    }
+    return await crypto.subtle.verify({ name: 'Ed25519' }, await k, hex(v.sig), voucherMessage(v));
+  } catch {
+    return null;
+  }
+}
+
+export const usd = (micro: string | number | bigint, digits = 6) => `$${(Number(micro) / 1e6).toFixed(digits)}`;
+export const short = (s: string, n = 6) => (s.length > n * 2 + 1 ? `${s.slice(0, n)}…${s.slice(-n)}` : s);

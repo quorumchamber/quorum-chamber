@@ -6,7 +6,7 @@ The first model is **GLM-5.2**: 744B parameters, 78 layers, 256 routed experts p
 
 ## 1. The model, cut along its natural seams
 
-A mixture-of-experts model already works in pieces. For every token, in every expert layer, a small router picks 8 of 256 experts, sends them the token's hidden vector, and adds their answers back together. The other 248 experts sit idle for that token.
+A mixture-of-experts model already works in pieces. For every token, in every expert layer, a small gate picks 8 of 256 experts, sends them the token's hidden vector, and adds their answers back together. The other 248 experts sit idle for that token.
 
 GLM-5.2 (from its published config):
 
@@ -20,16 +20,16 @@ GLM-5.2 (from its published config):
 | Routed experts in total | 75 × 256 = **19,200** |
 | All routed experts at 4-bit | about 385 GB |
 
-Quorum gives each routed expert a **seat**: seat `s` is layer `3 + ⌊s / 256⌋`, expert `s mod 256`. Everything that is not a routed expert (embeddings, attention, the shared experts, the routers, the output head: about 10 GB at 4-bit) stays on the asking machine. We call that machine **the floor**.
+Quorum gives each routed expert a **seat**: seat `s` is layer `3 + ⌊s / 256⌋`, expert `s mod 256`. Everything that is not a routed expert (embeddings, attention, the shared experts, the gates, the output head: about 10 GB at 4-bit) stays on the asking machine. We call that machine **the floor**.
 
 ## 2. One token through the chamber
 
 For each token the floor runs the dense layers itself. At each of the 75 expert layers it:
 
-1. runs the router locally and gets 8 seats and their weights,
+1. runs the gate locally and gets 8 seats and their weights,
 2. sends the layer's normalised hidden vector (6,144 numbers, 12 KB at fp16) to a holder of each of those seats,
 3. receives each expert's output (another 12 KB),
-4. adds the outputs in seat order with the router's weights, and goes on to the next layer.
+4. adds the outputs in seat order with the gate's weights, and goes on to the next layer.
 
 The words, the token ids, the attention cache and the conversation never leave the floor. What leaves is one hidden vector per called seat per layer. (A hidden vector is not the text, but it is not encrypted either: a seat sees the vectors sent to it.)
 
