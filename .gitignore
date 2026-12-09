@@ -1,0 +1,11 @@
+.local/
+node_modules/
+.next/
+.next-build/
+target/
+dist/
+.DS_Store
+*.log
+.env*
+!.env.example
+test-ledger/
