@@ -10,8 +10,14 @@
   --text-2: #a7b1c0;
   --text-3: #7b8596;
 
-  --air: #3dff8f;
-  --air-dim: rgba(61, 255, 143, 0.16);
+  --sp-1: #9a6bff;
+  --sp-2: #5b7cff;
+  --sp-3: #22b5ec;
+  --sp-4: #3fe0a4;
+  --spectrum: linear-gradient(90deg, var(--sp-1), var(--sp-2) 34%, var(--sp-3) 67%, var(--sp-4));
+  --air: #6c9bff;
+  --air-dim: rgba(108, 155, 255, 0.16);
+  --ok: #3fe0a4;
   --out: #e9eef6;
   --amber: #f2b45a;
   --red: #ff6b5e;
@@ -60,7 +66,11 @@ button { font: inherit; color: inherit; }
   margin: 0;
   text-wrap: balance;
 }
-.display .lit { color: var(--air); }
+.lit .w > span {
+  background-image: var(--spectrum); background-repeat: no-repeat;
+  background-size: var(--lw, 100%) 100%; background-position: calc(var(--lx, 0px) * -1) 0;
+  -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
+}
 h2.display { font-size: clamp(34px, 4.2vw, 60px); }
 h3 { font-weight: 500; font-stretch: 104%; font-size: 18px; line-height: 1.35; margin: 0 0 var(--s2); letter-spacing: -0.01em; }
 p { margin: 0 0 var(--s4); }
@@ -77,14 +87,14 @@ p { margin: 0 0 var(--s4); }
 }
 .kicker::before {
   content: ''; flex: none; width: 28px; height: 1px;
-  background: linear-gradient(90deg, var(--air) 0 40%, var(--line-3) 40%);
+  background: linear-gradient(90deg, var(--sp-1), var(--sp-3) 40%, var(--line-3) 40%);
 }
 .kicker .seat { display: none; }
 .seat { width: 6px; height: 6px; border-radius: 50%; background: var(--air); display: inline-block; flex: none; }
 .limb { position: relative; }
 .limb::before {
   content: ''; position: absolute; left: 0; right: 0; top: 0; height: 1px;
-  background: linear-gradient(90deg, var(--air) 0 48px, var(--line) 48px);
+  background: linear-gradient(90deg, var(--sp-1), var(--sp-2) 16px, var(--sp-4) 48px, var(--line) 48px);
 }
 
 /* surfaces */
@@ -214,7 +224,7 @@ pre.code .p { color: var(--air); user-select: none; }
 .nav.stuck { background: rgba(5, 8, 14, 0.78); backdrop-filter: blur(12px) saturate(1.2); -webkit-backdrop-filter: blur(12px) saturate(1.2); border-bottom-color: var(--line); }
 .nav-links > a:not(.btn)[aria-current] { color: var(--text); }
 .nav-links > a:not(.btn) { position: relative; }
-.nav-links > a:not(.btn)::after { content: ''; position: absolute; left: 0; right: 0; bottom: -6px; height: 1px; background: var(--air); transform: scaleX(0); transform-origin: left; transition: transform 320ms var(--ease); }
+.nav-links > a:not(.btn)::after { content: ''; position: absolute; left: 0; right: 0; bottom: -6px; height: 1px; background: var(--spectrum); transform: scaleX(0); transform-origin: left; transition: transform 320ms var(--ease); }
 .nav-links > a[aria-current]::after, .nav-links > a:not(.btn):hover::after { transform: scaleX(1); }
 
 /* buttons answer the hand */

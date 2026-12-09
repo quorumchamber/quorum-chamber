@@ -10,8 +10,8 @@
 .fill { position: relative; height: 100%; border-radius: 2px; min-width: 6px; display: block; }
 .lo { position: absolute; inset: 0 auto 0 0; background: rgba(5, 8, 14, 0.45); border-right: 1px solid rgba(232, 238, 246, 0.5); }
 .dim { background: rgba(232, 238, 246, 0.24); }
-.mid { background: rgba(61, 255, 143, 0.45); }
-.hot { background: var(--air); }
+.mid { background: rgba(108, 155, 255, 0.45); }
+.hot { background: var(--spectrum); }
 .val { font-family: var(--mono); font-size: 13px; white-space: nowrap; color: var(--text); }
 .kind { margin: var(--s2) 0 0; font-size: 12px; color: var(--text-3); }
 .call { font-weight: 500; font-stretch: var(--wide); letter-spacing: -0.025em; font-size: clamp(24px, 2.2vw, 32px); line-height: 1.15; margin: var(--s7) 0 var(--s3); max-width: 22ch; }

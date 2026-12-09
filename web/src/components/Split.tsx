@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { GLM } from '@/lib/glm';
 import { orbitXY, rng, type Orbit } from '@/lib/hemi';
 import { R } from '@/lib/rehearsal';
+import { spectrumRgba } from '@/lib/spectrum';
 import { Decode } from './Decode';
 import { Roll } from './Roll';
 import s from './Split.module.css';
@@ -149,7 +150,7 @@ export function Split() {
       if (rings > 0 && routeFade > 0) {
         const wave = g.r0 + ((g.r1 - g.r0) * (rings - 1)) / (RINGS - 1);
         if (travel < 1) {
-          ctx.strokeStyle = `rgba(61, 255, 143, ${0.4 * routeFade})`;
+          ctx.strokeStyle = spectrumRgba((rings - 1) / RINGS, 0.4 * routeFade);
           ctx.lineWidth = 1;
           ctx.beginPath();
           ctx.arc(g.cx, g.cy, wave + 4, 0, Math.PI * 2);
@@ -170,7 +171,7 @@ export function Split() {
               ctx.lineTo(x, y);
               ctx.stroke();
             }
-            ctx.fillStyle = fresh ? `rgba(255, 255, 255, ${routeFade})` : `rgba(61, 255, 143, ${routeFade})`;
+            ctx.fillStyle = fresh ? `rgba(255, 255, 255, ${routeFade})` : spectrumRgba(e / PER, routeFade);
             ctx.beginPath();
             ctx.arc(x, y, g.dot * (fresh ? 2.8 : 1.9), 0, Math.PI * 2);
             ctx.fill();

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chamber, floor, oneMachine, type ChamberEvent } from '@/lib/chamber';
 import { orbitXY, type Orbit } from '@/lib/hemi';
 import { R } from '@/lib/rehearsal';
+import { spectrumRgba } from '@/lib/spectrum';
 import { TOY, encode, fingerprint, generate, show, type Route } from '@/lib/toy';
 import s from './LiveChamber.module.css';
 import { Decode } from './Decode';
@@ -68,8 +69,8 @@ export function LiveChamber() {
     for (const seat of lit) {
       const [x, y] = orbitXY(o, Math.floor(seat / PER), seat % PER);
       const grad = g.createLinearGradient(o.cx, o.cy, x, y);
-      grad.addColorStop(0, 'rgba(61, 255, 143, 0)');
-      grad.addColorStop(1, 'rgba(61, 255, 143, 0.55)');
+      grad.addColorStop(0, spectrumRgba((seat % PER) / PER, 0));
+      grad.addColorStop(1, spectrumRgba((seat % PER) / PER, 0.6));
       g.strokeStyle = grad;
       g.beginPath();
       g.moveTo(o.cx, o.cy);
@@ -82,7 +83,7 @@ export function LiveChamber() {
         const [x, y] = orbitXY(o, ring, i);
         g.beginPath();
         g.arc(x, y, seat === caught ? dot * 1.4 : dot, 0, Math.PI * 2);
-        g.fillStyle = seat === caught ? '#ff6b5e' : lit.has(seat) ? '#3dff8f' : 'rgba(232, 238, 246, 0.24)';
+        g.fillStyle = seat === caught ? '#ff6b5e' : lit.has(seat) ? spectrumRgba(i / PER) : 'rgba(232, 238, 246, 0.24)';
         g.fill();
         if (R.front.includes(seat) && seat !== caught) {
           g.beginPath();

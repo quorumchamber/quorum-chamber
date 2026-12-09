@@ -5,7 +5,7 @@
 .facts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 0 0 var(--s4); border: 1px solid var(--line-2); border-radius: var(--r-lg); background: var(--deck-2); overflow: hidden; }
 .fact { padding: var(--s6) var(--s5) var(--s5); border-right: 1px solid var(--line); display: flex; flex-direction: column; position: relative; }
 .fact:last-child { border-right: 0; }
-.fact:first-child::before { content: ''; position: absolute; left: 0; top: 0; width: 48px; height: 1px; background: var(--air); }
+.fact:first-child::before { content: ''; position: absolute; left: 0; top: 0; width: 48px; height: 1px; background: var(--spectrum); }
 .factLabel { font-size: 14px; color: var(--text); order: 2; margin-top: var(--s3); }
 .factBig { margin: 0; font-weight: 500; font-stretch: var(--wide); font-size: clamp(36px, 3.4vw, 54px); line-height: 1; letter-spacing: -0.03em; order: 1; font-variant-numeric: tabular-nums; }
 .factSub { margin: var(--s1) 0 0; font-size: 13px; color: var(--text-3); order: 3; max-width: 24ch; line-height: 1.5; }

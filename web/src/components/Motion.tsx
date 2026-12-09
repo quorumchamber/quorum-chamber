@@ -31,6 +31,17 @@ export function Motion() {
       });
     }
 
+    const paint = () =>
+      document.querySelectorAll<HTMLElement>('.lit').forEach((el) => {
+        const box = el.getBoundingClientRect();
+        el.style.setProperty('--lw', `${box.width.toFixed(1)}px`);
+        el.querySelectorAll<HTMLElement>('.w > span').forEach((w) => w.style.setProperty('--lx', `${(w.getBoundingClientRect().left - box.left).toFixed(1)}px`));
+      });
+    paint();
+    document.fonts?.ready.then(paint);
+    window.addEventListener('resize', paint);
+    stops.push(() => window.removeEventListener('resize', paint));
+
     const nav = document.querySelector<HTMLElement>('header.nav');
     const photos = Array.from(document.querySelectorAll<HTMLElement>('.photo img'));
     let queued = false;

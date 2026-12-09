@@ -3,7 +3,7 @@
 .block { margin-top: var(--s5); padding: var(--s6); }
 .block h3, .pair h3 { margin-bottom: var(--s4); }
 .block :global(.note) { margin: var(--s4) 0 0; }
-.yes { color: var(--air); }
+.yes { color: var(--ok); }
 .nope { color: var(--red); }
 .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: var(--s5); margin-top: var(--s5); align-items: start; }
 .ledger { padding: var(--s6); display: flex; flex-direction: column; }
@@ -15,7 +15,7 @@
 .ledger .sum dd { color: var(--air); font-size: 20px; }
 .ledger :global(.note) { margin: var(--s2) 0 0; }
 .tally { background: var(--void); border: 1px solid var(--line-2); border-radius: var(--r-lg); padding: var(--s6); position: relative; min-width: 0; }
-.tally::before { content: ''; position: absolute; left: var(--s6); top: -1px; width: 48px; height: 1px; background: var(--air); }
+.tally::before { content: ''; position: absolute; left: var(--s6); top: -1px; width: 48px; height: 1px; background: var(--spectrum); }
 .tallyHead p { color: var(--text-2); font-size: 14px; }
 .bytes { font-family: var(--mono); font-size: 12.5px; line-height: 1.8; word-break: break-all; margin: var(--s4) 0 var(--s5); padding: var(--s4); background: var(--deck); border-radius: var(--r); border: 1px solid var(--line); }
 .f0 { color: var(--text-2); }
@@ -33,7 +33,7 @@
 .bump { display: inline-flex; gap: var(--s2); align-items: center; font-size: 14px; color: var(--text-2); cursor: pointer; }
 .bump input { width: 16px; height: 16px; accent-color: var(--red); }
 .ok, .no { margin: var(--s4) 0 0; font-size: 14px; padding: var(--s3) var(--s4); border-radius: var(--r); line-height: 1.55; }
-.ok { color: var(--air); background: rgba(61, 255, 143, 0.06); border: 1px solid rgba(61, 255, 143, 0.22); }
+.ok { color: var(--ok); background: rgba(63, 224, 164, 0.06); border: 1px solid rgba(63, 224, 164, 0.22); }
 .no { color: var(--red); background: rgba(255, 107, 94, 0.06); border: 1px solid rgba(255, 107, 94, 0.24); }
 .tally :global(.note) { margin-top: var(--s4); margin-bottom: 0; }
 @media (max-width: 960px) {

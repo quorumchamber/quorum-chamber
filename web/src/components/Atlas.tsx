@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GLM } from '@/lib/glm';
 import { orbitHit, orbitXY, type Orbit } from '@/lib/hemi';
 import { R } from '@/lib/rehearsal';
+import { spectrumRgba } from '@/lib/spectrum';
 import s from './Atlas.module.css';
 import { Roll } from './Roll';
 
@@ -57,7 +58,7 @@ export function Atlas() {
         if (glm) ctx.fillStyle = 'rgba(232, 238, 246, 0.34)';
         else {
           const heat = R.heat[id] / maxHeat;
-          ctx.fillStyle = R.front.includes(id) ? '#f2b45a' : `rgba(61, 255, 143, ${0.2 + heat * 0.8})`;
+          ctx.fillStyle = R.front.includes(id) ? '#f2b45a' : spectrumRgba(i / sh.per, 0.2 + heat * 0.8);
         }
         if (id === seat) ctx.fillStyle = '#ffffff';
         ctx.beginPath();

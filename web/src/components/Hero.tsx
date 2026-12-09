@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GLM } from '@/lib/glm';
 import Planet, { LAYER_MS, PACKETS, SLOWDOWN, type Telemetry } from './Planet';
+import { spectrumRgba } from '@/lib/spectrum';
 import { Roll } from './Roll';
 import { Words } from './Words';
 import s from './Hero.module.css';
@@ -19,7 +20,7 @@ function Ticks({ layer, phase }: { layer: number; phase: Telemetry['phase'] }) {
   return (
     <span className={s.ticks} aria-hidden="true">
       {Array.from({ length: GLM.sparse }, (_, i) => (
-        <i key={i} className={i < layer ? s.done : i === layer ? (phase === 'back' ? s.back : s.now) : ''} />
+        <i key={i} style={{ '--c': spectrumRgba(i / 74) } as React.CSSProperties} className={i < layer ? s.done : i === layer ? (phase === 'back' ? s.back : s.now) : ''} />
       ))}
     </span>
   );
@@ -58,7 +59,7 @@ export function Hero() {
       <div className={`wrap ${s.copy}`}>
         <h1 className={`display ${s.h1}`} data-r="" style={{ ['--rd' as string]: '120ms' }}>
           <Words>GLM-5.2 doesn’t fit on your laptop.</Words>
-          <span className={s.second}><Words>It fits on all of ours.</Words></span>
+          <span className={`${s.second} lit`}><Words>It fits on all of ours.</Words></span>
         </h1>
         <p className={s.sub} data-r="" style={{ ['--rd' as string]: '520ms' }}>
           Quorum splits a 744B model into 19,200 seats held on the machines of the people who hold the token. You ask from any laptop. Every time a seat answers, its holder is paid in USDC on Solana.

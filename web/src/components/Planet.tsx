@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { GLM } from '@/lib/glm';
+import { spectrumHex } from '@/lib/spectrum';
 
 /* Earth from orbit (NASA Blue Marble by day, Black Marble by night), turning under a fixed sun so the terminator sweeps
  * across it. Holders sit where the city lights are. Each floor is someone's laptop running GLM-5.2: at every one of the
@@ -36,7 +37,9 @@ export const PACKET_PAYLOAD = 1448;
 export const PACKETS = Math.ceil((GLM.hidden * 2) / PACKET_PAYLOAD);
 
 const deg = Math.PI / 180;
-const AIR = 0x3dff8f;
+const AIR = 0x6c9bff;
+const lonT = (x: number, z: number) => Math.abs(((Math.atan2(z, x) / (2 * Math.PI) + 0.5) % 1) * 2 - 1);
+const hueOf = (v: { x: number; z: number }) => spectrumHex(lonT(v.x, v.z));
 const OUT = 0xe9eef6;
 const NODE_COUNT = 1600;
 const BACKGROUND_FLOORS = 3;
@@ -284,11 +287,12 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
       const nodeMat = new THREE.ShaderMaterial({
         transparent: true,
         depthWrite: false,
-        uniforms: { px: { value: dpr }, air: { value: new THREE.Color(AIR) }, sun: { value: sun } },
+        uniforms: { px: { value: dpr }, sun: { value: sun } },
         vertexShader: `
-          attribute float heat; uniform float px; uniform vec3 sun; varying float vHeat; varying float vFace; varying float vSun;
+          attribute float heat; uniform float px; uniform vec3 sun; varying float vHeat; varying float vFace; varying float vSun; varying float vLon;
           void main(){
             vHeat = heat;
+            vLon = abs(fract(atan(position.z, position.x) / 6.2831853 + 0.5) * 2.0 - 1.0);
             vec4 wp = modelMatrix * vec4(position, 1.0);
             vec3 n = normalize(wp.xyz - (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz);
             vFace = dot(n, normalize(cameraPosition - wp.xyz));
@@ -297,14 +301,20 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
             gl_Position = projectionMatrix * viewMatrix * wp;
           }`,
         fragmentShader: `
-          uniform vec3 air; varying float vHeat; varying float vFace; varying float vSun;
+          varying float vHeat; varying float vFace; varying float vSun; varying float vLon;
+          vec3 sp(float t){
+            vec3 a = vec3(0.604, 0.42, 1.0), b = vec3(0.357, 0.486, 1.0), c = vec3(0.133, 0.71, 0.925), d = vec3(0.247, 0.878, 0.643);
+            if (t < 0.34) return mix(a, b, t / 0.34);
+            if (t < 0.67) return mix(b, c, (t - 0.34) / 0.33);
+            return mix(c, d, (t - 0.67) / 0.33);
+          }
           void main(){
             if (vFace < 0.02) discard;
             vec2 d = gl_PointCoord - 0.5;
             float r = length(d);
             if (r > 0.5) discard;
             vec3 base = vec3(0.86, 0.9, 0.97);
-            vec3 col = mix(base, air, vHeat);
+            vec3 col = mix(base, sp(vLon), vHeat);
             float day = smoothstep(-0.05, 0.25, vSun) * (1.0 - vHeat);
             float a = (0.34 + 0.66 * vHeat) * smoothstep(0.5, 0.18, r) * smoothstep(0.02, 0.3, vFace) * (1.0 - 0.6 * day);
             gl_FragColor = vec4(col, a);
@@ -657,10 +667,10 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
           if (age >= OUT_MS && !c.arrived) {
             c.arrived = true;
             heat[c.node] = 1;
-            if (f.main || rand() < 0.35) ping(to, now, AIR, f.main ? 1.4 : 1);
+            if (f.main || rand() < 0.35) ping(to, now, hueOf(to), f.main ? 1.4 : 1);
           }
           if (back > 0) {
-            if (!c.back) c.back = takeArc(to, f.at, AIR, f.alpha, width);
+            if (!c.back) c.back = takeArc(to, f.at, hueOf(to), f.alpha, width);
             if (c.back) {
               const u = c.back.mat.uniforms;
               u.head.value = Math.min(1, back) * (1 + c.back.tail);
@@ -676,7 +686,6 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
       };
 
       const outCol = new THREE.Color(OUT);
-      const airCol = new THREE.Color(AIR);
       const drawHeads = () => {
         let k = 0;
         for (const f of floors) {
@@ -689,7 +698,7 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
               headPos[k * 3] = scratch.x;
               headPos[k * 3 + 1] = scratch.y;
               headPos[k * 3 + 2] = scratch.z;
-              const col = arc === c.out ? outCol : airCol;
+              const col = arc === c.out ? outCol : (arc.mat.uniforms.color.value as import('three').Color);
               headCol[k * 3] = col.r;
               headCol[k * 3 + 1] = col.g;
               headCol[k * 3 + 2] = col.b;
@@ -763,7 +772,7 @@ export default function Planet({ layout, onTelemetry, floorTag }: Props) {
       if (reduce) {
         const f = floors[0];
         for (const c of f.calls) {
-          c.back = takeArc(nodes[c.node], f.at, AIR, 1, 1.35);
+          c.back = takeArc(nodes[c.node], f.at, hueOf(nodes[c.node]), 1, 1.35);
           if (c.back) c.back.mat.uniforms.head.value = 1 + c.back.tail * 0.5;
         }
         report(f, 'back');
