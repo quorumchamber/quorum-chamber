@@ -56,9 +56,12 @@ abstract class Safetensors implements TensorSource {
   }
 }
 
-/** A Hugging Face repository at a fixed revision, read with range requests. */
+/** A Hugging Face repository at a fixed revision, read with range requests. Each shard's redirect to the storage CDN is
+ *  resolved once and reused until it is about to expire, so a machine pulling hundreds of tensors asks the Hub a
+ *  handful of times, not hundreds. */
 export class HubSource extends Safetensors {
   readonly label: string;
+  private cdn = new Map<string, Promise<{ url: string; at: number }>>();
   constructor(readonly repo: string, readonly revision: string, readonly base = 'https://huggingface.co') {
     super();
     this.label = `${repo}@${revision.slice(0, 7)}`;
@@ -73,11 +76,44 @@ export class HubSource extends Safetensors {
     return (await res.json()) as T;
   }
 
+  private async resolve(file: string): Promise<{ url: string; at: number }> {
+    let url = this.url(file);
+    for (let hop = 0; hop < 6; hop++) {
+      const res = await fetchRetry(url, {}, 8, 'manual');
+      const loc = res.headers.get('location');
+      await res.body?.cancel();
+      if (res.status < 300 || res.status >= 400 || !loc) return { url, at: Date.now() };
+      url = new URL(loc, url).toString();
+      if (!url.startsWith(this.base)) return { url, at: Date.now() };
+    }
+    throw new Error(`${file}: too many redirects`);
+  }
+
+  private async cdnUrl(file: string, fresh = false) {
+    let p = this.cdn.get(file);
+    if (p && !fresh) {
+      const v = await p.catch(() => null);
+      if (v && Date.now() - v.at < 30 * 60_000) return v.url;
+    }
+    p = this.resolve(file);
+    this.cdn.set(file, p);
+    return (await p).url;
+  }
+
   protected async range(file: string, start: number, end: number): Promise<Uint8Array> {
-    const res = await fetchRetry(this.url(file), { range: `bytes=${start}-${end - 1}` });
-    const buf = new Uint8Array(await res.arrayBuffer());
-    if (buf.length !== end - start) throw new Error(`${file}: asked for ${end - start} bytes, got ${buf.length}`);
-    return buf;
+    const want = end - start;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const url = await this.cdnUrl(file, attempt > 0);
+      try {
+        const res = await fetchRetry(url, { range: `bytes=${start}-${end - 1}` });
+        const buf = new Uint8Array(await res.arrayBuffer());
+        if (buf.length !== want) throw new Error(`${file}: asked for ${want} bytes, got ${buf.length}`);
+        return buf;
+      } catch (e) {
+        if (attempt === 2) throw e;
+      }
+    }
+    throw new Error(`${file}: unreachable`);
   }
 }
 
@@ -110,18 +146,22 @@ export class FolderSource extends Safetensors {
   }
 }
 
-async function fetchRetry(url: string, headers: Record<string, string>, tries = 5): Promise<Response> {
+async function fetchRetry(url: string, headers: Record<string, string>, tries = 8, redirect: RequestRedirect = 'follow'): Promise<Response> {
   let last: unknown;
   for (let i = 0; i < tries; i++) {
+    let wait = Math.min(1000 * 2 ** i, 30_000);
     try {
-      const res = await fetch(url, { headers, redirect: 'follow', signal: AbortSignal.timeout(120_000) });
-      if (res.ok) return res;
-      last = new Error(`${res.status} ${url.split('/resolve/')[1] ?? url}`);
+      const res = await fetch(url, { headers, redirect, signal: AbortSignal.timeout(120_000) });
+      if (res.ok || (redirect === 'manual' && res.status >= 300 && res.status < 400)) return res;
+      last = new Error(`${res.status} ${url.split('/resolve/')[1] ?? new URL(url).host}`);
+      await res.body?.cancel();
       if (res.status < 500 && res.status !== 429) break;
+      const after = Number(res.headers.get('retry-after'));
+      if (after > 0) wait = Math.max(wait, Math.min(after, 300) * 1000);
     } catch (e) {
       last = e;
     }
-    await new Promise((r) => setTimeout(r, 1000 * 2 ** i));
+    await new Promise((r) => setTimeout(r, wait + Math.random() * 500));
   }
   throw last;
 }
