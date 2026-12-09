@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { GLM } from '@/lib/glm';
 import { orbitXY, rng, type Orbit } from '@/lib/hemi';
 import { R } from '@/lib/rehearsal';
+import { Decode } from './Decode';
+import { Roll } from './Roll';
 import s from './Split.module.css';
 
 const RINGS = GLM.sparse;
@@ -270,12 +272,12 @@ export function Split() {
           <div className={s.stage}>
             <canvas ref={canvas} className={s.canvas} role="img" aria-label="19,200 seats on 75 concentric rings around the user's machine." />
             <p className={s.counter} aria-hidden="true">
-              {layer > 0 ? <>ring <span className="num">{String(layer).padStart(2, '0')}</span> of 75 · <span className="num">{layer * 8}</span> seats called</> : <>75 rings · 256 seats each</>}
+              {layer > 0 ? <>ring <Roll live value={String(layer).padStart(2, '0')} /> of 75 · <Roll live value={layer * 8} /> seats called</> : <>75 rings · 256 seats each</>}
             </p>
             {active === 4 && (
               <div className={s.match}>
-                <span>one machine <b className="mono">{run.fingerprintLocal}</b></span>
-                <span>the chamber <b className="mono">{run.fingerprintSwarm}</b></span>
+                <span>one machine <b className="mono"><Decode text={run.fingerprintLocal} /></b></span>
+                <span>the chamber <b className="mono"><Decode text={run.fingerprintSwarm} delay={140} /></b></span>
                 <span className={s.matchNote}>Rehearsal fingerprints, toy model, 80 seats</span>
               </div>
             )}

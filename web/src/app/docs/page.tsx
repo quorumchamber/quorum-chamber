@@ -6,6 +6,7 @@ import { Nav } from '@/components/Nav';
 import { Photo } from '@/components/Photo';
 import { render } from '@/lib/md';
 import s from './docs.module.css';
+import { Words } from '@/components/Words';
 
 export const metadata: Metadata = {
   title: 'How Quorum works',
@@ -23,7 +24,7 @@ export default function Docs() {
           <Photo name="limb" className={s.photo} />
           <div className="wrap over">
             <p className="kicker">Docs</p>
-            <h1 className="display">How Quorum works.<br /><span className="lit">Seats, tabs and tallies.</span></h1>
+            <h1 className="display" data-r=""><Words>How Quorum works.</Words><br /><span className="lit"><Words>Seats, tabs and tallies.</Words></span></h1>
           </div>
         </header>
         <div className={`wrap ${s.grid}`}>

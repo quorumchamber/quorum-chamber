@@ -3,7 +3,10 @@
 import { useMemo, useState } from 'react';
 import { b58decode, b58encode, fromHex, hex } from '@/lib/b58';
 import { R, short, usdc } from '@/lib/rehearsal';
+import { Decode } from './Decode';
+import { Roll } from './Roll';
 import s from './Record.module.css';
+import { Words } from './Words';
 
 const T = R.sampleTally;
 const SCALE = 1_000_000;
@@ -62,7 +65,7 @@ function Tally() {
         {fields.map((f) => (
           <div key={f.name}>
             <dt><i className={f.cls} />{f.name} <span className="mono">({f.bytes.length} B)</span></dt>
-            <dd className="mono">{f.shown}</dd>
+            <dd className="mono"><Decode live text={f.shown} /></dd>
           </div>
         ))}
       </dl>
@@ -88,7 +91,7 @@ export function Record() {
       <div className="wrap">
         <p className="kicker">The record</p>
         <div className={s.top}>
-          <h2 className="display">Rehearsed end to end.<br /><span className="lit">Every number below came out of it.</span></h2>
+          <h2 className="display"><Words>Rehearsed end to end.</Words><br /><span className="lit"><Words>Every number below came out of it.</Words></span></h2>
           <div>
             <p className="lede">
               The real program on a local Solana validator, real token accounts, six seat servers, one user with one tab. The model is the toy you just ran in the chamber above. Prices were scaled up {SCALE.toLocaleString('en-US')}× so the amounts are readable, and a {R.latencyMs} ms network delay was injected on every call.
@@ -100,17 +103,17 @@ export function Record() {
         <div className={`panel ${s.block}`}>
           <h3>Three prompts, split across the seats and on one machine</h3>
           <div className="table-scroll">
-            <table className="table">
+            <table className="table" data-rows="">
               <thead><tr><th>Prompt</th><th>One machine</th><th>The chamber</th><th>Match</th><th className="r">Rewinds</th><th className="r">Tokens</th></tr></thead>
               <tbody>
                 {R.runs.map((r) => (
                   <tr key={r.prompt}>
                     <td className="mono">{r.prompt}</td>
-                    <td className="mono">{r.fingerprintLocal}</td>
-                    <td className="mono">{r.fingerprintSwarm}</td>
+                    <td className="mono"><Decode text={r.fingerprintLocal} /></td>
+                    <td className="mono"><Decode text={r.fingerprintSwarm} delay={120} /></td>
                     <td className={r.identical ? s.yes : s.nope}>{r.identical ? 'bit for bit' : 'different'}</td>
-                    <td className="r mono num">{r.rewinds}</td>
-                    <td className="r mono num">{r.steps.length}</td>
+                    <td className="r mono num"><Roll value={r.rewinds} /></td>
+                    <td className="r mono num"><Roll value={r.steps.length} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -122,7 +125,7 @@ export function Record() {
         <div className={`panel ${s.block}`}>
           <h3>Six holders, paid by the program</h3>
           <div className="table-scroll">
-            <table className="table">
+            <table className="table" data-rows="">
               <thead><tr><th>Holder</th><th>Seat</th><th className="r">Holds</th><th className="r">Seats</th><th className="r">Calls</th><th className="r">Redeemed (USDC, scaled)</th><th>What happened</th></tr></thead>
               <tbody>
                 {R.nodes.map((n) => {
@@ -131,10 +134,10 @@ export function Record() {
                     <tr key={n.label}>
                       <td>{n.label}</td>
                       <td>{n.role}</td>
-                      <td className="r mono num">{n.holdPct}%</td>
-                      <td className="r mono num">{n.seats.length}</td>
-                      <td className="r mono num">{n.calls}</td>
-                      <td className="r mono num">{usdc(n.redeemed)}</td>
+                      <td className="r mono num"><Roll value={`${n.holdPct}%`} /></td>
+                      <td className="r mono num"><Roll value={n.seats.length} /></td>
+                      <td className="r mono num"><Roll value={n.calls} /></td>
+                      <td className="r mono num"><Roll value={usdc(n.redeemed)} /></td>
                       <td className={n.dropped ? s.nope : ''}>
                         {n.dropped ? `Caught on its first checked answer (seat ${n.dropped.match(/seat (\d+)/)?.[1]}). Never paid.`
                           : refused ? `Sold its tokens: redeem refused with ${refused.error}. Bought back, then paid.`
@@ -151,11 +154,11 @@ export function Record() {
         <div className={s.pair}>
           <div className={`panel ${s.ledger}`}>
             <h3>The tab balances to the unit</h3>
-            <dl>
-              <div><dt>Deposited</dt><dd className="mono num">{usdc(R.tab.deposit)}</dd></div>
-              <div><dt>Redeemed by four seats, plus Tamsin after buying back</dt><dd className="mono num">{usdc(totalPaid)}</dd></div>
-              <div><dt>Back to the user at close</dt><dd className="mono num">{usdc(R.tab.left)}</dd></div>
-              <div className={s.sum}><dt>Deposited minus both</dt><dd className="mono num">{usdc(BigInt(R.tab.deposit) - totalPaid - BigInt(R.tab.left))}</dd></div>
+            <dl data-kids="">
+              <div><dt>Deposited</dt><dd className="mono num"><Roll value={usdc(R.tab.deposit)} /></dd></div>
+              <div><dt>Redeemed by four seats, plus Tamsin after buying back</dt><dd className="mono num"><Roll value={usdc(totalPaid)} delay={150} /></dd></div>
+              <div><dt>Back to the user at close</dt><dd className="mono num"><Roll value={usdc(R.tab.left)} delay={300} /></dd></div>
+              <div className={s.sum}><dt>Deposited minus both</dt><dd className="mono num"><Roll value={usdc(BigInt(R.tab.deposit) - totalPaid - BigInt(R.tab.left))} delay={650} /></dd></div>
             </dl>
             <p className="note">The user held {R.user.holdPct}% of supply and paid the {R.user.rateBp / 100}% holder rate. The program took nothing; it has no fee to take.</p>
           </div>

@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import { GLM, seatsForRam } from '@/lib/glm';
 import { ORBIT, Photo } from './Photo';
+import { Roll } from './Roll';
+import { Words } from './Words';
 import s from './TakeASeat.module.css';
 
 const STOPS = [8, 16, 32, 64, 128, 256, 512];
@@ -19,7 +21,7 @@ export function TakeASeat() {
       <div className="wrap over">
         <p className="kicker">Take a seat</p>
         <div className={s.top}>
-          <h2 className="display">Spare memory<br /><span className="lit">is a seat in the chamber.</span></h2>
+          <h2 className="display"><Words>Spare memory</Words><br /><span className="lit"><Words>is a seat in the chamber.</Words></span></h2>
           <p className="lede">A seat is about 20 MB of weights held in RAM. Point your machine at the seats you can hold, back them with tokens, and every call to them pays your wallet in USDC.</p>
         </div>
         <p className="credit">{ORBIT.grid}</p>
@@ -28,12 +30,12 @@ export function TakeASeat() {
               <label htmlFor="ram" className={s.calcLabel}>Free memory on your machine</label>
               <div className={s.sliderRow}>
                 <input id="ram" type="range" min={0} max={STOPS.length - 1} step={1} value={i} onChange={(e) => setI(Number(e.target.value))} aria-valuetext={`${gb} GB`} />
-                <output className="mono num">{gb} GB</output>
+                <output className="mono num"><Roll live value={gb} /> GB</output>
               </div>
               <dl className={s.out}>
-                <div><dt>Seats you can hold</dt><dd className="num">{seats.toLocaleString('en-US')}</dd></div>
-                <div><dt>Tokens to back them</dt><dd className="num">{tokens.toLocaleString('en-US')}</dd></div>
-                <div><dt>Share of GLM-5.2</dt><dd className="num">{share < 10 ? share.toFixed(1) : Math.round(share)}%</dd></div>
+                <div><dt>Seats you can hold</dt><dd className="num"><Roll live value={seats.toLocaleString('en-US')} /></dd></div>
+                <div><dt>Tokens to back them</dt><dd className="num"><Roll live value={tokens.toLocaleString('en-US')} /></dd></div>
+                <div><dt>Share of GLM-5.2</dt><dd className="num"><Roll live value={`${share < 10 ? share.toFixed(1) : Math.round(share)}%`} /></dd></div>
               </dl>
               <p className="note">At the proposed 1,000 tokens a seat. Two 256 GB servers hold the whole model.</p>
           </div>

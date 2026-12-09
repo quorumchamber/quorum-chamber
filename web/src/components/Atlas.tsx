@@ -5,6 +5,7 @@ import { GLM } from '@/lib/glm';
 import { orbitHit, orbitXY, type Orbit } from '@/lib/hemi';
 import { R } from '@/lib/rehearsal';
 import s from './Atlas.module.css';
+import { Roll } from './Roll';
 
 type Mode = 'glm' | 'toy';
 type Shape = { rings: number; per: number; dense: number; seats: number };
@@ -125,10 +126,10 @@ export function Atlas() {
             </>
           ) : (
             <>
-              <p className={s.seatNo}>Seat <span className="num">{seat.toLocaleString('en-US')}</span></p>
+              <p className={s.seatNo}>Seat <Roll live value={seat.toLocaleString('en-US')} /></p>
               <dl className={s.meta}>
-                <div><dt>Layer</dt><dd className="mono">{layer}</dd></div>
-                <div><dt>Expert</dt><dd className="mono">{expert}</dd></div>
+                <div><dt>Layer</dt><dd className="mono"><Roll live value={layer ?? 0} /></dd></div>
+                <div><dt>Expert</dt><dd className="mono"><Roll live value={expert ?? 0} /></dd></div>
                 {mode === 'glm' ? (
                   <>
                     <div><dt>Weights</dt><dd className="mono">≈ 20 MB at 4-bit</dd></div>

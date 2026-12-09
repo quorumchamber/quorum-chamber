@@ -1,4 +1,6 @@
 import { ORBIT, Photo } from './Photo';
+import { Roll } from './Roll';
+import { Words } from './Words';
 import s from './Holders.module.css';
 
 const FACTS = [
@@ -22,25 +24,25 @@ export function Holders() {
       <div className="wrap over">
         <p className="kicker">Holders</p>
         <div className={s.top}>
-          <h2 className="display">Hold the token.<br /><span className="lit">Hold a seat.</span></h2>
+          <h2 className="display"><Words>Hold the token.</Words><br /><span className="lit"><Words>Hold a seat.</Words></span></h2>
           <p className="lede">
             Every seat in the chamber is backed by tokens in its holder&rsquo;s wallet. The program checks that balance when a seat is claimed and again every single time it pays one out. Hold enough and your machine earns. Sell below your seats and those seats go quiet until you buy back.
           </p>
         </div>
 
         <p className="credit">{ORBIT.lights}</p>
-        <dl className={s.facts}>
-          {FACTS.map((f) => (
+        <dl className={s.facts} data-kids="">
+          {FACTS.map((f, i) => (
             <div key={f.label} className={s.fact}>
               <dt className={s.factLabel}>{f.label}</dt>
-              <dd className={s.factBig}>{f.big}</dd>
+              <dd className={s.factBig}><Roll value={f.big} delay={i * 90} /></dd>
               <dd className={s.factSub}>{f.sub}</dd>
             </div>
           ))}
         </dl>
         <p className="note">Seat unit, front bench and holder rates are proposed launch parameters, set in the program&rsquo;s config account and readable on chain.</p>
 
-        <div className={s.three}>
+        <div className={s.three} data-kids="">
           <article>
             <h3>Claim seats with what you hold</h3>
             <p>A node writes the seats it serves as a bitmap on chain. 1,000 tokens covers one seat; 800,000 cover the 800 seats that fit in 16 GB of free memory. Nothing is staked and nothing can be slashed. The program just reads the wallet.</p>
@@ -52,7 +54,7 @@ export function Holders() {
           <article>
             <h3>Pay less to ask</h3>
             <p>Holders ask the chamber at a discount. The seat reads the payer&rsquo;s balance from chain and prices the call itself, so the rate follows the wallet in real time.</p>
-            <table className={`table ${s.rates}`}>
+            <table className={`table ${s.rates}`} data-rows="">
               <tbody>
                 {RATES.map((r) => <tr key={r.held}><td>{r.held}</td><td className="r mono">{r.rate}</td></tr>)}
               </tbody>

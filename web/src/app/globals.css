@@ -12,7 +12,6 @@
 
   --air: #93f0b0;
   --air-dim: rgba(147, 240, 176, 0.16);
-  --gold: #f3c27c;
   --out: #e9eef6;
   --amber: #f2b45a;
   --red: #ff6b5e;
@@ -25,9 +24,9 @@
   --r-lg: 16px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 
-  --sans: var(--font-sans), 'Archivo', system-ui, sans-serif;
-  --mono: var(--font-mono), 'IBM Plex Mono', ui-monospace, monospace;
-  --wide: 112%;
+  --sans: var(--font-sans), 'Saira', system-ui, sans-serif;
+  --mono: var(--font-mono), 'JetBrains Mono', ui-monospace, monospace;
+  --wide: 108%;
 }
 
 * { box-sizing: border-box; }
@@ -61,9 +60,9 @@ button { font: inherit; color: inherit; }
   margin: 0;
   text-wrap: balance;
 }
-.display .lit { color: var(--gold); }
+.display .lit { color: var(--air); }
 h2.display { font-size: clamp(34px, 4.2vw, 60px); }
-h3 { font-weight: 500; font-stretch: 106%; font-size: 18px; line-height: 1.35; margin: 0 0 var(--s2); letter-spacing: -0.01em; }
+h3 { font-weight: 500; font-stretch: 104%; font-size: 18px; line-height: 1.35; margin: 0 0 var(--s2); letter-spacing: -0.01em; }
 p { margin: 0 0 var(--s4); }
 .lede { font-size: clamp(17px, 1.35vw, 19px); line-height: 1.6; color: var(--text-2); max-width: 44ch; text-wrap: pretty; }
 .mono { font-family: var(--mono); font-size: 0.9em; letter-spacing: 0; }
@@ -92,7 +91,7 @@ p { margin: 0 0 var(--s4); }
 .paper { background: var(--deck); }
 .section { padding: var(--s10) 0; position: relative; }
 .rule { border: 0; border-top: 1px solid var(--line); margin: 0; }
-.panel { background: var(--deck-2); border: 1px solid var(--line); border-radius: var(--r-lg); }
+.panel { background: var(--deck-2); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: inset 0 1px 0 rgba(206, 224, 255, 0.05); }
 
 /* buttons */
 .btn {
@@ -135,6 +134,9 @@ p { margin: 0 0 var(--s4); }
 .table th { text-align: left; font-weight: 400; color: var(--text-3); font-size: 13px; padding: 0 var(--s4) var(--s3) 0; border-bottom: 1px solid var(--line-2); white-space: nowrap; }
 .table td { padding: 13px var(--s4) 13px 0; border-bottom: 1px solid var(--line); vertical-align: baseline; }
 .table .r { text-align: right; }
+.table tbody tr { transition: background-color 160ms var(--ease); }
+.table tbody tr:hover { background: rgba(206, 224, 255, 0.03); }
+.nw { white-space: nowrap; }
 .table td.mono, .table td .mono { font-size: 13px; }
 .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 
@@ -169,3 +171,58 @@ pre.code .p { color: var(--air); user-select: none; }
 .planet canvas { width: 100% !important; height: 100% !important; }
 
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* numbers that arrive: each digit is a strip of 0-9 that rolls to rest, like a counter settling */
+.roll { display: inline; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rc { position: relative; display: inline-block; }
+.rg { visibility: hidden; }
+.rw { position: absolute; inset: 0; overflow: hidden; -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 9%, #000 91%, transparent 100%); mask-image: linear-gradient(180deg, transparent 0, #000 9%, #000 91%, transparent 100%); }
+.rs { position: absolute; left: 0; right: 0; top: 0; display: flex; flex-direction: column; will-change: transform; }
+.rs i { font-style: normal; display: block; height: 1lh; text-align: center; }
+
+/* hashes that decode in place */
+.dec { position: relative; display: inline-block; }
+.dec-s { position: absolute; inset: 0; pointer-events: none; display: none; white-space: nowrap; }
+.dec[data-busy] > .dec-t { visibility: hidden; }
+.dec[data-busy] > .dec-s { display: block; color: var(--text-2); }
+
+/* reveals: only after the head script sets .fx, so nothing is hidden without JS or with reduced motion */
+.w { display: inline-block; overflow: hidden; vertical-align: top; padding: 0 0.04em 0.12em 0; margin: 0 -0.04em -0.12em 0; }
+.w > span { display: inline-block; }
+.fx .display[data-r] .w > span { transition: transform 1050ms var(--ease); transition-delay: calc(var(--wi, 0) * 34ms + var(--rd, 0ms)); }
+.fx .display[data-r]:not(.in) .w > span { transform: translateY(112%); }
+
+.fx [data-r]:not(.display) { transition: opacity 900ms var(--ease), transform 900ms var(--ease); transition-delay: var(--rd, 0ms); }
+.fx [data-r]:not(.display):not([data-rows]):not([data-kids]):not([data-bars]):not(.in) { opacity: 0; transform: translateY(18px); }
+.fx .lede[data-r] { --rd: 140ms; }
+.fx .kicker[data-r]::before { transform-origin: left; transition: transform 1100ms var(--ease) 120ms; }
+.fx .kicker[data-r]:not(.in)::before { transform: scaleX(0); }
+
+.fx [data-kids][data-r] > * { transition: opacity 800ms var(--ease), transform 800ms var(--ease); transition-delay: calc(var(--ki, 0) * 80ms + var(--rd, 0ms)); }
+.fx [data-kids][data-r]:not(.in) > * { opacity: 0; transform: translateY(14px); }
+
+.fx [data-rows][data-r] tbody tr { transition: opacity 700ms var(--ease), transform 700ms var(--ease); transition-delay: calc(var(--ri, 0) * 60ms + 150ms); }
+.fx [data-rows][data-r]:not(.in) tbody tr { opacity: 0; transform: translateY(10px); }
+
+.fx [data-bars][data-r] [data-fill] { transform-origin: left; transition: transform 1600ms var(--ease); transition-delay: calc(var(--fi, 0) * 200ms + 250ms); }
+.fx [data-bars][data-r]:not(.in) [data-fill] { transform: scaleX(0); }
+
+.photo img { scale: 1.1; will-change: translate; }
+
+/* nav: stays with you, solid once the page moves */
+.nav:not(.nav-solid) { position: fixed; transition: background-color 240ms var(--ease), border-color 240ms var(--ease), backdrop-filter 240ms var(--ease); border-bottom: 1px solid transparent; }
+.nav.stuck { background: rgba(5, 8, 14, 0.78); backdrop-filter: blur(12px) saturate(1.2); -webkit-backdrop-filter: blur(12px) saturate(1.2); border-bottom-color: var(--line); }
+.nav-links > a:not(.btn)[aria-current] { color: var(--text); }
+.nav-links > a:not(.btn) { position: relative; }
+.nav-links > a:not(.btn)::after { content: ''; position: absolute; left: 0; right: 0; bottom: -6px; height: 1px; background: var(--air); transform: scaleX(0); transform-origin: left; transition: transform 320ms var(--ease); }
+.nav-links > a[aria-current]::after, .nav-links > a:not(.btn):hover::after { transform: scaleX(1); }
+
+/* buttons answer the hand */
+.btn { transition: background-color 180ms var(--ease), border-color 180ms var(--ease), color 180ms var(--ease), transform 180ms var(--ease); }
+.btn:active { transform: translateY(1px); }
+.btn .arr { display: inline-block; transition: transform 220ms var(--ease); }
+.btn:hover .arr { transform: translateX(3px); }
+
+@media (prefers-reduced-motion: reduce) {
+  .photo img { translate: none !important; }
+}

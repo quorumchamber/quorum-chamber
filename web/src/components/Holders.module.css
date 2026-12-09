@@ -1,6 +1,6 @@
 
 .photo { --photo-y: 300px; --photo-h: 1040px; --photo-pos: 0% 0%; --photo-under: var(--deck); --photo-top: var(--deck); --photo-left: 0.35; --photo-cap: 30%; }
-.photo img { opacity: 0.92; transform: scale(1.12); transform-origin: 0 0; }
+.photo img { opacity: 0.92; scale: 1.16; transform-origin: 0 0; }
 .top { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--s8); align-items: start; margin-bottom: clamp(340px, 37vw, 540px); }
 .facts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 0 0 var(--s4); border: 1px solid var(--line-2); border-radius: var(--r-lg); background: var(--deck-2); overflow: hidden; }
 .fact { padding: var(--s6) var(--s5) var(--s5); border-right: 1px solid var(--line); display: flex; flex-direction: column; position: relative; }

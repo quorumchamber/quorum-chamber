@@ -6,6 +6,9 @@ import { orbitXY, type Orbit } from '@/lib/hemi';
 import { R } from '@/lib/rehearsal';
 import { TOY, encode, fingerprint, generate, show, type Route } from '@/lib/toy';
 import s from './LiveChamber.module.css';
+import { Decode } from './Decode';
+import { Roll } from './Roll';
+import { Words } from './Words';
 
 type Liar = 'none' | 'early' | 'patient';
 type Line = { id: number; tone: 'plain' | 'good' | 'bad'; text: string };
@@ -194,7 +197,7 @@ export function LiveChamber() {
       <div className="wrap">
         <p className="kicker">Live chamber</p>
         <div className={s.top}>
-          <h2 className="display">Run the chamber<br /><span className="lit">in this tab.</span></h2>
+          <h2 className="display"><Words>Run the chamber</Words><br /><span className="lit"><Words>in this tab.</Words></span></h2>
           <p className="lede">
             The rehearsal&rsquo;s model, its six holders and their exact seats, running in your browser. Every expert answer is computed by the holder the floor picks. A second copy computes the whole model alone. The two have to agree to the last bit.
           </p>
@@ -207,7 +210,7 @@ export function LiveChamber() {
               <span><i className={s.dLamp} /> called this token</span>
               <span><i className={s.dFront} /> front bench</span>
               <span><i className={s.dBad} /> caught lying</span>
-              <span className="mono num">token {tokenAt}</span>
+              <span className="mono num">token <Roll live value={tokenAt} /></span>
             </p>
           </div>
 
@@ -234,12 +237,12 @@ export function LiveChamber() {
               <div className={s.out}>
                 <span className={s.outLabel}>The chamber</span>
                 <code className={s.outText}>{chamberText || ' '}</code>
-                <span className="mono small">{prints?.b ?? '········'}</span>
+                <span className="mono small">{prints ? <Decode live text={prints.b} /> : '········'}</span>
               </div>
               <div className={s.out}>
                 <span className={s.outLabel}>One machine, every expert</span>
                 <code className={s.outText}>{machineText || ' '}</code>
-                <span className="mono small">{prints?.a ?? '········'}</span>
+                <span className="mono small">{prints ? <Decode live text={prints.a} delay={100} /> : '········'}</span>
               </div>
               {prints && (
                 <p className={match ? s.same : s.diff} role="status">
@@ -253,16 +256,16 @@ export function LiveChamber() {
 
         <div className={s.bottom}>
           <div className="table-scroll">
-            <table className="table">
+            <table className="table" data-rows="">
               <thead><tr><th>Holder</th><th className="r">Holds</th><th className="r">Seats</th><th className="r">Calls</th><th className="r">Checked</th><th>Status</th></tr></thead>
               <tbody>
                 {(rows.length ? rows : R.nodes.map((h) => ({ label: h.label, held: Number(BigInt(h.holdings) / 1_000_000n), seats: h.seats.length, calls: 0, checked: 0, dropped: null, liar: false }))).map((r) => (
                   <tr key={r.label}>
                     <td>{r.label}</td>
                     <td className="r mono num">{+((r.held / SUPPLY) * 100).toFixed(3)}%</td>
-                    <td className="r mono num">{r.seats}</td>
-                    <td className="r mono num">{r.calls}</td>
-                    <td className="r mono num">{r.checked}</td>
+                    <td className="r mono num"><Roll live value={r.seats} /></td>
+                    <td className="r mono num"><Roll live value={r.calls} /></td>
+                    <td className="r mono num"><Roll live value={r.checked} /></td>
                     <td className={r.dropped ? s.bad : ''}>{r.dropped ? 'dropped' : r.checked >= 3 ? 'trusted' : r.calls ? 'probation' : 'seated'}</td>
                   </tr>
                 ))}

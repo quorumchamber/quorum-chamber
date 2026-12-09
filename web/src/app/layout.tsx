@@ -1,10 +1,13 @@
 import type { Metadata, Viewport } from 'next';
-import { Archivo, IBM_Plex_Mono } from 'next/font/google';
+import { JetBrains_Mono, Saira } from 'next/font/google';
+import { Motion } from '@/components/Motion';
 import { brand } from '@/lib/brand';
 import './globals.css';
 
-const sans = Archivo({ subsets: ['latin'], axes: ['wdth'], variable: '--font-sans', display: 'swap' });
-const mono = IBM_Plex_Mono({ subsets: ['latin'], weight: ['400', '500'], variable: '--font-mono', display: 'swap' });
+const sans = Saira({ subsets: ['latin'], axes: ['wdth'], variable: '--font-sans', display: 'swap' });
+const mono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-mono', display: 'swap' });
+
+const FX = "(function(){var d=document.documentElement;if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;d.classList.add('fx');setTimeout(function(){if(!d.classList.contains('fx-on'))d.classList.remove('fx')},3500)})()";
 
 const title = `${brand.name} | ${brand.model}, seated across its holders`;
 const description = 'A 744B model split into 19,200 seats and held by the machines of its token holders. Ask from any laptop; holders keep the experts warm and are paid in USDC on Solana every time one is called.';
@@ -27,8 +30,14 @@ export const viewport: Viewport = { themeColor: '#05080e', colorScheme: 'dark' }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${sans.variable} ${mono.variable}`}>
-      <body>{children}</body>
+    <html lang="en" className={`${sans.variable} ${mono.variable}`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: FX }} />
+      </head>
+      <body>
+        {children}
+        <Motion />
+      </body>
     </html>
   );
 }
