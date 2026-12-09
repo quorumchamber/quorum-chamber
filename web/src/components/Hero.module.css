@@ -60,7 +60,7 @@
 
 .ticks { display: grid; grid-template-columns: repeat(75, minmax(0, 1fr)); gap: 2px; height: 10px; margin-top: 6px; }
 .ticks i { background: var(--line-2); border-radius: 1px; }
-.ticks i.done { background: rgba(147, 240, 176, 0.5); }
+.ticks i.done { background: rgba(61, 255, 143, 0.5); }
 .ticks i.now { background: var(--out); }
 .ticks i.back { background: var(--air); }
 

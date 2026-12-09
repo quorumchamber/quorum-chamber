@@ -36,7 +36,7 @@ export const PACKET_PAYLOAD = 1448;
 export const PACKETS = Math.ceil((GLM.hidden * 2) / PACKET_PAYLOAD);
 
 const deg = Math.PI / 180;
-const AIR = 0x93f0b0;
+const AIR = 0x3dff8f;
 const OUT = 0xe9eef6;
 const NODE_COUNT = 1600;
 const BACKGROUND_FLOORS = 3;

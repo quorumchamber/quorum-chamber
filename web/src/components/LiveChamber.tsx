@@ -68,8 +68,8 @@ export function LiveChamber() {
     for (const seat of lit) {
       const [x, y] = orbitXY(o, Math.floor(seat / PER), seat % PER);
       const grad = g.createLinearGradient(o.cx, o.cy, x, y);
-      grad.addColorStop(0, 'rgba(147, 240, 176, 0)');
-      grad.addColorStop(1, 'rgba(147, 240, 176, 0.55)');
+      grad.addColorStop(0, 'rgba(61, 255, 143, 0)');
+      grad.addColorStop(1, 'rgba(61, 255, 143, 0.55)');
       g.strokeStyle = grad;
       g.beginPath();
       g.moveTo(o.cx, o.cy);
@@ -82,7 +82,7 @@ export function LiveChamber() {
         const [x, y] = orbitXY(o, ring, i);
         g.beginPath();
         g.arc(x, y, seat === caught ? dot * 1.4 : dot, 0, Math.PI * 2);
-        g.fillStyle = seat === caught ? '#ff6b5e' : lit.has(seat) ? '#93f0b0' : 'rgba(232, 238, 246, 0.24)';
+        g.fillStyle = seat === caught ? '#ff6b5e' : lit.has(seat) ? '#3dff8f' : 'rgba(232, 238, 246, 0.24)';
         g.fill();
         if (R.front.includes(seat) && seat !== caught) {
           g.beginPath();

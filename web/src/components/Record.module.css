@@ -33,7 +33,7 @@
 .bump { display: inline-flex; gap: var(--s2); align-items: center; font-size: 14px; color: var(--text-2); cursor: pointer; }
 .bump input { width: 16px; height: 16px; accent-color: var(--red); }
 .ok, .no { margin: var(--s4) 0 0; font-size: 14px; padding: var(--s3) var(--s4); border-radius: var(--r); line-height: 1.55; }
-.ok { color: var(--air); background: rgba(147, 240, 176, 0.06); border: 1px solid rgba(147, 240, 176, 0.22); }
+.ok { color: var(--air); background: rgba(61, 255, 143, 0.06); border: 1px solid rgba(61, 255, 143, 0.22); }
 .no { color: var(--red); background: rgba(255, 107, 94, 0.06); border: 1px solid rgba(255, 107, 94, 0.24); }
 .tally :global(.note) { margin-top: var(--s4); margin-bottom: 0; }
 @media (max-width: 960px) {

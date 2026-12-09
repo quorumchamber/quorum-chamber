@@ -1,7 +1,7 @@
 .live { background: linear-gradient(180deg, #0b1524 0%, var(--deck) 42%); border-top: 1px solid var(--line); }
 .top { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--s8); align-items: end; margin-bottom: var(--s7); }
 .grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 0; align-items: stretch; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--void); overflow: hidden; }
-.stageCol { position: relative; padding: var(--s5); border-right: 1px solid var(--line); background: radial-gradient(closest-side, rgba(147, 240, 176, 0.04), transparent); }
+.stageCol { position: relative; padding: var(--s5); border-right: 1px solid var(--line); background: radial-gradient(closest-side, rgba(61, 255, 143, 0.04), transparent); }
 .canvas { width: 100%; aspect-ratio: 1 / 0.86; }
 .legend { display: flex; flex-wrap: wrap; gap: var(--s5); font-size: 12px; color: var(--text-3); margin: var(--s3) 0 0; align-items: center; }
 .legend span { display: inline-flex; align-items: center; gap: var(--s2); }

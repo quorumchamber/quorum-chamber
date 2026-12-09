@@ -57,7 +57,7 @@ export function Atlas() {
         if (glm) ctx.fillStyle = 'rgba(232, 238, 246, 0.34)';
         else {
           const heat = R.heat[id] / maxHeat;
-          ctx.fillStyle = R.front.includes(id) ? '#f2b45a' : `rgba(147, 240, 176, ${0.2 + heat * 0.8})`;
+          ctx.fillStyle = R.front.includes(id) ? '#f2b45a' : `rgba(61, 255, 143, ${0.2 + heat * 0.8})`;
         }
         if (id === seat) ctx.fillStyle = '#ffffff';
         ctx.beginPath();
