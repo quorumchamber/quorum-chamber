@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { LivePill } from './LivePill';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GLM } from '@/lib/glm';
 import Planet, { LAYER_MS, PACKETS, SLOWDOWN, type Telemetry } from './Planet';
@@ -57,6 +58,7 @@ export function Hero() {
       </div>
 
       <div className={`wrap ${s.copy}`}>
+        <div data-r="" style={{ ['--rd' as string]: '40ms' }}><LivePill /></div>
         <h1 className={`display ${s.h1}`} data-r="" style={{ ['--rd' as string]: '120ms' }}>
           <Words>GLM-5.2 doesn’t fit on your laptop.</Words>
           <span className={`${s.second} lit`}><Words>It fits on all of ours.</Words></span>

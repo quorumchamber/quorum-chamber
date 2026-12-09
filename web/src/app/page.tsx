@@ -6,6 +6,7 @@ import { LiveChamber } from '@/components/LiveChamber';
 import { Nav } from '@/components/Nav';
 import { Numbers } from '@/components/Numbers';
 import { Record } from '@/components/Record';
+import { Roadmap } from '@/components/Roadmap';
 import { Split } from '@/components/Split';
 import { TakeASeat } from '@/components/TakeASeat';
 
@@ -20,6 +21,7 @@ export default function Home() {
         <LiveChamber />
         <Record />
         <Numbers />
+        <Roadmap />
         <TakeASeat />
         <Close />
       </main>

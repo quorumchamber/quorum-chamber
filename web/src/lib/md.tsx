@@ -23,7 +23,7 @@ function inline(text: string, key = 'i'): ReactNode[] {
 
 export type Heading = { level: number; text: string; id: string };
 
-export function render(md: string): { nodes: ReactNode[]; headings: Heading[] } {
+export function render(md: string, figures: Record<string, () => ReactNode> = {}): { nodes: ReactNode[]; headings: Heading[] } {
   const lines = md.replace(/\r/g, '').split('\n');
   const nodes: ReactNode[] = [];
   const headings: Heading[] = [];
@@ -31,6 +31,13 @@ export function render(md: string): { nodes: ReactNode[]; headings: Heading[] } 
   while (i < lines.length) {
     const line = lines[i];
     if (!line.trim()) { i++; continue; }
+    const fig = line.match(/^<!--\s*fig:([\w-]+)\s*-->$/);
+    if (fig) {
+      const F = figures[fig[1]];
+      if (F) nodes.push(<F key={k++} />);
+      i++;
+      continue;
+    }
     if (line.startsWith('```')) {
       const body: string[] = [];
       i++;
@@ -81,7 +88,7 @@ export function render(md: string): { nodes: ReactNode[]; headings: Heading[] } 
       continue;
     }
     const para: string[] = [];
-    while (i < lines.length && lines[i].trim() && !/^(#|```|\||-\s|\d+\.\s)/.test(lines[i])) para.push(lines[i++]);
+    while (i < lines.length && lines[i].trim() && !/^(#|```|\||-\s|\d+\.\s|<!--)/.test(lines[i])) para.push(lines[i++]);
     nodes.push(<p key={k++}>{inline(para.join(' '))}</p>);
   }
   return { nodes, headings };

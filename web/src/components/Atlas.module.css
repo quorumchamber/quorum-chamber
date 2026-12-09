@@ -9,7 +9,7 @@
 .canvas { width: 100%; aspect-ratio: 1 / 0.82; cursor: crosshair; touch-action: pan-y; background: var(--void); }
 .panel { border-left: 1px solid var(--line); padding: var(--s6); background: var(--deck-2); }
 .panel p { color: var(--text-2); font-size: 14px; }
-.panel .seatNo { font-weight: 500; letter-spacing: -0.04em; font-size: 48px; line-height: 1; color: var(--text); margin-bottom: var(--s4); }
+.panel .seatNo { font-family: var(--display); font-stretch: var(--wide); font-weight: 500; letter-spacing: -0.01em; font-size: 48px; line-height: 1; color: var(--text); margin-bottom: var(--s4); }
 .panel pre { white-space: pre-wrap; word-break: break-all; }
 .meta { margin: 0 0 var(--s5); }
 .meta div { display: flex; justify-content: space-between; padding: var(--s2) 0; border-bottom: 1px solid var(--line); font-size: 14px; }

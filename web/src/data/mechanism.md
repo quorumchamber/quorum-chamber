@@ -22,6 +22,8 @@ GLM-5.2 (from its published config):
 
 Quorum gives each routed expert a **seat**: seat `s` is layer `3 + ⌊s / 256⌋`, expert `s mod 256`. Everything that is not a routed expert (embeddings, attention, the shared experts, the gates, the output head: about 10 GB at 4-bit) stays on the asking machine. We call that machine **the floor**.
 
+<!-- fig:cut -->
+
 ## 2. One token through the chamber
 
 For each token the floor runs the dense layers itself. At each of the 75 expert layers it:
@@ -33,9 +35,13 @@ For each token the floor runs the dense layers itself. At each of the 75 expert 
 
 The words, the token ids, the attention cache and the conversation never leave the floor. What leaves is one hidden vector per called seat per layer. (A hidden vector is not the text, but it is not encrypted either: a seat sees the vectors sent to it.)
 
+<!-- fig:token -->
+
 **Same answer.** The weights are the same wherever they sit and the floor adds expert outputs in a fixed order, so the split model gives the same output as one machine holding everything. The rehearsal checks this bit for bit (§7).
 
 **Speed, calculated.** A token makes 75 round trips. At 20 ms per round trip that is about 1.5 s per token; at 50 ms, about 3.8 s. For comparison, Colibri on a 25 GB laptop streams the experts from disk at 10 to 20 s per token (its README: 0.05 to 0.1 tok/s cold). Big machines are still faster on their own (Colibri reports 1.83 tok/s on a 128 GB Ryzen AI Max+ 395), which is why big machines belong in the chamber as seat holders. These are calculations from published figures; network numbers are published after the first seats are live.
+
+<!-- fig:speed -->
 
 **Bandwidth.** Each layer sends one 12 KB vector to each called seat and gets one 12 KB answer back: at most 192 KB per layer, at most about 14 MB per generated token if all 8 experts sit on 8 different machines. Fewer machines per layer means less. Answers can drop to fp8 (6 KB) where the model tolerates it.
 
@@ -54,6 +60,8 @@ Nothing is locked and nothing is slashed. The program reads the wallet. A wallet
 
 **Holder rate.** A wallet that asks the chamber pays less when it holds the token: 0.1% of supply takes 20% off, 1% takes 35% off. The seat reads the payer's balance from chain and applies the rate itself.
 
+<!-- fig:holders -->
+
 **The map.** Every seat, the layer and expert it is, how often it is called, and the wallets that hold it are public on chain. The site draws it as a chamber.
 
 ## 4. Paying seats: one tab, many seats
@@ -65,6 +73,8 @@ quorum/voucher/1 | tab (32) | node (32) | total, u64 LE (8) | usage hash (32)
 ```
 
 A node keeps the highest tally from each tab and redeems it when it likes. The program checks the session key's ed25519 signature over exactly those bytes, checks the node still holds enough tokens for its seats, and pays the difference since its last redeem, straight to the node wallet's own token account. A tally for one node cannot pay another; a tally for one tab cannot draw on another. What a node has been paid is kept per tab, node and session key, so a tab reopened at the same address under a new key starts from zero and an old key's tallies never pay twice.
+
+<!-- fig:tally -->
 
 Seats run on short credit: a node answers up to a credit limit beyond the last tally it holds, then asks for the next one. The floor signs tallies only for calls it has already received, never ahead.
 
@@ -80,6 +90,8 @@ A seat could answer with garbage to save memory. Three things make that a losing
 
 Experts the floor has checked stay in its cache, so every floor slowly becomes an auditor for the seats it uses most.
 
+<!-- fig:honest -->
+
 ## 6. What the program does, exactly
 
 Program `FGwCo432WnRWuxaGVf5bWRb7MzkUcAhVpPyXEMeLB87K` (Anchor 1.2, built for SBPF v2). Accounts:
@@ -91,6 +103,8 @@ Program `FGwCo432WnRWuxaGVf5bWRb7MzkUcAhVpPyXEMeLB87K` (Anchor 1.2, built for SB
 | Node | `node`, model, wallet | node key, endpoint, region, seat bitmap, seat and front-bench counts, totals paid |
 | Tab | `tab`, payer, id | session key, deposit, paid, close time |
 | Slip | `slip`, tab, node, session key | how much this tab, under this key, has paid this node |
+
+<!-- fig:program -->
 
 Instructions: `initialize` (upgrade authority only), `set_params` (bounded), `set_seat_mint` (once), `propose_admin` and `accept_admin` (two steps), `create_model`, `set_front`, `set_model_active`, `register_node`, `update_node`, `set_seats`, `open_tab`, `top_up`, `redeem`, `request_close`, `close_tab`, `close_slip`.
 

@@ -1,0 +1,43 @@
+import Link from 'next/link';
+import { Roll } from './Roll';
+import { Words } from './Words';
+import s from './Roadmap.module.css';
+
+const STAGES = [
+  { model: 'OLMoE 7B', shape: '16 layers × 64 experts', seats: 1024, params: '7B', state: 'Live now on six machines', live: true },
+  { model: 'Qwen3 30B', shape: '48 layers × 128 experts', seats: 6144, params: '30B', state: 'Next' },
+  { model: 'GLM-5.2', shape: '75 layers × 256 experts', seats: 19200, params: '744B', state: 'The model Quorum is built for' },
+];
+
+export function Roadmap() {
+  const max = STAGES[STAGES.length - 1].seats;
+  return (
+    <section id="road" className={`section ${s.road}`}>
+      <div className="wrap">
+        <p className="kicker">The road</p>
+        <div className={s.top}>
+          <h2 className="display"><Words>1,024 seats today.</Words><br /><span className="lit"><Words>19,200 at the top.</Words></span></h2>
+          <p className="lede">The same chamber, the same floor, the same tallies. Each step is a bigger open model cut along its own experts, with more seats for more holders.</p>
+        </div>
+        <div className={s.chart} data-kids="" role="img" aria-label="Seats per model: OLMoE 7B has 1,024 and is live; Qwen3 30B has 6,144 and is next; GLM-5.2 has 19,200.">
+          {STAGES.map((st) => (
+            <div key={st.model} className={`${s.col} ${st.live ? s.live : ''}`}>
+              <div className={s.barBox}>
+                <div className={s.track} style={{ ['--h' as string]: `${Math.max(4, (st.seats / max) * 100)}%` }}>
+                  <span className={s.seats}><Roll value={st.seats.toLocaleString('en-US')} /><span className={s.unit}> seats</span></span>
+                  <span className={s.bar} />
+                </div>
+              </div>
+              <div className={s.meta}>
+                <span className={s.state}>{st.live && <i className={s.dot} />}{st.state}</span>
+                <span className={s.model}>{st.model}</span>
+                <span className={s.shape}>{st.params} parameters · {st.shape}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+        <p className={s.foot}>Seats are each model&rsquo;s routed experts, from its published config. <Link className="link" href="/live/">Talk to the live one</Link>.</p>
+      </div>
+    </section>
+  );
+}

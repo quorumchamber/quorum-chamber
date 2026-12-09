@@ -15,8 +15,9 @@ await p.evaluate(() => {
   const strip = document.querySelector('[role=group][aria-label^="One token"]');
   strip.style.visibility = 'hidden';
   h1.nextElementSibling.style.display = 'none';
-  const cta = [...document.querySelectorAll('a')].find((a) => a.textContent === 'Run it in this tab').parentElement;
+  const cta = [...document.querySelectorAll('a')].find((a) => a.textContent === 'Talk to the live chamber').parentElement;
   cta.style.display = 'none';
+  document.querySelectorAll('[class*="LivePill"][class*="more"]').forEach((m) => (m.style.display = 'none'));
   document.querySelectorAll('.nav-links').forEach((n) => (n.style.display = 'none'));
   h1.parentElement.style.paddingTop = '150px';
 });
