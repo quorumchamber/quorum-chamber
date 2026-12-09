@@ -1,0 +1,68 @@
+// Entry point for a real chamber.
+//
+//   tsx src/real/serve.ts seat        QUORUM_SEATS=band:0/6  QUORUM_LABEL=seat-1  PORT=10000
+//   tsx src/real/serve.ts floor       QUORUM_SEAT_URLS=http://seat-1:10000,...   PORT=10000
+//   tsx src/real/serve.ts reference   [out.json]   one machine holding every expert, for the proof
+//
+// QUORUM_WEIGHTS_DIR=/path reads a local copy of the model instead of the Hugging Face mirror: the whole chamber
+// then runs on a network with no internet.
+import { writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { merkleRoot } from '../model/merkle.ts';
+import { Arena } from './arena.ts';
+import { FloorServer, PROOF_PROMPTS, type ProofRun } from './floor-server.ts';
+import { chatPrompt, expertBytes, expertLeaf, generate, LocalExperts, loadFloor, OLMOE, seatCount } from './moe.ts';
+import { RealSeat, parseSeats } from './seat.ts';
+import { FolderSource, HubSource, type TensorSource } from './source.ts';
+import { Tokenizer } from './tokenizer.ts';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const c = OLMOE;
+const env = process.env;
+const source: TensorSource = env.QUORUM_WEIGHTS_DIR ? new FolderSource(env.QUORUM_WEIGHTS_DIR) : new HubSource(c.repo, c.revision);
+const host = env.HOST ?? '0.0.0.0';
+const port = Number(env.PORT ?? 10000);
+const pricePerMCalls = BigInt(env.QUORUM_PRICE_PER_M ?? '2000');
+const creditMicro = BigInt(env.QUORUM_CREDIT_MICRO ?? '20000');
+const mode = process.argv[2];
+
+if (mode === 'seat') {
+  const seats = parseSeats(c, env.QUORUM_SEATS ?? 'band:0/1');
+  const s = new RealSeat({ c, seats, source, label: env.QUORUM_LABEL ?? 'seat', pricePerMCalls, creditMicro, host, port, lie: env.QUORUM_LIE === '1' });
+  await s.listen();
+  console.log(`${s.o.label}: listening on ${host}:${port}, loading ${seats.length} experts from ${source.label}`);
+  await s.load();
+} else if (mode === 'floor') {
+  const urls = (env.QUORUM_SEAT_URLS ?? '').split(',').map((u) => u.trim().replace(/\/$/, '')).filter(Boolean);
+  if (!urls.length) throw new Error('set QUORUM_SEAT_URLS');
+  const f = new FloorServer({ c, source, seatUrls: urls, pricePerMCalls, creditMicro, host, port, reference: env.QUORUM_REFERENCE ?? join(here, '../../proof/reference.json') });
+  await f.listen();
+  console.log(`floor: listening on ${host}:${port}, ${urls.length} seat machines, weights from ${source.label}`);
+  await f.boot();
+} else if (mode === 'reference') {
+  const t0 = Date.now();
+  const a = new Arena();
+  a.alloc(seatCount(c) * expertBytes(c) + (600 << 20));
+  const tok = new Tokenizer(await source.readJson('tokenizer.json'));
+  const floor = await loadFloor(a, source, c, (s) => console.log(`floor: ${s}`));
+  const all = new LocalExperts(a, c);
+  await all.load(source, [...Array(seatCount(c)).keys()], 8, (d) => d % 64 === 0 && console.log(`experts: ${d}/${seatCount(c)}`));
+  const leaves = [...Array(seatCount(c)).keys()].map((s) => expertLeaf(a, all.held.get(s)!));
+  const runs: ProofRun[] = [];
+  for (const p of PROOF_PROMPTS) {
+    const ids = tok.encode(chatPrompt([{ role: 'user', content: p.prompt }]));
+    const t1 = Date.now();
+    const r = await generate(a, floor, ids, all.call, p);
+    const text = tok.decode(r.tokens.filter((t) => !c.eos.includes(t)));
+    runs.push({ ...p, tokens: r.tokens, text, fingerprint: r.fingerprint, ms: Date.now() - t1 });
+    console.log(`${p.seed}: ${r.fingerprint}\n${text}\n`);
+  }
+  const out = { model: c.name, revision: c.revision, machine: env.QUORUM_REFERENCE_MACHINE ?? 'one machine holding all 1,024 experts', weightsRoot: merkleRoot(leaves).toString('hex'), runs, secs: Math.round((Date.now() - t0) / 1000) };
+  const json = JSON.stringify(out, null, 1);
+  if (process.argv[3]) writeFileSync(process.argv[3], json);
+  console.log(`QUORUM_REFERENCE_JSON ${JSON.stringify(out)}`);
+} else {
+  console.error('usage: serve.ts seat | floor | reference [out.json]');
+  process.exit(2);
+}

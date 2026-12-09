@@ -1,0 +1,165 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Arena, matmul, quantBatch, quantMatrix } from '../src/real/arena.ts';
+import { forward, generate, LocalExperts, loadFloor, seatCount, Session, type MoeConfig } from '../src/real/moe.ts';
+import { RealSeat, bandSeats } from '../src/real/seat.ts';
+import { Chamber, discoverMachines } from '../src/real/chamber.ts';
+import { Tokenizer } from '../src/real/tokenizer.ts';
+import type { TensorInfo, TensorSource } from '../src/real/source.ts';
+import { decodeCall, encodeCall } from '../src/real/wire.ts';
+
+const TINY: MoeConfig = {
+  name: 'tiny-moe', repo: 'test/tiny', revision: '0000000', license: 'none',
+  hidden: 64, inter: 32, layers: 3, experts: 8, topK: 2, heads: 4, headDim: 16, vocab: 97,
+  eps: 1e-5, theta: 10000, normTopK: false, bos: 0, eos: [1], maxCtx: 64,
+};
+
+/** Seeded random bf16 tensors with the OLMoE names, held in memory. */
+class RandomSource implements TensorSource {
+  readonly label = 'random';
+  private shapes = new Map<string, number[]>();
+  constructor(c: MoeConfig) {
+    const hk = c.heads * c.headDim;
+    this.shapes.set('model.embed_tokens.weight', [c.vocab, c.hidden]);
+    this.shapes.set('lm_head.weight', [c.vocab, c.hidden]);
+    this.shapes.set('model.norm.weight', [c.hidden]);
+    for (let l = 0; l < c.layers; l++) {
+      const p = `model.layers.${l}`;
+      for (const n of ['input_layernorm', 'post_attention_layernorm']) this.shapes.set(`${p}.${n}.weight`, [c.hidden]);
+      for (const n of ['q_proj', 'k_proj', 'v_proj']) this.shapes.set(`${p}.self_attn.${n}.weight`, [hk, c.hidden]);
+      this.shapes.set(`${p}.self_attn.o_proj.weight`, [c.hidden, hk]);
+      this.shapes.set(`${p}.self_attn.q_norm.weight`, [hk]);
+      this.shapes.set(`${p}.self_attn.k_norm.weight`, [hk]);
+      this.shapes.set(`${p}.mlp.gate.weight`, [c.experts, c.hidden]);
+      for (let e = 0; e < c.experts; e++) {
+        this.shapes.set(`${p}.mlp.experts.${e}.gate_proj.weight`, [c.inter, c.hidden]);
+        this.shapes.set(`${p}.mlp.experts.${e}.up_proj.weight`, [c.inter, c.hidden]);
+        this.shapes.set(`${p}.mlp.experts.${e}.down_proj.weight`, [c.hidden, c.inter]);
+      }
+    }
+  }
+  async info(name: string): Promise<TensorInfo> {
+    const shape = this.shapes.get(name);
+    if (!shape) throw new Error(`no tensor ${name}`);
+    return { dtype: 'BF16', shape, start: 0, end: shape.reduce((a, b) => a * b) * 2, shard: 'mem' };
+  }
+  async read(name: string): Promise<Uint8Array> {
+    const shape = this.shapes.get(name)!;
+    const n = shape.reduce((a, b) => a * b);
+    let h = 2166136261;
+    for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 16777619) >>> 0;
+    const norm = name.endsWith('norm.weight');
+    const f = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
+      h = (h + 0x9e3779b9) >>> 0;
+      const r = (h / 4294967296) * 2 - 1;
+      f[i] = norm ? 1 + 0.1 * r : r * (1 / Math.sqrt(shape[shape.length - 1]));
+    }
+    const u = new Uint32Array(f.buffer);
+    const out = new Uint8Array(n * 2);
+    for (let i = 0; i < n; i++) {
+      out[2 * i] = (u[i] >>> 16) & 0xff;
+      out[2 * i + 1] = u[i] >>> 24;
+    }
+    return out;
+  }
+  async readJson<T>(): Promise<T> {
+    throw new Error('no files');
+  }
+}
+
+test('the SIMD kernel and plain JavaScript give the same integers', () => {
+  const a = new Arena({ scratchInBytes: 1 << 20, scratchOutBytes: 1 << 20 });
+  const rows = 48, cols = 2048;
+  const w = Float32Array.from({ length: rows * cols }, (_, i) => Math.sin(i * 0.731) * (i % 113 === 0 ? 3 : 0.05));
+  const m = quantMatrix(a, w, rows, cols);
+  const xb = quantBatch([0, 1, 2, 3].map((k) => Float64Array.from({ length: cols }, (_, i) => Math.cos(i * 0.17 + k) * (i % 61 === 0 ? 40 : 1))), cols);
+  assert.deepEqual(matmul(a, m, xb), matmul(a, m, xb, true));
+});
+
+test('a call survives the wire byte for byte', () => {
+  const xb = quantBatch([Float64Array.from({ length: 64 }, (_, i) => i - 30), Float64Array.from({ length: 64 }, (_, i) => Math.sin(i))], 64);
+  const jobs = [{ seat: 3, tok: 0 }, { seat: 9, tok: 1 }, { seat: 4, tok: 1 }];
+  const back = decodeCall(encodeCall(2, xb, jobs), 64);
+  assert.equal(back.layer, 2);
+  assert.deepEqual(back.jobs, jobs);
+  assert.deepEqual(back.x.q, xb.q);
+  assert.deepEqual(back.x.scale, xb.scale);
+});
+
+test('batching tokens never changes an expert answer', async () => {
+  const a = new Arena({ scratchInBytes: 1 << 20, scratchOutBytes: 1 << 20 });
+  const src = new RandomSource(TINY);
+  const ex = new LocalExperts(a, TINY);
+  await ex.load(src, [5]);
+  const xs = [0, 1, 2].map((k) => Float64Array.from({ length: 64 }, (_, i) => Math.cos(i * 0.3 + k)));
+  const all = ex.answer(quantBatch(xs, 64), [0, 1, 2].map((tok) => ({ seat: 5, tok })));
+  const one = ex.answer(quantBatch([xs[1]], 64), [{ seat: 5, tok: 0 }]);
+  assert.deepEqual(all[1], one[0]);
+});
+
+test('three seat machines over HTTP give the same bits as one machine holding every expert', async () => {
+  const src = new RandomSource(TINY);
+  const a = new Arena({ scratchInBytes: 1 << 20, scratchOutBytes: 1 << 20 });
+  const floor = await loadFloor(a, src, TINY);
+  const everything = new LocalExperts(a, TINY);
+  await everything.load(src, [...Array(seatCount(TINY)).keys()]);
+
+  const seats = [0, 1, 2].map((i) => new RealSeat({ c: TINY, seats: bandSeats(TINY, i, 3), source: src, label: `m${i}`, pricePerMCalls: 2_000_000_000n, creditMicro: 40_000n }));
+  await Promise.all(seats.map((s) => s.load()));
+  const urls = await Promise.all(seats.map((s) => s.listen()));
+  const machines = await discoverMachines(urls);
+  const auditor = new LocalExperts(a, TINY);
+  await auditor.load(src, [0, 9, 20]);
+  const chamber = new Chamber(TINY, machines, auditor, 2_000_000_000n, 40_000n);
+
+  const prompt = [0, 5, 17, 42, 8, 63, 2];
+  const o = { maxNew: 12, temperature: 0.8, topP: 0.95, seed: 'test-seed', chunk: 3 };
+  const alone = await generate(a, floor, prompt, everything.call, o);
+  const split = await generate(a, floor, prompt, chamber.call, o);
+  assert.deepEqual(split.tokens, alone.tokens);
+  assert.equal(split.fingerprint, alone.fingerprint);
+  assert.ok(chamber.checked > 0, 'the floor checked some answers against its own copy');
+  assert.equal(chamber.identical, chamber.checked);
+  assert.ok(machines.every((m) => m.calls > 0n), 'every machine answered');
+  assert.ok(machines.some((m) => m.paid > 0n), 'vouchers were sent');
+  assert.ok(seats.every((s) => [...s.ledgers.values()].every((l) => l.best === null || l.best.cumulative <= (l.calls * 2_000_000_000n) / 1_000_000n)));
+  await Promise.all(seats.map((s) => s.close()));
+});
+
+test('prefill in chunks gives the same logits as one token at a time', async () => {
+  const src = new RandomSource(TINY);
+  const a = new Arena({ scratchInBytes: 1 << 20, scratchOutBytes: 1 << 20 });
+  const floor = await loadFloor(a, src, TINY);
+  const ex = new LocalExperts(a, TINY);
+  await ex.load(src, [...Array(seatCount(TINY)).keys()]);
+  const toks = [0, 4, 9, 16, 25];
+  const s1 = new Session(TINY), s2 = new Session(TINY);
+  const whole = await forward(a, floor, s1, toks, ex.call);
+  let last;
+  for (const t of toks) last = await forward(a, floor, s2, [t], ex.call);
+  assert.deepEqual(whole.logits, last!.logits);
+});
+
+test('a seat that lies is caught by the floor copy', async () => {
+  const src = new RandomSource(TINY);
+  const a = new Arena({ scratchInBytes: 1 << 20, scratchOutBytes: 1 << 20 });
+  const floor = await loadFloor(a, src, TINY);
+  const liar = new RealSeat({ c: TINY, seats: [...Array(seatCount(TINY)).keys()], source: src, label: 'liar', pricePerMCalls: 1n, creditMicro: 1_000_000n, lie: true });
+  await liar.load();
+  const machines = await discoverMachines([await liar.listen()]);
+  const auditor = new LocalExperts(a, TINY);
+  await auditor.load(src, [...Array(seatCount(TINY)).keys()].filter((s) => s % 2 === 0));
+  const chamber = new Chamber(TINY, machines, auditor, 1n, 1_000_000n);
+  await assert.rejects(generate(a, floor, [0, 3, 5], chamber.call, { maxNew: 4, temperature: 0, topP: 1, seed: 's' }), /different bytes/);
+  assert.ok(machines[0].bad);
+  await liar.close();
+});
+
+test('byte-level BPE with added tokens', () => {
+  const vocab: Record<string, number> = { a: 0, b: 1, c: 2, 'Ġ': 3, ab: 4, abc: 5, 'Ġab': 6, '<x>': 7 };
+  const t = new Tokenizer({ added_tokens: [{ id: 7, content: '<x>', special: true }], normalizer: { type: 'NFC' }, model: { type: 'BPE', vocab, merges: ['a b', 'ab c', 'Ġ ab'] } });
+  assert.deepEqual(t.encode('abc ab<x>c'), [5, 6, 7, 2]);
+  assert.equal(t.decode([5, 6, 7, 2]), 'abc ab<x>c');
+});
