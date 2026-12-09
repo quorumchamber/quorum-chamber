@@ -84,9 +84,9 @@ export function Record() {
   const totalPaid = BigInt(R.tab.paid);
   const date = new Date(R.generatedAt).toISOString().slice(0, 10);
   return (
-    <section id="record" className={`paper section ${s.record}`}>
+    <section id="record" className={`section ${s.record}`}>
       <div className="wrap">
-        <p className="kicker"><i className="seat" aria-hidden="true" />The record</p>
+        <p className="kicker">The record</p>
         <div className={s.top}>
           <h2 className="display">Rehearsed end to end.<br /><span className="quiet">Every number below came out of it.</span></h2>
           <div>
@@ -97,7 +97,7 @@ export function Record() {
           </div>
         </div>
 
-        <div className={s.block}>
+        <div className={`panel ${s.block}`}>
           <h3>Three prompts, split across the seats and on one machine</h3>
           <div className="table-scroll">
             <table className="table">
@@ -119,7 +119,7 @@ export function Record() {
           <p className="note">Median {Math.round(median(ms))} ms a token through 5 expert layers at {R.latencyMs} ms injected delay (toy model; GLM-5.2 timings are published from live seats).</p>
         </div>
 
-        <div className={s.block}>
+        <div className={`panel ${s.block}`}>
           <h3>Six holders, paid by the program</h3>
           <div className="table-scroll">
             <table className="table">
@@ -149,7 +149,7 @@ export function Record() {
         </div>
 
         <div className={s.pair}>
-          <div className={s.ledger}>
+          <div className={`panel ${s.ledger}`}>
             <h3>The tab balances to the unit</h3>
             <dl>
               <div><dt>Deposited</dt><dd className="mono num">{usdc(R.tab.deposit)}</dd></div>

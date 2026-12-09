@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
 
 const [, , out = '.local/shots', base = 'http://127.0.0.1:3940'] = process.argv;
 const sizes = [{ name: 'desk', width: 1440, height: 900 }, { name: 'phone', width: 390, height: 844 }];
-const b = await chromium.launch();
+const b = await chromium.launch({ args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
 for (const sz of sizes) {
   const p = await b.newPage({ viewport: { width: sz.width, height: sz.height }, deviceScaleFactor: 1 });
   const errors = [];
@@ -41,6 +41,9 @@ for (const sz of sizes) {
   await p.waitForTimeout(400);
   const verdict = await p.evaluate(() => document.querySelector('#record [role=status]')?.textContent);
   await p.screenshot({ path: `${out}/${sz.name}-tally.png`, fullPage: false });
+  await p.evaluate(() => [...document.querySelectorAll('h2')].find((h) => h.textContent.startsWith('The chamber opens')).closest('section').scrollIntoView());
+  await p.waitForTimeout(3500);
+  await p.screenshot({ path: `${out}/${sz.name}-close.png` });
   await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await p.waitForTimeout(300);
   await p.screenshot({ path: `${out}/${sz.name}-end.png` });

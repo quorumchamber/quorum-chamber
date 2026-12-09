@@ -1,42 +1,103 @@
+'use client';
+
 import Link from 'next/link';
-import { R } from '@/lib/rehearsal';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { GLM } from '@/lib/glm';
+import Planet, { LAYER_MS, SLOWDOWN, type Telemetry } from './Planet';
 import s from './Hero.module.css';
 
-export function Hero() {
-  const runs = R.runs.length;
-  const same = R.runs.filter((r) => r.identical).length;
-  const liar = R.nodes.find((n) => n.dropped);
+const RTT_MS = 20;
+const VECTOR_BYTES = GLM.hidden * 2;
+const TOKEN_BYTES = GLM.sparse * GLM.topK * 2 * VECTOR_BYTES;
+
+const mb = (bytes: number) => (bytes / 1_000_000).toFixed(1);
+
+function Ticks({ layer, phase }: { layer: number; phase: Telemetry['phase'] }) {
   return (
-    <section className={s.hero}>
-      <picture className={s.photo}>
-        <source media="(min-width: 1700px)" srcSet="/img/bench-2688.jpg" />
-        <source media="(min-width: 900px)" srcSet="/img/bench-1600.jpg" />
-        <img src="/img/bench-960.jpg" alt="A row of open laptops on a walnut desk in front of oxblood parliament seats, every screen lit, tier after tier behind them." />
-      </picture>
-      <div className={s.shade} aria-hidden="true" />
+    <span className={s.ticks} aria-hidden="true">
+      {Array.from({ length: GLM.sparse }, (_, i) => (
+        <i key={i} className={i < layer ? s.done : i === layer ? (phase === 'back' ? s.back : s.now) : ''} />
+      ))}
+    </span>
+  );
+}
+
+export function Hero() {
+  const [layout, setLayout] = useState<'wide' | 'narrow' | null>(null);
+  const [t, setT] = useState<Telemetry>({ token: 1, layer: 0, phase: 'out', experts: [], calledThisToken: 0 });
+  const tag = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 900px)');
+    const set = () => setLayout(mq.matches ? 'wide' : 'narrow');
+    set();
+    mq.addEventListener('change', set);
+    return () => mq.removeEventListener('change', set);
+  }, []);
+
+  const onTelemetry = useCallback((x: Telemetry) => setT(x), []);
+
+  const done = t.layer + (t.phase === 'back' ? 1 : 0.5);
+  const moved = (t.layer * GLM.topK * 2 + (t.phase === 'back' ? GLM.topK * 2 : GLM.topK)) * VECTOR_BYTES;
+  const model = GLM.dense + t.layer + 1;
+
+  return (
+    <section className={s.hero} aria-label={`${GLM.name}, spread across its holders`}>
+      <div className={s.stage}>
+        {layout && <Planet layout={layout} onTelemetry={onTelemetry} floorTag={tag} />}
+        <div ref={tag} className={s.floorTag} aria-hidden="true">
+          <span>your floor</span>
+          <b>10 GB</b>
+        </div>
+      </div>
+
       <div className={`wrap ${s.copy}`}>
         <h1 className={`display ${s.h1}`}>
           GLM-5.2 doesn&rsquo;t fit on your laptop.
           <span className={s.second}>It fits on all of ours.</span>
         </h1>
         <p className={s.sub}>
-          Quorum splits a 744B model into 19,200 seats and spreads them across the machines of the people who hold the token.
-          You ask from any laptop. Holders keep the experts in memory and get paid in USDC on Solana every time one is called.
+          Quorum splits a 744B model into 19,200 seats held on the machines of the people who hold the token. You ask from any laptop. Every time a seat answers, its holder is paid in USDC on Solana.
         </p>
         <div className={s.ctas}>
-          <Link href="#split" className="btn btn-primary">See one token cross the chamber</Link>
-          <Link href="#seat" className="btn btn-ghost">Take a seat</Link>
+          <Link href="#live" className="btn btn-primary">Run it in this tab</Link>
+          <Link href="#split" className="btn btn-ghost">See how it splits</Link>
         </div>
       </div>
-      <aside className={s.panel} aria-label="Rehearsal on a local validator">
-        <p className={s.panelHead}>Rehearsed on a local validator</p>
-        <dl className={s.facts}>
-          <div><dt>Matched one machine, bit for bit</dt><dd className="num">{same} of {runs} runs</dd></div>
-          <div><dt>A holder that lied on purpose</dt><dd>{liar?.redeemed === '0' ? 'caught, paid $0' : 'caught'}</dd></div>
-          <div><dt>The tab, in against out</dt><dd>exact to the unit</dd></div>
-        </dl>
-        <Link href="#record" className={s.panelLink}>Read the record</Link>
-      </aside>
+
+      <div className={s.strip} role="group" aria-label="One token of GLM-5.2, slowed down">
+        <div className={`wrap ${s.stripIn}`}>
+          <div className={`${s.cell} ${s.lead}`}>
+            <span className={s.label}>One token of {GLM.name}, slowed {SLOWDOWN}×</span>
+            <span className={s.big}>
+              <span className="num">{String(t.layer + 1).padStart(2, '0')}</span>
+              <span className={s.of}> / {GLM.sparse} expert layers</span>
+            </span>
+            <Ticks layer={t.layer} phase={t.phase} />
+          </div>
+          <div className={s.cell}>
+            <span className={s.label}>Seats called</span>
+            <span className={s.val}><span className="num">{t.calledThisToken + (t.phase === 'out' ? GLM.topK : 0)}</span><span className={s.of}> of {GLM.sparse * GLM.topK}</span></span>
+          </div>
+          <div className={s.cell}>
+            <span className={s.label}>Moved</span>
+            <span className={s.val}><span className="num">{mb(moved)}</span><span className={s.of}> of {mb(TOKEN_BYTES)} MB</span></span>
+          </div>
+          <div className={s.cell}>
+            <span className={s.label}>At a {RTT_MS} ms round trip</span>
+            <span className={s.val}><span className="num">{((done * RTT_MS) / 1000).toFixed(2)}</span><span className={s.of}> of {((GLM.sparse * RTT_MS) / 1000).toFixed(2)} s</span></span>
+          </div>
+          <div className={`${s.cell} ${s.route}`}>
+            <span className={s.label}>Layer {model} router picked</span>
+            <span className={s.experts}>
+              {t.experts.length ? t.experts.map((e) => <span key={e} className="num">{String(e).padStart(3, '0')}</span>) : <span>&nbsp;</span>}
+            </span>
+          </div>
+        </div>
+        <p className={`wrap ${s.foot}`}>
+          Illustrative: routing in {GLM.name}&rsquo;s exact shape, holders placed on the lights of real cities. White goes out, green comes back; one layer takes {LAYER_MS} ms here and about {RTT_MS} ms on a fast network.
+        </p>
+      </div>
     </section>
   );
 }

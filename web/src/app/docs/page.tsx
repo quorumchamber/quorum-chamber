@@ -17,7 +17,7 @@ export default function Docs() {
   return (
     <>
       <Nav solid />
-      <main className={`paper ${s.docs}`}>
+      <main className={s.docs}>
         <div className={`wrap ${s.grid}`}>
           <aside className={s.toc} aria-label="Contents">
             <p className={s.tocHead}>Contents</p>

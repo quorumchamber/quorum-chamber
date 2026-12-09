@@ -23,19 +23,19 @@ export function Numbers() {
   return (
     <section id="numbers" className={`section ${s.numbers}`}>
       <div className="wrap">
-        <p className="kicker"><i className="seat" aria-hidden="true" />The arithmetic</p>
+        <p className="kicker">The arithmetic</p>
         <div className={s.top}>
           <h2 className="display">A 385 GB model.<br /><span className="quiet">A 10 GB floor.</span></h2>
           <p className="lede">GLM-5.2 is already built in pieces. Quorum cuts it where the model cuts itself, so each piece is small, each call is tiny, and no single machine has to hold the whole thing.</p>
         </div>
         <div className={s.grid}>
-          <div>
+          <div className="panel">
             <h3>{GLM.name}, from its published config</h3>
             <table className="table">
               <tbody>{SPEC.map(([k, v]) => <tr key={k}><td className={s.k}>{k}</td><td>{v}</td></tr>)}</tbody>
             </table>
           </div>
-          <div>
+          <div className="panel">
             <h3>Seconds per token</h3>
             <div className={s.chart} role="img" aria-label="Seconds per generated token: one laptop alone 10 to 20 seconds; as a floor at 50 ms per round trip about 3.8 seconds; at 20 ms about 1.5 seconds.">
               {BARS.map((b) => (
@@ -51,7 +51,7 @@ export function Numbers() {
                 </div>
               ))}
             </div>
-            <p className={s.call}>On paper, up to 13× faster than the same laptop on its own. No 429 GB download.</p>
+            <p className={s.call}>On paper, up to <em>13×</em> faster than the same laptop on its own. No 429 GB download.</p>
             <p className="note">Calculated as 75 round trips per token; the floor&rsquo;s own 10 GB adds a fraction of a second. Each layer moves at most 192 KB, about 14 MB per token. Live timings are published from the first seated chamber, measured, not estimated.</p>
           </div>
         </div>

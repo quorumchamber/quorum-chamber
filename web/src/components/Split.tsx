@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { GLM } from '@/lib/glm';
-import { rng } from '@/lib/hemi';
+import { orbitXY, rng, type Orbit } from '@/lib/hemi';
 import { R } from '@/lib/rehearsal';
 import s from './Split.module.css';
 
@@ -45,22 +45,13 @@ const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 const span = (p: number, a: number, b: number) => clamp((p - a) / (b - a));
 
-type Geo = { w: number; h: number; cx: number; cy: number; r0: number; r1: number; dot: number };
+type Geo = Orbit & { w: number; h: number; dot: number };
 
 function geometry(w: number, h: number): Geo {
-  const r1 = Math.min(w * (w < 640 ? 0.6 : 0.47), h * 0.86);
-  const r0 = r1 * 0.36;
-  return { w, h, cx: w / 2, cy: h * 0.9, r0, r1, dot: Math.max(0.7, Math.min(1.9, (r1 / 640) * 1.9)) };
+  const r1 = Math.min(w, h) * 0.47;
+  return { w, h, cx: w / 2, cy: h / 2, r0: r1 * 0.3, r1, rings: RINGS, perRing: PER, dot: Math.max(0.6, Math.min(1.35, r1 / 330)) };
 }
 
-function seatPos(g: Geo, ring: number, i: number): [number, number] {
-  const r = g.r0 + ((g.r1 - g.r0) * ring) / (RINGS - 1);
-  const pad = 0.03;
-  const a = Math.PI * (1 - pad) - (Math.PI * (1 - 2 * pad) * (i + 0.5)) / PER;
-  return [g.cx + r * Math.cos(a), g.cy - r * Math.sin(a)];
-}
-
-/** Fixed, illustrative choices: 8 seats per ring for one token, and a front bench skewed toward a few experts. */
 function plan() {
   const r = rng(52);
   const route: number[][] = [];
@@ -69,13 +60,13 @@ function plan() {
     while (set.size < GLM.topK) set.add(Math.floor(r() * PER));
     route.push([...set].sort((a, b) => a - b));
   }
-  const weight = Array.from({ length: RINGS * PER }, (_, s) => {
-    const e = s % PER, ring = Math.floor(s / PER);
+  const weight = Array.from({ length: RINGS * PER }, (_, id) => {
+    const e = id % PER, ring = Math.floor(id / PER);
     const hot = Math.sin(e * 0.37 + ring * 0.11) + Math.sin(e * 0.093 - ring * 0.05) * 0.8;
     return hot + r() * 1.6;
   });
-  const order = weight.map((w, s) => [w, s] as const).sort((a, b) => b[0] - a[0]);
-  const front = new Set(order.slice(0, GLM.front).map(([, s]) => s));
+  const order = weight.map((w, id) => [w, id] as const).sort((a, b) => b[0] - a[0]);
+  const front = new Set(order.slice(0, GLM.front).map(([, id]) => id));
   return { route, front };
 }
 
@@ -95,7 +86,7 @@ export function Split() {
     let dpr = 1;
     let raf = 0;
     let last = -1;
-    const monoFont = getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() || 'monospace';
+    const mono = getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() || 'monospace';
 
     const build = () => {
       const rect = cv.getBoundingClientRect();
@@ -108,10 +99,18 @@ export function Split() {
       base.height = cv.height;
       const b = base.getContext('2d')!;
       b.scale(dpr, dpr);
-      b.fillStyle = 'rgba(243, 236, 223, 0.34)';
+      b.strokeStyle = 'rgba(232, 238, 246, 0.05)';
+      b.lineWidth = 1;
+      for (const k of [0, 24, 49, 74]) {
+        const rr = g.r0 + ((g.r1 - g.r0) * k) / (RINGS - 1);
+        b.beginPath();
+        b.arc(g.cx, g.cy, rr + 3, 0, Math.PI * 2);
+        b.stroke();
+      }
+      b.fillStyle = 'rgba(232, 238, 246, 0.32)';
       for (let ring = 0; ring < RINGS; ring++) {
         for (let i = 0; i < PER; i++) {
-          const [x, y] = seatPos(g, ring, i);
+          const [x, y] = orbitXY(g, ring, i);
           b.beginPath();
           b.arc(x, y, g.dot, 0, Math.PI * 2);
           b.fill();
@@ -130,11 +129,11 @@ export function Split() {
       const travel = span(p, 0.42, 0.64);
       const frontIn = ease(span(p, 0.68, 0.78));
       const frontOut = ease(span(p, 0.86, 0.94));
-      const dim = Math.max(floorIn * 0.35, frontIn * (1 - frontOut) * 0.75);
+      const dim = Math.max(floorIn * 0.4, frontIn * (1 - frontOut) * 0.7);
 
       if (base) {
         ctx.save();
-        const reach = g.r0 - 8 + (g.r1 - g.r0 + 16) * assemble;
+        const reach = g.r0 - 6 + (g.r1 - g.r0 + 14) * assemble;
         ctx.beginPath();
         ctx.arc(g.cx, g.cy, Math.max(0, reach), 0, Math.PI * 2);
         ctx.clip();
@@ -148,27 +147,30 @@ export function Split() {
       if (rings > 0 && routeFade > 0) {
         const wave = g.r0 + ((g.r1 - g.r0) * (rings - 1)) / (RINGS - 1);
         if (travel < 1) {
-          ctx.strokeStyle = `rgba(240, 207, 138, ${0.35 * routeFade})`;
+          ctx.strokeStyle = `rgba(147, 240, 176, ${0.4 * routeFade})`;
           ctx.lineWidth = 1;
           ctx.beginPath();
-          ctx.arc(g.cx, g.cy, wave + 4, Math.PI, 0);
+          ctx.arc(g.cx, g.cy, wave + 4, 0, Math.PI * 2);
           ctx.stroke();
         }
         for (let ring = 0; ring < rings; ring++) {
           const fresh = ring === rings - 1 && travel < 1;
           for (const e of route[ring]) {
-            const [x, y] = seatPos(g, ring, e);
+            const [x, y] = orbitXY(g, ring, e);
             if (fresh) {
-              ctx.strokeStyle = `rgba(240, 207, 138, ${0.28 * routeFade})`;
-              ctx.lineWidth = 0.75;
+              const grad = ctx.createLinearGradient(g.cx, g.cy, x, y);
+              grad.addColorStop(0, 'rgba(233, 238, 246, 0)');
+              grad.addColorStop(1, `rgba(233, 238, 246, ${0.6 * routeFade})`);
+              ctx.strokeStyle = grad;
+              ctx.lineWidth = 1;
               ctx.beginPath();
-              ctx.moveTo(g.cx, g.cy - 6);
+              ctx.moveTo(g.cx, g.cy);
               ctx.lineTo(x, y);
               ctx.stroke();
             }
-            ctx.fillStyle = `rgba(240, 207, 138, ${routeFade})`;
+            ctx.fillStyle = fresh ? `rgba(255, 255, 255, ${routeFade})` : `rgba(147, 240, 176, ${routeFade})`;
             ctx.beginPath();
-            ctx.arc(x, y, g.dot * (fresh ? 2.6 : 1.7), 0, Math.PI * 2);
+            ctx.arc(x, y, g.dot * (fresh ? 2.8 : 1.9), 0, Math.PI * 2);
             ctx.fill();
           }
         }
@@ -176,28 +178,37 @@ export function Split() {
 
       const fa = frontIn * (1 - frontOut * 0.55);
       if (fa > 0) {
-        ctx.fillStyle = `rgba(184, 68, 58, ${fa})`;
-        for (const sId of front) {
-          const [x, y] = seatPos(g, Math.floor(sId / PER), sId % PER);
+        ctx.fillStyle = `rgba(242, 180, 90, ${fa})`;
+        for (const id of front) {
+          const [x, y] = orbitXY(g, Math.floor(id / PER), id % PER);
           ctx.beginPath();
-          ctx.arc(x, y, g.dot * 1.5, 0, Math.PI * 2);
+          ctx.arc(x, y, g.dot * 1.6, 0, Math.PI * 2);
           ctx.fill();
         }
       }
 
+      const core = g.r0 * 0.62;
+      ctx.globalAlpha = 0.25 + floorIn * 0.75;
+      ctx.strokeStyle = 'rgba(232, 238, 246, 0.5)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(g.cx, g.cy, core, 0, Math.PI * 2);
+      ctx.stroke();
       if (floorIn > 0) {
-        const fh = Math.max(22, Math.min(30, g.r0 * 0.14));
-        ctx.font = `${Math.round(fh * 0.5)}px ${monoFont}`;
-        const fw = ctx.measureText('your floor · 10 GB').width + fh * 1.2;
-        ctx.globalAlpha = floorIn;
-        ctx.fillStyle = '#f3ecdf';
-        ctx.fillRect(g.cx - fw / 2, g.cy - fh, fw, fh);
-        ctx.fillStyle = '#14100c';
+        ctx.fillStyle = `rgba(232, 238, 246, ${0.05 * floorIn})`;
+        ctx.fill();
+        const roomy = core * 1.6 >= 10 * 0.6 * 11;
+        const label = roomy ? 'your floor' : 'floor';
+        const fs = Math.max(9, Math.min(14, (core * 1.6) / (label.length * 0.6)));
+        ctx.font = `${fs}px ${mono}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('your floor · 10 GB', g.cx, g.cy - fh / 2 + 1);
-        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#eef1f5';
+        ctx.fillText(label, g.cx, g.cy - fs * 0.7);
+        ctx.fillStyle = '#7d848f';
+        ctx.fillText('10 GB', g.cx, g.cy + fs * 0.8);
       }
+      ctx.globalAlpha = 1;
 
       setLayer(travel > 0 && travel < 1 ? rings : travel >= 1 ? RINGS : 0);
       let idx = 0;
@@ -233,34 +244,41 @@ export function Split() {
   }, []);
 
   const run = R.runs[0];
-  const st = STEPS[active];
   return (
     <section id="split" ref={root} className={s.split} aria-label="How the model splits into seats">
       <div className={s.stick}>
-        <div className={`wrap ${s.head}`}>
-          <p className="kicker"><i className="seat" aria-hidden="true" />How it splits</p>
-          <p className={s.counter} aria-hidden="true">
-            {active === 2 || layer > 0 ? <>layer <span className="num">{String(layer).padStart(2, '0')}</span> of 75 · <span className="num">{layer * 8}</span> seats called</> : <>&nbsp;</>}
-          </p>
-        </div>
-        <div className={s.stage}>
-          <canvas ref={canvas} className={s.canvas} role="img" aria-label="A hemicycle of 19,200 seats in 75 rings around the user's machine." />
-          {active === 4 && (
-            <div className={s.match}>
-              <span>one machine <b className="mono">{run.fingerprintLocal}</b></span>
-              <span>the chamber <b className="mono">{run.fingerprintSwarm}</b></span>
-              <span className={s.matchNote}>Rehearsal fingerprints (toy model, 80 seats)</span>
-            </div>
-          )}
-        </div>
-        <div className={`wrap ${s.caption}`}>
-          <div className={s.steps} aria-hidden="true">
-            {STEPS.map((x, i) => <span key={x.title} className={i === active ? s.on : i < active ? s.done : ''} />)}
+        <div className={`wrap ${s.grid}`}>
+          <div className={s.side}>
+            <p className="kicker">How it splits</p>
+            <ol className={s.steps}>
+              {STEPS.map((x, i) => (
+                <li key={x.title} className={i === active ? s.on : i < active ? s.done : ''} aria-current={i === active ? 'step' : undefined}>
+                  <span className={s.idx}>{String(i + 1).padStart(2, '0')}</span>
+                  <div>
+                    <h2 className={s.title}>{x.title}</h2>
+                    {i === active && (
+                      <div className={s.text}>
+                        <p className={s.body}>{x.body}</p>
+                        {x.note && <p className={s.note}>{x.note}</p>}
+                      </div>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ol>
           </div>
-          <div className={s.text} key={active}>
-            <h2 className={`display ${s.title}`}>{st.title}</h2>
-            <p className={s.body}>{st.body}</p>
-            {st.note && <p className={s.note}>{st.note}</p>}
+          <div className={s.stage}>
+            <canvas ref={canvas} className={s.canvas} role="img" aria-label="19,200 seats on 75 concentric rings around the user's machine." />
+            <p className={s.counter} aria-hidden="true">
+              {layer > 0 ? <>ring <span className="num">{String(layer).padStart(2, '0')}</span> of 75 · <span className="num">{layer * 8}</span> seats called</> : <>75 rings · 256 seats each</>}
+            </p>
+            {active === 4 && (
+              <div className={s.match}>
+                <span>one machine <b className="mono">{run.fingerprintLocal}</b></span>
+                <span>the chamber <b className="mono">{run.fingerprintSwarm}</b></span>
+                <span className={s.matchNote}>Rehearsal fingerprints, toy model, 80 seats</span>
+              </div>
+            )}
           </div>
         </div>
       </div>

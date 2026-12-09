@@ -17,7 +17,7 @@ export default function AtlasPage() {
         <div className="wrap">
           <div className={s.head}>
             <h1 className="display">The atlas.<br /><span className="quiet">Every seat, every holder.</span></h1>
-            <p className="lede">Each dot is one expert: ring by layer, left to right by expert number. Once the model is listed, this map reads the seat bitmaps straight from the program, so anyone can see who holds what.</p>
+            <p className="lede">Each dot is one expert: one ring per layer from the inside out, expert numbers running clockwise from the top. Once the model is listed, this map reads the seat bitmaps straight from the program, so anyone can see who holds what.</p>
           </div>
           <Atlas />
         </div>

@@ -18,7 +18,7 @@ export function Holders() {
   return (
     <section id="holders" className={`paper section ${s.holders}`}>
       <div className="wrap">
-        <p className="kicker"><i className="seat" aria-hidden="true" />Holders</p>
+        <p className="kicker">Holders</p>
         <div className={s.top}>
           <h2 className="display">Hold the token.<br /><span className="quiet">Hold a seat.</span></h2>
           <p className="lede">

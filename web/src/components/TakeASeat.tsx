@@ -15,14 +15,13 @@ export function TakeASeat() {
   return (
     <section id="seat" className={`section ${s.seat}`}>
       <div className="wrap">
-        <p className="kicker"><i className="seat" aria-hidden="true" />Take a seat</p>
+        <p className="kicker">Take a seat</p>
         <div className={s.top}>
           <h2 className="display">Spare memory<br /><span className="quiet">is a seat in the chamber.</span></h2>
           <p className="lede">A seat is about 20 MB of weights held in RAM. Point your machine at the seats you can hold, back them with tokens, and every call to them pays your wallet in USDC.</p>
         </div>
         <div className={s.grid}>
-          <div>
-            <div className={s.calc}>
+          <div className={`panel ${s.calc}`}>
               <label htmlFor="ram" className={s.calcLabel}>Free memory on your machine</label>
               <div className={s.sliderRow}>
                 <input id="ram" type="range" min={0} max={STOPS.length - 1} step={1} value={i} onChange={(e) => setI(Number(e.target.value))} aria-valuetext={`${gb} GB`} />
@@ -34,10 +33,9 @@ export function TakeASeat() {
                 <div><dt>Share of GLM-5.2</dt><dd className="num">{share < 10 ? share.toFixed(1) : Math.round(share)}%</dd></div>
               </dl>
               <p className="note">At the proposed 1,000 tokens a seat. Two 256 GB servers hold the whole model.</p>
-            </div>
           </div>
 
-          <div className={s.cli}>
+          <div className={`panel ${s.cli}`}>
             <h3>From the command line</h3>
             <pre className="code">
               <span className="c"># claim seats with what your wallet holds</span>{'\n'}

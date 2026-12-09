@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GLM } from '@/lib/glm';
+import { orbitHit, orbitXY, type Orbit } from '@/lib/hemi';
 import { R } from '@/lib/rehearsal';
 import s from './Atlas.module.css';
 
@@ -13,29 +14,10 @@ const SHAPES: Record<Mode, Shape> = {
   toy: { rings: R.model.layers - R.model.dense, per: R.model.experts, dense: R.model.dense, seats: R.model.seats },
 };
 
-type Geo = { w: number; h: number; cx: number; cy: number; r0: number; r1: number; pad: number };
-const geo = (w: number, h: number, mode: Mode): Geo => {
-  const r1 = Math.min(w * 0.48, h * 0.92);
-  return { w, h, cx: w / 2, cy: h * 0.96, r0: r1 * (mode === 'glm' ? 0.34 : 0.4), r1, pad: 0.03 };
+const geo = (w: number, h: number, sh: Shape): Orbit => {
+  const r1 = Math.min(w, h) * 0.47;
+  return { cx: w / 2, cy: h / 2, r0: r1 * (sh.rings > 10 ? 0.3 : 0.42), r1, rings: sh.rings, perRing: sh.per };
 };
-
-function pos(g: Geo, sh: Shape, ring: number, i: number): [number, number] {
-  const r = g.r0 + ((g.r1 - g.r0) * ring) / Math.max(1, sh.rings - 1);
-  const a = Math.PI * (1 - g.pad) - (Math.PI * (1 - 2 * g.pad) * (i + 0.5)) / sh.per;
-  return [g.cx + r * Math.cos(a), g.cy - r * Math.sin(a)];
-}
-
-function hit(g: Geo, sh: Shape, x: number, y: number): number | null {
-  const dx = x - g.cx, dy = g.cy - y;
-  const r = Math.hypot(dx, dy);
-  const step = (g.r1 - g.r0) / Math.max(1, sh.rings - 1);
-  const ring = Math.round((r - g.r0) / step);
-  if (ring < 0 || ring >= sh.rings || dy < -step) return null;
-  const a = Math.atan2(dy, dx);
-  const i = Math.round(((Math.PI * (1 - g.pad) - a) / (Math.PI * (1 - 2 * g.pad))) * sh.per - 0.5);
-  if (i < 0 || i >= sh.per) return null;
-  return ring * sh.per + i;
-}
 
 const holdersOf = (seat: number) => R.nodes.filter((n) => n.seats.includes(seat));
 
@@ -56,22 +38,39 @@ export function Atlas() {
     c.height = Math.round(rect.height * dpr);
     const ctx = c.getContext('2d')!;
     ctx.scale(dpr, dpr);
-    const g = geo(rect.width, rect.height, mode);
-    const dot = mode === 'glm' ? Math.max(0.8, Math.min(2.1, g.r1 / 300)) : Math.max(4, Math.min(9, g.r1 / 45));
+    const g = geo(rect.width, rect.height, sh);
+    const glm = mode === 'glm';
+    const dot = glm ? Math.max(0.6, Math.min(1.4, g.r1 / 330)) : Math.max(4, Math.min(8, g.r1 / 40));
+    if (!glm) {
+      ctx.strokeStyle = 'rgba(232, 238, 246, 0.06)';
+      for (let ring = 0; ring < sh.rings; ring++) {
+        ctx.beginPath();
+        ctx.arc(g.cx, g.cy, g.r0 + ((g.r1 - g.r0) * ring) / (sh.rings - 1), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
     for (let ring = 0; ring < sh.rings; ring++) {
       for (let i = 0; i < sh.per; i++) {
         const id = ring * sh.per + i;
-        const [x, y] = pos(g, sh, ring, i);
-        if (mode === 'glm') ctx.fillStyle = 'rgba(243, 236, 223, 0.3)';
+        const [x, y] = orbitXY(g, ring, i);
+        if (glm) ctx.fillStyle = 'rgba(232, 238, 246, 0.34)';
         else {
           const heat = R.heat[id] / maxHeat;
-          ctx.fillStyle = R.front.includes(id) ? '#b8443a' : `rgba(240, 207, 138, ${0.25 + heat * 0.75})`;
+          ctx.fillStyle = R.front.includes(id) ? '#f2b45a' : `rgba(147, 240, 176, ${0.2 + heat * 0.8})`;
         }
+        if (id === seat) ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.arc(x, y, id === seat ? dot * (mode === 'glm' ? 3.5 : 1.6) : dot, 0, Math.PI * 2);
-        if (id === seat) ctx.fillStyle = '#f3ecdf';
+        ctx.arc(x, y, id === seat ? dot * (glm ? 4 : 1.6) : dot, 0, Math.PI * 2);
         ctx.fill();
       }
+    }
+    if (seat !== null) {
+      const [x, y] = orbitXY(g, Math.floor(seat / sh.per), seat % sh.per);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+      ctx.beginPath();
+      ctx.moveTo(g.cx, g.cy);
+      ctx.lineTo(x, y);
+      ctx.stroke();
     }
   }, [mode, seat, sh, maxHeat]);
 
@@ -84,7 +83,7 @@ export function Atlas() {
 
   const pick = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    const id = hit(geo(rect.width, rect.height, mode), sh, e.clientX - rect.left, e.clientY - rect.top);
+    const id = orbitHit(geo(rect.width, rect.height, sh), e.clientX - rect.left, e.clientY - rect.top);
     if (id !== null) setSeat(id);
   };
 
@@ -115,7 +114,7 @@ export function Atlas() {
 
       <div className={s.grid}>
         <canvas ref={cv} className={s.canvas} onPointerMove={pick} onPointerDown={pick} role="img"
-          aria-label={mode === 'glm' ? 'All 19,200 seats of GLM-5.2 in 75 rings.' : 'The 80-seat rehearsal chamber, colored by how often each seat was called.'} />
+          aria-label={mode === 'glm' ? 'All 19,200 seats of GLM-5.2 on 75 concentric rings.' : 'The 80-seat rehearsal chamber, colored by how often each seat was called.'} />
         <aside className={s.panel} aria-live="polite">
           {seat === null ? (
             <>

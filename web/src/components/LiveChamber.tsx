@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chamber, floor, oneMachine, type ChamberEvent } from '@/lib/chamber';
+import { orbitXY, type Orbit } from '@/lib/hemi';
 import { R } from '@/lib/rehearsal';
 import { TOY, encode, fingerprint, generate, show, type Route } from '@/lib/toy';
 import s from './LiveChamber.module.css';
@@ -21,12 +22,9 @@ const LIARS: { id: Liar; label: string; hint: string }[] = [
   { id: 'patient', label: 'Liar once trusted', hint: 'Mallow answers honestly through probation, then starts faking. Random checks have to find it, and the floor rewinds.' },
 ];
 
-function seatXY(w: number, h: number, ring: number, i: number): [number, number] {
-  const cx = w / 2, cy = h * 0.92;
-  const r1 = Math.min(w * 0.46, h * 0.84), r0 = r1 * 0.42;
-  const r = r0 + ((r1 - r0) * ring) / (RINGS - 1);
-  const a = Math.PI * 0.97 - (Math.PI * 0.94 * (i + 0.5)) / PER;
-  return [cx + r * Math.cos(a), cy - r * Math.sin(a)];
+function geo(w: number, h: number): Orbit {
+  const r1 = Math.min(w, h) * 0.45;
+  return { cx: w / 2, cy: h / 2, r0: r1 * 0.44, r1, rings: RINGS, perRing: PER };
 }
 
 export function LiveChamber() {
@@ -54,33 +52,58 @@ export function LiveChamber() {
     const g = c.getContext('2d')!;
     g.scale(dpr, dpr);
     const w = rect.width, h = rect.height;
+    const o = geo(w, h);
     const lit = new Set(routes.flatMap((r) => r.seats));
-    const dot = Math.max(3, Math.min(6.5, w / 95));
+    const dot = Math.max(3, Math.min(6, o.r1 / 40));
+    g.lineWidth = 1;
+    for (let ring = 0; ring < RINGS; ring++) {
+      g.strokeStyle = 'rgba(232, 238, 246, 0.06)';
+      g.beginPath();
+      g.arc(o.cx, o.cy, o.r0 + ((o.r1 - o.r0) * ring) / (RINGS - 1), 0, Math.PI * 2);
+      g.stroke();
+    }
+    for (const seat of lit) {
+      const [x, y] = orbitXY(o, Math.floor(seat / PER), seat % PER);
+      const grad = g.createLinearGradient(o.cx, o.cy, x, y);
+      grad.addColorStop(0, 'rgba(147, 240, 176, 0)');
+      grad.addColorStop(1, 'rgba(147, 240, 176, 0.55)');
+      g.strokeStyle = grad;
+      g.beginPath();
+      g.moveTo(o.cx, o.cy);
+      g.lineTo(x, y);
+      g.stroke();
+    }
     for (let ring = 0; ring < RINGS; ring++) {
       for (let i = 0; i < PER; i++) {
         const seat = ring * PER + i;
-        const [x, y] = seatXY(w, h, ring, i);
+        const [x, y] = orbitXY(o, ring, i);
         g.beginPath();
-        g.arc(x, y, seat === caught ? dot * 1.35 : dot, 0, Math.PI * 2);
-        g.fillStyle = seat === caught ? '#e08a7f' : lit.has(seat) ? '#f0cf8a' : 'rgba(243, 236, 223, 0.22)';
+        g.arc(x, y, seat === caught ? dot * 1.4 : dot, 0, Math.PI * 2);
+        g.fillStyle = seat === caught ? '#ff6b5e' : lit.has(seat) ? '#93f0b0' : 'rgba(232, 238, 246, 0.24)';
         g.fill();
         if (R.front.includes(seat) && seat !== caught) {
           g.beginPath();
           g.arc(x, y, dot + 3, 0, Math.PI * 2);
-          g.strokeStyle = '#b8443a';
+          g.strokeStyle = '#f2b45a';
           g.lineWidth = 1.25;
           g.stroke();
+          g.lineWidth = 1;
         }
       }
     }
-    const fw = Math.max(90, w * 0.2), fh = Math.max(22, h * 0.07);
-    g.fillStyle = '#f3ecdf';
-    g.fillRect(w / 2 - fw / 2, h * 0.92 - fh, fw, fh);
-    g.fillStyle = '#14100c';
-    g.font = `${Math.round(fh * 0.5)}px ${getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() || 'monospace'}`;
+    const core = o.r0 * 0.55;
+    g.beginPath();
+    g.arc(o.cx, o.cy, core, 0, Math.PI * 2);
+    g.fillStyle = '#0a0c0f';
+    g.fill();
+    g.strokeStyle = 'rgba(232, 238, 246, 0.4)';
+    g.stroke();
+    const fs = Math.max(11, Math.min(13, core * 0.2));
+    g.font = `${fs}px ${getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() || 'monospace'}`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText('this tab', w / 2, h * 0.92 - fh / 2 + 1);
+    g.fillStyle = '#eef1f5';
+    g.fillText('this tab', o.cx, o.cy);
   }, [routes, caught]);
 
   useEffect(() => {
@@ -159,7 +182,6 @@ export function LiveChamber() {
     });
     snapshot();
     setChamberText(show(res.tokens));
-    setRoutes([]);
     setPrints({ a: fingerprint(reference.traces), b: fingerprint(res.traces) });
     if (liar === 'none') say('good', 'Every answer came from a seated holder. Nothing to drop.');
     setBusy(false);
@@ -170,7 +192,7 @@ export function LiveChamber() {
   return (
     <section id="live" className={`section ${s.live}`}>
       <div className="wrap">
-        <p className="kicker"><i className="seat" aria-hidden="true" />Live chamber</p>
+        <p className="kicker">Live chamber</p>
         <div className={s.top}>
           <h2 className="display">Run the chamber<br /><span className="quiet">in this tab.</span></h2>
           <p className="lede">
@@ -196,12 +218,14 @@ export function LiveChamber() {
             </label>
             <fieldset className={s.liars} disabled={busy}>
               <legend>Seat a liar?</legend>
-              {LIARS.map((l) => (
-                <label key={l.id} className={liar === l.id ? s.pick : ''}>
-                  <input type="radio" name="liar" value={l.id} checked={liar === l.id} onChange={() => setLiar(l.id)} />
-                  {l.label}
-                </label>
-              ))}
+              <div className={s.seg}>
+                {LIARS.map((l) => (
+                  <label key={l.id} className={liar === l.id ? s.pick : ''}>
+                    <input type="radio" name="liar" value={l.id} checked={liar === l.id} onChange={() => setLiar(l.id)} />
+                    {l.label}
+                  </label>
+                ))}
+              </div>
             </fieldset>
             <p className={s.hint}>{hint}</p>
             <button className="btn btn-primary" onClick={run} disabled={busy}>{busy ? 'The chamber is answering…' : 'Ask the chamber'}</button>
