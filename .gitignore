@@ -11,3 +11,5 @@ dist/
 test-ledger/
 out/
 *.tsbuildinfo
+
+web/public/_x/
