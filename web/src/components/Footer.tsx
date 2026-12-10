@@ -10,6 +10,7 @@ export function Footer() {
         <div className={s.brand}>
           <Link href="/" className="wordmark"><Mark />{brand.name}</Link>
           <p className={s.line}>One open model, seated across the machines of the people who hold it. Settled in USDC on Solana. The token launches on Meteora.</p>
+          <p className={s.credit}>Photos: NASA, ISS crews. Silicon by Rob Bulmahn (<a href="https://creativecommons.org/licenses/by/2.0/" rel="noopener noreferrer" target="_blank">{'CC\u00a0BY\u00a02.0'}</a>) and Fritzchens Fritz (CC0).</p>
         </div>
         <div className={s.cols}>
           <div>
@@ -25,15 +26,6 @@ export function Footer() {
             <span>Anchor 1.2, SBPF v2</span>
             <span>On Solana mainnet</span>
             {brand.npmLive && <a href={brand.npmUrl} rel="noopener noreferrer" target="_blank">npm · {brand.npm}</a>}
-          </div>
-          <div>
-            <h3 className={s.h}>Built on</h3>
-            <a href="https://github.com/JustVugg/colibri" rel="noreferrer">Colibri (Apache-2.0)</a>
-            <span>GLM-5.2 open weights</span>
-            <span>Solana</span>
-            <span>Earth: NASA Blue Marble, Black Marble</span>
-            <span>Orbital photos: NASA, ISS crews</span>
-            <span>Silicon: Rob Bulmahn (CC BY 2.0), Fritzchens Fritz (CC0)</span>
           </div>
         </div>
       </div>
