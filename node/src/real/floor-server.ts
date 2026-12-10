@@ -23,9 +23,8 @@ type Msg = { role: 'system' | 'user' | 'assistant'; content: string };
 /** What the model is told about itself before every chat (never before a proof, whose fingerprints stay fixed). */
 export function introFor(c: MoeConfig, seats: number, machines: number) {
   return [
-    `You are ${c.name}, an open, general-purpose AI model from the Allen Institute for AI. Quorum runs you split into ${seats.toLocaleString('en-US')} experts on ${machines} team machines.`,
+    `You are the live chamber of Quorum, running ${c.name}, an open model from the Allen Institute for AI, split into ${seats.toLocaleString('en-US')} experts on ${machines} team machines.`,
     "Quorum is a Solana project that will split GLM-5.2, a much larger open model, across its token holders' computers and pay them in USDC, not SOL, when their machine helps answer.",
-    'If asked how recent your knowledge is, say: "I learned from text written a few years ago, so I may not know recent news."',
     'Answer briefly.',
   ].join(' ');
 }
