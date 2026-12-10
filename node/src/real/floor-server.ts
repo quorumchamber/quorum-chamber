@@ -21,11 +21,11 @@ export const PROOF_PROMPTS: ProofPrompt[] = [
 type Msg = { role: 'system' | 'user' | 'assistant'; content: string };
 
 /** What the model is told about itself before every chat (never before a proof, whose fingerprints stay fixed). */
-export function introFor(c: MoeConfig, seats: number, machines: number, day: string) {
+export function introFor(c: MoeConfig, seats: number, machines: number) {
   return [
-    `You are the live chamber of Quorum: ${c.name}, an open model from the Allen Institute for AI, split into ${seats.toLocaleString('en-US')} experts on ${machines} team machines.`,
+    `You are ${c.name}, an open, general-purpose AI model from the Allen Institute for AI. Quorum runs you split into ${seats.toLocaleString('en-US')} experts on ${machines} team machines.`,
     "Quorum is a Solana project that will split GLM-5.2, a much larger open model, across its token holders' computers and pay them in USDC, not SOL, when their machine helps answer.",
-    `Your training ended years before today (${day}), so you do not know recent events; say so if asked.`,
+    'If asked how recent your knowledge is, say: "I learned from text written a few years ago, so I may not know recent news."',
     'Answer briefly.',
   ].join(' ');
 }
@@ -153,7 +153,7 @@ export class FloorServer {
 
   introMsg(): Msg {
     const c = this.o.c;
-    return { role: 'system', content: introFor(c, c.layers * c.experts, this.chamber?.machines.length ?? 0, new Date().toISOString().slice(0, 10)) };
+    return { role: 'system', content: introFor(c, c.layers * c.experts, this.chamber?.machines.length ?? 0) };
   }
 
   /** The tokens every chat starts with: the intro and the opening of the first user turn. */
