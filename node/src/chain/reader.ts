@@ -9,27 +9,74 @@ import bs58 from 'bs58';
 
 type Entry<T> = { at: number; value: T };
 
+export type ReaderLimits = {
+  /** How long the program config and a model are kept. They change only when the admin changes them. */
+  slowTtlMs?: number;
+  /** Most RPC requests in any minute. Past it, reads that are not cached fail fast instead of spending the RPC. */
+  budgetPerMin?: number;
+};
+
+export class RpcBudgetError extends Error {
+  constructor(cap: number) {
+    super(`RPC budget of ${cap} requests a minute is spent`);
+  }
+}
+
+/** Removes the key part of an RPC address (Alchemy, Helius and similar put it in the path or the query). */
+export const maskRpc = (text: string) => text.replace(/(\/v2\/|api[-_]?key=)[^&/\s)"']+/gi, '$1***');
+
 export class ChainReader {
   private cache = new Map<string, Entry<unknown>>();
+  private loading = new Map<string, Promise<unknown>>();
+  private minute = { start: 0, used: 0 };
   rpcCalls = 0;
+  refused = 0;
 
-  constructor(readonly conn: Connection, readonly pid: PublicKey = programId(), readonly ttlMs = 30_000) {}
+  constructor(readonly conn: Connection, readonly pid: PublicKey = programId(), readonly ttlMs = 30_000, readonly limits: ReaderLimits = {}) {}
 
+  /** One request per key at a time: callers that miss together wait on the same answer. */
   private async cached<T>(key: string, ttl: number, load: () => Promise<T>): Promise<T> {
     const hit = this.cache.get(key) as Entry<T> | undefined;
     if (hit && Date.now() - hit.at < ttl) return hit.value;
+    const pending = this.loading.get(key) as Promise<T> | undefined;
+    if (pending) return pending;
+    this.spend();
     this.rpcCalls++;
-    const value = await load();
-    this.cache.set(key, { at: Date.now(), value });
-    return value;
+    const p: Promise<T> = load()
+      .then((value) => {
+        if (this.loading.get(key) === p) this.cache.set(key, { at: Date.now(), value });
+        return value;
+      })
+      .finally(() => {
+        if (this.loading.get(key) === p) this.loading.delete(key);
+      });
+    this.loading.set(key, p);
+    return p;
+  }
+
+  private spend() {
+    const cap = this.limits.budgetPerMin;
+    if (!cap) return;
+    const now = Date.now();
+    if (now - this.minute.start >= 60_000) this.minute = { start: now, used: 0 };
+    if (this.minute.used >= cap) {
+      this.refused++;
+      throw new RpcBudgetError(cap);
+    }
+    this.minute.used++;
   }
 
   forget(prefix = '') {
     for (const k of [...this.cache.keys()]) if (k.startsWith(prefix)) this.cache.delete(k);
+    for (const k of [...this.loading.keys()]) if (k.startsWith(prefix)) this.loading.delete(k);
+  }
+
+  private get slowTtl() {
+    return this.limits.slowTtlMs ?? 5 * 60_000;
   }
 
   config(): Promise<ConfigAccount> {
-    return this.cached('config', this.ttlMs, async () => {
+    return this.cached('config', this.slowTtl, async () => {
       const a = await this.conn.getAccountInfo(pda.config(this.pid));
       if (!a) throw new Error('the Quorum program is not initialized on this cluster');
       return decodeConfig(a.data);
@@ -37,7 +84,7 @@ export class ChainReader {
   }
 
   model(id: number): Promise<ModelAccount> {
-    return this.cached(`model:${id}`, this.ttlMs, async () => {
+    return this.cached(`model:${id}`, this.slowTtl, async () => {
       const a = await this.conn.getAccountInfo(pda.model(id, this.pid));
       if (!a) throw new Error(`model ${id} is not listed`);
       return decodeModel(a.data);

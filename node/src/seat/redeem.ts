@@ -13,6 +13,7 @@ export async function redeemAll(o: {
   conn: Connection; reader: ChainReader; caller: Keypair; modelId: number; authority: PublicKey; ledgers: Map<string, TabLedger>; minMicro?: bigint; pid?: PublicKey;
 }): Promise<RedeemResult[]> {
   const pid = o.pid ?? programId();
+  if (![...o.ledgers.values()].some((l) => l.best)) return [];
   const cfg = await o.reader.config();
   const node = pda.node(pda.model(o.modelId, pid), o.authority, pid);
   const holder = cfg.seatMint.equals(PublicKey.default) ? undefined : await o.reader.ata(o.authority, cfg.seatMint);

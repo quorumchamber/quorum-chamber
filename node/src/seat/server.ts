@@ -28,6 +28,8 @@ export type SeatOptions = {
   store: string;
   host?: string;
   port?: number;
+  /** RPC requests made for this seat so far, shown on /v1/seat so usage is a number, not a guess. */
+  rpc?: () => { calls: number; refused: number };
   /** Rehearsal only: answer every call slightly wrong, to show that lying is caught and not paid. */
   lie?: boolean;
   /** Rehearsal only: hold each answer this long, to stand in for distance on the internet. */
@@ -98,19 +100,30 @@ export class Seat {
     return owedMicro(l.calls, this.o.pricePerMCalls, l.rateBp);
   }
 
-  private async ledger(tabKey: string): Promise<{ tab: TabAccount; l: TabLedger } | { error: string }> {
+  private async ledger(tabKey: string): Promise<{ tab: TabAccount; l: TabLedger } | { error: string; status?: number }> {
     let tab: PublicKey;
     try {
       tab = new PublicKey(tabKey);
     } catch {
       return { error: 'bad tab address' };
     }
-    const t = await this.o.chain.tab(tab);
+    let t: TabAccount | null;
+    try {
+      t = await this.o.chain.tab(tab);
+    } catch {
+      return { error: 'the seat could not read that tab from chain right now; try again shortly', status: 503 };
+    }
     if (!t) return { error: 'no open tab at that address' };
     if (t.closingAt !== 0n) return { error: 'that tab is closing' };
     let l = this.ledgers.get(tabKey);
     if (!l || !l.sessionKey.equals(t.sessionKey)) {
-      l = { sessionKey: t.sessionKey, calls: 0n, best: null, rateBp: await this.o.chain.rateBp(t.payer) };
+      let rateBp: number;
+      try {
+        rateBp = await this.o.chain.rateBp(t.payer);
+      } catch {
+        return { error: 'the seat could not read the payer from chain right now; try again shortly', status: 503 };
+      }
+      l = { sessionKey: t.sessionKey, calls: 0n, best: null, rateBp };
       this.ledgers.set(tabKey, l);
     }
     return { tab: t, l };
@@ -136,13 +149,13 @@ export class Seat {
   async handle(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url ?? '/', 'http://seat');
     if (req.method === 'GET' && url.pathname === '/v1/seat') {
-      return send(res, 200, { node: this.o.node.toBase58(), model: this.o.shape.name, seats: [...this.held.keys()], pricePerMCalls: this.o.pricePerMCalls.toString(), creditMicro: this.o.creditMicro.toString() });
+      return send(res, 200, { node: this.o.node.toBase58(), model: this.o.shape.name, seats: [...this.held.keys()], pricePerMCalls: this.o.pricePerMCalls.toString(), creditMicro: this.o.creditMicro.toString(), rpc: this.o.rpc?.() ?? null });
     }
     if (req.method !== 'POST' || (url.pathname !== '/v1/call' && url.pathname !== '/v1/pay')) return send(res, 404, { error: 'not found' });
 
     const tabKey = String(req.headers['x-quorum-tab'] ?? '');
     const found = await this.ledger(tabKey);
-    if ('error' in found) return send(res, 402, { error: found.error });
+    if ('error' in found) return send(res, found.status ?? 402, { error: found.error });
     const { tab, l } = found;
     const bad = this.accept(tabKey, tab, l, req.headers['x-quorum-voucher'] as string | undefined);
     if (bad) return send(res, 400, { error: bad });
@@ -179,7 +192,7 @@ export class Seat {
   listen(): Promise<string> {
     const host = this.o.host ?? '127.0.0.1';
     this.server = createServer((req, res) => {
-      this.handle(req, res).catch((e) => send(res, 500, { error: (e as Error).message }));
+      this.handle(req, res).catch(() => send(res, 500, { error: 'the seat failed on this call' }));
     });
     this.server.keepAliveTimeout = 30_000;
     return new Promise((resolve) => {

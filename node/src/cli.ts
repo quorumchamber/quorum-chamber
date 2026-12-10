@@ -6,7 +6,7 @@ import { Connection, Keypair, PublicKey } from '@solana/web3.js';
 import { CLI, HOME_DIR, NAME, VERSION } from './brand.ts';
 import { loadKeypair, signer } from './keys.ts';
 import { bitmapLen, bitsOf, hasBit, ins, pda, seatCount } from './chain/program.ts';
-import { ChainReader } from './chain/reader.ts';
+import { ChainReader, maskRpc } from './chain/reader.ts';
 import { programError, sendIxs } from './chain/send.ts';
 import { holderRateBp, seated } from './pricing.ts';
 import { TOY, encode, floorWeights, seatCountOf, show } from './model/toy.ts';
@@ -59,7 +59,7 @@ const HELP = `${NAME} ${VERSION}: one mixture-of-experts model, held seat by sea
 
   ${CLI} atlas  --model 1                         who holds which seats, and the front bench
   ${CLI} claim  --model 1 --seats 0-799 --wallet <keypair.json> --node-key <keypair.json> [--endpoint https://… | --relay https://…]
-  ${CLI} seat   --model 1 --authority <wallet address> --node-key <keypair.json> [--redeem-every 600]
+  ${CLI} seat   --model 1 --authority <wallet address> --node-key <keypair.json> [--redeem-every 600] [--rpc-budget 60]
   ${CLI} tab    open --deposit 5 --wallet <keypair.json> | close --id <n> --wallet <keypair.json>
   ${CLI} ask    "prompt" --model 1 --tab <n> --wallet <keypair.json> [--tokens 32]
   ${CLI} relay  [--host 127.0.0.1] [--port 7400]  pass calls to seats that have no public address
@@ -130,7 +130,8 @@ async function claim(f: Flags) {
 
 async function serve(f: Flags) {
   const conn = rpc(f);
-  const reader = new ChainReader(conn);
+  const budgetPerMin = Number(str(f, 'rpc-budget', process.env.QUORUM_RPC_BUDGET ?? '60'));
+  const reader = new ChainReader(conn, undefined, undefined, { budgetPerMin });
   const id = Number(str(f, 'model', '1'));
   const wallet = new PublicKey(str(f, 'authority') ?? loadKeypair(need(f, 'wallet')).publicKey);
   const nodeKey = loadKeypair(need(f, 'node-key'));
@@ -143,7 +144,7 @@ async function serve(f: Flags) {
   const chain = { tab: (t: PublicKey) => reader.tab(t), rateBp: async (payer: PublicKey) => holderRateBp(cfg, (await reader.holding(payer)) ?? 0n) };
   const relay = str(f, 'relay') ?? relayOf(node.endpoint, nodeKey.publicKey);
   const seat = new Seat({
-    shape: TOY, seats, node: address, chain, pricePerMCalls: cfg.pricePerMCalls, creditMicro: BigInt(str(f, 'credit', '20000')!),
+    shape: TOY, seats, node: address, chain, rpc: () => ({ calls: reader.rpcCalls, refused: reader.refused }), pricePerMCalls: cfg.pricePerMCalls, creditMicro: BigInt(str(f, 'credit', '20000')!),
     store: join(HOME_DIR, 'seats', `${address.toBase58()}.json`),
     host: relay ? '127.0.0.1' : str(f, 'host', '127.0.0.1'), port: relay ? 0 : Number(str(f, 'port', '7401')),
   });
@@ -154,8 +155,12 @@ async function serve(f: Flags) {
   } else console.log(`serving ${seats.length} seats at ${local}`);
   const every = Number(str(f, 'redeem-every', '600')) * 1000;
   setInterval(async () => {
-    for (const r of await redeemAll({ conn, reader, caller: nodeKey, modelId: id, authority: wallet, ledgers: seat.ledgers, minMicro: 10_000n })) {
-      console.log(r.ok ? `redeemed ${usd(r.cumulative)} from ${r.tab.slice(0, 8)}` : `redeem refused (${r.error}) for ${r.tab.slice(0, 8)}`);
+    try {
+      for (const r of await redeemAll({ conn, reader, caller: nodeKey, modelId: id, authority: wallet, ledgers: seat.ledgers, minMicro: 10_000n })) {
+        console.log(r.ok ? `redeemed ${usd(r.cumulative)} from ${r.tab.slice(0, 8)}` : `redeem refused (${maskRpc(r.error ?? '')}) for ${r.tab.slice(0, 8)}`);
+      }
+    } catch (e) {
+      console.log(`redeem skipped this round: ${maskRpc((e as Error).message)}`);
     }
   }, every);
 }
@@ -239,6 +244,6 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error(`${CLI}: ${programError(e)}`);
+  console.error(`${CLI}: ${maskRpc(programError(e))}`);
   process.exit(1);
 });
