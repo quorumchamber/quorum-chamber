@@ -4,7 +4,7 @@ export const brand = {
   programId: 'FGwCo432WnRWuxaGVf5bWRb7MzkUcAhVpPyXEMeLB87K',
   site: process.env.NEXT_PUBLIC_SITE ?? 'https://quorumchamber.com',
   npm: 'quorumchamber',
-  npmLive: false,
+  npmLive: true,
   npmUrl: 'https://www.npmjs.com/package/quorumchamber',
   x: null as string | null,
   explorer: 'https://explorer.solana.com/address/FGwCo432WnRWuxaGVf5bWRb7MzkUcAhVpPyXEMeLB87K',
