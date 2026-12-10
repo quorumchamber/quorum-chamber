@@ -16,8 +16,8 @@ export const metadata: Metadata = {
 const NEED: [string, string][] = [
   ['Spare memory', 'About 20 MB a seat, kept in RAM. 16 GB free holds around 800 seats.'],
   ['Tokens', '1,000 a seat, proposed. Nothing is locked: the program reads your balance when you claim and each time you are paid.'],
-  ['A machine that stays up', 'Seats earn only while they answer. Floors reach your machine at a public HTTPS address.'],
-  ['A Solana wallet', 'It holds the tokens and receives the USDC. A separate node key signs on the machine, so the wallet can stay offline.'],
+  ['A machine that stays up', 'Seats earn only while they answer. The node connects out to a relay, so a laptop behind a home router needs no public address and no open port.'],
+  ['A Solana wallet', 'It holds the tokens and receives the USDC. A separate node key signs on the machine and pays the small network fee on each payout, so the wallet can stay offline.'],
 ];
 
 type Step = { title: string; body: string; code?: string };
@@ -34,26 +34,27 @@ const STEPS: Step[] = [
   },
   {
     title: 'Make a node key',
-    body: 'The node key signs on the machine that serves your seats. Your wallet signs once, to claim, and can stay offline after that.',
+    body: 'The node key signs on the machine that serves your seats. Send it a little SOL for the network fee on each payout. Your wallet signs once, to claim, and can stay offline after that.',
     code: '$ solana-keygen new -o node.json',
   },
   {
     title: 'Claim your seats',
-    body: 'Pick the seats your memory can hold. The claim is written on chain as a bitmap and checked against your balance.',
+    body: 'Pick the seats your memory can hold. The claim is written on chain as a bitmap and checked against your balance. Your seats get an address on the relay. If the machine has its own public HTTPS address, add --endpoint with it.',
     code: [
       '$ quorum claim --model 1 --seats 0-799 --wallet id.json \\',
-      '    --node-key node.json --endpoint https://seat.example.com',
-      'registered <node address>',
+      '    --node-key node.json',
+      'registered <node address> at relay.quorumchamber.com/k/<node key>',
       'holding 800 seats of GLM-5.2',
     ].join('\n'),
   },
   {
     title: 'Serve them',
-    body: 'Your machine loads its seats into memory and answers the floors that call them. Each call carries the asker’s signed tally.',
+    body: 'Your machine loads its seats into memory, connects out to the relay and answers the floors that call them. Each call carries the asker’s signed tally.',
     code: [
       '$ quorum seat --model 1 --authority <your wallet address> \\',
-      '    --node-key node.json --host 0.0.0.0 --port 7401',
-      'serving 800 seats at http://0.0.0.0:7401',
+      '    --node-key node.json',
+      'serving 800 seats through relay.quorumchamber.com',
+      'attached: floors reach this seat at relay.quorumchamber.com/k/<node key>',
     ].join('\n'),
   },
   {
@@ -82,6 +83,7 @@ const FAQ: [string, string][] = [
   ['What does a seat earn?', 'It depends on how often the seat is called and on the price per call set in the program. Call counts per seat are public once real traffic starts. We do not estimate earnings before that.'],
   ['Is GLM-5.2 running today?', 'Not yet. The live chamber runs OLMoE 7B, a smaller model built the same way, on six team machines. The GLM-5.2 seat runtime is the top of the roadmap.'],
   ['What if my machine goes offline?', 'Floors stop calling it, and call another holder of the same seat where there is one. Nothing is taken from you; seats that are away are simply not paid.'],
+  ['Do I need a public address or an open port?', 'No. The node opens one connection out to a relay and keeps it open, so a laptop behind a home router can hold seats. The relay only passes bytes: tallies name your node and the program pays your wallet, so the relay cannot take what your seats earn. If your machine has its own public HTTPS address, claim with --endpoint and floors call it directly. Anyone can run another relay with quorum relay.'],
   ['Is my wallet at risk?', 'The node signs with its own key. Your wallet signs once to claim, and the program pays into your wallet’s own token account.'],
 ];
 
@@ -133,7 +135,7 @@ export default function SeatPage() {
             </div>
             <p className={s.status}>
               <span className={s.dot} aria-hidden="true" />
-              Seats open with the token. Until then the same commands run the rehearsal chamber, and the chamber below runs on six team machines.
+              Seats open with the token. Until then the chamber below runs on six team machines.
             </p>
           </div>
         </header>

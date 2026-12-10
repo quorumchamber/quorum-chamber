@@ -13,6 +13,7 @@ import { TOY, encode, floorWeights, seatCountOf, show } from './model/toy.ts';
 import { Seat } from './seat/server.ts';
 import { redeemAll } from './seat/redeem.ts';
 import { Swarm, discover } from './floor/swarm.ts';
+import { attach, Relay, RELAY_URL, relayEndpoint, relayOf } from './relay/relay.ts';
 
 type Flags = Record<string, string | true>;
 
@@ -50,19 +51,36 @@ export function parseSeats(spec: string, max: number): number[] {
   return [...out].sort((x, y) => x - y);
 }
 
-const rpc = (f: Flags) => new Connection(str(f, 'rpc', process.env.QUORUM_RPC ?? 'http://127.0.0.1:8899')!, 'confirmed');
+export const MAINNET_RPC = 'https://api.mainnet-beta.solana.com';
+const rpc = (f: Flags) => new Connection(str(f, 'rpc', process.env.QUORUM_RPC ?? MAINNET_RPC)!, 'confirmed');
 const usd = (micro: bigint) => `$${(Number(micro) / 1e6).toFixed(6).replace(/0+$/, '').replace(/\.$/, '')}`;
 
 const HELP = `${NAME} ${VERSION}: one mixture-of-experts model, held seat by seat by many machines.
 
   ${CLI} atlas  --model 1                         who holds which seats, and the front bench
-  ${CLI} claim  --model 1 --seats 0-799 --wallet <keypair.json> [--endpoint https://…] [--node-key <keypair.json>]
-  ${CLI} seat   --model 1 --wallet <keypair.json> --node-key <keypair.json> [--port 7401] [--redeem-every 600]
+  ${CLI} claim  --model 1 --seats 0-799 --wallet <keypair.json> --node-key <keypair.json> [--endpoint https://… | --relay https://…]
+  ${CLI} seat   --model 1 --authority <wallet address> --node-key <keypair.json> [--redeem-every 600]
   ${CLI} tab    open --deposit 5 --wallet <keypair.json> | close --id <n> --wallet <keypair.json>
   ${CLI} ask    "prompt" --model 1 --tab <n> --wallet <keypair.json> [--tokens 32]
+  ${CLI} relay  [--host 127.0.0.1] [--port 7400]  pass calls to seats that have no public address
 
-Every command reads --rpc (or QUORUM_RPC). v${VERSION} serves the toy model (${TOY.name}); the GLM-5.2 seat runtime is
+Without --endpoint, claim gives the seat an address on the relay (${RELAY_URL} unless --relay says otherwise) and
+seat connects out to it, so a machine behind a home router can hold seats. With --endpoint, seat listens on
+--host/--port (default 127.0.0.1:7401) and that address must reach it.
+
+Every command reads --rpc (or QUORUM_RPC), else the public mainnet endpoint, which is fine for a seat or two and slow
+for sending in bulk. The node key pays the fee for each redeem, so give it a little SOL. v${VERSION} serves the toy model (${TOY.name}); the GLM-5.2 seat runtime is
 the Colibri patch described in docs/COLIBRI.md.`;
+
+/** The address floors will use: --endpoint as given, or this node key's path on a relay that is answering. */
+async function endpointFor(f: Flags, nodeKey: PublicKey): Promise<string> {
+  const given = str(f, 'endpoint');
+  if (given) return given;
+  const relay = (str(f, 'relay') ?? RELAY_URL).replace(/\/$/, '');
+  const ok = await fetch(`${relay}/healthz`, { signal: AbortSignal.timeout(8000) }).then((r) => r.ok, () => false);
+  if (!ok) throw new Error(`the relay ${relay} is not answering; pass --endpoint https://… if this machine has a public address`);
+  return relayEndpoint(relay, nodeKey);
+}
 
 async function atlas(f: Flags) {
   const reader = new ChainReader(rpc(f));
@@ -89,10 +107,18 @@ async function claim(f: Flags) {
   const seats = parseSeats(need(f, 'seats'), seatCount(model));
   const cfg = await reader.config();
   const nodeAddr = pda.node(pda.model(id), wallet.publicKey);
+  const nodeKey = str(f, 'node-key') ? loadKeypair(need(f, 'node-key')).publicKey : wallet.publicKey;
   if (!(await conn.getAccountInfo(nodeAddr))) {
-    const nodeKey = str(f, 'node-key') ? loadKeypair(need(f, 'node-key')).publicKey : wallet.publicKey;
-    await sendIxs(conn, [ins.registerNode(wallet.publicKey, id, nodeKey, need(f, 'endpoint'), Number(str(f, 'region', '0')))], [wallet]);
-    console.log(`registered ${nodeAddr.toBase58()}`);
+    const endpoint = await endpointFor(f, nodeKey);
+    await sendIxs(conn, [ins.registerNode(wallet.publicKey, id, nodeKey, endpoint, Number(str(f, 'region', '0')))], [wallet]);
+    console.log(`registered ${nodeAddr.toBase58()} at ${endpoint}`);
+  } else if (str(f, 'endpoint') || str(f, 'relay')) {
+    const endpoint = await endpointFor(f, nodeKey);
+    const node = (await reader.nodes(id)).find((n) => n.address.equals(nodeAddr))?.node;
+    if (node && node.endpoint !== endpoint) {
+      await sendIxs(conn, [ins.updateNode(wallet.publicKey, id, { endpoint })], [wallet]);
+      console.log(`moved ${nodeAddr.toBase58()} to ${endpoint}`);
+    }
   }
   const holder = cfg.seatMint.equals(PublicKey.default) ? undefined : await reader.ata(wallet.publicKey, cfg.seatMint);
   const bits = bitsOf(seats, bitmapLen(seatCount(model)));
@@ -115,11 +141,17 @@ async function serve(f: Flags) {
   if (!node) throw new Error('no node for this wallet: run claim first');
   const seats = [...Array(seatCount(model)).keys()].filter((s) => hasBit(node.seats, s));
   const chain = { tab: (t: PublicKey) => reader.tab(t), rateBp: async (payer: PublicKey) => holderRateBp(cfg, (await reader.holding(payer)) ?? 0n) };
+  const relay = str(f, 'relay') ?? relayOf(node.endpoint, nodeKey.publicKey);
   const seat = new Seat({
     shape: TOY, seats, node: address, chain, pricePerMCalls: cfg.pricePerMCalls, creditMicro: BigInt(str(f, 'credit', '20000')!),
-    store: join(HOME_DIR, 'seats', `${address.toBase58()}.json`), host: str(f, 'host', '127.0.0.1'), port: Number(str(f, 'port', '7401')),
+    store: join(HOME_DIR, 'seats', `${address.toBase58()}.json`),
+    host: relay ? '127.0.0.1' : str(f, 'host', '127.0.0.1'), port: relay ? 0 : Number(str(f, 'port', '7401')),
   });
-  console.log(`serving ${seats.length} seats at ${await seat.listen()}`);
+  const local = await seat.listen();
+  if (relay) {
+    attach({ relay, local, key: nodeKey.publicKey, sign: signer(nodeKey.secretKey), onState: (m) => console.log(m) });
+    console.log(`serving ${seats.length} seats through ${relay}`);
+  } else console.log(`serving ${seats.length} seats at ${local}`);
   const every = Number(str(f, 'redeem-every', '600')) * 1000;
   setInterval(async () => {
     for (const r of await redeemAll({ conn, reader, caller: nodeKey, modelId: id, authority: wallet, ledgers: seat.ledgers, minMicro: 10_000n })) {
@@ -187,6 +219,11 @@ async function ask(f: Flags, prompt: string) {
   for (const r of replicas) if (r.calls > 0n) console.log(`  ${r.label}: ${r.calls} calls, ${usd(swarm.owed(r))}${r.bad ? ` (dropped: ${r.bad})` : ''}`);
 }
 
+async function runRelay(f: Flags) {
+  const r = new Relay({ host: str(f, 'host', '127.0.0.1'), port: Number(str(f, 'port', process.env.PORT ?? '7400')) });
+  console.log(`relay listening at ${await r.listen()}`);
+}
+
 async function main() {
   const { cmd, flags } = parse(process.argv.slice(2));
   switch (cmd[0]) {
@@ -195,6 +232,7 @@ async function main() {
     case 'seat': return serve(flags);
     case 'tab': return tab(flags, cmd[1] ?? '');
     case 'ask': return ask(flags, cmd.slice(1).join(' '));
+    case 'relay': return runRelay(flags);
     case 'version': return console.log(VERSION);
     default: console.log(HELP);
   }

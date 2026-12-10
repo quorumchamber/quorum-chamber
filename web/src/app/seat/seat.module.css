@@ -76,5 +76,6 @@
   .faqRow .intro { position: static; }
   .step { grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
   .step .code { grid-column: 1; }
+  .line { white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 2ch; text-indent: -2ch; }
   .num { font-size: 26px; }
 }
