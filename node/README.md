@@ -1,43 +1,167 @@
-# quorumchamber
+<p align="center">
+  <a href="https://quorumchamber.com"><img src="https://quorumchamber.com/readme/hero.gif" width="100%" alt="Quorum. Big AI doesn't fit on your laptop. It fits on all of ours. A night Earth with packets leaving one floor for seats around the planet, and the counters of one token going through the layers."></a>
+</p>
 
-The `quorum` command line. Quorum splits one mixture-of-experts model into seats, one expert per seat. Holder machines serve the seats. Floors call them, layer by layer, and pay for every call in USDC from a tab on Solana.
+<h1 align="center">quorumchamber</h1>
 
-Site and guide: https://quorumchamber.com/seat
+<h3 align="center">One open AI model, seated across the machines of the people who hold it.</h3>
+
+<p align="center">
+  The command line for <a href="https://quorumchamber.com">Quorum</a>, on Solana.<br>
+  It claims seats in a mixture-of-experts model, serves them from your machine and redeems the USDC every call earns.<br>
+  The words stay on the machine that asks. The program keeps no share.
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/quorumchamber"><img src="https://img.shields.io/npm/v/quorumchamber?style=for-the-badge&color=7c6cff&labelColor=05080e&label=npm" alt="npm version"></a>
+  <a href="https://explorer.solana.com/address/FGwCo432WnRWuxaGVf5bWRb7MzkUcAhVpPyXEMeLB87K"><img src="https://img.shields.io/badge/Solana-mainnet-3fe0a4?style=for-the-badge&labelColor=05080e" alt="On Solana mainnet"></a>
+  <img src="https://img.shields.io/badge/paid%20in-USDC-4aa3ff?style=for-the-badge&labelColor=05080e" alt="Paid in USDC">
+  <img src="https://img.shields.io/badge/program%20share-0%25-3fe0a4?style=for-the-badge&labelColor=05080e" alt="The program keeps 0%">
+  <img src="https://img.shields.io/badge/license-Apache--2.0-c9d3e6?style=for-the-badge&labelColor=05080e" alt="Apache-2.0">
+</p>
+
+<p align="center">
+  <a href="https://quorumchamber.com"><b>Website</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://quorumchamber.com/seat/"><b>Take a seat</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://quorumchamber.com/live/"><b>Live chamber</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://quorumchamber.com/docs/"><b>Mechanism</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://quorumchamber.com/atlas/"><b>Atlas</b></a>
+</p>
+
+---
 
 ## Install
 
-Node 22 or newer.
-
 ```bash
-npm install -g quorumchamber
+npm install -g quorumchamber      # Node.js 22 or newer
 quorum --help
 ```
 
-## What runs today
+## Take a seat in a minute
 
-| Model | Seats | State |
-|-------|-------|-------|
-| 2 · `toy-moe-80` | 80 | Listed on Solana mainnet and open to claim. A small test model that runs the whole path: tabs, signed tallies, payouts and wrong-answer checks |
-| 1 · GLM-5.2 | 19,200 | Not listed yet. This version serves the toy chamber only |
-
-## Hold seats in the toy chamber
+The toy chamber is listed on Solana mainnet and open to anyone. It runs every part of the path with real USDC: tabs, signed tallies, payouts and wrong-answer checks.
 
 ```bash
-solana-keygen new -o node.json                       # the node key signs on this machine
-# send node.json's address a little SOL for the fee on each payout
+# the node key signs on the machine that serves; send its address a little SOL
+# for the network fee on each payout
+solana-keygen new -o node.json
 
 quorum claim --model 2 --seats 0-79 --wallet id.json --node-key node.json
 quorum seat  --model 2 --authority <your wallet address> --node-key node.json
 ```
 
-- Your wallet signs once, to claim. Payouts go to that wallet's own USDC account.
-- With no `--endpoint`, your seats get an address on the relay at `relay.quorumchamber.com` and the seat connects out to it, so you need no open port. The relay passes calls and cannot take payouts, because tallies name your node and the program pays your wallet.
-- A machine with its own public HTTPS address can use `--endpoint https://…` instead, then `quorum seat … --host 0.0.0.0 --port <port>`.
-- `quorum atlas --model 2` shows every node and the seats it holds.
+```
+registered <node address> at https://relay.quorumchamber.com/k/<node key>
+holding 80 seats of toy-moe-80
 
-## RPC
+connecting to https://relay.quorumchamber.com
+serving 80 seats through https://relay.quorumchamber.com
+attached: floors reach this seat at https://relay.quorumchamber.com/k/<node key>
+```
 
-Every command uses `--rpc` or `QUORUM_RPC`, else the public mainnet endpoint. A seat reads the chain when it starts and when calls arrive, keeps each answer for 30 seconds or more, reads nothing while idle, and spends at most 60 RPC requests a minute (`--rpc-budget`). `GET /v1/seat` shows how many it has made.
+Your wallet signs once, to claim, and can go back offline. The node key signs on the serving machine. Payouts land in your wallet's own USDC account, never anywhere else.
+
+`quorum atlas --model 2` shows the chamber as the chain has it:
+
+```
+toy-moe-80: 80 seats, 0 on the front bench, 1 node
+  4Q9d3jSi      80 seats     0 front  seated  https://quorum-seed.onrender.com
+covered: 80/80 (100.0%)
+```
+
+## What runs today
+
+- **toy-moe-80 · model 2 · 80 seats.** Listed on mainnet and open to claim. Seeded random weights: 6 layers, the first dense, 16 experts in each of the other five, top-2. Its words read as noise; it exists to run the payment and checking path end to end.
+- **GLM-5.2 · model 1 · 19,200 seats.** Not listed yet. 744B parameters, 256 experts in each of 75 expert layers. This version of the node serves the toy chamber only.
+
+A real model already runs split across machines at [quorumchamber.com/live](https://quorumchamber.com/live/): OLMoE, an open 7B mixture-of-experts model from the Allen Institute for AI, with its 1,024 experts spread over six team machines. Ask it anything. Each word lights the experts that wrote it, each machine's signed vouchers are checked again in your browser, and the floor checks a share of every machine's answers against its own copy.
+
+<p align="center">
+  <a href="https://quorumchamber.com/live/"><img src="https://quorumchamber.com/readme/live.jpg" width="100%" alt="The live chamber answering a short poem: a grid of 16 layers by 64 experts lit by the six seat machines that hold them, and a table of each machine's calls, signed vouchers and running total. 260 of 260 checked answers identical."></a>
+</p>
+
+## How a call is paid
+
+- **One signature opens a tab.** `quorum tab open --deposit 1` locks USDC (the minimum is $1 today) in a vault only the program controls and makes a session key that stays on your machine.
+- **Every call is a signed running total.** The session key signs a 120-byte tally for each node it uses: the tab, the node, the total owed so far and a hash of the usage. A seat answers a little credit ahead of the last tally, then waits for the next.
+- **Seats redeem when they like.** Every 10 minutes by default, the node sends its highest tally. The program checks the signature and the node's holdings, then pays the difference since the last redeem.
+- **A tally pays one node from one tab.** It cannot draw on another tab or pay another node, and an old session key's tallies never pay twice.
+- **The rest comes back.** `quorum tab close --id <n> --wallet id.json` starts a one-hour grace for seats to redeem their last tallies; run it again after that, and what is left returns to your wallet.
+
+## How seats stay honest
+
+- **The weights root.** Each model's listing fixes the Merkle root of every expert's weights, in seat order. Anyone can fetch one expert and check it.
+- **Probation.** A seat's first answers to a floor are checked against a second holder of the same seat before it is paid. After that, a share of calls is still checked at random.
+- **Wrong is final.** When two holders disagree, the floor computes the expert itself from weights that match the root, drops whichever seat was wrong, never pays it again and recomputes every token it touched.
+
+## Hold the token, keep your seats paid
+
+Until the network token is set on chain, anyone can claim and be paid without it. After that, a wallet holds the token for its seats (1,000 per seat, as set on chain today), and the program checks the balance at every claim and every payout. Sell below your seat count and those seats wait unpaid until you hold enough again. The most-called 5% of seats form the front bench, open to wallets holding 1,000,000 tokens; where several nodes hold one seat, its calls split by holdings.
+
+## No open port needed
+
+With no `--endpoint`, your seats get an address on the relay and `quorum seat` keeps one connection open out to it, so a laptop behind a home router can serve. The relay passes calls and nothing else: tallies name your node and the program pays your wallet, so it cannot take what your seats earn. A machine with its own HTTPS address can skip it:
+
+```bash
+quorum claim --model 2 --seats 0-79 --wallet id.json --node-key node.json \
+  --endpoint https://seat.example.com
+quorum seat --model 2 --authority <your wallet address> --node-key node.json \
+  --host 0.0.0.0 --port 7401
+```
+
+Run `claim` again with a new `--endpoint` or `--relay` to move a node; only the address changes.
+
+## Easy on your RPC
+
+Every command reads `--rpc` or `QUORUM_RPC`, else the public mainnet endpoint. A seat reads the chain when it starts and when calls arrive, keeps each answer for 30 seconds or more, reads nothing while idle and spends at most 60 requests a minute (`--rpc-budget`). `GET /v1/seat` on your seat shows how many it has made. Redeeming skips the chain entirely when nothing is owed.
+
+## Ask the chamber
+
+The other side of a seat is a floor: the machine that asks. It keeps the words, runs the attention and the routing itself, and sends each seat only the vector at that seat's layer.
+
+```bash
+quorum tab open --deposit 1 --wallet id.json
+quorum ask "hello" --model 2 --tab <n> --wallet id.json --tokens 32
+```
+
+It prints the tokens, then each node that answered, how many calls it served, what it is owed and whether it was dropped.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `quorum atlas` | every node, the seats it holds, the front bench and how much of the model is covered |
+| `quorum claim` | register a node and claim seats (`--model`, `--seats 0-79`, `--wallet`, `--node-key`, `--endpoint` or `--relay`) |
+| `quorum seat` | serve your seats, check tallies and redeem (`--authority`, `--node-key`, `--redeem-every 600`, `--rpc-budget 60`) |
+| `quorum tab open \| close` | lock a USDC deposit for asking (`--deposit`, `--wallet`), or take back what is left (`--id`) |
+| `quorum ask "<prompt>"` | ask the chamber from this machine, paid from a tab |
+| `quorum relay` | run your own relay for seats with no public address |
+
+## How it fits together
+
+```
+  your machine · the floor                      holders' machines · the seats
+  words, attention, routing   ── vector ───►    experts held in memory
+                              ◄── answer ───
+            │                                               │
+            │ signs tallies                                 │ redeems tallies
+            ▼                                               ▼
+  ┌───────────────────────────── Solana program ──────────────────────────────┐
+  │   tab vaults in USDC   ·   which node holds which seats   ·   payouts     │
+  └───────────────────────────────────────────────────────────────────────────┘
+```
+
+Program `FGwCo432WnRWuxaGVf5bWRb7MzkUcAhVpPyXEMeLB87K` (Anchor 1.2, SBPF v2). It holds tab deposits, records which seats each node holds and pays signed tallies. It has no fee and no third recipient. The full account list and what the admin can and cannot change are in the [mechanism](https://quorumchamber.com/docs/).
+
+## Not claimed
+
+- Not encrypted. A seat sees the vectors sent to it. The text, the tokens and the conversation stay on the floor.
+- Not faster than a hosted API. Faster than one laptop streaming a model from disk, with no 429 GB download and no account.
+- GLM-5.2 is not served by this version. Its seats open when the seat runtime for it ships.
+
+## Links
+
+- Website: https://quorumchamber.com
+- Take a seat: https://quorumchamber.com/seat/
+- Live chamber: https://quorumchamber.com/live/
+- Mechanism: https://quorumchamber.com/docs/
+- Program: https://explorer.solana.com/address/FGwCo432WnRWuxaGVf5bWRb7MzkUcAhVpPyXEMeLB87K
 
 ## License
 

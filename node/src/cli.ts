@@ -89,7 +89,7 @@ async function atlas(f: Flags) {
   const total = seatCount(model);
   const covered = new Set<number>();
   const held = cfg.seatMint.equals(PublicKey.default) ? null : await reader.balances(nodes.map((n) => n.node.authority), cfg.seatMint);
-  console.log(`${model.name}: ${total} seats, ${model.frontCount} on the front bench, ${nodes.length} nodes`);
+  console.log(`${model.name}: ${total} seats, ${model.frontCount} on the front bench, ${nodes.length} ${nodes.length === 1 ? 'node' : 'nodes'}`);
   nodes.forEach(({ address, node }, i) => {
     for (let s = 0; s < total; s++) if (hasBit(node.seats, s)) covered.add(s);
     const ok = seated(cfg, node.seatCount, node.frontCount, held ? held[i] : null);
