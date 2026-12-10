@@ -56,6 +56,8 @@ Once the network token exists, the program reads the node wallet's token balance
 
 Nothing is locked and nothing is slashed. The program reads the wallet. A wallet that sells below its seat count is refused payment for those seats until it holds enough again or gives seats back. Holding is how you get paid, and it is enforced by the chain, not by a promise.
 
+**Reaching a seat.** A node registers the HTTPS address floors use to call it. A machine with no public address, such as a laptop behind a home router, opens one connection out to a **relay** instead and is called at `<relay>/k/<node key>`. To take that path the node signs a fresh challenge with its node key, so no one else can answer for it. The relay passes the call and the reply and nothing else. Vouchers name the node and the program pays the node's own wallet, so a relay cannot take what a seat earns. Anyone can run a relay, and a node can move to another one or to its own address at any time.
+
 **Front bench.** Routing is not uniform: some experts are called far more often than others. Quorum measures routing over a public prompt set and marks the most-called 5% of seats (960 for GLM-5.2) as the **front bench**. A node may sit on the front bench only if its wallet holds `front_min` (proposed: 0.1% of supply). When several nodes hold the same seat, the floor splits that seat's calls between them in proportion to their holdings. Bigger holders get the busiest seats and the biggest share of the work on them.
 
 **Holder rate.** A wallet that asks the chamber pays less when it holds the token: 0.1% of supply takes 20% off, 1% takes 35% off. The seat reads the payer's balance from chain and applies the rate itself.
@@ -132,3 +134,4 @@ Program tests (LiteSVM, 17 + 2 unit) and node tests (14) cover the rest.
 - Not encrypted: seats see the hidden vectors sent to them. The text, the tokens and the conversation stay on the floor.
 - Not faster than a hosted API. Faster than one laptop streaming from disk, with no 429 GB download and no account.
 - Live speed and routing statistics for GLM-5.2 are published from measured runs, never estimated as if measured.
+| 2026-12-10 | Quorum | §3 Reaching a seat: relay path for machines without a public address |
