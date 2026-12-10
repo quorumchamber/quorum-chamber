@@ -242,6 +242,8 @@ function rms(x: Float64Array, w: Float64Array, eps: number): Float64Array {
 /** The context a conversation builds: keys and values per layer. It never leaves the floor. */
 export class Session {
   pos = 0;
+  /** The token at every position read so far. */
+  tokens: number[] = [];
   readonly k: Float32Array[];
   readonly v: Float32Array[];
   constructor(readonly c: MoeConfig) {
@@ -249,6 +251,35 @@ export class Session {
     this.k = Array.from({ length: c.layers }, () => new Float32Array(n));
     this.v = Array.from({ length: c.layers }, () => new Float32Array(n));
   }
+
+  /** Keep the first n positions. Each position depends only on the ones before it, so they stay exact. */
+  truncate(n: number) {
+    if (n < 0 || n > this.pos) throw new Error(`cannot keep ${n} of ${this.pos} positions`);
+    this.pos = n;
+    this.tokens.length = n;
+  }
+
+  /** A new session that starts with a copy of this one's first n positions. */
+  copy(n = this.pos): Session {
+    if (n > this.pos) throw new Error(`cannot copy ${n} of ${this.pos} positions`);
+    const s = new Session(this.c);
+    const len = n * this.c.heads * this.c.headDim;
+    for (let l = 0; l < this.c.layers; l++) {
+      s.k[l].set(this.k[l].subarray(0, len));
+      s.v[l].set(this.v[l].subarray(0, len));
+    }
+    s.pos = n;
+    s.tokens = this.tokens.slice(0, n);
+    return s;
+  }
+}
+
+/** How many tokens two sequences share from the start. */
+export function shared(a: readonly number[], b: readonly number[]) {
+  const n = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < n && a[i] === b[i]) i++;
+  return i;
 }
 
 export type Route = { seats: number[]; weights: number[] };
@@ -364,6 +395,7 @@ export async function forward(a: Arena, f: FloorW, s: Session, tokens: number[],
     }
   }
   s.pos += t;
+  s.tokens.push(...tokens);
   const last = quantBatch([rms(x[t - 1], f.norm, c.eps)], c.hidden);
   return { logits: matmul(a, f.head, last), routes };
 }
@@ -439,22 +471,34 @@ export function sample(logits: Float64Array, temperature: number, topP: number, 
 
 export type GenOptions = { maxNew: number; temperature: number; topP: number; seed: string; chunk?: number };
 export type GenStep = { index: number; token: number; routes: Route[][]; prefill: boolean; ms: number };
+export type GenResult = { tokens: number[]; fingerprint: string; session: Session; reused: number };
 
-/** Feed a prompt, then sample until an end token or `maxNew`. The fingerprint covers every logit the run produced. */
-export async function generate(a: Arena, f: FloorW, prompt: number[], experts: ExpertCall, o: GenOptions, onStep?: (s: GenStep) => void | Promise<void>) {
-  const s = new Session(f.c);
+/** Read `tokens` into the session in chunks. Chunks never change bits: every position depends only on earlier ones. */
+export async function prefill(a: Arena, f: FloorW, s: Session, tokens: number[], experts: ExpertCall, chunk = 64, onStep?: (s: GenStep) => void | Promise<void>) {
+  let r: Forward | null = null;
+  for (let i = 0; i < tokens.length; i += chunk) {
+    const t0 = performance.now();
+    const part = tokens.slice(i, i + chunk);
+    const at = s.pos;
+    r = await forward(a, f, s, part, experts);
+    await onStep?.({ index: at, token: part[part.length - 1], routes: r.routes, prefill: true, ms: performance.now() - t0 });
+  }
+  return r;
+}
+
+/**
+ * Feed a prompt, then sample until an end token or `maxNew`. The fingerprint covers every logit the run produced.
+ * Pass a session that has already read the start of this prompt and only the rest is read; the bits are the same.
+ */
+export async function generate(a: Arena, f: FloorW, prompt: number[], experts: ExpertCall, o: GenOptions, onStep?: (s: GenStep) => void | Promise<void>, from?: Session): Promise<GenResult> {
+  if (!prompt.length) throw new Error('empty prompt');
+  const s = from ?? new Session(f.c);
+  const reused = Math.min(shared(s.tokens, prompt), prompt.length - 1);
+  s.truncate(reused);
   const rand = seeded(o.seed);
   const fp = createHash('sha256');
   const out: number[] = [];
-  const chunk = o.chunk ?? 64;
-  let r: Forward | null = null;
-  for (let i = 0; i < prompt.length; i += chunk) {
-    const t0 = performance.now();
-    const part = prompt.slice(i, i + chunk);
-    r = await forward(a, f, s, part, experts);
-    await onStep?.({ index: i, token: part[part.length - 1], routes: r.routes, prefill: true, ms: performance.now() - t0 });
-  }
-  if (!r) throw new Error('empty prompt');
+  let r = (await prefill(a, f, s, prompt.slice(reused), experts, o.chunk ?? 64, onStep))!;
   while (out.length < o.maxNew && s.pos < f.c.maxCtx) {
     fp.update(new Uint8Array(r.logits.buffer));
     const next = sample(r.logits, o.temperature, o.topP, rand);
@@ -464,7 +508,7 @@ export async function generate(a: Arena, f: FloorW, prompt: number[], experts: E
     r = await forward(a, f, s, [next], experts);
     await onStep?.({ index: prompt.length + out.length - 1, token: next, routes: r.routes, prefill: false, ms: performance.now() - t0 });
   }
-  return { tokens: out, fingerprint: fp.digest('hex') };
+  return { tokens: out, fingerprint: fp.digest('hex'), session: s, reused };
 }
 
 /** The OLMoE chat format: the end token, then user and assistant turns. */

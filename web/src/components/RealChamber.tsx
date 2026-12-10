@@ -262,7 +262,7 @@ export function RealChamber() {
     const history = turns
       .map((t) => (t.role === 'user' ? { role: 'user' as const, content: t.text } : { role: 'assistant' as const, content: t.toks.map((x) => x.text).join('') }))
       .filter((m) => m.content)
-      .slice(-4);
+      .slice(-20);
     const at = turns.length + 1;
     setTurns((ts) => [...ts, { role: 'user', text: q }, { role: 'assistant', toks: [], queue: null, prefillMs: null, done: null, error: null }]);
     setDraft('');
@@ -377,6 +377,7 @@ export function RealChamber() {
                       <span>{t.done.tokens} tokens</span>
                       <span>{t.done.tokPerSec.toFixed(1)} tok/s</span>
                       <span>first word {(t.done.firstMs / 1000).toFixed(1)} s</span>
+                      {t.done.promptTokens ? <span title="Prompt tokens the floor had already read, from the intro or the turns before, and did not read again">read {t.done.promptTokens - (t.done.reused ?? 0)} new of {t.done.promptTokens} prompt tokens</span> : null}
                       <span className={t.done.identical === t.done.checked ? s.good : s.bad}>
                         {t.done.identical}/{t.done.checked} checked answers identical
                       </span>

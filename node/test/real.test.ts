@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Arena, matmul, quantBatch, quantMatrix } from '../src/real/arena.ts';
-import { expertLeaf, forward, generate, LocalExperts, loadFloor, seatCount, Session, ShardedExperts, topIds, type MoeConfig } from '../src/real/moe.ts';
+import { expertLeaf, forward, generate, LocalExperts, loadFloor, seatCount, Session, ShardedExperts, shared, topIds, type MoeConfig } from '../src/real/moe.ts';
+import { Contexts, FloorServer } from '../src/real/floor-server.ts';
 import { RealSeat, bandSeats } from '../src/real/seat.ts';
 import { Chamber, discoverMachines } from '../src/real/chamber.ts';
 import { Tokenizer } from '../src/real/tokenizer.ts';
@@ -273,4 +274,94 @@ test('byte-level BPE with added tokens', () => {
   const t = new Tokenizer({ added_tokens: [{ id: 7, content: '<x>', special: true }], normalizer: { type: 'NFC' }, model: { type: 'BPE', vocab, merges: ['a b', 'ab c', 'Ġ ab'] } });
   assert.deepEqual(t.encode('abc ab<x>c'), [5, 6, 7, 2]);
   assert.equal(t.decode([5, 6, 7, 2]), 'abc ab<x>c');
+});
+
+test('a session kept from an earlier turn gives the same answer as reading everything again', async () => {
+  const src = new RandomSource(TINY);
+  const a = new Arena({ scratchInBytes: 1 << 20, scratchOutBytes: 1 << 20 });
+  const floor = await loadFloor(a, src, TINY);
+  const ex = new LocalExperts(a, TINY);
+  await ex.load(src, [...Array(seatCount(TINY)).keys()]);
+  const o = { maxNew: 6, temperature: 0.7, topP: 0.9, seed: 'turn' };
+  const first = await generate(a, floor, [0, 3, 5, 7, 9, 11], ex.call, o);
+  assert.equal(first.reused, 0);
+  const kept = first.session.tokens.slice();
+  const cases: [string, number[], number][] = [
+    ['the next turn', [...kept, 2, 4, 6], kept.length],
+    ['a turn that changes an earlier word', [...kept.slice(0, 4), 8, 8, 2], 4],
+    ['the same prompt again', kept, kept.length - 1],
+  ];
+  for (const [name, prompt, reused] of cases) {
+    const fresh = await generate(a, floor, prompt, ex.call, o);
+    const again = await generate(a, floor, prompt, ex.call, o, undefined, first.session.copy());
+    assert.equal(again.reused, reused, name);
+    assert.equal(again.fingerprint, fresh.fingerprint, name);
+    assert.deepEqual(again.tokens, fresh.tokens, name);
+    assert.deepEqual(again.session.tokens, fresh.session.tokens, name);
+  }
+});
+
+test('kept conversations: the best match is taken out, old and extra ones are dropped', () => {
+  const s = (tokens: number[]) => Object.assign(new Session(TINY), { tokens, pos: tokens.length });
+  const kept = new Contexts(2, 60_000);
+  const x = s([0, 1, 2, 3]), y = s([0, 1, 9]), z = s([0, 5]);
+  kept.put(x);
+  kept.put(y);
+  kept.put(z);
+  assert.equal(kept.size, 2);
+  assert.equal(kept.take([0, 1, 2, 3, 4], 2), null, 'x was dropped as the oldest');
+  assert.equal(kept.take([0, 1, 9, 4], 3), null, 'not better than the floor');
+  assert.equal(kept.take([0, 1, 9, 4], 2), y);
+  assert.equal(kept.size, 1);
+  assert.equal(kept.take([0, 1, 9, 4], 0), z);
+  const old = new Contexts(4, 0);
+  old.put(x);
+  assert.equal(old.take([0, 1, 2], 0), null, 'expired');
+});
+
+test('a chat starts with the intro and drops its oldest turns to fit, a proof never gets the intro', () => {
+  const floor = new FloorServer({ c: TINY, source: new RandomSource(TINY), seatUrls: [], pricePerMCalls: 1n, creditMicro: 1n, host: '127.0.0.1', port: 0 });
+  floor.tok = { encode: (s: string) => [...Buffer.from(s)], decode: () => '' } as unknown as Tokenizer;
+  const text = (n: number, ch: string) => ch.repeat(n);
+  const job = (messages: { role: 'user' | 'assistant'; content: string }[], proof: string | null = null) =>
+    ({ messages, maxNew: 1, temperature: 0, topP: 1, seed: 's', proof, res: null, gone: false }) as unknown as Parameters<FloorServer['promptFor']>[0];
+  const intro = floor.introIds();
+  const short = floor.promptFor(job([{ role: 'user', content: 'hi' }]));
+  assert.equal(shared(intro, short), intro.length, 'every chat starts with the intro tokens');
+  const long = job([
+    { role: 'user', content: text(90, 'a') }, { role: 'assistant', content: text(90, 'b') },
+    { role: 'user', content: text(90, 'c') }, { role: 'assistant', content: text(90, 'd') },
+    { role: 'user', content: 'last' },
+  ]);
+  const ids = floor.promptFor(long);
+  const body = Buffer.from(ids).toString();
+  assert.ok(ids.length <= 800);
+  assert.ok(body.startsWith(Buffer.from(intro).toString()));
+  assert.ok(body.includes('last'), 'the newest question stays');
+  assert.ok(!body.includes('aaa'), 'the oldest turn goes first');
+  const proof = floor.promptFor(job([{ role: 'user', content: 'hi' }], 'quorum-proof-1'));
+  assert.ok(!Buffer.from(proof).toString().includes('<|system|>'));
+});
+
+test('old turns are dropped two exchanges at a time, so the window start stays put while a chat grows', () => {
+  const floor = new FloorServer({ c: TINY, source: new RandomSource(TINY), seatUrls: [], pricePerMCalls: 1n, creditMicro: 1n, host: '127.0.0.1', port: 0 });
+  const id = (w: string) => [...w].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
+  floor.tok = { encode: (s: string) => s.split(/\s+|(?=<\|)/).filter(Boolean).map(id), decode: () => '' } as unknown as Tokenizer;
+  const messages: { role: 'user' | 'assistant'; content: string }[] = [];
+  let prev: number[] | null = null;
+  let stable = 0, slid = 0;
+  for (let n = 0; n < 16; n++) {
+    messages.push({ role: 'user', content: `q${n} ${'w '.repeat(60)}` });
+    const ids = floor.promptFor({ messages: messages.slice(), maxNew: 1, temperature: 0, topP: 1, seed: 's', proof: null, res: null, gone: false } as unknown as Parameters<FloorServer['promptFor']>[0]);
+    assert.ok(ids.length <= 800);
+    assert.ok(ids.includes(id(`q${n}`)), 'the newest question is always there');
+    if (prev) {
+      if (shared(prev, ids) === prev.length) stable++;
+      else slid++;
+    }
+    prev = ids;
+    messages.push({ role: 'assistant', content: `a${n} ${'v '.repeat(60)}` });
+  }
+  assert.ok(slid > 0, 'the chat outgrew the window');
+  assert.ok(stable >= slid, `the window moved on ${slid} of ${stable + slid} turns`);
 });

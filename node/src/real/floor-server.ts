@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { Arena } from './arena.ts';
 import { Chamber, CaughtLying, discoverMachines, type Machine } from './chamber.ts';
-import { chatPrompt, generate, LocalExperts, loadFloor, placeOf, seatOf, type FloorW, type MoeConfig, type Route } from './moe.ts';
+import { chatPrompt, generate, LocalExperts, loadFloor, placeOf, prefill, seatOf, Session, shared, type FloorW, type MoeConfig, type Route } from './moe.ts';
 import type { TensorSource } from './source.ts';
 import { Tokenizer } from './tokenizer.ts';
 
@@ -19,6 +19,42 @@ export const PROOF_PROMPTS: ProofPrompt[] = [
 ];
 
 type Msg = { role: 'system' | 'user' | 'assistant'; content: string };
+
+/** What the model is told about itself before every chat (never before a proof, whose fingerprints stay fixed). */
+export function introFor(c: MoeConfig, seats: number, machines: number, day: string) {
+  return [
+    `You are the live chamber of Quorum, running ${c.name}, an open mixture-of-experts model from the Allen Institute for AI.`,
+    `Your ${seats.toLocaleString('en-US')} experts are held by ${machines} separate machines run by the Quorum team, and every answer is checked byte for byte against a second copy.`,
+    'Quorum is a project on Solana that plans to split GLM-5.2, a much larger open model, across the computers of its token holders, and to pay them in USDC each time their machine helps answer.',
+    'You learned from text written a few years ago, so you may not know recent events. Keep answers short and plain.',
+    `Today is ${day}.`,
+  ].join(' ');
+}
+
+/** Conversations the floor has already read, so the next turn reads only what is new. Nothing here leaves the floor. */
+export class Contexts {
+  private items: { s: Session; at: number }[] = [];
+  constructor(readonly max = 4, readonly ttlMs = 10 * 60_000) {}
+
+  get size() { return this.items.length; }
+
+  /** The kept session sharing the most tokens with `ids`, taken out so no one else extends it, if it beats `floor`. */
+  take(ids: number[], floor: number): Session | null {
+    const now = Date.now();
+    this.items = this.items.filter((x) => now - x.at < this.ttlMs);
+    let best = -1, most = floor;
+    this.items.forEach((x, i) => {
+      const n = shared(x.s.tokens, ids);
+      if (n > most) { most = n; best = i; }
+    });
+    return best < 0 ? null : this.items.splice(best, 1)[0].s;
+  }
+
+  put(s: Session) {
+    this.items.push({ s, at: Date.now() });
+    if (this.items.length > this.max) this.items.shift();
+  }
+}
 type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; res: ServerResponse; gone: boolean };
 
 export type FloorOptions = {
@@ -35,7 +71,9 @@ export type FloorOptions = {
 };
 
 const MAX_QUEUE = 6;
-const MAX_PROMPT = 640;
+const MAX_PROMPT = 800;
+const MAX_MESSAGES = 40;
+const DROP_STEP = 4;
 const MAX_NEW = 200;
 
 export class FloorServer {
@@ -51,8 +89,11 @@ export class FloorServer {
   reference: { runs: ProofRun[]; weightsRoot?: string; machine?: string } | null = null;
   queue: Job[] = [];
   running: Job | null = null;
-  served = { chats: 0, tokens: 0, ms: 0 };
+  served = { chats: 0, tokens: 0, ms: 0, reusedTokens: 0 };
   readonly started = Date.now();
+  /** The intro already read, copied into each new conversation. */
+  intro: Session | null = null;
+  readonly contexts = new Contexts();
 
   constructor(readonly o: FloorOptions) {
     this.a = new Arena({ threads: o.threads });
@@ -89,6 +130,10 @@ export class FloorServer {
         this.step = `proof: ${p.seed}`;
         this.proof.push(await this.runProof(p));
       }
+      this.step = 'reading the intro';
+      const ids = this.introIds();
+      this.intro = new Session(c);
+      await prefill(this.a, this.floor!, this.intro, ids, this.chamber.call);
       this.phase = 'ready';
       this.step = 'ready';
       console.log(`floor ready: ${machines.length} machines, proof ${this.proof.map((r) => r.fingerprint.slice(0, 12)).join(' ')}`);
@@ -105,6 +150,49 @@ export class FloorServer {
     const t0 = performance.now();
     const r = await generate(this.a, this.floor!, ids, this.chamber!.call, p);
     return { ...p, tokens: r.tokens, text: this.tok!.decode(r.tokens.filter((t) => !this.o.c.eos.includes(t))), fingerprint: r.fingerprint, ms: Math.round(performance.now() - t0) };
+  }
+
+  introMsg(): Msg {
+    const c = this.o.c;
+    return { role: 'system', content: introFor(c, c.layers * c.experts, this.chamber?.machines.length ?? 0, new Date().toISOString().slice(0, 10)) };
+  }
+
+  /** The tokens every chat starts with: the intro and the opening of the first user turn. */
+  introIds(): number[] {
+    const sys = this.introMsg();
+    const a = this.tok!.encode(chatPrompt([sys, { role: 'user', content: 'A' }]));
+    const b = this.tok!.encode(chatPrompt([sys, { role: 'user', content: 'Z' }]));
+    return a.slice(0, shared(a, b));
+  }
+
+  /**
+   * The prompt for a chat: the intro, then the latest turns that fit. Old turns are dropped two exchanges at a time,
+   * so the start of the window stays put for several turns and the floor keeps reusing what it has already read.
+   */
+  promptFor(job: Job): number[] {
+    const tok = this.tok!;
+    const own = job.messages[0]?.role === 'system';
+    const lead = own ? [job.messages[0]] : job.proof ? [] : [this.introMsg()];
+    const turns = own ? job.messages.slice(1) : job.messages;
+    const last = turns.length - 1;
+    for (let from = 0; from <= last; from += DROP_STEP) {
+      let at = from;
+      while (at < last && turns[at].role !== 'user') at++;
+      const ids = tok.encode(chatPrompt([...lead, ...turns.slice(at)]));
+      if (ids.length <= MAX_PROMPT) return ids;
+    }
+    const ids = tok.encode(chatPrompt([...lead, turns[last]]));
+    if (ids.length > MAX_PROMPT) throw new Error(`your message is ${ids.length} tokens with the intro; keep it under ${MAX_PROMPT}`);
+    return ids;
+  }
+
+  /** A session to start this prompt from: a kept conversation that shares more than the intro, or a copy of the intro. */
+  startFor(ids: number[]): Session | undefined {
+    const intro = this.intro;
+    const fromIntro = intro ? shared(intro.tokens, ids) : 0;
+    const kept = this.contexts.take(ids, fromIntro);
+    if (kept) return kept;
+    return intro && fromIntro > 0 ? intro.copy(fromIntro) : undefined;
   }
 
   machineOf(seat: number): number {
@@ -166,12 +254,12 @@ export class FloorServer {
   private async chat(job: Job) {
     const c = this.o.c;
     const tok = this.tok!;
-    const ids = tok.encode(chatPrompt(job.messages));
-    if (ids.length > MAX_PROMPT) throw new Error(`the conversation is ${ids.length} tokens; keep it under ${MAX_PROMPT}`);
+    const ids = this.promptFor(job);
+    const from = job.proof ? undefined : this.startFor(ids);
     const ch = this.chamber!;
     const before = ch.machines.map((m) => m.calls);
     const checked0 = ch.checked, identical0 = ch.identical;
-    sse(job.res, 'start', { promptTokens: ids.length, seed: job.seed, temperature: job.temperature, topP: job.topP, maxNew: job.maxNew, proof: job.proof, tab: ch.tab.toBase58(), machines: ch.machines.map((m) => ({ index: m.index, label: m.label, node: m.node.toBase58(), seats: m.seats.size })) });
+    sse(job.res, 'start', { promptTokens: ids.length, reused: from ? Math.min(shared(from.tokens, ids), ids.length - 1) : 0, seed: job.seed, temperature: job.temperature, topP: job.topP, maxNew: job.maxNew, proof: job.proof, tab: ch.tab.toBase58(), machines: ch.machines.map((m) => ({ index: m.index, label: m.label, node: m.node.toBase58(), seats: m.seats.size })) });
     ch.onVoucher = (m, v) => sse(job.res, 'voucher', { m: m.index, node: m.node.toBase58(), tab: ch.tab.toBase58(), cumulative: v.cumulative.toString(), usage: v.usageHash.toString('hex'), sig: v.signature.toString('hex') });
     const dec = tok.stream();
     const wait0 = ch.waitMs;
@@ -195,14 +283,20 @@ export class FloorServer {
         c: ch.machines.map((m, i) => Number(m.calls - before[i])),
         a: [ch.checked - checked0, ch.identical - identical0],
       });
-    }).finally(() => (ch.onVoucher = undefined));
+    }, from).finally(() => (ch.onVoucher = undefined));
+    if (!job.proof) {
+      this.contexts.put(r.session);
+      const introIds = this.introIds();
+      if (this.intro && shared(this.intro.tokens, introIds) < introIds.length && shared(r.session.tokens, introIds) === introIds.length) this.intro = r.session.copy(introIds.length);
+    }
     const ms = performance.now() - t0;
     const waitMs = ch.waitMs - wait0;
     this.served.chats++;
     this.served.tokens += r.tokens.length;
     this.served.ms += ms;
+    this.served.reusedTokens += r.reused;
     sse(job.res, 'done', {
-      tokens: r.tokens.length, fingerprint: r.fingerprint, ms: Math.round(ms), firstMs: Math.round(firstMs),
+      tokens: r.tokens.length, fingerprint: r.fingerprint, ms: Math.round(ms), firstMs: Math.round(firstMs), promptTokens: ids.length, reused: r.reused,
       tokPerSec: r.tokens.length / ((ms - firstMs) / 1000 || 1),
       floorMs: Math.round(ms - waitMs), waitMs: Math.round(waitMs), threads: this.a.threads,
       checked: ch.checked - checked0, identical: ch.identical - identical0,
@@ -236,7 +330,7 @@ export class FloorServer {
     if (this.queue.length >= MAX_QUEUE) return json(res, 429, { error: 'the chamber is busy; try again in a minute' });
     let body: { messages?: Msg[]; prompt?: string; maxTokens?: number; temperature?: number; seed?: string; proof?: string };
     try {
-      body = JSON.parse((await readBody(req, 64 * 1024)).toString('utf8'));
+      body = JSON.parse((await readBody(req, 256 * 1024)).toString('utf8'));
     } catch {
       return json(res, 400, { error: 'body must be JSON: {messages:[{role,content}]} or {prompt}' });
     }
@@ -244,7 +338,7 @@ export class FloorServer {
     if (body.proof !== undefined && !proof) return json(res, 400, { error: `unknown proof; one of ${PROOF_PROMPTS.map((p) => p.seed).join(', ')}` });
     if (proof) body = { prompt: proof.prompt, maxTokens: proof.maxNew, temperature: proof.temperature, seed: proof.seed };
     const messages: Msg[] = Array.isArray(body.messages)
-      ? body.messages.filter((m) => m && ['system', 'user', 'assistant'].includes(m.role) && typeof m.content === 'string').map((m) => ({ role: m.role, content: m.content.slice(0, 4000) })).slice(-8)
+      ? body.messages.filter((m) => m && ['system', 'user', 'assistant'].includes(m.role) && typeof m.content === 'string').map((m) => ({ role: m.role, content: m.content.slice(0, 4000) })).slice(-MAX_MESSAGES)
       : typeof body.prompt === 'string' ? [{ role: 'user', content: body.prompt.slice(0, 4000) }] : [];
     if (!messages.length || messages[messages.length - 1].role !== 'user') return json(res, 400, { error: 'the last message must be from the user' });
     const maxNew = Math.max(1, Math.min(MAX_NEW, Math.floor(Number(body.maxTokens ?? 160)) || 160));
