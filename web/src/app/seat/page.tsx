@@ -78,7 +78,7 @@ const RULES: [string, string][] = [
 const FAQ: [string, string][] = [
   ['Do more holders make answers faster?', 'Not a single answer. A word passes through the model’s layers one after another, and each layer’s calls already go out at once. More holders mean more seats covered, spare copies of the busy seats, and more people served at the same time.'],
   ['Can my laptop hold a seat?', 'Yes, while it stays on. A seat is about 20 MB of memory, so 8 GB to spare holds around 400. A machine that sleeps is not called, and is not paid while it sleeps.'],
-  ['Do I need a GPU?', 'No. A seat is integer arithmetic on a CPU. The live seats below reply in about 4 ms, network included.'],
+  ['Do I need a GPU?', 'No. A seat is integer arithmetic on a CPU. The live seats above reply in about 3 ms, network included.'],
   ['What does a seat earn?', 'It depends on how often the seat is called and on the price per call set in the program. Call counts per seat are public once real traffic starts. We do not estimate earnings before that.'],
   ['Is GLM-5.2 running today?', 'Not yet. The live chamber runs OLMoE 7B, a smaller model built the same way, on six team machines. The GLM-5.2 seat runtime is the top of the roadmap.'],
   ['What if my machine goes offline?', 'Floors stop calling it, and call another holder of the same seat where there is one. Nothing is taken from you; seats that are away are simply not paid.'],
