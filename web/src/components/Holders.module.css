@@ -22,7 +22,7 @@
   .fact:last-child { grid-column: 1 / -1; border-bottom: 0; }
 }
 @media (max-width: 899px) {
-  .photo { --photo-y: 420px; --photo-h: 640px; --photo-pos: 30% 0%; --photo-cap: 24%; }
+  .photo { --photo-y: 500px; --photo-h: 640px; --photo-pos: 30% 0%; --photo-cap: 24%; }
   .top { grid-template-columns: 1fr; gap: var(--s5); margin-bottom: 320px; }
   .three { grid-template-columns: 1fr; gap: 0; margin-top: var(--s6); }
   .fact { padding: var(--s5) var(--s4) var(--s4); }

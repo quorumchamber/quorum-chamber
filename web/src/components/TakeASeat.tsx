@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { GLM, seatsForRam } from '@/lib/glm';
-import { ORBIT, Photo } from './Photo';
+import { PHOTOS, Photo } from './Photo';
 import { Roll } from './Roll';
 import { Words } from './Words';
 import s from './TakeASeat.module.css';
@@ -17,14 +17,14 @@ export function TakeASeat() {
   const share = (seats / GLM.seats) * 100;
   return (
     <section id="seat" className={`section ${s.seat}`}>
-      <Photo name="grid" caption={false} className={s.photo} />
+      <Photo name="dram" caption={false} className={s.photo} />
       <div className="wrap over">
         <p className="kicker">Take a seat</p>
         <div className={s.top}>
           <h2 className="display"><Words>Spare memory</Words><br /><span className="lit"><Words>is a seat in the chamber.</Words></span></h2>
           <p className="lede">A seat is about 20 MB of weights held in RAM. Point your machine at the seats you can hold, back them with tokens, and every call to them pays your wallet in USDC.</p>
         </div>
-        <p className="credit">{ORBIT.grid}</p>
+        <p className="credit">{PHOTOS.dram.caption}</p>
         <div className={s.grid}>
           <div className={`panel ${s.calc}`}>
               <label htmlFor="ram" className={s.calcLabel}>Free memory on your machine</label>

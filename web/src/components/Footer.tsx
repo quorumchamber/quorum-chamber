@@ -31,6 +31,7 @@ export function Footer() {
             <span>Solana</span>
             <span>Earth: NASA Blue Marble, Black Marble</span>
             <span>Orbital photos: NASA, ISS crews</span>
+            <span>Silicon: Rob Bulmahn (CC BY 2.0), Fritzchens Fritz (CC0)</span>
           </div>
         </div>
       </div>
