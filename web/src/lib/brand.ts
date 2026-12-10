@@ -6,6 +6,6 @@ export const brand = {
   npm: 'quorumchamber',
   npmLive: true,
   npmUrl: 'https://www.npmjs.com/package/quorumchamber',
-  x: null as string | null,
+  x: 'https://x.com/quorumchamber' as string | null,
   explorer: 'https://explorer.solana.com/address/FGwCo432WnRWuxaGVf5bWRb7MzkUcAhVpPyXEMeLB87K',
 };
