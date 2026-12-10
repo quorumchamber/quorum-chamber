@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Arena, matmul, quantBatch, quantMatrix } from '../src/real/arena.ts';
-import { expertLeaf, forward, generate, LocalExperts, loadFloor, seatCount, Session, ShardedExperts, type MoeConfig } from '../src/real/moe.ts';
+import { expertLeaf, forward, generate, LocalExperts, loadFloor, seatCount, Session, ShardedExperts, topIds, type MoeConfig } from '../src/real/moe.ts';
 import { RealSeat, bandSeats } from '../src/real/seat.ts';
 import { Chamber, discoverMachines } from '../src/real/chamber.ts';
 import { Tokenizer } from '../src/real/tokenizer.ts';
@@ -101,6 +101,45 @@ test('the SIMD kernel and plain JavaScript give the same integers', () => {
   const m = quantMatrix(a, w, rows, cols);
   const xb = quantBatch([0, 1, 2, 3].map((k) => Float64Array.from({ length: cols }, (_, i) => Math.cos(i * 0.17 + k) * (i % 61 === 0 ? 40 : 1))), cols);
   assert.deepEqual(matmul(a, m, xb), matmul(a, m, xb, true));
+});
+
+test('threads split a matmul by rows and give the same integers as one thread', async () => {
+  const one = new Arena({ scratchInBytes: 1 << 20, scratchOutBytes: 1 << 20 });
+  const four = new Arena({ scratchInBytes: 1 << 20, scratchOutBytes: 1 << 20, threads: 4, minThreadWork: 0 });
+  assert.equal(four.threads, 4);
+  for (const rows of [1, 3, 37, 515]) {
+    const cols = 256;
+    const w = Float32Array.from({ length: rows * cols }, (_, i) => Math.sin(i * 0.391) * (i % 97 === 0 ? 2 : 0.04));
+    const xb = quantBatch([0, 1, 2].map((k) => Float64Array.from({ length: cols }, (_, i) => Math.cos(i * 0.23 + k))), cols);
+    assert.deepEqual(matmul(four, quantMatrix(four, w, rows, cols), xb), matmul(one, quantMatrix(one, w, rows, cols), xb), `${rows} rows`);
+  }
+  await four.close();
+});
+
+test('a threaded floor answers with the same fingerprint as a single-threaded one', async () => {
+  const src = new RandomSource(TINY);
+  const run = async (a: Arena) => {
+    const floor = await loadFloor(a, src, TINY);
+    const ex = new LocalExperts(a, TINY);
+    await ex.load(src, [...Array(seatCount(TINY)).keys()]);
+    return generate(a, floor, [0, 3, 5, 7], ex.call, { maxNew: 12, temperature: 0.7, topP: 0.9, seed: 'threads' });
+  };
+  const threaded = new Arena({ scratchInBytes: 1 << 20, scratchOutBytes: 1 << 20, threads: 3, minThreadWork: 0 });
+  const a = await run(new Arena({ scratchInBytes: 1 << 20, scratchOutBytes: 1 << 20 }));
+  const b = await run(threaded);
+  assert.equal(b.fingerprint, a.fingerprint);
+  assert.deepEqual(b.tokens, a.tokens);
+  await threaded.close();
+});
+
+test('the top-64 pick is the same list as sorting the whole vocabulary', () => {
+  let h = 7;
+  const rnd = () => ((h = Math.imul(h ^ (h >>> 13), 2654435761) + 1) >>> 0) / 4294967296;
+  for (const n of [5, 64, 65, 1000, 50304]) {
+    const logits = Float64Array.from({ length: n }, () => Math.round(rnd() * 40) / 4 - 5);
+    const sorted = [...logits.keys()].sort((x, y) => logits[y] - logits[x] || x - y).slice(0, 64);
+    assert.deepEqual(topIds(logits, 64), sorted, `${n} logits`);
+  }
 });
 
 test('a call survives the wire byte for byte', () => {

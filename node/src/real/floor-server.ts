@@ -30,6 +30,8 @@ export type FloorOptions = {
   host: string;
   port: number;
   reference?: string;
+  /** Threads for the floor's own matmuls (attention, output head, audit copies). One when unset. */
+  threads?: number;
 };
 
 const MAX_QUEUE = 6;
@@ -40,7 +42,7 @@ export class FloorServer {
   phase: 'loading' | 'waiting' | 'proving' | 'ready' | 'error' = 'loading';
   step = 'starting';
   error: string | null = null;
-  a = new Arena();
+  readonly a: Arena;
   floor: FloorW | null = null;
   tok: Tokenizer | null = null;
   audit: LocalExperts | null = null;
@@ -53,6 +55,7 @@ export class FloorServer {
   readonly started = Date.now();
 
   constructor(readonly o: FloorOptions) {
+    this.a = new Arena({ threads: o.threads });
     if (o.reference) {
       try {
         this.reference = JSON.parse(readFileSync(o.reference, 'utf8'));
@@ -116,6 +119,7 @@ export class FloorServer {
       model: { name: this.o.c.name, repo: this.o.c.repo, revision: this.o.c.revision, license: this.o.c.license, layers: this.o.c.layers, experts: this.o.c.experts, topK: this.o.c.topK, seats: this.o.c.layers * this.o.c.experts },
       phase: this.phase, step: this.step, error: this.error, upSecs: Math.round((Date.now() - this.started) / 1000),
       floorBytes: this.a.bytes,
+      threads: this.a.threads,
       machines: (ch?.machines ?? []).map((m) => machineView(ch!, m)),
       audit: { seats: this.audit ? [...this.audit.held.keys()] : [], checked: ch?.checked ?? 0, identical: ch?.identical ?? 0 },
       proof: this.proof.map((r) => ({ seed: r.seed, prompt: r.prompt, maxNew: r.maxNew, temperature: r.temperature, topP: r.topP, text: r.text, fingerprint: r.fingerprint, ms: r.ms, reference: ref.find((x) => x.seed === r.seed)?.fingerprint ?? null })),
@@ -170,6 +174,7 @@ export class FloorServer {
     sse(job.res, 'start', { promptTokens: ids.length, seed: job.seed, temperature: job.temperature, topP: job.topP, maxNew: job.maxNew, proof: job.proof, tab: ch.tab.toBase58(), machines: ch.machines.map((m) => ({ index: m.index, label: m.label, node: m.node.toBase58(), seats: m.seats.size })) });
     ch.onVoucher = (m, v) => sse(job.res, 'voucher', { m: m.index, node: m.node.toBase58(), tab: ch.tab.toBase58(), cumulative: v.cumulative.toString(), usage: v.usageHash.toString('hex'), sig: v.signature.toString('hex') });
     const dec = tok.stream();
+    const wait0 = ch.waitMs;
     const t0 = performance.now();
     let n = 0;
     let firstMs = 0;
@@ -192,12 +197,14 @@ export class FloorServer {
       });
     }).finally(() => (ch.onVoucher = undefined));
     const ms = performance.now() - t0;
+    const waitMs = ch.waitMs - wait0;
     this.served.chats++;
     this.served.tokens += r.tokens.length;
     this.served.ms += ms;
     sse(job.res, 'done', {
       tokens: r.tokens.length, fingerprint: r.fingerprint, ms: Math.round(ms), firstMs: Math.round(firstMs),
       tokPerSec: r.tokens.length / ((ms - firstMs) / 1000 || 1),
+      floorMs: Math.round(ms - waitMs), waitMs: Math.round(waitMs), threads: this.a.threads,
       checked: ch.checked - checked0, identical: ch.identical - identical0,
       machines: ch.machines.map((m, i) => ({ ...machineView(ch, m), thisChat: (m.calls - before[i]).toString() })),
       proof: job.proof ? this.proofCheck(job.proof, r.fingerprint) : null,

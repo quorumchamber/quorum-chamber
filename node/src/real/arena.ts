@@ -4,7 +4,8 @@
 // int16. Every dot product is an exact integer sum (at most 2048 x 127 x 2047, well inside int32), computed by a small
 // WebAssembly SIMD kernel or by plain JavaScript; both give the same integer, so the order of the additions never
 // matters. Scaling back to floating point happens after the sum, in a fixed order.
-import { KERNELS_WASM } from './kernels.wasm.ts';
+import { Worker } from 'node:worker_threads';
+import { KERNELS_WASM, KERNELS_WASM_SHARED } from './kernels.wasm.ts';
 
 export const ACT_MAX = 2047;
 export const W_MAX = 127;
@@ -12,7 +13,84 @@ const PAGE = 65536;
 /** One arena stays under 2 GiB, so every offset is a positive 32-bit integer on both sides of the kernel call. */
 export const MAX_BYTES = 2 ** 31 - PAGE;
 
-type Kernels = { mem: WebAssembly.Memory; matmul: (w: number, rows: number, cols: number, x: number, t: number, out: number) => void };
+type Kernels = {
+  mem: WebAssembly.Memory;
+  matmul: (w: number, rows: number, cols: number, x: number, t: number, out: number) => void;
+  matmul_rows: (w: number, rows: number, cols: number, x: number, t: number, out: number, r0: number, r1: number) => void;
+};
+
+const SHARED_PAGES = 32768;
+
+// One worker: wait for a job in its control block, run its rows on the shared memory, mark the job done.
+// Slots: 0 job number (-1 stops), 1-8 matmul_rows arguments, 9 last job done.
+const WORKER = `
+const { workerData } = require('node:worker_threads');
+const { mod, mem, ctl } = workerData;
+const rows = new WebAssembly.Instance(mod, { env: { mem } }).exports.matmul_rows;
+const c = new Int32Array(ctl);
+let seen = 0;
+for (;;) {
+  Atomics.wait(c, 0, seen);
+  seen = Atomics.load(c, 0);
+  if (seen < 0) break;
+  rows(c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8]);
+  Atomics.store(c, 9, seen);
+  Atomics.notify(c, 9);
+}
+`;
+
+/**
+ * Worker threads that share the arena's memory and split one matmul by rows. Every row is the same exact integer
+ * sum whichever thread computes it, so a threaded floor gives the same bits as a single-threaded one.
+ */
+class Pool {
+  private ctl: Int32Array[] = [];
+  private workers: Worker[] = [];
+  private job = 0;
+
+  constructor(mod: WebAssembly.Module, mem: WebAssembly.Memory, n: number) {
+    for (let i = 0; i < n; i++) {
+      const c = new Int32Array(new SharedArrayBuffer(10 * 4));
+      const w = new Worker(WORKER, { eval: true, workerData: { mod, mem, ctl: c.buffer } });
+      w.unref();
+      this.ctl.push(c);
+      this.workers.push(w);
+    }
+  }
+
+  get size() {
+    return this.workers.length + 1;
+  }
+
+  run(k: Kernels, w: number, rows: number, cols: number, x: number, t: number, out: number) {
+    const parts = Math.min(this.size, rows);
+    const per = Math.ceil(rows / parts);
+    const job = ++this.job;
+    const used: Int32Array[] = [];
+    for (let i = 1; i < parts; i++) {
+      const r0 = i * per;
+      const r1 = Math.min(rows, r0 + per);
+      if (r0 >= r1) break;
+      const c = this.ctl[i - 1];
+      c.set([w, rows, cols, x, t, out, r0, r1], 1);
+      Atomics.store(c, 0, job);
+      Atomics.notify(c, 0);
+      used.push(c);
+    }
+    k.matmul_rows(w, rows, cols, x, t, out, 0, Math.min(rows, per));
+    for (const c of used) {
+      for (let d = Atomics.load(c, 9); d !== job; d = Atomics.load(c, 9)) Atomics.wait(c, 9, d);
+    }
+  }
+
+  close() {
+    for (const c of this.ctl) {
+      Atomics.store(c, 0, -1);
+      Atomics.notify(c, 0);
+    }
+    return Promise.all(this.workers.map((w) => w.terminate()));
+  }
+}
 
 /** One linear address space holding weights and scratch. Pointers are byte offsets into it. */
 export class Arena {
@@ -22,11 +100,24 @@ export class Arena {
   readonly scratchOut: number;
   readonly inBytes: number;
   readonly outBytes: number;
+  private pool: Pool | null = null;
+  /** Matmuls with fewer multiply-adds than this stay on one thread: waking workers costs more than it saves. */
+  readonly minThreadWork: number;
 
-  constructor(o: { scratchInBytes?: number; scratchOutBytes?: number } = {}) {
-    const inst = new WebAssembly.Instance(new WebAssembly.Module(Buffer.from(KERNELS_WASM, 'base64')));
-    const e = inst.exports as unknown as Kernels;
-    this.k = { mem: e.mem, matmul: e.matmul };
+  /** `threads` above 1 puts the memory in a SharedArrayBuffer and starts `threads - 1` workers for big matmuls. */
+  constructor(o: { scratchInBytes?: number; scratchOutBytes?: number; threads?: number; minThreadWork?: number } = {}) {
+    const threads = Math.max(1, Math.floor(o.threads ?? 1));
+    this.minThreadWork = o.minThreadWork ?? 1 << 20;
+    if (threads > 1) {
+      const mem = new WebAssembly.Memory({ initial: 1, maximum: SHARED_PAGES, shared: true });
+      const mod = new WebAssembly.Module(Buffer.from(KERNELS_WASM_SHARED, 'base64'));
+      const e = new WebAssembly.Instance(mod, { env: { mem } }).exports as unknown as Kernels;
+      this.k = { mem, matmul: e.matmul, matmul_rows: e.matmul_rows };
+      this.pool = new Pool(mod, mem, threads - 1);
+    } else {
+      const e = new WebAssembly.Instance(new WebAssembly.Module(Buffer.from(KERNELS_WASM, 'base64'))).exports as unknown as Kernels;
+      this.k = { mem: e.mem, matmul: e.matmul, matmul_rows: e.matmul_rows };
+    }
     this.inBytes = o.scratchInBytes ?? 8 << 20;
     this.outBytes = o.scratchOutBytes ?? 8 << 20;
     this.scratchIn = this.alloc(this.inBytes);
@@ -35,6 +126,17 @@ export class Arena {
 
   get bytes() {
     return this.top;
+  }
+
+  get threads() {
+    return this.pool?.size ?? 1;
+  }
+
+  /** Stop the workers. The arena still works afterwards, on one thread. */
+  async close() {
+    const p = this.pool;
+    this.pool = null;
+    await p?.close();
   }
 
   /** Make room for `n` more bytes up front, so loading never grows the memory one matrix at a time. */
@@ -67,7 +169,8 @@ export class Arena {
   }
 
   matmulRaw(w: number, rows: number, cols: number, x: number, t: number, out: number) {
-    this.k.matmul(w, rows, cols, x, t, out);
+    if (this.pool && rows > 1 && rows * cols * t >= this.minThreadWork) this.pool.run(this.k, w, rows, cols, x, t, out);
+    else this.k.matmul(w, rows, cols, x, t, out);
   }
 }
 

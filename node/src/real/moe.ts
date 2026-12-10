@@ -392,9 +392,31 @@ export function seeded(seed: string) {
   };
 }
 
+/**
+ * The `k` highest logits, highest first, lower id first on a tie: the same list as sorting every id and keeping the
+ * first `k`, in one pass instead of a sort of the whole vocabulary.
+ */
+export function topIds(logits: Float64Array, k: number): number[] {
+  const ids: number[] = [];
+  for (let i = 0; i < logits.length; i++) {
+    const v = logits[i];
+    if (ids.length === k && !(v > logits[ids[k - 1]])) continue;
+    let lo = 0;
+    let hi = ids.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (logits[ids[mid]] >= v) lo = mid + 1;
+      else hi = mid;
+    }
+    ids.splice(lo, 0, i);
+    if (ids.length > k) ids.pop();
+  }
+  return ids;
+}
+
 /** Temperature and nucleus sampling over the top 64 tokens; temperature 0 is greedy. Lower id wins a tie. */
 export function sample(logits: Float64Array, temperature: number, topP: number, rand: () => number): number {
-  const ids = [...logits.keys()].sort((a, b) => logits[b] - logits[a] || a - b).slice(0, 64);
+  const ids = topIds(logits, 64);
   if (temperature <= 0) return ids[0];
   const max = logits[ids[0]];
   const p = ids.map((i) => Math.exp((logits[i] - max) / temperature));

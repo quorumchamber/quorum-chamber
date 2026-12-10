@@ -1,7 +1,7 @@
 // Entry point for a real chamber.
 //
 //   tsx src/real/serve.ts seat        QUORUM_SEATS=band:0/6  QUORUM_LABEL=seat-1  PORT=10000
-//   tsx src/real/serve.ts floor       QUORUM_SEAT_URLS=http://seat-1:10000,...   PORT=10000
+//   tsx src/real/serve.ts floor       QUORUM_SEAT_URLS=http://seat-1:10000,...   PORT=10000   [QUORUM_THREADS=4]
 //   tsx src/real/serve.ts reference   [out.json]   one machine holding every expert, for the proof
 //
 // QUORUM_WEIGHTS_DIR=/path reads a local copy of the model instead of the Hugging Face mirror: the whole chamber
@@ -36,9 +36,10 @@ if (mode === 'seat') {
 } else if (mode === 'floor') {
   const urls = (env.QUORUM_SEAT_URLS ?? '').split(',').map((u) => u.trim().replace(/\/$/, '')).filter(Boolean);
   if (!urls.length) throw new Error('set QUORUM_SEAT_URLS');
-  const f = new FloorServer({ c, source, seatUrls: urls, pricePerMCalls, creditMicro, host, port, reference: env.QUORUM_REFERENCE ?? join(here, '../../proof/reference.json') });
+  const threads = Number(env.QUORUM_THREADS ?? 1);
+  const f = new FloorServer({ c, source, seatUrls: urls, pricePerMCalls, creditMicro, host, port, threads, reference: env.QUORUM_REFERENCE ?? join(here, '../../proof/reference.json') });
   await f.listen();
-  console.log(`floor: listening on ${host}:${port}, ${urls.length} seat machines, weights from ${source.label}`);
+  console.log(`floor: listening on ${host}:${port}, ${urls.length} seat machines, ${f.a.threads} threads, weights from ${source.label}`);
   await f.boot();
 } else if (mode === 'reference') {
   const t0 = Date.now();

@@ -18,11 +18,16 @@
       (i32.add (i32x4.extract_lane 2 (local.get $acc)) (i32x4.extract_lane 3 (local.get $acc)))))
 
   (func (export "matmul") (param $w i32) (param $rows i32) (param $cols i32) (param $x i32) (param $t i32) (param $out i32)
+    (call $rows (local.get $w) (local.get $rows) (local.get $cols) (local.get $x) (local.get $t) (local.get $out) (i32.const 0) (local.get $rows)))
+
+  ;; Rows r0 up to r1 of the same product, written to the same places in out: threads split one matmul by rows.
+  (func $rows (export "matmul_rows") (param $w i32) (param $rows i32) (param $cols i32) (param $x i32) (param $t i32) (param $out i32) (param $r0 i32) (param $r1 i32)
     (local $r i32) (local $k i32) (local $row i32)
-    (local.set $row (local.get $w))
+    (local.set $r (local.get $r0))
+    (local.set $row (i32.add (local.get $w) (i32.mul (local.get $r0) (local.get $cols))))
     (block $rdone
       (loop $rl
-        (br_if $rdone (i32.ge_u (local.get $r) (local.get $rows)))
+        (br_if $rdone (i32.ge_u (local.get $r) (local.get $r1)))
         (local.set $k (i32.const 0))
         (block $kdone
           (loop $kl

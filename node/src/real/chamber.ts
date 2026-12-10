@@ -3,6 +3,8 @@
 //
 // It pays as it goes (a voucher before a machine's unpaid total passes half its credit) and checks as it goes: the
 // floor keeps its own copy of a few experts, recomputes every answer for those seats, and compares the bytes.
+import { Agent, request as httpRequest } from 'node:http';
+import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
 import { Keypair, PublicKey } from '@solana/web3.js';
 import { encodeVoucher, signVoucher, usageHash, type Voucher } from '../chain/voucher.ts';
 import { signer, type Sign } from '../keys.ts';
@@ -26,6 +28,32 @@ export type Machine = {
 
 export type LayerEvent = { layer: number; jobs: ExpertJob[]; by: number[]; ms: number };
 
+const AGENTS = { http: new Agent({ keepAlive: true, maxSockets: 32 }), https: new HttpsAgent({ keepAlive: true, maxSockets: 32 }) };
+
+/**
+ * One POST on a kept-alive connection. Plain node:http rather than fetch: the floor makes six of these per layer and
+ * sixteen layers per word, and fetch spends about twice the CPU on each.
+ */
+function post(url: string, headers: Record<string, string>, body: Uint8Array, idleMs: number): Promise<{ status: number; body: Buffer }> {
+  const u = new URL(url);
+  const tls = u.protocol === 'https:';
+  return new Promise((resolve, reject) => {
+    const req = (tls ? httpsRequest : httpRequest)(
+      u,
+      { method: 'POST', agent: tls ? AGENTS.https : AGENTS.http, timeout: idleMs, headers: { ...headers, 'content-length': String(body.length) } },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (d: Buffer) => chunks.push(d));
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks) }));
+        res.on('error', reject);
+      },
+    );
+    req.on('timeout', () => req.destroy(new Error(`${u.host} sent nothing for ${idleMs / 1000} s`)));
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
 export class CaughtLying extends Error {
   constructor(readonly machine: Machine, readonly seat: number) {
     super(`${machine.label} answered seat ${seat} with different bytes than the floor's own copy`);
@@ -37,6 +65,8 @@ export class Chamber {
   private sign: Sign;
   checked = 0;
   identical = 0;
+  /** Time spent waiting on seat machines after the floor's own work for the layer was done. */
+  waitMs = 0;
   onLayer?: (e: LayerEvent) => void;
   onVoucher?: (m: Machine, v: Voucher) => void;
 
@@ -79,13 +109,13 @@ export class Chamber {
     const unpaid = this.owed(m, m.calls + BigInt(jobs.length)) - m.paid;
     if (unpaid * 2n > this.creditMicro && this.owed(m) > m.paid) headers['x-quorum-voucher'] = this.voucher(m);
     const t0 = performance.now();
-    let res = await fetch(`${m.url}/v1/experts`, { method: 'POST', headers, body, signal: AbortSignal.timeout(60_000) });
+    let res = await post(`${m.url}/v1/experts`, headers, body, 60_000);
     if (res.status === 402 && this.owed(m) > m.paid) {
       headers['x-quorum-voucher'] = this.voucher(m);
-      res = await fetch(`${m.url}/v1/experts`, { method: 'POST', headers, body, signal: AbortSignal.timeout(60_000) });
+      res = await post(`${m.url}/v1/experts`, headers, body, 60_000);
     }
-    if (!res.ok) throw new Error(`${m.label}: ${res.status} ${(await res.text()).slice(0, 200)}`);
-    const outs = decodeOutputs(new Uint8Array(await res.arrayBuffer()), jobs.length, this.c.hidden);
+    if (res.status < 200 || res.status > 299) throw new Error(`${m.label}: ${res.status} ${res.body.toString('utf8').slice(0, 200)}`);
+    const outs = decodeOutputs(res.body, jobs.length, this.c.hidden);
     m.ms += performance.now() - t0;
     m.requests++;
     m.calls += BigInt(jobs.length);
@@ -106,30 +136,31 @@ export class Chamber {
       else throw new Error(`no machine holds seat ${j.seat}`);
     });
     const out = new Array<Float32Array>(jobs.length);
-    if (local.length) this.audit!.answer(x, local.map((i) => jobs[i])).forEach((o, k) => (out[local[k]] = o));
-    await Promise.all(
+    const sent = Promise.all(
       [...plan].map(async ([m, idx]) => {
         const outs = await this.send(m, layer, x, idx.map((i) => jobs[i]));
         idx.forEach((i, k) => (out[i] = outs[k]));
       }),
     );
-    if (this.audit) {
-      const checks = jobs.map((j, i) => i).filter((i) => by[i] >= 0 && this.audit!.held.has(jobs[i].seat));
-      if (checks.length) {
-        const mine = this.audit.answer(x, checks.map((i) => jobs[i]));
-        checks.forEach((i, k) => {
-          this.checked++;
-          const a = Buffer.from(out[i].buffer, out[i].byteOffset, out[i].byteLength);
-          const b = Buffer.from(mine[k].buffer, mine[k].byteOffset, mine[k].byteLength);
-          if (a.equals(b)) this.identical++;
-          else {
-            const m = this.machines[by[i]];
-            m.bad = `answered seat ${jobs[i].seat} wrong`;
-            throw new CaughtLying(m, jobs[i].seat);
-          }
-        });
+    sent.catch(() => {});
+    if (plan.size) await new Promise<void>((r) => setImmediate(r));
+    if (local.length) this.audit!.answer(x, local.map((i) => jobs[i])).forEach((o, k) => (out[local[k]] = o));
+    const checks = this.audit ? jobs.map((j, i) => i).filter((i) => by[i] >= 0 && this.audit!.held.has(jobs[i].seat)) : [];
+    const mine = checks.length ? this.audit!.answer(x, checks.map((i) => jobs[i])) : [];
+    const w0 = performance.now();
+    await sent;
+    this.waitMs += performance.now() - w0;
+    checks.forEach((i, k) => {
+      this.checked++;
+      const a = Buffer.from(out[i].buffer, out[i].byteOffset, out[i].byteLength);
+      const b = Buffer.from(mine[k].buffer, mine[k].byteOffset, mine[k].byteLength);
+      if (a.equals(b)) this.identical++;
+      else {
+        const m = this.machines[by[i]];
+        m.bad = `answered seat ${jobs[i].seat} wrong`;
+        throw new CaughtLying(m, jobs[i].seat);
       }
-    }
+    });
     this.onLayer?.({ layer, jobs, by, ms: performance.now() - t0 });
     return out;
   };
