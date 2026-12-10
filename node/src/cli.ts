@@ -57,11 +57,11 @@ const usd = (micro: bigint) => `$${(Number(micro) / 1e6).toFixed(6).replace(/0+$
 
 const HELP = `${NAME} ${VERSION}: one mixture-of-experts model, held seat by seat by many machines.
 
-  ${CLI} atlas  --model 1                         who holds which seats, and the front bench
-  ${CLI} claim  --model 1 --seats 0-799 --wallet <keypair.json> --node-key <keypair.json> [--endpoint https://… | --relay https://…]
-  ${CLI} seat   --model 1 --authority <wallet address> --node-key <keypair.json> [--redeem-every 600] [--rpc-budget 60]
-  ${CLI} tab    open --deposit 5 --wallet <keypair.json> | close --id <n> --wallet <keypair.json>
-  ${CLI} ask    "prompt" --model 1 --tab <n> --wallet <keypair.json> [--tokens 32]
+  ${CLI} atlas  --model 2                         who holds which seats, and the front bench
+  ${CLI} claim  --model 2 --seats 0-79 --wallet <keypair.json> --node-key <keypair.json> [--endpoint https://… | --relay https://…]
+  ${CLI} seat   --model 2 --authority <wallet address> --node-key <keypair.json> [--redeem-every 600] [--rpc-budget 60]
+  ${CLI} tab    open --deposit 1 --wallet <keypair.json> | close --id <n> --wallet <keypair.json>
+  ${CLI} ask    "prompt" --model 2 --tab <n> --wallet <keypair.json> [--tokens 32]
   ${CLI} relay  [--host 127.0.0.1] [--port 7400]  pass calls to seats that have no public address
 
 Without --endpoint, claim gives the seat an address on the relay (${RELAY_URL} unless --relay says otherwise) and
@@ -69,8 +69,10 @@ seat connects out to it, so a machine behind a home router can hold seats. With 
 --host/--port (default 127.0.0.1:7401) and that address must reach it.
 
 Every command reads --rpc (or QUORUM_RPC), else the public mainnet endpoint, which is fine for a seat or two and slow
-for sending in bulk. The node key pays the fee for each redeem, so give it a little SOL. v${VERSION} serves the toy model (${TOY.name}); the GLM-5.2 seat runtime is
-the Colibri patch described in docs/COLIBRI.md.`;
+for sending in bulk. The node key pays the fee for each redeem, so give it a little SOL.
+
+v${VERSION} serves the toy chamber, model 2 (${TOY.name}). GLM-5.2 (model 1) is not listed yet; its seats open
+when a version that serves it ships. More at https://quorumchamber.com/seat/`;
 
 /** The address floors will use: --endpoint as given, or this node key's path on a relay that is answering. */
 async function endpointFor(f: Flags, nodeKey: PublicKey): Promise<string> {
@@ -136,7 +138,7 @@ async function serve(f: Flags) {
   const wallet = new PublicKey(str(f, 'authority') ?? loadKeypair(need(f, 'wallet')).publicKey);
   const nodeKey = loadKeypair(need(f, 'node-key'));
   const [cfg, model] = await Promise.all([reader.config(), reader.model(id)]);
-  if (model.name !== TOY.name || seatCountOf(TOY) !== seatCount(model)) throw new Error(`v${VERSION} serves ${TOY.name} only; ${model.name} needs the Colibri seat runtime`);
+  if (model.name !== TOY.name || seatCountOf(TOY) !== seatCount(model)) throw new Error(`v${VERSION} serves ${TOY.name} (model 2) only; ${model.name} opens in a later version`);
   const address = pda.node(pda.model(id), wallet);
   const node = (await reader.nodes(id)).find((n) => n.address.equals(address))?.node;
   if (!node) throw new Error('no node for this wallet: run claim first');
