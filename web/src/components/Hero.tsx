@@ -60,15 +60,15 @@ export function Hero() {
       <div className={`wrap ${s.copy}`}>
         <div data-r="" style={{ ['--rd' as string]: '40ms' }}><LivePill /></div>
         <h1 className={`display ${s.h1}`} data-r="" style={{ ['--rd' as string]: '120ms' }}>
-          <Words>GLM-5.2 doesn’t fit on your laptop.</Words>
+          <Words>Big AI doesn’t fit on your laptop.</Words>
           <span className={`${s.second} lit`}><Words>It fits on all of ours.</Words></span>
         </h1>
         <p className={s.sub} data-r="" style={{ ['--rd' as string]: '520ms' }}>
-          Quorum splits a 744B model into 19,200 seats held on the machines of the people who hold the token. You ask from any laptop. Every time a seat answers, its holder is paid in USDC on Solana.
+          Quorum splits GLM-5.2, a 744B open AI model, across the computers of the people who hold the token. You ask from any laptop. Every time a holder’s machine helps answer, that holder is paid in USDC on Solana.
         </p>
         <div className={s.ctas} data-r="" style={{ ['--rd' as string]: '660ms' }}>
           <Link href="/live/" className="btn btn-primary">Talk to the live chamber</Link>
-          <Link href="#split" className="btn btn-ghost">See how it splits</Link>
+          <Link href="#what" className="btn btn-ghost">How it works</Link>
         </div>
       </div>
 

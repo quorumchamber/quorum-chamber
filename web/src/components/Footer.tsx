@@ -15,6 +15,7 @@ export function Footer() {
           <div>
             <h3 className={s.h}>Read</h3>
             <Link href="/docs/">Mechanism</Link>
+            <Link href="/seat/">Take a seat</Link>
             <Link href="/atlas/">Atlas</Link>
             <Link href="/#record">Rehearsal record</Link>
           </div>

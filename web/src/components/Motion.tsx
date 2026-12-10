@@ -4,7 +4,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect } from 'react';
 import { onSeen, reducedMotion } from '@/lib/seen';
 
-const REVEAL = '.kicker, .display, .lede, .panel, .credit, [data-r], [data-rows], [data-kids], [data-bars]';
+const REVEAL = '.kicker, .display, .lede, .panel, [data-r], [data-rows], [data-kids], [data-bars]';
 
 function index(el: HTMLElement) {
   el.querySelectorAll<HTMLElement>('.w > span').forEach((w, i) => w.style.setProperty('--wi', String(i)));

@@ -1,0 +1,238 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { Footer } from '@/components/Footer';
+import { Nav } from '@/components/Nav';
+import { Photo } from '@/components/Photo';
+import { SeatCalc } from '@/components/SeatCalc';
+import { SeatLive } from '@/components/SeatLive';
+import { Words } from '@/components/Words';
+import s from './seat.module.css';
+
+export const metadata: Metadata = {
+  title: 'Take a seat | Quorum',
+  description: 'How to hold a seat in Quorum: what you need, how many seats your machine can hold, the commands, and how seats are paid in USDC on Solana.',
+};
+
+const NEED: [string, string][] = [
+  ['Spare memory', 'About 20 MB a seat, kept in RAM. 16 GB free holds around 800 seats.'],
+  ['Tokens', '1,000 a seat, proposed. Nothing is locked: the program reads your balance when you claim and each time you are paid.'],
+  ['A machine that stays up', 'Seats earn only while they answer. Floors reach your machine at a public HTTPS address.'],
+  ['A Solana wallet', 'It holds the tokens and receives the USDC. A separate node key signs on the machine, so the wallet can stay offline.'],
+];
+
+type Step = { title: string; body: string; code?: string };
+
+const STEPS: Step[] = [
+  {
+    title: 'Hold the token',
+    body: 'Keep 1,000 tokens for every seat you want (proposed) in the wallet you will claim with. They stay in your wallet. Nothing is staked.',
+  },
+  {
+    title: 'Install the node',
+    body: 'One command-line tool, quorum, published with the launch. It claims seats, serves them and redeems what they earn.',
+    code: '$ quorum --help',
+  },
+  {
+    title: 'Make a node key',
+    body: 'The node key signs on the machine that serves your seats. Your wallet signs once, to claim, and can stay offline after that.',
+    code: '$ solana-keygen new -o node.json',
+  },
+  {
+    title: 'Claim your seats',
+    body: 'Pick the seats your memory can hold. The claim is written on chain as a bitmap and checked against your balance.',
+    code: [
+      '$ quorum claim --model 1 --seats 0-799 --wallet id.json \\',
+      '    --node-key node.json --endpoint https://seat.example.com',
+      'registered <node address>',
+      'holding 800 seats of GLM-5.2',
+    ].join('\n'),
+  },
+  {
+    title: 'Serve them',
+    body: 'Your machine loads its seats into memory and answers the floors that call them. Each call carries the asker’s signed tally.',
+    code: [
+      '$ quorum seat --model 1 --authority <your wallet address> \\',
+      '    --node-key node.json --host 0.0.0.0 --port 7401',
+      'serving 800 seats at http://0.0.0.0:7401',
+    ].join('\n'),
+  },
+  {
+    title: 'Get paid',
+    body: 'Every 10 minutes the node redeems the highest tally from each tab. The program checks the signature and your balance, then pays your wallet’s own USDC account.',
+    code: ['# printed by the node each time it redeems', 'redeemed $<amount> from <tab>'].join('\n'),
+  },
+  {
+    title: 'See where you sit',
+    body: 'Every seat, how often it is called and who holds it is public on chain.',
+    code: '$ quorum atlas --model 1',
+  },
+];
+
+const RULES: [string, string][] = [
+  ['Hold to get paid', 'The program checks your balance when you claim and every time money moves to you. Sell below your seat count and those seats are refused payment until you hold enough again or give seats back.'],
+  ['The front bench', 'The most-called 5% of seats, 960 for GLM-5.2, need a wallet holding 0.1% of supply (proposed). Where several nodes hold one seat, its calls split by holdings.'],
+  ['Wrong answers are dropped', 'Floors check seats against a second copy, byte for byte. A seat that answers wrong is dropped on its first checked answer and never paid again.'],
+  ['Nothing is slashed', 'Nothing is locked, staked or taken. Your tokens never leave your wallet.'],
+];
+
+const FAQ: [string, string][] = [
+  ['Do more holders make answers faster?', 'Not a single answer. A word passes through the model’s layers one after another, and each layer’s calls already go out at once. More holders mean more seats covered, spare copies of the busy seats, and more people served at the same time.'],
+  ['Can my laptop hold a seat?', 'Yes, while it stays on. A seat is about 20 MB of memory, so 8 GB to spare holds around 400. A machine that sleeps is not called, and is not paid while it sleeps.'],
+  ['Do I need a GPU?', 'No. A seat is integer arithmetic on a CPU. The live seats below reply in about 4 ms, network included.'],
+  ['What does a seat earn?', 'It depends on how often the seat is called and on the price per call set in the program. Call counts per seat are public once real traffic starts. We do not estimate earnings before that.'],
+  ['Is GLM-5.2 running today?', 'Not yet. The live chamber runs OLMoE 7B, a smaller model built the same way, on six team machines. The GLM-5.2 seat runtime is the top of the roadmap.'],
+  ['What if my machine goes offline?', 'Floors stop calling it, and call another holder of the same seat where there is one. Nothing is taken from you; seats that are away are simply not paid.'],
+  ['Is my wallet at risk?', 'The node signs with its own key. Your wallet signs once to claim, and the program pays into your wallet’s own token account.'],
+];
+
+function Code({ text }: { text: string }) {
+  return (
+    <pre className={`code ${s.code}`}>
+      <code>
+        {text.split('\n').map((line, i) => (
+          <span key={i} className={s.line}>
+            {line.startsWith('$ ') ? (
+              <>
+                <span className="p">$ </span>
+                {line.slice(2)}
+              </>
+            ) : line.startsWith('#') ? (
+              <span className="c">{line}</span>
+            ) : line.startsWith('    ') ? (
+              line
+            ) : (
+              <span className={s.out}>{line}</span>
+            )}
+          </span>
+        ))}
+      </code>
+    </pre>
+  );
+}
+
+export default function SeatPage() {
+  return (
+    <>
+      <Nav solid />
+      <main className={s.page}>
+        <header className={s.head}>
+          <Photo name="dram" className={s.photo} />
+          <div className="wrap over">
+            <p className="kicker">Take a seat</p>
+            <h1 className="display" data-r="">
+              <Words>Hold a seat.</Words>
+              <br />
+              <span className="lit"><Words>Get paid when it answers.</Words></span>
+            </h1>
+            <p className={`lede ${s.lede}`}>
+              A seat is one expert of the model, about 20 MB, kept in your machine’s memory. When a question routes through it, your machine computes the answer and the asker’s tab pays your wallet in USDC. This page is the whole guide.
+            </p>
+            <div className={s.ctas}>
+              <a href="#calc" className="btn btn-primary">Check your machine</a>
+              <a href="#steps" className="btn btn-ghost">Follow the steps</a>
+            </div>
+            <p className={s.status}>
+              <span className={s.dot} aria-hidden="true" />
+              Seats open with the token. Until then the same commands run the rehearsal chamber, and the chamber below runs on six team machines.
+            </p>
+          </div>
+        </header>
+
+        <section className={`wrap ${s.block}`}>
+          <div className={s.intro}>
+            <p className="kicker">Right now</p>
+            <h2 className="display"><Words>This is a seat at work.</Words></h2>
+            <p className="lede">The live chamber splits OLMoE 7B into 1,024 seats across six machines. Every row is a machine answering the calls routed to its seats and the vouchers signed to it for them.</p>
+          </div>
+          <SeatLive />
+        </section>
+
+        <section className={`wrap ${s.block}`}>
+          <div className={s.intro}>
+            <p className="kicker">What you need</p>
+            <h2 className="display"><Words>Four things,</Words> <span className="lit"><Words>no GPU.</Words></span></h2>
+          </div>
+          <ul className={s.need} data-kids="">
+            {NEED.map(([title, body], i) => (
+              <li key={title}>
+                <span className={s.idx}>{String(i + 1).padStart(2, '0')}</span>
+                <h3>{title}</h3>
+                <p>{body}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section id="calc" className={`wrap ${s.block} ${s.calcRow}`}>
+          <div className={s.intro}>
+            <p className="kicker">Your machine</p>
+            <h2 className="display"><Words>How many seats</Words> <span className="lit"><Words>can it hold?</Words></span></h2>
+            <p className="lede">Slide to the memory you can spare. The seats, the tokens behind them and your share of GLM-5.2 follow.</p>
+          </div>
+          <SeatCalc />
+        </section>
+
+        <section id="steps" className={`wrap ${s.block}`}>
+          <div className={s.intro}>
+            <p className="kicker">The steps</p>
+            <h2 className="display"><Words>From wallet</Words> <span className="lit"><Words>to paid seat.</Words></span></h2>
+          </div>
+          <ol className={s.steps}>
+            {STEPS.map((st, i) => (
+              <li key={st.title} className={s.step} data-r="">
+                <span className={s.num}>{String(i + 1).padStart(2, '0')}</span>
+                <div className={s.stepText}>
+                  <h3>{st.title}</h3>
+                  <p>{st.body}</p>
+                </div>
+                {st.code ? <Code text={st.code} /> : <div className={s.noCode} aria-hidden="true" />}
+              </li>
+            ))}
+          </ol>
+          <p className={s.after}>
+            Output lines are examples; your addresses and amounts will differ. <Link href="/atlas/">Open the atlas</Link> to see the seat map, or <Link href="/docs/">read how seats are paid</Link>.
+          </p>
+        </section>
+
+        <section className={`wrap ${s.block}`}>
+          <div className={s.intro}>
+            <p className="kicker">The rules</p>
+            <h2 className="display"><Words>Written in</Words> <span className="lit"><Words>the program.</Words></span></h2>
+          </div>
+          <div className={s.rules} data-kids="">
+            {RULES.map(([title, body]) => (
+              <div key={title} className="panel">
+                <h3>{title}</h3>
+                <p>{body}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className={`wrap ${s.block} ${s.faqRow}`}>
+          <div className={s.intro}>
+            <p className="kicker">Questions</p>
+            <h2 className="display"><Words>Before you</Words> <span className="lit"><Words>sit down.</Words></span></h2>
+          </div>
+          <div className={s.faq}>
+            {FAQ.map(([q, a]) => (
+              <details key={q}>
+                <summary>{q}</summary>
+                <p>{a}</p>
+              </details>
+            ))}
+          </div>
+        </section>
+
+        <section className={`wrap ${s.close}`}>
+          <h2 className="display"><Words>Watch seats work</Words> <span className="lit"><Words>before you hold one.</Words></span></h2>
+          <div className={s.ctas}>
+            <Link href="/live/" className="btn btn-primary">Ask the live chamber</Link>
+            <Link href="/docs/" className="btn btn-ghost">Read how it works</Link>
+          </div>
+        </section>
+      </main>
+      <Footer />
+    </>
+  );
+}

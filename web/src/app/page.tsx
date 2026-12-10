@@ -9,6 +9,7 @@ import { Record } from '@/components/Record';
 import { Roadmap } from '@/components/Roadmap';
 import { Split } from '@/components/Split';
 import { TakeASeat } from '@/components/TakeASeat';
+import { What } from '@/components/What';
 
 export default function Home() {
   return (
@@ -16,6 +17,7 @@ export default function Home() {
       <Nav />
       <main>
         <Hero />
+        <What />
         <Split />
         <Holders />
         <LiveChamber />

@@ -145,7 +145,7 @@ const SPEED = [
 function Speed() {
   const max = 40;
   return (
-    <Fig n={3} title="Tokens a minute on one 25 GB laptop" note={<>Calculated from published figures and round-trip time; GLM-5.2 network numbers are published once the first seats are live. Measured today on the live chamber (OLMoE 7B, six machines): about 6 tokens a second.</>}>
+    <Fig n={3} title="Tokens a minute on one 25 GB laptop" note={<>Calculated from published figures and round-trip time; GLM-5.2 network numbers are published once the first seats are live. Measured today on the live chamber (OLMoE 7B, six machines): about 11 tokens a second.</>}>
       <div className={s.bars} data-bars="">
         {SPEED.map((r) => (
           <div key={r.label} className={s.barRow}>

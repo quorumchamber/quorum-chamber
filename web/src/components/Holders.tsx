@@ -1,4 +1,4 @@
-import { PHOTOS, Photo } from './Photo';
+import { Photo } from './Photo';
 import { Roll } from './Roll';
 import { Words } from './Words';
 import s from './Holders.module.css';
@@ -20,7 +20,7 @@ const RATES = [
 export function Holders() {
   return (
     <section id="holders" className={`paper section ${s.holders}`}>
-      <Photo name="wafer" caption={false} className={s.photo} />
+      <Photo name="wafer" className={s.photo} />
       <div className="wrap over">
         <p className="kicker">Holders</p>
         <div className={s.top}>
@@ -30,7 +30,6 @@ export function Holders() {
           </p>
         </div>
 
-        <p className="credit">{PHOTOS.wafer.caption}</p>
         <dl className={s.facts} data-kids="">
           {FACTS.map((f, i) => (
             <div key={f.label} className={s.fact}>

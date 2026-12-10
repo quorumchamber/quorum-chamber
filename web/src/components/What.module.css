@@ -1,0 +1,33 @@
+.what { background: var(--deck); border-top: 1px solid var(--line); overflow: hidden; }
+.top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s8); align-items: end; margin-bottom: var(--s9); }
+.top h2 { font-size: clamp(40px, 5vw, 72px); }
+
+.flow { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); position: relative; border-top: 1px solid var(--line-2); }
+.step { position: relative; padding: var(--s6) var(--s6) 0 0; }
+.step + .step { padding-left: var(--s6); border-left: 1px solid var(--line); }
+.step::before { content: ''; position: absolute; top: -5px; left: -5px; width: 9px; height: 9px; border-radius: 50%; background: var(--deck); border: 1px solid var(--line-3); }
+.step:first-child::before { left: 0; background: var(--text); border-color: var(--text); }
+.step:last-child::before { background: var(--sp-4); border-color: var(--sp-4); }
+.idx { display: block; font-family: var(--mono); font-size: 12px; color: var(--text-3); }
+.fig { display: block; margin: var(--s4) 0 var(--s5); font-family: var(--display); font-weight: 300; font-size: clamp(44px, 4vw, 64px); line-height: 1; letter-spacing: -0.02em; color: var(--text); }
+.step:last-child .fig { background: var(--spectrum); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; }
+.step p { color: var(--text-2); font-size: 15px; line-height: 1.65; margin: 0; max-width: 34ch; }
+
+.now { display: flex; align-items: baseline; gap: var(--s3); margin: var(--s8) 0 0; padding-top: var(--s4); border-top: 1px solid var(--line); font-size: 14px; color: var(--text-2); }
+.now > span:nth-child(2) { flex: 1; min-width: 0; }
+.dot { flex: none; align-self: center; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px rgba(63, 224, 164, 0.18); }
+.ask { flex: none; color: var(--text); text-decoration: none; white-space: nowrap; }
+.ask:hover { color: var(--sp-4); }
+
+@media (max-width: 1100px) {
+  .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 0; row-gap: var(--s7); }
+  .step, .step + .step { padding: var(--s5) var(--s5) 0 0; border-left: 0; border-top: 1px solid var(--line-2); }
+  .step::before, .step:first-child::before { left: 0; }
+}
+@media (max-width: 899px) {
+  .top { grid-template-columns: minmax(0, 1fr); gap: var(--s5); margin-bottom: var(--s7); }
+  .flow { grid-template-columns: minmax(0, 1fr); row-gap: var(--s6); }
+  .step, .step + .step { padding-right: 0; }
+  .fig { margin: var(--s3) 0 var(--s4); }
+  .now { flex-wrap: wrap; }
+}

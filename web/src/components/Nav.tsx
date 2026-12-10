@@ -11,17 +11,17 @@ export function Nav({ solid = false }: { solid?: boolean }) {
           {brand.name}
         </Link>
         <nav className="nav-links" aria-label="Main">
-          <Link href="/#split">How it splits</Link>
+          <Link href="/#what">How it works</Link>
           <Link href="/#holders">Holders</Link>
           <Link href="/live/">Live chamber</Link>
           <Link href="/#record">Record</Link>
           <Link href="/atlas/">Atlas</Link>
           <Link href="/docs/">Docs</Link>
-          <Link href="/#seat" className="btn btn-primary">Take a seat</Link>
+          <Link href="/seat/" className="btn btn-primary">Take a seat</Link>
           <details className="menu">
             <summary>Menu</summary>
             <div className="menu-list">
-              <Link href="/#split">How it splits</Link>
+              <Link href="/#what">How it works</Link>
               <Link href="/#holders">Holders</Link>
               <Link href="/live/">Live chamber</Link>
               <Link href="/#record">Record</Link>
