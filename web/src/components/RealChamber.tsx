@@ -336,7 +336,7 @@ export function RealChamber() {
             {!turns.length && (
               <div className={s.empty}>
                 <p className={s.emptyHead}>Ask the chamber</p>
-                <p className="note">Every word of the answer is written by experts held on six other machines. Click any word afterwards to see which 128 experts wrote it.</p>
+                <p className="note">Every word of the answer is written by experts held on six other machines. Click any word afterwards to see which 128 experts wrote it. It is a small 7B model trained on text from a few years ago, so it can be confidently wrong, about Quorum too.</p>
                 <div className={s.chips}>
                   {SUGGEST.map((q) => (
                     <button key={q} className={s.chip} onClick={() => ask(q)} disabled={!ready || running}>
