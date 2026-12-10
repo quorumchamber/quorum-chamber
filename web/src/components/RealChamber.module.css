@@ -89,6 +89,7 @@
 .answer b, .ptext b { font-weight: 600; }
 .pcard :global(.btn) { margin-top: auto; align-self: flex-start; }
 
+@media (min-width: 1081px) { .roomy { display: none; } }
 @media (max-width: 1080px) {
   .grid { grid-template-columns: minmax(0, 1fr); }
   .chatCol { border-right: 0; border-bottom: 1px solid var(--line); min-height: 520px; max-height: 640px; }

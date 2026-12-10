@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { Mark } from './Mark';
+import { Elsewhere } from './Elsewhere';
 import { brand } from '@/lib/brand';
 
 export function Nav({ solid = false }: { solid?: boolean }) {
@@ -17,6 +18,7 @@ export function Nav({ solid = false }: { solid?: boolean }) {
           <Link href="/#record">Record</Link>
           <Link href="/atlas/">Atlas</Link>
           <Link href="/docs/">Docs</Link>
+          <Elsewhere />
           <Link href="/seat/" className="btn btn-primary">Take a seat</Link>
           <details className="menu">
             <summary>Menu</summary>
@@ -27,6 +29,8 @@ export function Nav({ solid = false }: { solid?: boolean }) {
               <Link href="/#record">Record</Link>
               <Link href="/atlas/">Atlas</Link>
               <Link href="/docs/">Docs</Link>
+              {brand.npmLive && <a href={brand.npmUrl} rel="noopener noreferrer" target="_blank">npm</a>}
+              {brand.x && <a href={brand.x} rel="noopener noreferrer" target="_blank">X</a>}
             </div>
           </details>
         </nav>

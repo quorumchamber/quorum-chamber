@@ -442,7 +442,7 @@ export function RealChamber() {
                 <tr>
                   <th>Machine</th>
                   <th className="r">Experts</th>
-                  <th className="r">Calls<span className={s.wide}>, this answer</span></th>
+                  <th className="r">Calls<span className={`${s.wide} ${s.roomy}`}>, this answer</span></th>
                   <th className="r">Vouchers</th>
                   <th className={`r ${s.wide}`}>Tab total</th>
                   <th className={`r ${s.wide}`}>ms per call</th>
@@ -456,7 +456,7 @@ export function RealChamber() {
                       <td className="nw">
                         <i className={s.sw} style={{ background: spectrumRgba(hueT(i, n), 1) }} />
                         {m.label}
-                        {m.node && <span className={`${s.node} ${s.wide}`} title={m.node}>{short(m.node, 4)}</span>}
+                        {m.node && <span className={`${s.node} ${s.wide} ${s.roomy}`} title={m.node}>{short(m.node, 4)}</span>}
                         {m.bad && <span className={s.caught} title={m.bad}>caught, dropped</span>}
                       </td>
                       <td className="r num">{m.seats || '…'}</td>
@@ -464,7 +464,7 @@ export function RealChamber() {
                       <td className="r num nw">
                         {l?.vouchers ? (
                           <span title={l.last ? `cumulative ${l.last.cumulative} micro-USDC, signature ${l.last.sig.slice(0, 16)}…` : ''}>
-                            {l.vouchers}<span className={s.wide}> signed</span> · {l.noCrypto ? 'no Ed25519 here' : <span className={s.good}>{l.verified}<span className={s.wide}> verified here</span> ✓</span>}
+                            {l.vouchers}<span className={s.wide}> signed</span> · {l.noCrypto ? 'no Ed25519 here' : <span className={s.good} title="verified in this browser">{l.verified}<span className={`${s.wide} ${s.roomy}`}> verified here</span> ✓</span>}
                           </span>
                         ) : (
                           <span className={s.dim}>none yet</span>

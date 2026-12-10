@@ -21,9 +21,10 @@ export function Footer() {
           </div>
           <div>
             <h3 className={s.h}>Program</h3>
-            <span className="mono">{brand.programId.slice(0, 4)}…{brand.programId.slice(-4)}</span>
+            <a href={brand.explorer} className="mono" rel="noopener noreferrer" target="_blank">{brand.programId.slice(0, 4)}…{brand.programId.slice(-4)}</a>
             <span>Anchor 1.2, SBPF v2</span>
-            <span>Mainnet at launch</span>
+            <span>On Solana mainnet</span>
+            {brand.npmLive && <a href={brand.npmUrl} rel="noopener noreferrer" target="_blank">npm · {brand.npm}</a>}
           </div>
           <div>
             <h3 className={s.h}>Built on</h3>

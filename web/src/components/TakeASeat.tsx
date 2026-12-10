@@ -2,11 +2,12 @@ import Link from 'next/link';
 import { Photo } from './Photo';
 import { SeatCalc } from './SeatCalc';
 import { Words } from './Words';
+import { brand } from '@/lib/brand';
 import s from './TakeASeat.module.css';
 
 const STEPS = [
   ['Hold the token', '1,000 tokens back one seat. Nothing is locked.'],
-  ['Install the node', 'One command-line tool, published with the launch.'],
+  ['Install the node', brand.npmLive ? 'npm install -g quorumchamber, one command-line tool.' : 'One command-line tool, published with the launch.'],
   ['Claim your seats', 'Written on chain as a bitmap, checked against your balance.'],
   ['Serve them', 'Your machine answers the floors that call its seats.'],
   ['Get paid', 'Signed tallies redeem to USDC every 10 minutes.'],

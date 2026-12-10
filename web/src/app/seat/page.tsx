@@ -6,6 +6,7 @@ import { Photo } from '@/components/Photo';
 import { SeatCalc } from '@/components/SeatCalc';
 import { SeatLive } from '@/components/SeatLive';
 import { Words } from '@/components/Words';
+import { brand } from '@/lib/brand';
 import s from './seat.module.css';
 
 export const metadata: Metadata = {
@@ -29,8 +30,10 @@ const STEPS: Step[] = [
   },
   {
     title: 'Install the node',
-    body: 'One command-line tool, quorum, published with the launch. It claims seats, serves them and redeems what they earn.',
-    code: '$ quorum --help',
+    body: brand.npmLive
+      ? 'One command-line tool, quorum, on npm as quorumchamber. Node 22 or newer. It claims seats, serves them and redeems what they earn.'
+      : 'One command-line tool, quorum, published with the launch. It claims seats, serves them and redeems what they earn.',
+    code: brand.npmLive ? ['$ npm install -g quorumchamber', '$ quorum --help'].join('\n') : '$ quorum --help',
   },
   {
     title: 'Make a node key',

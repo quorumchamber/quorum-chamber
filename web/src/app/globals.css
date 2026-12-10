@@ -160,6 +160,12 @@ p { margin: 0 0 var(--s4); }
 .menu-list a { padding: 10px var(--s3); text-decoration: none; color: var(--text); font-size: 15px; border-radius: var(--r-sm); }
 .menu-list a:hover { background: var(--deck-3); }
 @media (max-width: 900px) { .nav-links > a:not(.btn) { display: none; } .menu { display: block; } }
+.elsewhere { display: inline-flex; align-items: center; gap: 2px; margin: 0 calc(var(--s2) * -1) 0 calc(var(--s2) * -1); }
+.elsewhere a { display: grid; place-items: center; width: 34px; height: 34px; border-radius: var(--r-sm); color: var(--text-2); transition: color 160ms var(--ease), background-color 160ms var(--ease); }
+.elsewhere a:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
+.elsewhere a:focus-visible { outline: 1px solid var(--line-3); outline-offset: 1px; }
+@media (max-width: 900px) { .nav-links { gap: var(--s3); } .elsewhere { margin: 0; } }
+@media (max-width: 560px) { .nav-links > .elsewhere { display: none; } }
 
 /* tables */
 .table { width: 100%; border-collapse: collapse; font-size: 14px; }
