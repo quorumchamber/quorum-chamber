@@ -239,7 +239,10 @@ export function RealChamber() {
               sink.done(d);
               getStatus().then(setStatus).catch(() => {});
             },
-            error: (d) => sink.error(d.message),
+            error: (d) => {
+              sink.error(d.message);
+              getStatus().then(setStatus).catch(() => {});
+            },
           },
           ac.signal,
         );
@@ -311,7 +314,15 @@ export function RealChamber() {
           <b className="num"><Roll value={machines.length || 6} live /></b> seat machines
         </span>
         <span>
-          <b className="num"><Roll value={status ? status.audit.identical.toLocaleString('en-US') : '0'} live /></b> checked answers, all identical
+          {status && status.audit.identical !== status.audit.checked ? (
+            <>
+              <b className={`num ${s.bad}`}>{status.audit.identical.toLocaleString('en-US')}/{status.audit.checked.toLocaleString('en-US')}</b> checked answers identical
+            </>
+          ) : (
+            <>
+              <b className="num"><Roll value={status ? status.audit.identical.toLocaleString('en-US') : '0'} live /></b> checked answers, all identical
+            </>
+          )}
         </span>
         <span>
           <b className="num"><Roll value={status?.served.chats ?? 0} live /></b> {status?.served.chats === 1 ? 'answer' : 'answers'} served
@@ -440,11 +451,12 @@ export function RealChamber() {
                 {rows.map((m, i) => {
                   const l = lanes[i];
                   return (
-                    <tr key={i}>
+                    <tr key={i} className={m.bad ? s.out : undefined}>
                       <td className="nw">
                         <i className={s.sw} style={{ background: spectrumRgba(hueT(i, n), 1) }} />
                         {m.label}
                         {m.node && <span className={`${s.node} ${s.wide}`} title={m.node}>{short(m.node, 4)}</span>}
+                        {m.bad && <span className={s.caught} title={m.bad}>caught, dropped</span>}
                       </td>
                       <td className="r num">{m.seats || '…'}</td>
                       <td className="r num">{(l?.calls ?? 0).toLocaleString('en-US')}</td>
