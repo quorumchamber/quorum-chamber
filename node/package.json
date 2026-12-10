@@ -1,12 +1,25 @@
 {
-  "name": "quorum-node",
+  "name": "quorumchamber",
   "version": "0.1.0",
-  "description": "Hold a seat in a 744B model. Quorum splits one mixture-of-experts model across many machines on Solana: your machine keeps the words, holder machines keep the experts, and every expert call is paid in USDC.",
+  "description": "The quorum command line: claim seats in a mixture-of-experts model on Solana, serve them from your machine and get paid in USDC for every expert call.",
   "license": "Apache-2.0",
+  "homepage": "https://quorumchamber.com",
+  "keywords": [
+    "solana",
+    "mixture-of-experts",
+    "moe",
+    "inference",
+    "usdc",
+    "cli"
+  ],
   "type": "module",
   "bin": {
     "quorum": "./dist/cli.js"
   },
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "engines": {
     "node": ">=22"
   },
@@ -18,7 +31,8 @@
     "rehearse": "tsx devtools/rehearse.ts",
     "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/cli.js",
     "mainnet": "tsx devtools/mainnet.ts",
-    "weights-root": "tsx devtools/weights-root.ts"
+    "weights-root": "tsx devtools/weights-root.ts",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
     "@solana/spl-token": "0.4.14",
