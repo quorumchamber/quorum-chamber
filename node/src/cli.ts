@@ -13,6 +13,7 @@ import { TOY, encode, floorWeights, seatCountOf, show } from './model/toy.ts';
 import { Seat } from './seat/server.ts';
 import { redeemAll } from './seat/redeem.ts';
 import { Swarm, discover } from './floor/swarm.ts';
+import { callCounts, resumeCalls, type CallCounts } from './floor/carry.ts';
 import { attach, Relay, RELAY_URL, relayEndpoint, relayOf } from './relay/relay.ts';
 
 type Flags = Record<string, string | true>;
@@ -168,7 +169,7 @@ async function serve(f: Flags) {
 }
 
 const tabsFile = join(HOME_DIR, 'tabs.json');
-type SavedTab = { id: string; session: number[]; payer: string };
+type SavedTab = { id: string; session: number[]; payer: string; calls?: CallCounts };
 const loadTabs = (): SavedTab[] => {
   try {
     return JSON.parse(readFileSync(tabsFile, 'utf8'));
@@ -176,6 +177,16 @@ const loadTabs = (): SavedTab[] => {
     return [];
   }
 };
+
+const saveTabs = (tabs: SavedTab[]) => writeFileSync(tabsFile, JSON.stringify(tabs), { mode: 0o600 });
+
+function rememberCalls(saved: SavedTab, counts: CallCounts) {
+  const tabs = loadTabs();
+  const mine = tabs.find((t) => t.id === saved.id && t.payer === saved.payer);
+  if (!mine) return;
+  mine.calls = counts;
+  saveTabs(tabs);
+}
 
 async function tab(f: Flags, sub: string) {
   const conn = rpc(f);
@@ -219,9 +230,15 @@ async function ask(f: Flags, prompt: string) {
     shape: TOY, floor: floorWeights(TOY), tab: pda.tab(wallet.publicKey, BigInt(saved.id)), sign: signer(Uint8Array.from(saved.session)),
     pricePerMCalls: cfg.pricePerMCalls, rateBp, creditMicro: 20_000n, replicas, crossCheck: 0.1, probation: 3,
   });
+  resumeCalls(replicas, saved.calls, (r) => swarm.owed(r));
   await swarm.refresh(reader, id);
-  const out = await swarm.generate(encode(prompt), Number(str(f, 'tokens', '32')));
-  await swarm.settle();
+  let out: Awaited<ReturnType<typeof swarm.generate>>;
+  try {
+    out = await swarm.generate(encode(prompt), Number(str(f, 'tokens', '32')));
+    await swarm.settle();
+  } finally {
+    rememberCalls(saved, callCounts(replicas, saved.calls));
+  }
   console.log(show(out.tokens));
   for (const r of replicas) if (r.calls > 0n) console.log(`  ${r.label}: ${r.calls} calls, ${usd(swarm.owed(r))}${r.bad ? ` (dropped: ${r.bad})` : ''}`);
 }
