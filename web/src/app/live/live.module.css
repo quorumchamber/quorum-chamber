@@ -9,7 +9,7 @@
 .facts b { color: var(--text); font-weight: 500; }
 .code {
   margin: 0; padding: var(--s5); border-radius: var(--r-lg); background: var(--deck-2); border: 1px solid var(--line);
-  font-family: var(--mono); font-size: 12.5px; line-height: 1.7; color: var(--text-2); overflow-x: auto; white-space: pre;
+  font-family: var(--mono); font-size: 14px; line-height: 1.7; color: var(--text-2); overflow-x: auto; white-space: pre;
 }
 .honest { padding: var(--s9) 0 0; }
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s7); margin-top: var(--s6); }

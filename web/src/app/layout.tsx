@@ -1,12 +1,11 @@
 import type { Metadata, Viewport } from 'next';
-import { JetBrains_Mono, Mona_Sans, Newsreader, Zalando_Sans_Expanded } from 'next/font/google';
+import { Geist_Mono, Instrument_Sans, Zalando_Sans_Expanded } from 'next/font/google';
 import { Motion } from '@/components/Motion';
 import { brand } from '@/lib/brand';
 import './globals.css';
 
-const display = Newsreader({ subsets: ['latin'], axes: ['opsz'], variable: '--font-display', display: 'swap' });
-const sans = Mona_Sans({ subsets: ['latin'], axes: ['wdth'], variable: '--font-sans', display: 'swap' });
-const mono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-mono', display: 'swap' });
+const sans = Instrument_Sans({ subsets: ['latin'], variable: '--font-sans', display: 'swap' });
+const mono = Geist_Mono({ subsets: ['latin'], variable: '--font-mono', display: 'swap' });
 const wordmark = Zalando_Sans_Expanded({ subsets: ['latin'], weight: '600', variable: '--font-brand', display: 'swap' });
 
 const FX = "(function(){var d=document.documentElement;if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;d.classList.add('fx');setTimeout(function(){if(!d.classList.contains('fx-on'))d.classList.remove('fx')},3500)})()";
@@ -32,7 +31,7 @@ export const viewport: Viewport = { themeColor: '#05080e', colorScheme: 'dark' }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${display.variable} ${sans.variable} ${mono.variable} ${wordmark.variable}`} suppressHydrationWarning>
+    <html lang="en" className={`${sans.variable} ${mono.variable} ${wordmark.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: FX }} />
       </head>

@@ -8,8 +8,8 @@
 .step::before { content: ''; position: absolute; top: -5px; left: -5px; width: 9px; height: 9px; border-radius: 50%; background: var(--deck); border: 1px solid var(--line-3); }
 .step:first-child::before { left: 0; background: var(--text); border-color: var(--text); }
 .step:last-child::before { background: var(--sp-4); border-color: var(--sp-4); }
-.idx { display: block; font-family: var(--mono); font-size: 12px; color: var(--text-3); }
-.fig { display: block; margin: var(--s4) 0 var(--s5); font-family: var(--display); font-weight: 300; font-size: clamp(44px, 4vw, 64px); line-height: 1; letter-spacing: -0.02em; color: var(--text); }
+.idx { display: block; font-family: var(--mono); font-size: 13px; color: var(--text-3); }
+.fig { display: block; margin: var(--s4) 0 var(--s5); font-family: var(--display); font-weight: 500; font-size: clamp(44px, 4vw, 64px); line-height: 1; letter-spacing: -0.04em; color: var(--text); }
 .step:last-child .fig { background: var(--spectrum); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; }
 .step p { color: var(--text-2); font-size: 15px; line-height: 1.65; margin: 0; max-width: 34ch; }
 

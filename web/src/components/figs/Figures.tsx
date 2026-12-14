@@ -43,8 +43,8 @@ function Cut() {
         <span className={s.seatSeg} />
       </div>
       <div className={s.splitLabels}>
-        <p style={{ margin: 0 }}><b>Your floor · 10 GB</b>embeddings, attention, gates, the output head</p>
-        <p style={{ margin: 0 }}><b>19,200 seats · 385 GB</b>about 20 MB each, held by token holders</p>
+        <p style={{ margin: 0 }}><b>Your floor · 10&nbsp;GB</b>embeddings, attention, gates, the output head</p>
+        <p style={{ margin: 0 }}><b>19,200&nbsp;seats · 385&nbsp;GB</b>about 20 MB each, held by token holders</p>
       </div>
       <div className={s.axis}><span>expert 0</span><span>expert 255</span></div>
       <div className={s.gridWrap}>

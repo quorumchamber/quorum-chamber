@@ -63,7 +63,7 @@ function drawMap(c: HTMLCanvasElement, st: MapState, now: number): boolean {
   const gap = cw > 6 ? 1 : 0.5;
   const n = Math.max(1, st.n);
 
-  g.font = '10px "JetBrains Mono", ui-monospace, monospace';
+  g.font = `10px ${getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() || 'ui-monospace'}, monospace`;
   g.textBaseline = 'middle';
   for (let i = 0; i < n; i++) {
     const lo = Math.floor((i * EXPERTS) / n), hi = Math.floor(((i + 1) * EXPERTS) / n);

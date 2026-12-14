@@ -17,7 +17,7 @@
 .tally { background: var(--void); border: 1px solid var(--line-2); border-radius: var(--r-lg); padding: var(--s6); position: relative; min-width: 0; }
 .tally::before { content: ''; position: absolute; left: var(--s6); top: -1px; width: 48px; height: 1px; background: var(--spectrum); }
 .tallyHead p { color: var(--text-2); font-size: 14px; }
-.bytes { font-family: var(--mono); font-size: 12.5px; line-height: 1.8; word-break: break-all; margin: var(--s4) 0 var(--s5); padding: var(--s4); background: var(--deck); border-radius: var(--r); border: 1px solid var(--line); }
+.bytes { font-family: var(--mono); font-size: 14px; line-height: 1.8; word-break: break-all; margin: var(--s4) 0 var(--s5); padding: var(--s4); background: var(--deck); border-radius: var(--r); border: 1px solid var(--line); }
 .f0 { color: var(--text-2); }
 .f1 { color: #8cc2ff; }
 .f2 { color: #d2b2ff; }

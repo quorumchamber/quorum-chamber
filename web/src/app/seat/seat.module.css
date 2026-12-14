@@ -22,14 +22,14 @@
 .need li { background: var(--deck); padding: var(--s6) var(--s5); display: flex; flex-direction: column; gap: var(--s3); }
 .need h3 { margin: 0; }
 .need p { margin: 0; font-size: 15px; line-height: 1.6; color: var(--text-2); }
-.idx { font-family: var(--mono); font-size: 12px; color: var(--text-3); }
+.idx { font-family: var(--mono); font-size: 13px; color: var(--text-3); }
 
 .calcRow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: var(--s8); align-items: center; }
 .calcRow .intro { margin-bottom: 0; }
 
 .steps { list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }
 .step { display: grid; grid-template-columns: 64px minmax(0, 0.9fr) minmax(0, 1.2fr); gap: var(--s6); padding: var(--s6) 0; border-top: 1px solid var(--line); align-items: start; }
-.num { font-family: var(--display); font-size: 34px; line-height: 1; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.num { font-family: var(--display); font-weight: 500; letter-spacing: -0.03em; font-size: 34px; line-height: 1; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .step:first-child .num { background-image: var(--spectrum); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .stepText h3 { margin: 4px 0 var(--s2); }
 .stepText p { margin: 0; font-size: 15px; line-height: 1.65; color: var(--text-2); max-width: 46ch; }
