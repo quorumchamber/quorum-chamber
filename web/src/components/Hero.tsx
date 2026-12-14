@@ -2,6 +2,8 @@
 
 import Link from 'next/link';
 import { LivePill } from './LivePill';
+import { Contract } from './Contract';
+import { launched } from '@/lib/brand';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GLM } from '@/lib/glm';
 import Planet, { LAYER_MS, PACKETS, SLOWDOWN, type Telemetry } from './Planet';
@@ -69,6 +71,7 @@ export function Hero() {
         <div className={s.ctas} data-r="" style={{ ['--rd' as string]: '660ms' }}>
           <Link href="/live/" className="btn btn-primary">Talk to the live chamber</Link>
           <Link href="#what" className="btn btn-ghost">How it works</Link>
+          {launched && <Contract compact className={s.ca} />}
         </div>
       </div>
 

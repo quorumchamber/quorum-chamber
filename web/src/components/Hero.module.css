@@ -35,11 +35,12 @@
 .floorTag[data-side='l'] { margin-left: 0; translate: calc(-100% - 20px) 0; border-left: 1px solid var(--line-2); border-right: 1px solid var(--air); border-radius: 4px 0 0 4px; }
 
 .copy { position: relative; z-index: 2; padding-top: clamp(132px, 17vh, 184px); pointer-events: none; }
-.copy a { pointer-events: auto; }
+.copy a, .copy button { pointer-events: auto; }
 .h1 { font-size: clamp(40px, 4.15vw, 66px); max-width: 13.5ch; }
 .second { display: block; }
 .sub { margin-top: var(--s6); max-width: 42ch; font-size: clamp(17px, 1.3vw, 19px); line-height: 1.6; color: var(--text-2); text-wrap: pretty; }
 .ctas { display: flex; gap: var(--s3); flex-wrap: wrap; margin-top: var(--s6); }
+.ca { min-height: 46px; }
 
 .strip { position: relative; z-index: 2; margin-top: auto; padding-bottom: var(--s5); }
 .stripIn {

@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { Mark } from './Mark';
-import { brand } from '@/lib/brand';
+import { brand, launched, tokenUrl } from '@/lib/brand';
 import s from './Footer.module.css';
 
 export function Footer() {
@@ -9,7 +9,7 @@ export function Footer() {
       <div className={`wrap ${s.in}`}>
         <div className={s.brand}>
           <Link href="/" className="wordmark"><Mark />{brand.name}</Link>
-          <p className={s.line}>One open model, seated across the machines of the people who hold it. Settled in USDC on Solana. The token launches on Meteora.</p>
+          <p className={s.line}>One open model, seated across the machines of the people who hold it. Settled in USDC on Solana. {launched ? 'The token trades on Meteora.' : 'The token launches on Meteora.'}</p>
           <p className={s.credit}>Photos: NASA, ISS crews. Silicon by Rob Bulmahn (<a href="https://creativecommons.org/licenses/by/2.0/" rel="noopener noreferrer" target="_blank">{'CC\u00a0BY\u00a02.0'}</a>) and Fritzchens Fritz (CC0).</p>
         </div>
         <div className={s.cols}>
@@ -25,6 +25,7 @@ export function Footer() {
             <a href={brand.explorer} className="mono" rel="noopener noreferrer" target="_blank">{brand.programId.slice(0, 4)}…{brand.programId.slice(-4)}</a>
             <span>Anchor 1.2, SBPF v2</span>
             <span>On Solana mainnet</span>
+            {brand.mint && <a href={tokenUrl(brand.mint)} className="mono" rel="noopener noreferrer" target="_blank">Token {brand.mint.slice(0, 4)}…{brand.mint.slice(-4)}</a>}
             {brand.npmLive && <a href={brand.npmUrl} rel="noopener noreferrer" target="_blank">npm · {brand.npm}</a>}
           </div>
         </div>

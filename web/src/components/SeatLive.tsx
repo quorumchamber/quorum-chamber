@@ -34,7 +34,7 @@ export function SeatLive() {
     <div className={`panel ${s.live}`}>
       <div className={s.head}>
         <span className={`${s.dot} ${ready ? '' : s.off}`} aria-hidden="true" />
-        <h3>Seats being paid right now</h3>
+        <h3>Seats answering right now</h3>
         <span className={s.meta}>{st ? `${short(st.model.name)} · ${st.model.seats.toLocaleString('en-US')} seats · ${ms.length} machines` : down ? 'Floor unreachable' : 'Reading the floor'}</span>
       </div>
       <div className="table-scroll">

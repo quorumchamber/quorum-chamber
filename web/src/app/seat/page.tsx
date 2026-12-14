@@ -6,7 +6,7 @@ import { Photo } from '@/components/Photo';
 import { SeatCalc } from '@/components/SeatCalc';
 import { SeatLive } from '@/components/SeatLive';
 import { Words } from '@/components/Words';
-import { brand } from '@/lib/brand';
+import { brand, launched } from '@/lib/brand';
 import s from './seat.module.css';
 
 export const metadata: Metadata = {
@@ -138,7 +138,9 @@ export default function SeatPage() {
             </div>
             <p className={s.status}>
               <span className={s.dot} aria-hidden="true" />
-              Seats open with the token. Until then the chamber below runs on six team machines.
+              {launched
+                ? 'The token is live: 1,000 tokens back each seat. The chamber below runs on six team machines.'
+                : 'Seats open with the token. Until then the chamber below runs on six team machines.'}
             </p>
           </div>
         </header>

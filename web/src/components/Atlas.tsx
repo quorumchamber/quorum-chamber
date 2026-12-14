@@ -122,7 +122,7 @@ export function Atlas() {
             <>
               <h3>{mode === 'glm' ? 'Every seat is open.' : 'The rehearsal chamber.'}</h3>
               <p>{mode === 'glm'
-                ? 'The model is listed on mainnet at launch. Until then, all 19,200 seats are waiting for their first holders. Point at a ring to see a seat.'
+                ? 'The model is listed on mainnet once its weights root goes on chain. Until then, all 19,200 seats are waiting for their first holders. Point at a ring to see a seat.'
                 : 'Six holders on a local validator. Brighter seats were called more often across the three rehearsal prompts; red seats are the front bench. Point at one to see who held it.'}</p>
             </>
           ) : (
@@ -134,7 +134,7 @@ export function Atlas() {
                 {mode === 'glm' ? (
                   <>
                     <div><dt>Weights</dt><dd className="mono">≈ 20 MB at 4-bit</dd></div>
-                    <div><dt>Holders</dt><dd>open before launch</dd></div>
+                    <div><dt>Holders</dt><dd>open when listed</dd></div>
                   </>
                 ) : (
                   <>
