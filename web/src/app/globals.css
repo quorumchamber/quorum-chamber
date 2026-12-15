@@ -34,7 +34,6 @@
 
   --sans: var(--font-sans), 'Instrument Sans', system-ui, sans-serif;
   --display: var(--sans);
-  --brand: var(--font-brand), 'Zalando Sans Expanded', var(--sans);
   --mono: var(--font-mono), 'Geist Mono', ui-monospace, monospace;
 }
 
@@ -145,7 +144,7 @@ p { margin: 0 0 var(--s4); }
 /* nav */
 .nav { position: absolute; top: 0; left: 0; right: 0; z-index: 30; }
 .nav-in { display: flex; align-items: center; justify-content: space-between; height: 72px; }
-.wordmark { font-family: var(--brand); font-weight: 600; font-size: 16px; letter-spacing: -0.01em; text-decoration: none; display: inline-flex; align-items: center; gap: 10px; }
+.wordmark { font-family: var(--sans); font-weight: 600; font-size: 18px; letter-spacing: -0.03em; text-decoration: none; display: inline-flex; align-items: center; gap: 10px; }
 .wordmark svg { width: 32px; height: 18px; flex: none; }
 .nav-links { display: flex; gap: var(--s5); align-items: center; font-size: 14px; }
 .nav-links a { text-decoration: none; color: var(--text-2); transition: color 160ms var(--ease); }
