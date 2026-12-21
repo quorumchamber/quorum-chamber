@@ -1,6 +1,7 @@
 // The public floor of a real chamber: it holds the words, attention and router of the model, calls seat machines for
 // every expert, and streams the answer to whoever asked, token by token, with the seats each token touched.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { countSeatCalls, seatStats } from './seat-stats.ts';
 import { readFileSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { Arena } from './arena.ts';
@@ -198,6 +199,14 @@ export class FloorServer {
     return m ? m.index : -1;
   }
 
+  private seatCalls: number[] = [];
+
+  private seatCallsFor(): number[] {
+    const n = this.o.c.layers * this.o.c.experts;
+    if (this.seatCalls.length !== n) this.seatCalls = new Array<number>(n).fill(0);
+    return this.seatCalls;
+  }
+
   status() {
     const ch = this.chamber;
     const ref = this.reference?.runs ?? [];
@@ -212,6 +221,7 @@ export class FloorServer {
       reference: this.reference ? { machine: this.reference.machine ?? null, weightsRoot: this.reference.weightsRoot ?? null } : null,
       queue: this.queue.length + (this.running ? 1 : 0),
       served: this.served,
+      seatCalls: seatStats(this.seatCallsFor()),
       tab: ch?.tab.toBase58() ?? null,
     };
   }
@@ -266,6 +276,7 @@ export class FloorServer {
     let firstMs = 0;
     const r = await generate(this.a, this.floor!, ids, ch.call, { maxNew: job.maxNew, temperature: job.temperature, topP: job.topP, seed: job.seed }, (s) => {
       if (job.gone) throw new Error('the asker left');
+      countSeatCalls(this.seatCallsFor(), s.routes);
       if (s.prefill) {
         sse(job.res, 'prefill', { tokens: s.routes.length, ms: Math.round(s.ms), heat: heat(c, s.routes) });
         return;
