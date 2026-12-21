@@ -7,7 +7,7 @@ resolution = true
 skip-lint = false
 
 [programs.localnet]
-quorum = "FGwCo432WnRWuxaGVf5bWRb7MzkUcAhVpPyXEMeLB87K"
+quorum = "GhCsXjfVD7nZdTnwYTYBMG2LpvATy7i6Ht1e5NVWr5jK"
 
 [provider]
 cluster = "localnet"
