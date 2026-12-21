@@ -22,7 +22,7 @@ use anchor_spl::token_interface::{self, CloseAccount, Mint, TokenAccount, TokenI
 
 pub mod voucher;
 
-declare_id!("FGwCo432WnRWuxaGVf5bWRb7MzkUcAhVpPyXEMeLB87K");
+declare_id!("GhCsXjfVD7nZdTnwYTYBMG2LpvATy7i6Ht1e5NVWr5jK");
 
 pub const CONFIG_SEED: &[u8] = b"config";
 pub const MODEL_SEED: &[u8] = b"model";
