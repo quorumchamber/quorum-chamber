@@ -76,7 +76,7 @@ const STEPS: Step[] = [
   {
     title: 'Install the node',
     body: brand.npmLive
-      ? 'One command-line tool, quorum, on npm as quorumchamber. Node 22 or newer. It claims seats, serves them and redeems what they earn.'
+      ? 'One command-line tool, quorum, on npm as quorumchamber. Node 22 or newer, on macOS, Linux or Windows. It claims seats, serves them and redeems what they earn. On Windows, type the commands in Command Prompt: PowerShell’s default settings block tools installed with npm.'
       : 'One command-line tool, quorum, published with the launch. It claims seats, serves them and redeems what they earn.',
     code: brand.npmLive ? ['$ npm install -g quorumchamber', '$ quorum --help'].join('\n') : '$ quorum --help',
   },
