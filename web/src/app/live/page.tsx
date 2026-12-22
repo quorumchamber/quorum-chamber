@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { CallIt } from '@/components/CallIt';
 import { Footer } from '@/components/Footer';
 import { Nav } from '@/components/Nav';
 import { RealChamber } from '@/components/RealChamber';
@@ -42,6 +43,8 @@ export default function LivePage() {
           </header>
 
           <RealChamber />
+
+          <CallIt />
 
           <section className={s.offline}>
             <div>
