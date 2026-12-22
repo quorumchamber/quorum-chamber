@@ -1,0 +1,61 @@
+// Attention's kernel against the plain loops it replaced: not close, the same bits.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Past, Rows } from '../src/real/past.ts';
+
+const c = { layers: 2, heads: 3, headDim: 10, maxCtx: 41 }, hk = c.heads * c.headDim;
+let h = 7;
+const rand = () => (((h = (Math.imul(h ^ (h >>> 15), 2246822519) + 0x9e3779b9) >>> 0) / 4294967296) * 2 - 1) * 10 ** ((h % 7) - 3);
+const vec = (n: number) => Float64Array.from({ length: n }, rand);
+const bits = (x: Float64Array) => Buffer.from(x.buffer, x.byteOffset, x.byteLength).toString('hex');
+
+/** The loops as they were: every sum and every softmax first to last. */
+function plain(keys: Float32Array[], values: Float32Array[], query: Float64Array, count: number, inv: number) {
+  const out = new Float64Array(hk);
+  for (let head = 0; head < c.heads; head++) {
+    const o = head * c.headDim, score: number[] = [];
+    for (let j = 0; j < count; j++) {
+      let acc = 0;
+      for (let d = 0; d < c.headDim; d++) acc += query[o + d] * keys[j][o + d];
+      score.push(acc * inv);
+    }
+    const max = Math.max(...score), e = score.map((s) => Math.exp(s - max)), sum = e.reduce((a, b) => a + b, 0);
+    for (let j = 0; j < count; j++) for (let d = 0; d < c.headDim; d++) out[o + d] += (e[j] / sum) * values[j][o + d];
+  }
+  return out;
+}
+
+test('attention gives the bits of the plain loops at every length, also after a copy and after going back', () => {
+  let past = new Past(c);
+  const inv = 1 / Math.sqrt(c.headDim), keys: Float32Array[][] = [[], []], values: Float32Array[][] = [[], []];
+  const read = (pos: number) => {
+    for (let l = 0; l < c.layers; l++) {
+      const k = vec(hk), v = vec(hk);
+      keys[l][pos] = Float32Array.from(k);
+      values[l][pos] = Float32Array.from(v);
+      past.put(l, pos, k, v);
+    }
+  };
+  const same = (count: number) => {
+    for (let l = 0; l < c.layers; l++) {
+      const q = vec(hk);
+      assert.equal(bits(past.attend(l, q, count, inv)), bits(plain(keys[l], values[l], q, count, inv)), `layer ${l}, ${count} words`);
+    }
+  };
+  for (let pos = 0; pos < c.maxCtx; pos++) { read(pos); same(pos + 1); }
+  const other = new Past(c);
+  other.copy(past, 21);
+  past = other;
+  same(21);
+  for (let pos = 13; pos < 30; pos++) { read(pos); same(pos + 1); }
+});
+
+test('rows times a vector give the bits of the plain loops, and refuse numbers float32 cannot hold', () => {
+  const rows = 11, cols = 9, tables = [0, 1].map(() => vec(rows * cols).map(Math.fround)), r = new Rows(tables, rows, cols);
+  for (const [t, w] of tables.entries()) {
+    const x = vec(cols), want = new Float64Array(rows);
+    for (let e = 0; e < rows; e++) for (let i = 0; i < cols; i++) want[e] += w[e * cols + i] * x[i];
+    assert.equal(bits(r.times(t, x).slice(0, rows)), bits(want));
+  }
+  assert.throws(() => new Rows([Float64Array.of(0.1)], 1, 1), /float32/);
+});

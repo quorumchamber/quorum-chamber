@@ -6,6 +6,7 @@
 // bits whether an expert ran here or on a holder's machine.
 import { createHash } from 'node:crypto';
 import { Arena, matmul, quantBatch, quantMatrixBf16, type QBatch, type QMatrix } from './arena.ts';
+import { Past, Rows } from './past.ts';
 import { pool, type TensorSource } from './source.ts';
 
 export type MoeConfig = {
@@ -188,8 +189,8 @@ export function subBatch(x: QBatch, toks: number[]): QBatch {
   return { q, scale, t: toks.length, n: x.n };
 }
 
-type LayerW = { inNorm: Float64Array; postNorm: Float64Array; q: QMatrix; k: QMatrix; v: QMatrix; o: QMatrix; qNorm: Float64Array; kNorm: Float64Array; router: Float64Array };
-export type FloorW = { c: MoeConfig; embed: QMatrix; head: QMatrix; norm: Float64Array; layers: LayerW[]; invFreq: Float64Array };
+type LayerW = { inNorm: Float64Array; postNorm: Float64Array; q: QMatrix; k: QMatrix; v: QMatrix; o: QMatrix; qNorm: Float64Array; kNorm: Float64Array };
+export type FloorW = { c: MoeConfig; embed: QMatrix; head: QMatrix; norm: Float64Array; layers: LayerW[]; routers: Rows; invFreq: Float64Array };
 
 const f64 = (bytes: Uint8Array) => {
   const n = bytes.length >> 1;
@@ -211,7 +212,7 @@ export async function loadFloor(a: Arena, src: TensorSource, c: MoeConfig, onSte
   onStep?.('output head');
   const head = quantMatrixBf16(a, await read('lm_head.weight'), c.vocab, c.hidden);
   const norm = f64(await read('model.norm.weight'));
-  const layers: LayerW[] = [];
+  const layers: LayerW[] = [], routers: Float64Array[] = [];
   const hk = c.heads * c.headDim;
   for (let l = 0; l < c.layers; l++) {
     onStep?.(`layer ${l + 1} of ${c.layers}`);
@@ -222,12 +223,13 @@ export async function loadFloor(a: Arena, src: TensorSource, c: MoeConfig, onSte
     layers.push({
       inNorm: f64(inN), postNorm: f64(postN),
       q: quantMatrixBf16(a, q, hk, c.hidden), k: quantMatrixBf16(a, k, hk, c.hidden), v: quantMatrixBf16(a, v, hk, c.hidden), o: quantMatrixBf16(a, o, c.hidden, hk),
-      qNorm: f64(qn), kNorm: f64(kn), router: f64(r),
+      qNorm: f64(qn), kNorm: f64(kn),
     });
+    routers.push(f64(r));
   }
   const half = c.headDim / 2;
   const invFreq = Float64Array.from({ length: half }, (_, i) => 1 / Math.pow(c.theta, (2 * i) / c.headDim));
-  return { c, embed, head, norm, layers, invFreq };
+  return { c, embed, head, norm, layers, routers: new Rows(routers, c.experts, c.hidden), invFreq };
 }
 
 function rms(x: Float64Array, w: Float64Array, eps: number): Float64Array {
@@ -244,12 +246,9 @@ export class Session {
   pos = 0;
   /** The token at every position read so far. */
   tokens: number[] = [];
-  readonly k: Float32Array[];
-  readonly v: Float32Array[];
+  readonly past: Past;
   constructor(readonly c: MoeConfig) {
-    const n = c.maxCtx * c.heads * c.headDim;
-    this.k = Array.from({ length: c.layers }, () => new Float32Array(n));
-    this.v = Array.from({ length: c.layers }, () => new Float32Array(n));
+    this.past = new Past(c);
   }
 
   /** Keep the first n positions. Each position depends only on the ones before it, so they stay exact. */
@@ -263,11 +262,7 @@ export class Session {
   copy(n = this.pos): Session {
     if (n > this.pos) throw new Error(`cannot copy ${n} of ${this.pos} positions`);
     const s = new Session(this.c);
-    const len = n * this.c.heads * this.c.headDim;
-    for (let l = 0; l < this.c.layers; l++) {
-      s.k[l].set(this.k[l].subarray(0, len));
-      s.v[l].set(this.v[l].subarray(0, len));
-    }
+    s.past.copy(this.past, n);
     s.pos = n;
     s.tokens = this.tokens.slice(0, n);
     return s;
@@ -285,16 +280,10 @@ export function shared(a: readonly number[], b: readonly number[]) {
 export type Route = { seats: number[]; weights: number[] };
 export type Forward = { logits: Float64Array; routes: Route[][] };
 
-function route(c: MoeConfig, router: Float64Array, x: Float64Array, layer: number): Route {
-  const logits = new Float64Array(c.experts);
+function route(f: FloorW, x: Float64Array, layer: number): Route {
+  const c = f.c, logits = f.routers.times(layer, x);
   let max = -Infinity;
-  for (let e = 0; e < c.experts; e++) {
-    let acc = 0;
-    const o = e * c.hidden;
-    for (let i = 0; i < c.hidden; i++) acc += router[o + i] * x[i];
-    logits[e] = acc;
-    if (acc > max) max = acc;
-  }
+  for (let e = 0; e < c.experts; e++) if (logits[e] > max) max = logits[e];
   let sum = 0;
   const p = new Float64Array(c.experts);
   for (let e = 0; e < c.experts; e++) sum += p[e] = Math.exp(logits[e] - max);
@@ -345,29 +334,8 @@ export async function forward(a: Arena, f: FloorW, s: Session, tokens: number[],
           ki[o + d + half] = k2 * cos + k1 * sin;
         }
       }
-      s.k[l].set(ki, pos * hk);
-      s.v[l].set(v.subarray(i * hk, (i + 1) * hk), pos * hk);
-      const out = new Float64Array(hk);
-      const scores = new Float64Array(pos + 1);
-      for (let h = 0; h < c.heads; h++) {
-        const o = h * c.headDim;
-        let max = -Infinity;
-        for (let j = 0; j <= pos; j++) {
-          let acc = 0;
-          const ko = j * hk + o;
-          for (let d = 0; d < c.headDim; d++) acc += qi[o + d] * s.k[l][ko + d];
-          scores[j] = acc * inv;
-          if (scores[j] > max) max = scores[j];
-        }
-        let sum = 0;
-        for (let j = 0; j <= pos; j++) sum += scores[j] = Math.exp(scores[j] - max);
-        for (let j = 0; j <= pos; j++) {
-          const p = scores[j] / sum;
-          const vo = j * hk + o;
-          for (let d = 0; d < c.headDim; d++) out[o + d] += p * s.v[l][vo + d];
-        }
-      }
-      attn.push(out);
+      s.past.put(l, pos, ki, v.subarray(i * hk, (i + 1) * hk));
+      attn.push(s.past.attend(l, qi, pos + 1, inv));
     }
     const proj = matmul(a, w.o, quantBatch(attn, hk));
     for (let i = 0; i < t; i++) for (let d = 0; d < c.hidden; d++) x[i][d] += proj[i * c.hidden + d];
@@ -375,7 +343,7 @@ export async function forward(a: Arena, f: FloorW, s: Session, tokens: number[],
     const xn = x.map((v) => rms(v, w.postNorm, c.eps));
     const jobs: ExpertJob[] = [];
     const rs = xn.map((v, i) => {
-      const r = route(c, w.router, v, l);
+      const r = route(f, v, l);
       routes[i].push(r);
       for (const seat of r.seats) jobs.push({ seat, tok: i });
       return r;

@@ -28,6 +28,10 @@ writeFileSync(
 );
 console.log(`kernels.wasm.ts: ${own.length} bytes, shared ${shared.length} bytes`);
 
+const past = build('past.wat', readFileSync(join(dir, 'past.wat'), 'utf8'));
+writeFileSync(join(dir, 'past.wasm.ts'), `// Built from past.wat by devtools/build-kernels.ts. Do not edit.\nexport const PAST_WASM = '${past.toString('base64')}';\n`);
+console.log(`past.wasm.ts: ${past.length} bytes`);
+
 const glm = join(dirname(fileURLToPath(import.meta.url)), '../src/glm');
 const q4 = build('q4.wat', readFileSync(join(glm, 'q4.wat'), 'utf8'));
 const dot = build('q4-dot.wat', readFileSync(join(glm, 'q4-dot.wat'), 'utf8'), true);
