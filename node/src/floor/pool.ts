@@ -67,7 +67,7 @@ export type PoolOptions<Copy> = {
   /** A seat's first answers are all checked against a second holder before it is trusted (and paid) like the rest. */
   probation?: number;
   fetchExpert?: (seat: number) => Promise<Copy>;
-  /** Answers for seats nobody holds yet. Without it, such a seat stops the sentence. */
+  /** Answers for seats nobody holds yet, and to check those that somebody does. Without it, an empty seat stops the sentence. */
   spare?: (seats: number[], x: Float64Array) => Promise<Float64Array[]>;
   random?: () => number;
   onEvent?: (e: SwarmEvent) => void;
@@ -195,7 +195,7 @@ export class SeatPool<Copy> {
     answers.sort((p, q) => p.ask - q.ask || p.seat - q.seat); // not the order they arrived in, so a run can be repeated
     for (const a of answers) if (a.by && this.audit.has(a.seat) && !same(a.out, this.local(a.seat, asks[a.ask].x))) this.drop(a.by, a.seat, 'audit');
 
-    const probation = this.o.probation ?? 0, checks = new Set<Answer>(), again = (a: Answer) => a.by !== null && this.eligible(a.seat, a.by).length > 0;
+    const probation = this.o.probation ?? 0, checks = new Set<Answer>(), again = (a: Answer) => a.by !== null && (!!this.o.spare || this.eligible(a.seat, a.by).length > 0);
     for (const a of answers) {
       if (a.by && !this.audit.has(a.seat) && (a.by.checked ?? 0) < probation && ![...checks].some((c) => c.by === a.by) && again(a)) checks.add(a);
     }
@@ -204,8 +204,14 @@ export class SeatPool<Copy> {
       if (shared.length > 0) checks.add(shared[Math.floor(this.random() * shared.length)]);
     }
     for (const a of checks) {
-      const by = a.by!, { x } = asks[a.ask], second = this.pick(this.eligible(a.seat, by)), [b] = await this.call(second, layer, [{ seats: [a.seat], x }]);
+      const by = a.by!, { x } = asks[a.ask];
       by.checked = (by.checked ?? 0) + 1;
+      if (this.o.spare) { // this machine has every seat itself, so it needs no second holder to know who is right
+        const [own] = await this.o.spare([a.seat], x);
+        if (!same(a.out, own)) this.drop(by, a.seat, 'audit');
+        continue;
+      }
+      const second = this.pick(this.eligible(a.seat, by)), [b] = await this.call(second, layer, [{ seats: [a.seat], x }]);
       if (!same(a.out, b)) {
         const truth = this.audit.get(a.seat) ?? (this.o.fetchExpert ? await this.o.fetchExpert(a.seat) : undefined);
         if (!truth) throw new Error(`seat ${a.seat}: two holders disagree and there is no copy to settle it`);
@@ -217,6 +223,16 @@ export class SeatPool<Copy> {
     for (const a of answers) back[a.ask].set(a.seat, a.out);
     return asks.map(({ seats }, i) => seats.map((s) => back[i].get(s)!));
   };
+
+  /** Finds machines that sat down since the last look, and what each one holds now. New ones start where `resume` leaves them. */
+  async meet(reader: ChainReader, modelId: number, resume?: (fresh: Replica[]) => void) {
+    reader.forget(`nodes:${modelId}`);
+    const now = await discover(reader, modelId), fresh = now.filter((r) => !this.o.replicas.some((had) => had.address.equals(r.address)));
+    for (const had of this.o.replicas) { const r = now.find((n) => n.address.equals(had.address)); had.seats = r?.seats ?? new Set(); if (r) had.endpoint = r.endpoint; }
+    resume?.(fresh);
+    this.o.replicas.push(...fresh);
+    await this.refresh(reader, modelId);
+  }
 
   /** Re-reads holdings and drops seats whose wallets no longer hold enough: their redeems would fail on chain. */
   async refresh(reader: ChainReader, modelId: number) {

@@ -16,6 +16,8 @@ export type GlmServerOptions = {
   stops?: number[];
   /** The longest conversation, in tokens, that is read. */
   longest?: number;
+  /** After a conversation is over and paid for. */
+  onAnswered?: () => void;
   queue?: number;
 };
 type Job = { ids: number[]; most: number; res: ServerResponse; gone: boolean; said: number[] };
@@ -74,6 +76,8 @@ export class GlmServer {
     for (let job = this.line[0]; job; job = this.line[0]) {
       if (!job.gone) await this.answer(job).catch((e: Error) => { console.error('a conversation stopped:', e.message); sse(job.res, 'error', { message: 'this answer stopped before its end; please ask again' }); });
       job.res.end();
+      await this.pool.settle().catch((e: Error) => console.error('settling after a conversation:', e.message));
+      this.o.onAnswered?.();
       this.line.shift();
       this.line.forEach((j, i) => sse(j.res, 'queue', { position: i }));
     }
@@ -99,7 +103,6 @@ export class GlmServer {
     const ms = performance.now() - began;
     this.served.chats++; this.served.tokens += said.length; this.served.ms += Math.round(ms);
     sse(res, 'done', { words: said.length, ms: Math.round(ms), firstMs: Math.round(first) });
-    await this.pool.settle().catch((e: Error) => console.error('settling after a conversation:', e.message));
   }
 
   async handle(req: IncomingMessage, res: ServerResponse) {

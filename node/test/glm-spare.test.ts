@@ -66,6 +66,15 @@ test('a seat missing or damaged on disk is made again from the published model',
   assert.deepEqual(readdirSync(dir).sort(), ['0.q4', '1.q4', '2.q4']);
 });
 
+test('it can put every seat on disk before the first question', async () => {
+  const { it, dir } = spare({ threads: 3 }, [4]), done: number[] = [];
+  await it.fill(ALL, (n) => done.push(n));
+  assert.deepEqual(done, ALL.map((i) => i + 1));
+  for (const i of ALL) assert.deepEqual(readFileSync(seatFile(dir, i)), packed[i]);
+  assert.deepEqual(it.served, { calls: 0, read: 0 });
+  await assert.rejects(it.fill([99]), /not 99/);
+});
+
 test('what cannot be answered is an error, and the next question still works', async () => {
   const { it } = spare();
   await assert.rejects(it.answer([ALL.length], x), /the model has seats 0-7, not 8/);

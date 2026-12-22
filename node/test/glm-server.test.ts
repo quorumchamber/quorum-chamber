@@ -87,13 +87,21 @@ test('it streams the model\'s own words, and says who answered every call', asyn
 });
 
 test('when a machine is caught, the words already shown are put right', async () => {
-  const honest = await serve(), c = await serve([['a', ALL], ['b', ALL]], { b: 50 }, {}, 0.12), es = await chat(c.url, ASK), back = es.findIndex((e) => e.event === 'back');
-  assert.ok(es.some((e) => e.event === 'caught' && e.data.by === 'b'));
-  const shown = page(es.slice(0, back)), right = page(await chat(honest.url, ASK));
-  assert.ok(shown.length > es[back].data.words, `${shown.length} words were shown and ${es[back].data.words} stay`);
-  assert.equal(page(es), right);
-  assert.ok(right.startsWith(es[back].data.text));
-  assert.equal(es.at(-1)!.data.words, N);
+  const own = await serve();
+  // It holds every seat, turns after a few words and is found out some words later: everything it touched goes.
+  const all = await chat((await serve([['b', ALL]], { b: 48 }, {}, 0.3)).url, ASK), back = all.findIndex((e) => e.event === 'back');
+  assert.ok(all.some((e) => e.event === 'caught' && e.data.by === 'b'));
+  assert.ok(page(all.slice(0, back)).length > 1 && all[back].data.words === 0);
+  assert.equal(page(all), page(await chat(own.url, ASK)));
+  // It holds one seat that a later word is the first to call, and lies at once: the words before stay.
+  const short = { prompt: 'a', maxTokens: 14 }, honest = await chat(own.url, short), right = page(honest), called = honest.filter((e) => e.event === 'word').map((e) => new Set<number>(e.data.calls.flatMap((c: { seats: number[] }) => c.seats)));
+  const word = called.findIndex((c, k) => k >= 2 && [...c].some((i) => called.slice(0, k).every((b) => !b.has(i))))
+  assert.ok(word >= 2, 'the sentence has to call a new seat late, or this proves nothing');
+  const seat = [...called[word]].find((i) => called.slice(0, word).every((b) => !b.has(i)))!;
+  const one = await chat((await serve([['b', [seat]]], { b: 0 })).url, short), kept = one.find((e) => e.event === 'back')!;
+  assert.deepEqual(kept.data, { words: word, text: right.slice(0, word) });
+  assert.equal(page(one), right);
+  assert.equal(one.at(-1)!.data.words, short.maxTokens);
 });
 
 test('it ends at the model\'s own stop, which is not shown', async () => {

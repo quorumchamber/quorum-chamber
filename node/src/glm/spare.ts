@@ -21,12 +21,15 @@ export type SpareOptions = {
   base?: string;
   shape?: ExpertShape;
 };
-export type SpareJob = { id: number; seats: number[]; x: Uint8Array };
+/** Seats to answer with, or without a vector, seats to have on disk. */
+export type SpareJob = { id: number; seats: number[]; x: Uint8Array | null };
 export type SpareDone = { id: number; out: Uint8Array; read: number } | { id: number; error: string };
 export type SpareSetup = Omit<SpareOptions, 'room' | 'threads' | 'shape'> & { shape: ExpertShape; most: number };
 
+type Thread = { w: Worker; waiting: Map<number, { ok: (d: Uint8Array) => void; no: (e: Error) => void }> };
+
 export class SpareSeats {
-  private readonly threads: { w: Worker; waiting: Map<number, { ok: (d: Uint8Array) => void; no: (e: Error) => void }> }[];
+  private readonly threads: Thread[];
   private readonly shape: ExpertShape;
   private next = 0;
   private closed = false;
@@ -52,6 +55,20 @@ export class SpareSeats {
     });
   }
 
+  private ask({ w, waiting }: Thread, seats: number[], x: Uint8Array | null) {
+    const id = this.next++;
+    return new Promise<Uint8Array>((ok, no) => { waiting.set(id, { ok, no }); w.postMessage({ id, seats, x } satisfies SpareJob); });
+  }
+
+  /** Checks that these seats are on disk and packs the ones that aren't, every thread at once. About 6 s a seat on one core. */
+  async fill(seats: number[], onSeat?: (done: number) => void) {
+    const left = [...seats];
+    let done = 0;
+    await Promise.all(this.threads.map(async (t) => {
+      for (let seat = left.shift(); seat !== undefined; seat = left.shift()) { await this.ask(t, [seat], null); onSeat?.(++done); }
+    }));
+  }
+
   /** The answers of these seats to one vector, in the order asked. A seat always goes to the same thread, which may still have it. */
   answer = async (seats: number[], x: Float64Array): Promise<Float64Array[]> => {
     if (this.closed) throw new Error('the spare seats are closed');
@@ -59,10 +76,7 @@ export class SpareSeats {
     await Promise.all(this.threads.map(async ({ w, waiting }, t) => {
       const mine = seats.flatMap((s, i) => (s % this.threads.length === t ? [i] : []));
       if (!mine.length) return;
-      const id = this.next++, got = await new Promise<Uint8Array>((ok, no) => {
-        waiting.set(id, { ok, no });
-        w.postMessage({ id, seats: mine.map((i) => seats[i]), x: asked } satisfies SpareJob);
-      });
+      const got = await this.ask({ w, waiting }, mine.map((i) => seats[i]), asked);
       mine.forEach((i, k) => { out[i] = decodeOutput(got.slice(k * one, (k + 1) * one), this.shape.hidden); });
     }));
     this.served.calls += seats.length;

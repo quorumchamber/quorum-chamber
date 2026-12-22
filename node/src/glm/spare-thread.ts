@@ -13,6 +13,7 @@ const lately = new Set<number>();
 async function answer({ id, seats, x }: SpareJob): Promise<SpareDone> {
   const parts: Uint8Array[] = [];
   let read = 0;
+  if (!x) { for (const seat of seats) await shelf.seat(seat); return { id, out: new Uint8Array(0), read }; }
   for (const seat of seats) {
     if (!lately.delete(seat)) {
       const { bytes } = await shelf.seat(seat);

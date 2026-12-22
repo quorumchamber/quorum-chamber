@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { Keypair, PublicKey } from '@solana/web3.js';
+import type { ChainReader } from '../src/chain/reader.ts';
+import { Checkpoint, FIRST, PER } from '../src/glm/checkpoint.ts';
+import type { Words } from '../src/glm/chat.ts';
+import type { FloorShape } from '../src/glm/floor.ts';
+import { openGlm as open, prepare, type MachineOptions } from '../src/glm/machine.ts';
+import { packExpert, seatBytes } from '../src/glm/q4.ts';
+import { GlmRuntime } from '../src/glm/runtime.ts';
+import { seatFile } from '../src/glm/shelf.ts';
+import { leafHash, merkleTree } from '../src/model/merkle.ts';
+import { Seat } from '../src/seat/server.ts';
+import { serveFiles } from './published.ts';
+
+const at = (f: string) => readFileSync(new URL(`fixtures/glm-tiny/${f}`, import.meta.url)), s = JSON.parse(at('expected.json').toString()).shape as FloorShape, shape = { hidden: s.hidden, inter: s.inter };
+const MARKS = ['[gMASK]', '<sop>', '<|system|>', '<|user|>', '<|assistant|>', '<think>'], words: Words = {
+  encode: (t) => [t === '</think>' ? 95 : 90 + MARKS.indexOf(t)], encodeText: (t) => [...t].map((c) => c.charCodeAt(0) % 90), stream: () => (i) => String.fromCharCode(33 + i),
+};
+const ALL = Array.from({ length: (s.layers - s.dense) * s.experts }, (_, i) => i), PRICE = 2_000_000n, CREDIT = 1_000n, UNIT = 1_000n;
+let site: Awaited<ReturnType<typeof serveFiles>>, blobs: Buffer[], tree: ReturnType<typeof merkleTree>, prints: Buffer;
+const dirs: string[] = [], room = () => { const d = mkdtempSync(join(tmpdir(), 'glm-machine-')); dirs.push(d); return d; };
+/** The small model's files, where every seat's matrices can also be found under the name they have in GLM-5.2. */
+function named(): Record<string, Buffer> {
+  const file = at('model.safetensors'), end = 8 + Number(file.readBigUInt64LE()), head = JSON.parse(file.subarray(8, end).toString()), index = JSON.parse(at('model.safetensors.index.json').toString());
+  for (const seat of ALL) for (const m of ['gate', 'up', 'down']) {
+    const as = (layer: number, expert: number) => `model.layers.${layer}.mlp.experts.${expert}.${m}_proj.weight`, from = as(s.dense + Math.floor(seat / s.experts), seat % s.experts), to = as(FIRST + Math.floor(seat / PER), seat % PER);
+    assert.ok(!(to in head));
+    head[to] = head[from]; index.weight_map[to] = index.weight_map[from];
+  }
+  const table = Buffer.from(JSON.stringify(head)), size = Buffer.alloc(8);
+  size.writeBigUInt64LE(BigInt(table.length));
+  return { '/model.safetensors': Buffer.concat([size, table, file.subarray(end)]), '/model.safetensors.index.json': Buffer.from(JSON.stringify(index)) };
+}
+before(async () => {
+  site = await serveFiles(named());
+  const from = new Checkpoint(site.base, 1);
+  blobs = await Promise.all(ALL.map(async (seat) => {
+    const n = (m: string) => `model.layers.${s.dense + Math.floor(seat / s.experts)}.mlp.experts.${seat % s.experts}.${m}_proj.weight`;
+    return packExpert(await from.matrix(n('gate'), s.inter, s.hidden), await from.matrix(n('up'), s.inter, s.hidden), await from.matrix(n('down'), s.hidden, s.inter), shape);
+  }));
+  const leaves = blobs.map((b, i) => leafHash(i, b));
+  tree = merkleTree(leaves); prints = Buffer.concat(leaves);
+});
+const closing: (() => Promise<unknown>)[] = [], openGlm = async (o: MachineOptions) => { const m = await open(o); closing.push(() => m.close()); return m; };
+after(async () => { await Promise.all(closing.map((c) => c().catch(() => {}))); site.close(); dirs.forEach((d) => rmSync(d, { recursive: true, force: true })); });
+
+const options = (dir: string, more: Partial<MachineOptions> = {}): MachineOptions => ({
+  dir, prints, root: tree.root.toString('hex'), room: ALL.length * seatBytes(shape), threads: 2, source: new Checkpoint(site.base, 1), shape: s, words, stops: [], ...more,
+});
+type Event = { event: string; data: Record<string, any> };
+const ask = async (url: string, prompt = 'What is a quorum?'): Promise<Event[]> => (await (await fetch(`${url}/v1/chat`, { method: 'POST', body: JSON.stringify({ prompt, maxTokens: 6 }) })).text()).trim().split('\n\n').map((e) => { const [a, b] = e.split('\n'); return { event: a.slice(7), data: JSON.parse(b.slice(6)) }; });
+const said = (es: Event[]) => es.filter((e) => e.event === 'word').map((e) => e.data.text).join('');
+
+test('an empty disk becomes a machine that answers, and the second start reads no weights again', async () => {
+  const dir = room(), lines: string[] = [], one = await openGlm(options(dir, { log: (l) => lines.push(l) })), first = said(await ask(await one.server.listen()));
+  assert.equal(first.length, 6);
+  for (const i of ALL) assert.deepEqual(readFileSync(seatFile(join(dir, 'seats'), i)), blobs[i]);
+  assert.deepEqual(lines, [`${ALL.length} of ${ALL.length} seats on disk`, 'floor ready']);
+  await one.close();
+  const before = site.seen.bytes, two = await openGlm(options(dir)), again = site.seen.bytes - before;
+  assert.equal(said(await ask(await two.server.listen())), first);
+  assert.equal(existsSync(join(dir, 'calls-undefined.json')), false);
+  await two.close();
+  assert.ok(again < before / 2, `${again} bytes read again of ${before}`);
+});
+
+test('prints that are not this model\'s stop it before anything is read', async () => {
+  const wrong = Buffer.from(prints), before = site.seen.bytes;
+  wrong[70] ^= 1;
+  await assert.rejects(prepare(options(room(), { prints: wrong })), /does not add up/);
+  await assert.rejects(prepare(options(room(), { prints: prints.subarray(32) })), /does not add up/);
+  assert.equal(site.seen.bytes, before);
+});
+
+test('it finds a holder on chain, asks it first, and a restart owes it exactly what it owed', async () => {
+  const dir = room(), session = Keypair.generate(), tab = Keypair.generate().publicKey, node = Keypair.generate().publicKey, wallet = Keypair.generate().publicKey, held = ALL.filter((i) => i % 2 === 0);
+  const r = await GlmRuntime.load({ name: 'GLM-5.2', root: tree.root, seats: held, fetch: async (i) => ({ bytes: blobs[i], proof: tree.proof(i) }), shape });
+  const seat = new Seat({ runtime: r, node, pricePerMCalls: PRICE, creditMicro: CREDIT, store: join(dir, 'holder.json'), chain: { tab: async () => ({ payer: tab, sessionKey: session.publicKey, mint: PublicKey.default, id: 1n, deposit: 1_000_000_000_000n, paid: 0n, openedAt: 0n, closingAt: 0n }), rateBp: async () => 0, redeemed: async () => 0n } });
+  closing.push(() => seat.close());
+  const endpoint = await seat.listen(), bits = Buffer.alloc(Math.ceil(ALL.length / 8));
+  held.forEach((i) => { bits[i >> 3] |= 1 << (i & 7); });
+  const reader = {
+    forget: () => {}, config: async () => ({ seatMint: tab, seatUnit: UNIT, frontMin: 0n, pricePerMCalls: PRICE }), model: async () => ({ front: Buffer.alloc(bits.length) }),
+    nodes: async () => [{ address: node, node: { active: true, seatCount: held.length, frontCount: 0, seats: bits, authority: wallet, endpoint } }], balances: async (w: PublicKey[]) => w.map(() => UNIT * 1_000n),
+  } as unknown as ChainReader;
+  const start = () => openGlm(options(dir, { chain: { reader, model: 1, tab, session: session.secretKey, creditMicro: CREDIT } })), file = join(dir, `calls-${tab.toBase58()}.json`);
+  const one = await start(), alone = await openGlm(options(room())), url = await one.server.listen(), text = said(await ask(url));
+  assert.equal(text, said(await ask(await alone.server.listen())));
+  await alone.close();
+  const calls = one.server.pool.replicas[0].calls, owed = one.server.pool.owed(one.server.pool.replicas[0]);
+  assert.ok(calls > 0n && one.spare.served.calls > 0, 'both the holder and this machine have to answer');
+  await one.close();
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { [node.toBase58()]: calls.toString() });
+  const two = await start(), back = two.server.pool.replicas[0];
+  assert.deepEqual([back.calls, two.server.pool.owed(back), back.paid], [calls, owed, owed]);
+  assert.equal(said(await ask(await two.server.listen())), text);
+  assert.ok(back.calls > calls && !back.bad);
+  await two.close(); await seat.close();
+  // A tally that can't be read is not a tally of nothing: starting from zero would have every voucher refused.
+  writeFileSync(file, '{');
+  await assert.rejects(start(), SyntaxError);
+  rmSync(file);
+  await assert.rejects(openGlm(options(dir, { chain: { reader: { ...reader, nodes: async () => { throw new Error('the chain is away'); } } as unknown as ChainReader, model: 1, tab, session: session.secretKey, creditMicro: CREDIT } })), /the chain is away/);
+});
