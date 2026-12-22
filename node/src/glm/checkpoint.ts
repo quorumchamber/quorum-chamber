@@ -1,6 +1,8 @@
 // Reads named tensors out of the published GLM-5.2 checkpoint by byte range, into memory: an expert is 75.5 MB of a 1.5 TB
 // model, and nothing else is asked for. The files are the model authors' own, so a seat needs no copy hosted by anyone else.
-export const GLM_REPO = 'https://huggingface.co/zai-org/GLM-5.2/resolve/main';
+// One revision of them for good: the root on chain is made from these bytes, so a later edit of the model page changes nothing.
+export const GLM_REVISION = 'cf457fa734ab149ffef225f80893eb38c6ff5cdc';
+export const GLM_REPO = `https://huggingface.co/zai-org/GLM-5.2/resolve/${GLM_REVISION}`;
 /** The first layer that has experts, how many each such layer has, and how many such layers there are. */
 export const FIRST = 3, PER = 256, LAYERS = 75;
 

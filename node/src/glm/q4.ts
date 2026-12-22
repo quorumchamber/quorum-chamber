@@ -18,6 +18,10 @@ const PAGE = 65536;
 export const matrixBytes = (rows: number, cols: number) => (rows * cols) / 2 + (rows * cols * 2) / BLOCK + rows * 4;
 export const seatBytes = (e: ExpertShape = GLM_EXPERT) => 2 * matrixBytes(e.inter, e.hidden) + matrixBytes(e.hidden, e.inter);
 
+/** The three packed matrices of a seat, in the order they are laid end to end. */
+export const seatLayout = (e: ExpertShape = GLM_EXPERT) => ([['gate', e.inter, e.hidden], ['up', e.inter, e.hidden], ['down', e.hidden, e.inter]] as const)
+  .map(([name, rows, cols]) => ({ name, dtype: `Q4_B${BLOCK}`, shape: [rows, cols], bytes: matrixBytes(rows, cols) }));
+
 type Exports = { mem: WebAssembly.Memory; matmul: (w: number, s: number, rows: number, cols: number, x: number, t: number, out: number) => void };
 let compiled: WebAssembly.Module | null = null;
 
