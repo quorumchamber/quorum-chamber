@@ -3,17 +3,27 @@
 // its own, and they meet in one shared page. A row's sum is an exact integer, so the answer has the same bits however many
 // threads there are.
 //
+// What a conversation has read so far is split the same way, by heads: every thread keeps the keys and values of its own
+// heads, and no head needs another's.
+//
 // The floor asks for hundreds of small products a token, so threads wait on a counter in shared memory and not for messages.
 import { extname } from 'node:path';
 import { Worker, isMainThread, parentPort, receiveMessageOnPort, workerData } from 'node:worker_threads';
 import type { QBatch } from '../real/arena.ts';
+import { Past, type PastShape } from '../real/past.ts';
 import { BLOCK, BLOCK_BYTES, SeatMemory, matmulQ4, matrixBytes, packPasses, placeMatrix, type Passes, type Q4Matrix } from './q4.ts';
 
 type Setup = { ctl: SharedArrayBuffer; page: SharedArrayBuffer; widest: number };
 type Share = { parts: Uint8Array[]; rows: number; cols: number; at: number };
+/** A conversation's layer to keep heads for, one to fill from another, or one to let go of. */
+type Heads = { past: number; shape: PastShape; a: number; b: number } | { from: number; to: number; words: number } | { gone: number };
 type Packing = { w: SharedArrayBuffer; out: SharedArrayBuffer; rows: number; cols: number; passes: Passes; from: number; to: number };
-/** The counter threads wait on, how many are still at work, which matrix (-1: something else to do is in the mail), and what went wrong. */
-const GO = 0, LEFT = 1, WHICH = 2, FAILED = 3;
+/**
+ * The counter threads wait on, how many are still at work, which matrix (-1: something else to do is in the mail, below
+ * that: a conversation to look back over), what went wrong, and for a look back: the new word's place and how many words.
+ */
+const GO = 0, LEFT = 1, WHICH = 2, FAILED = 3, AT = 4, WORDS = 5, CTL_BYTES = 24;
+const pageBytes = (widest: number) => 8 + widest * 34;
 const SPIN = 2_000, PATIENCE = 60_000;
 
 /** Where rows a up to b of a packed matrix are: their weights, their scales, their units. */
@@ -53,11 +63,50 @@ class Rows {
   }
 }
 
+/** One thread's heads of every conversation being read. */
+class OwnHeads {
+  private readonly held = new Map<number, { past: Past; a: number; b: number } | null>();
+
+  do(m: Heads) {
+    if ('gone' in m) this.held.delete(m.gone);
+    else if ('past' in m) this.held.set(m.past, m.b > m.a ? { past: new Past({ ...m.shape, heads: m.b - m.a }), a: m.a, b: m.b } : null);
+    else this.held.get(m.to)?.past.copy(this.held.get(m.from)!.past, m.words);
+  }
+
+  look(id: number, { key, value, asked, scale, out }: Page, at: number, words: number) {
+    const mine = this.held.get(id);
+    if (mine === undefined) throw new Error('this conversation is over');
+    if (!mine) return;
+    const { past, a, b } = mine, n = past.c.headDim, wide = past.c.valueDim ?? n;
+    out.set(past.look(at, key.subarray(a * n, b * n), value.subarray(a * wide, b * wide), asked.subarray(a * n, b * n), words, scale[0]), a * wide);
+  }
+}
+
+/** One layer of a conversation, every thread keeping some of its heads. Close it when the conversation ends: the threads hold the memory. */
+export class SplitPast {
+  constructor(private readonly on: FloorThreads, private readonly id: number, readonly c: PastShape) {}
+
+  look(position: number, key: Float64Array, value: Float64Array, query: Float64Array, count: number, inv: number): Float64Array {
+    if (position >= this.c.maxCtx) throw new Error(`there is room for ${this.c.maxCtx} words`);
+    return this.on.look(this.id, this.c, position, key, value, query, count, inv);
+  }
+
+  copy(from: unknown, count: number) {
+    if (!(from instanceof SplitPast) || from.on !== this.on) throw new Error('that conversation is kept by other threads');
+    if (count > this.c.maxCtx) throw new Error(`there is room for ${this.c.maxCtx} words`);
+    this.on.heads(() => ({ from: from.id, to: this.id, words: count }));
+  }
+
+  close() { this.on.heads(() => ({ gone: this.id })); }
+}
+
 export class FloorThreads {
   private readonly own: Rows;
+  private readonly ownHeads = new OwnHeads();
   private readonly ctl: Int32Array;
-  private readonly page: { scale: Float64Array; out: Float64Array; q: Int16Array };
+  private readonly page: Page;
   private count = 0;
+  private pasts = 0;
 
   private constructor(private readonly crew: Worker[], setup: Setup) {
     this.own = new Rows(setup.widest);
@@ -69,12 +118,12 @@ export class FloorThreads {
 
   /** Only the thread that asks. */
   static alone(widest: number): FloorThreads {
-    return new FloorThreads([], { ctl: new SharedArrayBuffer(16), page: new SharedArrayBuffer(8 + widest * 10), widest });
+    return new FloorThreads([], { ctl: new SharedArrayBuffer(CTL_BYTES), page: new SharedArrayBuffer(pageBytes(widest)), widest });
   }
 
   /** `threads` counts the one that asks. `widest` is the longest row or column any matrix has. */
   static async open(threads: number, widest: number): Promise<FloorThreads> {
-    const setup: Setup = { ctl: new SharedArrayBuffer(16), page: new SharedArrayBuffer(8 + widest * 10), widest };
+    const setup: Setup = { ctl: new SharedArrayBuffer(CTL_BYTES), page: new SharedArrayBuffer(pageBytes(widest)), widest };
     const crew = Array.from({ length: threads - 1 }, () => new Worker(new URL(`./floor-threads${extname(import.meta.url)}`, import.meta.url), { workerData: setup }));
     await Promise.all(crew.map((w) => new Promise((ok, no) => { w.once('message', ok); w.once('error', no); })));
     crew.forEach((w) => { w.on('error', () => {}); w.unref(); });
@@ -106,6 +155,27 @@ export class FloorThreads {
     return Buffer.from(new Uint8Array(out));
   }
 
+  /** Room for one layer of a conversation, its heads shared out. */
+  past(shape: PastShape): SplitPast {
+    const n = this.crew.length + 1, id = this.pasts++, cut = (i: number) => Math.floor((shape.heads * i) / n), widest = this.page.out.length;
+    if (shape.heads * Math.max(shape.headDim, shape.valueDim ?? 0) > widest) throw new Error('these heads are wider than these threads were opened for');
+    this.heads((i) => ({ past: id, shape, a: cut(i), b: cut(i + 1) }));
+    return new SplitPast(this, id, shape);
+  }
+
+  /** The same thing done by every thread to the heads it keeps. */
+  heads(job: (thread: number) => Heads) {
+    this.crew.forEach((c, i) => c.postMessage(job(i + 1)));
+    this.together(-1, () => this.ownHeads.do(job(0)));
+  }
+
+  look(id: number, c: PastShape, at: number, k: Float64Array, v: Float64Array, q: Float64Array, words: number, inv: number): Float64Array {
+    const { page, ctl } = this;
+    page.key.set(k); page.value.set(v); page.asked.set(q); page.scale[0] = inv; ctl[AT] = at; ctl[WORDS] = words;
+    this.together(-2 - id, () => this.ownHeads.look(id, page, at, words));
+    return page.out.slice(0, c.heads * (c.valueDim ?? c.headDim));
+  }
+
   private together(which: number, mine: () => void) {
     const { ctl, crew } = this;
     ctl[WHICH] = which; ctl[LEFT] = crew.length;
@@ -122,19 +192,25 @@ export class FloorThreads {
   async close() { await Promise.all(this.crew.map((w) => w.terminate())); }
 }
 
+type Page = ReturnType<typeof pageOf>;
 function pageOf({ page, widest }: Setup) {
-  return { scale: new Float64Array(page, 0, 1), out: new Float64Array(page, 8, widest), q: new Int16Array(page, 8 + widest * 8, widest) };
+  const wide = (i: number) => new Float64Array(page, 8 + i * widest * 8, widest);
+  return { scale: new Float64Array(page, 0, 1), out: wide(0), key: wide(1), value: wide(2), asked: wide(3), q: new Int16Array(page, 8 + 4 * widest * 8, widest) };
 }
 
 function work(setup: Setup): never {
-  const ctl = new Int32Array(setup.ctl), { scale, out, q } = pageOf(setup), rows = new Rows(setup.widest), widths: number[] = [];
+  const ctl = new Int32Array(setup.ctl), page = pageOf(setup), { scale, out, q } = page, rows = new Rows(setup.widest), heads = new OwnHeads(), widths: number[] = [];
   let seen = 0;
   parentPort!.postMessage('here');
   for (;;) {
     for (let turns = 0; Atomics.load(ctl, GO) === seen; turns++) if (turns > SPIN) Atomics.wait(ctl, GO, seen);
     seen = (seen + 1) | 0;
     try {
-      if (ctl[WHICH] < 0) { const m = receiveMessageOnPort(parentPort!)!.message as Share | Packing; if ('w' in m) packRows(m); else { widths.push(m.cols); rows.add(m); } }
+      if (ctl[WHICH] < -1) heads.look(-2 - ctl[WHICH], page, ctl[AT], ctl[WORDS]);
+      else if (ctl[WHICH] < 0) {
+        const m = receiveMessageOnPort(parentPort!)!.message as Share | Packing | Heads;
+        if ('w' in m) packRows(m); else if ('parts' in m) { widths.push(m.cols); rows.add(m); } else heads.do(m);
+      }
       else { const cols = widths[ctl[WHICH]]; rows.times(ctl[WHICH], { q: q.subarray(0, cols), scale, t: 1, n: cols } as QBatch, out); }
     } catch { ctl[FAILED] = 1; }
     if (Atomics.sub(ctl, LEFT, 1) === 1) Atomics.notify(ctl, LEFT);

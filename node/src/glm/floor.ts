@@ -4,7 +4,7 @@
 // Follows the published implementation (GlmMoeDsa in transformers), and test/glm-floor.test.ts holds it to that code's own
 // numbers. GLM-5.2's sparse attention keeps the best 2,048 earlier tokens for each token, so up to 2,048 tokens it keeps all
 // of them and is the plain attention written here. Longer conversations need the model's indexer, which this leaves out.
-import { Past } from '../real/past.ts';
+import { Past, type PastShape } from '../real/past.ts';
 import type { Checkpoint } from './checkpoint.ts';
 
 export const GLM_FLOOR = {
@@ -19,13 +19,17 @@ export type Mat = { times(x: Float64Array): Float64Array };
 export type Mats = (name: string, rows: number, cols: number, a?: number, b?: number) => Promise<Mat>;
 type Mlp = { g: Mat; u: Mat; d: Mat };
 /** What one layer keeps of the tokens so far: a key and a value each, 131 kB a token in GLM-5.2. Tokens after `count` are forgotten. */
-export type Reading = { count: number; past: Past };
-/** Room for `longest` tokens. It is taken up as they come. */
-export const reading = (s: FloorShape, longest: number): Reading =>
-  ({ count: 0, past: new Past({ layers: 1, heads: s.heads, headDim: s.nope + s.rope, valueDim: s.value, maxCtx: longest }) });
+export type Reading = { count: number; past: Pick<Past, 'look'> & { copy(from: unknown, count: number): void; close?(): void } };
+/** Threads that can keep a conversation between them (src/glm/floor-threads.ts). */
+export type Keepers = { past(shape: PastShape): Reading['past'] };
+/** Room for `longest` tokens. It is taken up as they come. Kept by `on` when given, and then it has to be closed. */
+export function reading(s: FloorShape, longest: number, on?: Keepers): Reading {
+  const shape = { layers: 1, heads: s.heads, headDim: s.nope + s.rope, valueDim: s.value, maxCtx: longest };
+  return { count: 0, past: on ? on.past(shape) : new Past(shape) as Reading['past'] };
+}
 /** The same tokens again, with room for `longest`, so two conversations can go on from one start. */
-export function goOn(s: FloorShape, from: Reading | undefined, longest: number): Reading {
-  const r = reading(s, longest);
+export function goOn(s: FloorShape, from: Reading | undefined, longest: number, on?: Keepers): Reading {
+  const r = reading(s, longest, on);
   if (from) { r.past.copy(from.past, from.count); r.count = from.count; }
   return r;
 }
@@ -117,9 +121,8 @@ export class FloorLayer {
         const own = i * (nope + value);
         k.set(both.subarray(own, own + nope), i * q); k.set(turned, i * q + nope); v.set(both.subarray(own + nope, own + nope + value), i * value);
       }
-      r.past.put(0, position, k, v);
       for (let i = 0; i < heads; i++) { asked.set(query.subarray(i * q, i * q + nope), i * q); turn(query, i * q + nope, rope, position, theta, asked, i * q + nope); }
-      const seen = r.past.attend(0, asked, r.count, 1 / Math.sqrt(q));
+      const seen = r.past.look(position, k, v, asked, r.count, 1 / Math.sqrt(q));
       return a.o.times(seen).map((y, i) => x[i] + y);
     });
   }

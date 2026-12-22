@@ -48,7 +48,7 @@ export async function prepare(o: MachineOptions) {
   try {
     let last = Date.now();
     await spare.fill(seats, (n) => { if (n === seats.length || Date.now() - last > 30_000) { last = Date.now(); log(`${n.toLocaleString('en-US')} of ${seats.length.toLocaleString('en-US')} seats on disk`); } });
-    const live = await LiveGlm.open(source, { shape, mats: packed(source, { shape, passes, dir: join(dir, 'floor'), threads: floor }), onLayer: (l) => { if (l % 10 === 9) log(`floor: ${l + 1} layers`); } });
+    const live = await LiveGlm.open(source, { shape, mats: packed(source, { shape, passes, dir: join(dir, 'floor'), threads: floor }), keepers: floor, onLayer: (l) => { if (l % 10 === 9) log(`floor: ${l + 1} layers`); } });
     log('floor ready');
     return { spare, live, close };
   } catch (e) { await close(); throw e; }

@@ -5,7 +5,7 @@
 // The floor's half is 17B weights: 70 GB of memory as they were published, 9.7 or 18.9 packed (src/glm/packed.ts).
 import type { Wire } from '../floor/pool.ts';
 import { SeatPool, type PoolOptions } from '../floor/pool.ts';
-import { FloorLayer, GLM_FLOOR, HEAD_STEP, asPublished, chances, embed, goOn, nextToken, reading, type FloorShape, type Mats, type Reading, type Source } from './floor.ts';
+import { FloorLayer, GLM_FLOOR, HEAD_STEP, asPublished, chances, embed, goOn, nextToken, reading, type FloorShape, type Keepers, type Mats, type Reading, type Source } from './floor.ts';
 import { GlmRuntime, decodeOutput, encodeInput, vectorBytes } from './runtime.ts';
 
 /** Answers in one request: 197 KB of them, which the relay carries. */
@@ -49,15 +49,16 @@ function once<A extends unknown[], T>(read: (...a: A) => Promise<T>) {
 /** Tokens many conversations start with, already read. */
 export type Begun = { tokens: number[]; pasts: Reading[] };
 
-export type LiveOptions = { shape?: FloorShape; mats?: Mats; onLayer?: (layer: number) => void };
+/** `keepers` are the threads that keep the conversations; without them this thread does. */
+export type LiveOptions = { shape?: FloorShape; mats?: Mats; keepers?: Keepers; onLayer?: (layer: number) => void };
 
 export class LiveGlm {
-  private constructor(private readonly from: Source, private readonly head: Mats, private readonly layers: FloorLayer[], readonly s: FloorShape) {}
+  private constructor(private readonly from: Source, private readonly head: Mats, private readonly layers: FloorLayer[], readonly s: FloorShape, private readonly keepers?: Keepers) {}
 
-  static async open(from: Source, { shape: s = GLM_FLOOR, mats = asPublished(from), onLayer }: LiveOptions = {}): Promise<LiveGlm> {
+  static async open(from: Source, { shape: s = GLM_FLOOR, mats = asPublished(from), keepers, onLayer }: LiveOptions = {}): Promise<LiveGlm> {
     const layers: FloorLayer[] = [];
     for (let l = 0; l < s.layers; l++) { layers.push(await FloorLayer.read(from, l, s, mats)); onLayer?.(l); }
-    return new LiveGlm({ vector: once((...a) => from.vector(...a)), rows: once((...a) => from.rows(...a)) }, once(mats), layers, s);
+    return new LiveGlm({ vector: once((...a) => from.vector(...a)), rows: once((...a) => from.rows(...a)) }, once(mats), layers, s, keepers);
   }
 
   pool(o: Omit<PoolOptions<GlmRuntime>, 'wire'>): SeatPool<GlmRuntime> {
@@ -66,7 +67,7 @@ export class LiveGlm {
 
   /** Reads tokens every conversation starts with, once. What was read here can't be taken back later, so `pool` should ask only this machine's own seats. */
   async begin(tokens: number[], pool: SeatPool<GlmRuntime>): Promise<Begun> {
-    const pasts = this.layers.map(() => reading(this.s, tokens.length));
+    const pasts = this.layers.map(() => reading(this.s, tokens.length, this.keepers));
     for (let i = 0; i < tokens.length; i += READ) await this.pass(tokens.slice(i, i + READ), pasts, pool);
     return { tokens, pasts };
   }
@@ -79,7 +80,7 @@ export class LiveGlm {
     if (!prompt.length || n < 1) throw new Error('nothing to say');
     if (prompt.length + n - 1 > this.s.window) throw new Error(`this floor reads ${this.s.window} tokens at most`);
     if (begun && !startsWith(prompt, begun.tokens)) throw new Error('this prompt does not start with what was read before it');
-    const pasts = this.layers.map((_, l) => goOn(this.s, begun?.pasts[l], prompt.length + n));
+    const pasts = this.layers.map((_, l) => goOn(this.s, begun?.pasts[l], prompt.length + n, this.keepers));
     return pool.drive(prompt.slice(begun?.tokens.length ?? 0), n, {
       most: READ,
       stop: (next) => stops.includes(next),
@@ -91,7 +92,7 @@ export class LiveGlm {
         const [best] = chances((await nextToken(this.from, [xs.at(-1)!], this.s, HEAD_STEP, this.head))[0], 1);
         return { read, next: best.token, chance: best.chance, calls };
       },
-    }, onToken);
+    }, onToken).finally(() => pasts.forEach((p) => p.past.close?.()));
   }
 
   /** These tokens through every layer, after the ones in `pasts`. */

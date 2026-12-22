@@ -85,6 +85,12 @@ export class Past {
     return all;
   }
 
+  /** A new word: its key and value are kept, and it looks at the first `count` words, itself last. */
+  look(position: number, key: Float64Array, value: Float64Array, query: Float64Array, count: number, inv: number): Float64Array {
+    this.put(0, position, key, value);
+    return this.attend(0, query, count, inv);
+  }
+
   /** Copy another conversation's first `count` words over this one's. The other one may have room for more or fewer. */
   copy(from: Past, count: number) {
     if (count > this.c.maxCtx) throw new Error(`there is room for ${this.c.maxCtx} words`);
