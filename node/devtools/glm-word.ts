@@ -50,7 +50,7 @@ if (process.argv[2] === 'seats') {
 
 async function main([promptFile, stateFile, outFile]: string[]) {
   const prompt = JSON.parse(readFileSync(promptFile, 'utf8')) as { text: string; tokens: number[] }, began = performance.now();
-  type Row = { layer: number; seats: number; calls: number; same: number; match: number };
+  type Row = { layer: number; seats: number; calls: number; same: number; match: number; picks: [number, number][][] };
   type State = { tokens: number[]; next: number; seated: number[][]; full: number[][]; rows: Row[]; seatMs: number; checked: number };
   const wide = (v: number[][]) => v.map((x) => Float64Array.from(x)), start = await embed(source, prompt.tokens, s);
   let st: State = { tokens: prompt.tokens, next: 0, seated: start.map((x) => [...x]), full: start.map((x) => [...x]), rows: [], seatMs: 0, checked: 0 };
@@ -82,7 +82,7 @@ async function main([promptFile, stateFile, outFile]: string[]) {
     });
     seated = a.map((t, i) => layer.finish(t.x, t.shown, t.picks, fromSeats[i])); full = b.map((t, i) => layer.finish(t.x, t.shown, t.picks, fromFull[i]));
     const calls = a.reduce((n, t) => n + (t.picks?.size ?? 0), 0), same = a.reduce((n, t, i) => n + [...(t.picks?.keys() ?? [])].filter((e) => b[i].picks!.has(e)).length, 0), match = cosine(full.at(-1)!, seated.at(-1)!);
-    st = { ...st, next: l + 1, seated: seated.map((x) => [...x]), full: full.map((x) => [...x]), rows: [...st.rows, { layer: l, seats: new Set(a.flatMap((t) => [...(t.picks?.keys() ?? [])])).size, calls, same, match: +match.toFixed(5) }] };
+    st = { ...st, next: l + 1, seated: seated.map((x) => [...x]), full: full.map((x) => [...x]), rows: [...st.rows, { layer: l, seats: new Set(a.flatMap((t) => [...(t.picks?.keys() ?? [])])).size, calls, same, match: +match.toFixed(5), picks: a.map((t) => [...(t.picks ?? [])].map(([e, share]): [number, number] => [e, +share.toFixed(4)])) }] };
     writeFileSync(`${stateFile}.new`, JSON.stringify(st)); renameSync(`${stateFile}.new`, stateFile);
     console.log(`layer ${l}: ${wanted.length} experts, ${calls} seat calls, ${same} of them also the original's pick, last token ${match.toFixed(4)}, ${Math.round((performance.now() - began) / 1000)} s`);
   }
@@ -90,6 +90,6 @@ async function main([promptFile, stateFile, outFile]: string[]) {
   if (stop < s.layers) return console.log(`stopped before layer ${stop}, as asked`);
   const [byseats, byfull] = await nextToken(source, [seated.at(-1)!, full.at(-1)!], s), rows = st.rows.filter((r) => r.calls), sum = (k: 'seats' | 'calls' | 'same') => rows.reduce((n, r) => n + r[k], 0);
   const out = { model: process.env.SHAPE ? 'small test model' : 'zai-org/GLM-5.2', text: prompt.text, tokens: prompt.tokens, seats: { next: chances(byseats) }, original: { next: chances(byfull) }, distinctSeats: sum('seats'), seatCalls: sum('calls'), samePicks: sum('same'), checked: st.checked, seatMsPerCall: +(st.seatMs / sum('calls')).toFixed(2), logitCosine: +cosine(byfull, byseats).toFixed(5), run: process.env.RUN ?? null, layers: st.rows };
-  writeFileSync(outFile, JSON.stringify(out, null, 1));
+  writeFileSync(outFile, JSON.stringify(out));
   console.log(JSON.stringify({ ...out, layers: undefined }, null, 1));
 }
