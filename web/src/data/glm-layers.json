@@ -95,6 +95,11 @@
   "agreement": 0.9868
  },
  {
+  "layer": 22,
+  "root": "3d711b492044cb2a44c0ce120e7f8a8a99cef4ba3f6b045fd2082de83ad8185b",
+  "agreement": 0.9863
+ },
+ {
   "layer": 23,
   "root": "9aa721a6ad1190a9f85b374db88d3d99479bb60639a5ed26a18a32fb0e8f0346",
   "agreement": 0.9857
@@ -145,6 +150,46 @@
   "agreement": 0.9866
  },
  {
+  "layer": 33,
+  "root": "17f14489e3cf3722335cd5a74535f9ae01ae5e0068ad630df35cb9f0ca652566",
+  "agreement": 0.9862
+ },
+ {
+  "layer": 34,
+  "root": "2552ab8be81e4a8a0af57ea16c5aa014767b087f0a1ce0cbe771982e9e84f395",
+  "agreement": 0.9859
+ },
+ {
+  "layer": 35,
+  "root": "4d534a80c14c53e832378571327ee63ca06e6c7784d865a359c5988a856077cd",
+  "agreement": 0.9858
+ },
+ {
+  "layer": 36,
+  "root": "94afe1702dc564d6d14a78bd6d210bebdd3b62116346a057ab9de03efc332b34",
+  "agreement": 0.986
+ },
+ {
+  "layer": 37,
+  "root": "34636ecadda2a19c063125870d563afdb8da3d120d29d82e6e877b2b545a933d",
+  "agreement": 0.9858
+ },
+ {
+  "layer": 38,
+  "root": "97ad7410839fe33ece1120215db66449f5ae5c8278453c601f44b7f3f483afbb",
+  "agreement": 0.9857
+ },
+ {
+  "layer": 39,
+  "root": "326283aa9b21afd92b5560ec1a2309e99d12f96d3fdeb3a0c9368c7f43945365",
+  "agreement": 0.9859
+ },
+ {
+  "layer": 40,
+  "root": "3fec32e03fe30279b303db337748f568f62bc6ad442397b6fcf0a22f88cb2f68",
+  "agreement": 0.9857
+ },
+ {
   "layer": 41,
   "root": "38f62138bdc977df76a0e96fd1fa58ec57a7e9a64b6fa9165352d35088aeee35",
   "agreement": 0.9855
@@ -183,5 +228,150 @@
   "layer": 48,
   "root": "96ef2924df7542393b9218818a2db2dd06a4a85e84ddc7f5ade12af6f1f5a3fd",
   "agreement": 0.9856
+ },
+ {
+  "layer": 49,
+  "root": "c01ed6f78bee0e240e2627adb2500d58173c8d60a07778fcdf29bc46d9214442",
+  "agreement": 0.9853
+ },
+ {
+  "layer": 50,
+  "root": "c1cf19c10cc2920617aee5bd645aa7fea69feb06a330e8b6136f22b617bffd3a",
+  "agreement": 0.9855
+ },
+ {
+  "layer": 51,
+  "root": "06d47dd93bbcd240939a8ea0fe61a5b74caea59a7bc2871faeb9ae566075c255",
+  "agreement": 0.9856
+ },
+ {
+  "layer": 52,
+  "root": "b57f15108842436f4f6800796d46e01388ae08f7a9aa1bac64e044b24cd9e729",
+  "agreement": 0.9854
+ },
+ {
+  "layer": 53,
+  "root": "bfb2e6a8ce6d6642c4feaaf1288bc80bf00a48f8a1f24d398daae1231414057a",
+  "agreement": 0.9854
+ },
+ {
+  "layer": 54,
+  "root": "d9b42a3c19949d6ba2c63e3ef334d06cfd36f1ccdbb85555c880e1b9a9ae36ed",
+  "agreement": 0.9853
+ },
+ {
+  "layer": 55,
+  "root": "211f131ad6a96c723e87347224df22bd3ba11637f5e83c6eb7c7c0c2660dc717",
+  "agreement": 0.9853
+ },
+ {
+  "layer": 56,
+  "root": "314a32d4c0455920a06b4bd3fb779b3f4bcffe0525e2525949cce55bc5a932c7",
+  "agreement": 0.9851
+ },
+ {
+  "layer": 57,
+  "root": "d78e8c3e24a63dfeb742cf6798514dc3741ee1b079fefbd0903bd9e4b58825e8",
+  "agreement": 0.9854
+ },
+ {
+  "layer": 58,
+  "root": "4db378a2cf1ef525f95e95f3d827a937074f33d3659e7df0c28b69a9737f0a98",
+  "agreement": 0.9854
+ },
+ {
+  "layer": 59,
+  "root": "e7db472fb831df4ba235c03d016f1d290d3ae16e569d9030bc884acdde1bfaf1",
+  "agreement": 0.9853
+ },
+ {
+  "layer": 60,
+  "root": "48826d189e493885d70c10e25a89c71e7a7bb619f99b90cdc530b0c059dd5702",
+  "agreement": 0.9854
+ },
+ {
+  "layer": 61,
+  "root": "9024057f2fdc498ff6fd1ff6eaef763a31b0e16db4bbb460961c7dd7d00d14bc",
+  "agreement": 0.9854
+ },
+ {
+  "layer": 62,
+  "root": "1b8d7c15d1bf7776c4fefbf710efc839aa5bea8aad4b085ff9b2d44446ad07e3",
+  "agreement": 0.9852
+ },
+ {
+  "layer": 63,
+  "root": "4ffdd2f15076872ef215f187c3cb7ba582f5f05d2fb75ffb18703c9ad60f0c21",
+  "agreement": 0.9854
+ },
+ {
+  "layer": 64,
+  "root": "2185ff5b82fe36069ffbd3d6dd9af70086d7dd1386a6f8962f83094de3c4438d",
+  "agreement": 0.9854
+ },
+ {
+  "layer": 65,
+  "root": "eb428082404de974fd80d14f3acceeb455b831d4af047f6b7b5976cc25f60060",
+  "agreement": 0.9854
+ },
+ {
+  "layer": 66,
+  "root": "e7ee4044e65f2776d03f7cc7b2525cb8f7cd8f09482c80e734431c008a6dc1f7",
+  "agreement": 0.9855
+ },
+ {
+  "layer": 67,
+  "root": "0ae27afa5d166c608379741d480b161e19b28c397bbea2d9175bc376e63db3e3",
+  "agreement": 0.9856
+ },
+ {
+  "layer": 68,
+  "root": "b10e26260097334163114d6cf8a16ccf5267ac690c072e48695614ca4c61da99",
+  "agreement": 0.9856
+ },
+ {
+  "layer": 69,
+  "root": "f6da301efd13528ad7d141518799398d4717eb18e31dfae26284f483f1a60e3e",
+  "agreement": 0.9859
+ },
+ {
+  "layer": 70,
+  "root": "07a7d02a7daad1a055cb64a28b6102893f9637b57b9305dc85522ac3050e88c3",
+  "agreement": 0.9856
+ },
+ {
+  "layer": 71,
+  "root": "144dd2724a362fd734048c41f29e7a961bacfc66113b429c943d72c05a00fec2",
+  "agreement": 0.9857
+ },
+ {
+  "layer": 72,
+  "root": "df5d2fb827b720935f8155261406c683cd9b6bf37b25cccfaf29e5a191e042e4",
+  "agreement": 0.9864
+ },
+ {
+  "layer": 73,
+  "root": "934d7e83e078d49f5115eedf7fe90d28ab0e408fb7034ff44eac770ca11054d8",
+  "agreement": 0.9858
+ },
+ {
+  "layer": 74,
+  "root": "c9ac71ca43393413dc98aee981a5e8718a576b7ec23f15081bf702c8101e205f",
+  "agreement": 0.9859
+ },
+ {
+  "layer": 75,
+  "root": "6e54fae191a9ad0934ec9941fe6c78aff6024fb4e019163a377fe94e559e57df",
+  "agreement": 0.9859
+ },
+ {
+  "layer": 76,
+  "root": "184b6fa9612c8e979a1c774ed86937bd4fb1bc5d2e1024a907e72146d0a56b41",
+  "agreement": 0.9857
+ },
+ {
+  "layer": 77,
+  "root": "dd55f3487737a39ea0e06bd47cb8e95b33d43c5ea66489dba0a95ea33b90dca6",
+  "agreement": 0.9855
  }
 ]
