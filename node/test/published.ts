@@ -25,6 +25,11 @@ export async function published(seats: number[]) {
   const head = Buffer.from(JSON.stringify(table)), size = Buffer.alloc(8);
   size.writeBigUInt64LE(BigInt(head.length));
   const files: Record<string, Buffer> = { '/a.safetensors': Buffer.concat([size, head, ...parts]), '/model.safetensors.index.json': Buffer.from(JSON.stringify({ weight_map: where })) };
+  return { ...await serveFiles(files), raw };
+}
+
+/** Those files over HTTP, whole or by byte range. */
+export async function serveFiles(files: Record<string, Buffer>) {
   const seen = { bytes: 0, refuse: 0 };
   const server = createServer((q, r) => {
     const b = files[q.url!], range = /bytes=(\d+)-(\d+)/.exec(q.headers.range ?? '');
@@ -35,5 +40,5 @@ export async function published(seats: number[]) {
     r.writeHead(range ? 206 : 200).end(out);
   });
   await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
-  return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, raw, seen, total: Object.values(files).reduce((a, b) => a + b.length, 0), close: () => new Promise<void>((ok) => { server.close(() => ok()); server.closeAllConnections(); }) };
+  return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, seen, total: Object.values(files).reduce((a, b) => a + b.length, 0), close: () => new Promise<void>((ok) => { server.close(() => ok()); server.closeAllConnections(); }) };
 }
