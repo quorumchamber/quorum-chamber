@@ -4,8 +4,8 @@
 // Weights are 4-bit in blocks of 64. A block has a 16-bit integer scale, a row has one float32 unit, so a row's sum is
 // an exact integer whatever order it is added in, and scaling happens once at the end. A seat is 20.09 MB this way,
 // and 19,200 of them are 385.8 GB.
-import { quantBatch, type QBatch } from '../real/arena.ts';
-import { Q4_WASM } from './q4.wasm.ts';
+import { ACT_MAX, quantBatch, type QBatch } from '../real/arena.ts';
+import { Q4_DOT_WASM, Q4_WASM } from './q4.wasm.ts';
 
 export const GLM_EXPERT = { hidden: 6144, inter: 2048 } as const;
 export type ExpertShape = { hidden: number; inter: number };
@@ -22,8 +22,42 @@ export const seatBytes = (e: ExpertShape = GLM_EXPERT) => 2 * matrixBytes(e.inte
 export const seatLayout = (e: ExpertShape = GLM_EXPERT) => ([['gate', e.inter, e.hidden], ['up', e.inter, e.hidden], ['down', e.hidden, e.inter]] as const)
   .map(([name, rows, cols]) => ({ name, dtype: `Q4_B${BLOCK}`, shape: [rows, cols], bytes: matrixBytes(rows, cols) }));
 
-type Exports = { mem: WebAssembly.Memory; matmul: (w: number, s: number, rows: number, cols: number, x: number, t: number, out: number) => void };
-let compiled: WebAssembly.Module | null = null;
+type Exports = {
+  mem: WebAssembly.Memory;
+  matmul: (w: number, s: number, rows: number, cols: number, x: number, t: number, out: number, fix?: number, pairs?: number) => void;
+  /** Only in the dot-product module: lays inputs out the way it reads them. */
+  split?: (x: number, blocks: number, fix: number) => void;
+};
+/** `dot` and `pairs` are two ways through q4-dot.wat, one quicker on ARM and one on x86. `plain` is q4.wat, which runs anywhere. */
+export type Kernel = 'dot' | 'pairs' | 'plain';
+export const KERNELS = ['dot', 'pairs', 'plain'] as const;
+const compiled: { dot?: WebAssembly.Module; plain?: WebAssembly.Module } = {};
+const compile = (k: Kernel) => (k === 'plain'
+  ? (compiled.plain ??= new WebAssembly.Module(Buffer.from(Q4_WASM, 'base64')))
+  : (compiled.dot ??= new WebAssembly.Module(Buffer.from(Q4_DOT_WASM, 'base64'))));
+
+let picked: Kernel | null = null;
+/**
+ * The quickest kernel for this machine's kind of chip, as long as it gives the plain one's integers on the hardest inputs there are.
+ * Chosen by chip and not by a stopwatch: V8 runs a new kernel through a rough first translation, and timing that picks the wrong one.
+ */
+export function kernel(): Kernel {
+  if (picked) return picked;
+  const want: Kernel = process.arch === 'arm64' ? 'dot' : 'pairs';
+  if (!WebAssembly.validate(Buffer.from(Q4_DOT_WASM, 'base64'))) return (picked = 'plain');
+  const right = hardest('plain');
+  return (picked = hardest(want).every((v, i) => v === right[i]) ? want : 'plain');
+}
+
+/** Row sums where every product is as large as it gets, then where signs and sizes are mixed. */
+export function hardest(k: Kernel): Float64Array {
+  const rows = 5, cols = 2 * BLOCK, nw = (rows * cols) / 2, ns = (rows * cols * 2) / BLOCK;
+  const mem = new SeatMemory(3, { hidden: cols, inter: rows }, k), w = mem.alloc(nw), s = mem.alloc(ns);
+  mem.u8(w, nw).set(Uint8Array.from({ length: nw }, (_, i) => (i < cols / 2 ? 0x77 : i < cols ? 0x99 : (((i * 37) % 15) + 9) % 16 | ((((i * 53) % 15) + 9) % 16 << 4))));
+  mem.u8(s, ns).fill(255);
+  const q = Int16Array.from({ length: 3 * cols }, (_, i) => (i < cols ? ACT_MAX : i < 2 * cols ? -ACT_MAX : ((i * 2477) % (2 * ACT_MAX + 1)) - ACT_MAX));
+  return mem.sums({ w, s, unit: new Float32Array(rows), rows, cols }, { q, scale: new Float64Array(3), t: 3, n: cols }, 0, 3).slice();
+}
 
 /** What one block of memory holds: 2 GiB, about 105 seats. */
 export const BLOCK_BYTES = 2 ** 31 - PAGE;
@@ -34,12 +68,13 @@ export class SeatMemory {
   private top = 0;
   private readonly inPtr: number;
   private readonly outPtr: number;
+  private readonly fixPtr: number;
 
-  constructor(readonly maxTokens = 64, readonly shape: ExpertShape = GLM_EXPERT) {
-    compiled ??= new WebAssembly.Module(Buffer.from(Q4_WASM, 'base64'));
-    this.e = new WebAssembly.Instance(compiled).exports as unknown as Exports;
+  constructor(readonly maxTokens = 64, readonly shape: ExpertShape = GLM_EXPERT, readonly runs: Kernel = kernel()) {
+    this.e = new WebAssembly.Instance(compile(runs)).exports as unknown as Exports;
     const wide = Math.max(shape.hidden, shape.inter);
     this.inPtr = this.alloc(maxTokens * wide * 2);
+    this.fixPtr = this.alloc((maxTokens * wide * 16) / BLOCK);
     this.outPtr = this.alloc(maxTokens * wide * 8);
   }
 
@@ -64,7 +99,8 @@ export class SeatMemory {
   /** Exact integer row sums for `t` inputs, as float64. */
   sums(m: Q4Matrix, x: QBatch, k0: number, t: number): Float64Array {
     new Int16Array(this.e.mem.buffer, this.inPtr, t * m.cols).set(x.q.subarray(k0 * m.cols, (k0 + t) * m.cols));
-    this.e.matmul(m.w, m.s, m.rows, m.cols, this.inPtr, t, this.outPtr);
+    this.e.split?.(this.inPtr, (t * m.cols) / BLOCK, this.fixPtr);
+    this.e.matmul(m.w, m.s, m.rows, m.cols, this.inPtr, t, this.outPtr, this.fixPtr, this.runs === 'pairs' ? 1 : 0);
     return new Float64Array(this.e.mem.buffer, this.outPtr, t * m.rows);
   }
 }
@@ -222,6 +258,7 @@ const silu = (v: number) => v / (1 + Math.exp(-v));
 /** One seat's whole job: 6,144 numbers in, 6,144 numbers out, for each token in the batch. */
 export function answer(mem: SeatMemory, e: Q4Expert, x: QBatch, useJs = false): Float32Array {
   const g = matmulQ4(mem, e.gate, x, useJs), u = matmulQ4(mem, e.up, x, useJs), n = mem.shape.inter;
-  const mid = Array.from({ length: x.t }, (_, k) => Float64Array.from({ length: n }, (_, i) => silu(g[k * n + i]) * u[k * n + i]));
+  const mid = Array.from({ length: x.t }, () => new Float64Array(n));
+  for (let k = 0; k < x.t; k++) for (let i = 0; i < n; i++) mid[k][i] = silu(g[k * n + i]) * u[k * n + i];
   return Float32Array.from(matmulQ4(mem, e.down, quantBatch(mid, n), useJs));
 }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { quantBatch, type QBatch } from '../src/real/arena.ts';
 import { leafHash } from '../src/model/merkle.ts';
-import { BLOCK, SeatMemory, answer, matmulQ4, matrixBytes, packExpert, packMatrix, seatBytes, seatExpert, sumsJs } from '../src/glm/q4.ts';
+import { BLOCK, KERNELS, SeatMemory, answer, hardest, kernel, matmulQ4, matrixBytes, packExpert, packMatrix, placeMatrix, seatBytes, seatExpert, sumsJs } from '../src/glm/q4.ts';
 
 const rng = (seed: number) => () => ((seed = (Math.imul(seed ^ (seed >>> 15), 2246822519) + 0x9e3779b9) | 0) >>> 0) / 2 ** 32;
 const values = (n: number, seed: number, scale = 0.02) => { const r = rng(seed); return Float32Array.from({ length: n }, () => (r() + r() + r() - 1.5) * scale); };
@@ -96,4 +96,22 @@ test('packing does not change by a single byte', () => {
   // seats. The weights are cut to 16-bit floats like the published ones, where values halfway between two steps are common.
   const w = new Uint32Array(values(BLOCK * 4 * 256, 7).buffer).map((v) => v & 0xffff0000), src = new Float32Array(w.buffer);
   assert.equal(leafHash(0, packMatrix(src, 256, BLOCK * 4)).toString('hex').slice(0, 16), '791eb30f581a533d');
+});
+
+test('every kernel gives the integers plain JavaScript gives, on odd shapes and on the largest numbers', () => {
+  const right = hardest('plain');
+  assert.notEqual(kernel(), 'plain', 'Node 22 has the dot-product instruction on every chip');
+  for (const k of KERNELS) {
+    assert.deepEqual(hardest(k), right, `${k} on the hardest inputs`);
+    for (const [rows, cols, t] of [[1, 64, 1], [2, 128, 3], [7, 192, 2], [64, 256, 5]]) {
+      const mem = new SeatMemory(5, { hidden: cols, inter: rows }, k), m = placeMatrix(mem, packMatrix(values(rows * cols, rows + cols), rows, cols), rows, cols);
+      const x = quantBatch(Array.from({ length: t }, (_, i) => values(cols, 90 + i)), cols);
+      const want = sumsJs(mem, m, x, 0, t);
+      assert.deepEqual(mem.sums(m, x, 0, t).slice(), want, `${k} on ${rows}x${cols}, ${t} at once`);
+    }
+  }
+});
+
+test('the largest block sum is really reached, so the hardest inputs are the hardest', () => {
+  assert.equal(hardest('plain')[0], 2 * 64 * 7 * 2047 * 65535);
 });

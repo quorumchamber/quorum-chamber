@@ -12,7 +12,7 @@ import { leafHash, merkleProof, merkleRoot } from '../src/model/merkle.ts';
 import { GlmRuntime, encodeInput, vectorBytes } from '../src/glm/runtime.ts';
 import { Seat } from '../src/seat/server.ts';
 import { quantBatch } from '../src/real/arena.ts';
-import { GLM_EXPERT, SeatMemory, answer, packExpert, seatBytes, seatExpert } from '../src/glm/q4.ts';
+import { GLM_EXPERT, KERNELS, SeatMemory, answer, kernel, packExpert, seatBytes, seatExpert, type Kernel } from '../src/glm/q4.ts';
 
 const flag = (k: string, d: string) => { const i = process.argv.indexOf(`--${k}`); return i >= 0 ? process.argv[i + 1] : d; };
 const { hidden, inter } = GLM_EXPERT;
@@ -24,13 +24,13 @@ const fill = (n: number, seed: number, scale: number) => {
 };
 const input = (t: number, seed: number) => quantBatch(Array.from({ length: t }, (_, k) => fill(hidden, seed + k, 1)), hidden);
 
-function load(blob: Uint8Array, seats: number) {
-  const mem = new SeatMemory(16);
+function load(blob: Uint8Array, seats: number, k?: Kernel) {
+  const mem = new SeatMemory(16, GLM_EXPERT, k);
   // Several copies at different addresses, so a call reads memory the way a node full of seats does, not the cache.
   return { mem, held: Array.from({ length: seats }, () => seatExpert(mem, blob)) };
 }
-function run(blob: Uint8Array, seats: number, t: number, ms: number) {
-  const { mem, held } = load(blob, seats), x = input(t, 7), took: number[] = [];
+function run(blob: Uint8Array, seats: number, t: number, ms: number, k?: Kernel) {
+  const { mem, held } = load(blob, seats, k), x = input(t, 7), took: number[] = [];
   answer(mem, held[0], x);
   const end = performance.now() + ms;
   for (let i = 0; performance.now() < end; i++) { const t0 = performance.now(); answer(mem, held[i % seats], x); took.push(performance.now() - t0); }
@@ -46,11 +46,15 @@ if (!isMainThread) {
   blob.set(packExpert(fill(inter * hidden, 1, 0.03), fill(inter * hidden, 2, 0.03), fill(hidden * inter, 3, 0.03)));
   console.log(`${cpus()[0].model}, ${availableParallelism()} cores, ${Math.round(totalmem() / 2 ** 30)} GB, Node ${process.version}`);
   console.log(`one seat: ${blob.length.toLocaleString('en-US')} bytes, ${(3 * hidden * inter / 1e6).toFixed(1)}M weights, packed in ${((performance.now() - t0) / 1000).toFixed(1)}s, leaf ${leafHash(0, blob).toString('hex').slice(0, 12)}`);
-  const { mem, held } = load(blob, 1), x = input(1, 7);
-  const same = Buffer.compare(Buffer.from(answer(mem, held[0], x).buffer), Buffer.from(answer(mem, held[0], x, true).buffer)) === 0;
-  console.log(`kernel against plain JavaScript on a full-size seat: ${same ? 'identical' : 'DIFFERENT'}`);
-  if (!same) process.exitCode = 1;
-  const ms = Number(flag('seconds', '3')) * 1000;
+  const x = input(1, 7), ms = Number(flag('seconds', '3')) * 1000;
+  const bytes = (k: Kernel, js = false) => { const { mem, held } = load(blob, 1, k); return Buffer.from(answer(mem, held[0], x, js).buffer); };
+  const right = bytes('plain', true);
+  for (const k of KERNELS) {
+    const same = bytes(k).equals(right), r = run(blob, 24, 1, ms, k);
+    console.log(`${k.padEnd(5)} ${r.median.toFixed(2)} ms a call, against plain JavaScript on a full-size seat: ${same ? 'identical' : 'DIFFERENT'}${k === kernel() ? '  <- this machine uses it' : ''}`);
+    if (!same) process.exitCode = 1;
+  }
+  if (process.argv.includes('--kernels')) process.exit();
   const one = run(blob, 24, 1, ms), eight = run(blob, 24, 8, ms);
   console.log(`one core, one token a call: ${one.median.toFixed(2)} ms median, ${one.p95.toFixed(2)} ms p95, ${(one.calls / one.ms * 1000).toFixed(0)} calls/s`);
   console.log(`one core, 8 tokens a call: ${(eight.median / 8).toFixed(2)} ms a token, ${(eight.calls / eight.ms * 1000).toFixed(0)} calls/s`);

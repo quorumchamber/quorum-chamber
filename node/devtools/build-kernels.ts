@@ -10,8 +10,8 @@ const OWN = '(memory (export "mem") 1 65536)';
 if (!wat.includes(OWN)) throw new Error(`kernels.wat must declare ${OWN}`);
 const SHARED = '(import "env" "mem" (memory 1 32768 shared))';
 
-function build(name: string, text: string) {
-  const features = { simd: true, threads: true };
+function build(name: string, text: string, relaxed = false) {
+  const features = { simd: true, threads: true, relaxed_simd: relaxed };
   const mod = w.parseWat(name, text, features);
   (mod as unknown as { validate(f: typeof features): void }).validate(features);
   return Buffer.from(mod.toBinary({}).buffer);
@@ -30,5 +30,12 @@ console.log(`kernels.wasm.ts: ${own.length} bytes, shared ${shared.length} bytes
 
 const glm = join(dirname(fileURLToPath(import.meta.url)), '../src/glm');
 const q4 = build('q4.wat', readFileSync(join(glm, 'q4.wat'), 'utf8'));
-writeFileSync(join(glm, 'q4.wasm.ts'), `// Built from q4.wat by devtools/build-kernels.ts. Do not edit.\nexport const Q4_WASM = '${q4.toString('base64')}';\n`);
-console.log(`q4.wasm.ts: ${q4.length} bytes`);
+const dot = build('q4-dot.wat', readFileSync(join(glm, 'q4-dot.wat'), 'utf8'), true);
+writeFileSync(
+  join(glm, 'q4.wasm.ts'),
+  `// Built from q4.wat and q4-dot.wat by devtools/build-kernels.ts. Do not edit.\n` +
+    `export const Q4_WASM = '${q4.toString('base64')}';\n` +
+    `/** The same matmul on the dot-product instruction, where the machine has it. */\n` +
+    `export const Q4_DOT_WASM = '${dot.toString('base64')}';\n`,
+);
+console.log(`q4.wasm.ts: ${q4.length} bytes, dot ${dot.length} bytes`);
