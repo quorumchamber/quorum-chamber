@@ -136,6 +136,7 @@ It prints the tokens, then each node that answered, how many calls it served, wh
 | `quorum atlas` | every node, the seats it holds, the front bench and how much of the model is covered |
 | `quorum claim` | register a node and claim seats (`--seats 0-7`, `--model`, `--wallet`, `--node-key`, `--endpoint` or `--relay`) |
 | `quorum seat` | serve your seats, check tallies and redeem (`--authority`, `--node-key`, `--redeem-every 600`, `--rpc-budget 60`) |
+| `quorum seats` | your node at a glance: seats held, seated or not, reachable or not, what it has been paid (`--authority`, `--model`) |
 | `quorum tab open \| close` | lock a USDC deposit for asking (`--deposit`, `--wallet`), or take back what is left (`--id`) |
 | `quorum ask "<prompt>"` | ask the chamber from this machine, paid from a tab |
 | `quorum relay` | run your own relay for seats with no public address |

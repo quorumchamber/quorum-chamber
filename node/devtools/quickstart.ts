@@ -108,6 +108,12 @@ async function main() {
   assert.ok(BigInt(got.value.amount) > 0n, 'the wallet was not paid');
   const printed = [...served.matchAll(/redeemed \$([\d.]+)/g)].reduce((n, m) => n + Number(m[1]), 0);
   assert.equal(printed.toFixed(6), Number(got.value.uiAmountString).toFixed(6), 'the node printed a different amount than the wallet got');
+  const report = await run(holder.dir, ['seats']);
+  assert.match(report, /seats +80 of toy-moe-80: 0-79/);
+  assert.match(report, /holds 80,000 tokens, room for 80 seats/);
+  assert.match(report, /seated +yes/);
+  assert.match(report, /reachable +yes/);
+  assert.ok(report.includes(`$${printed} in `), 'seats shows the amount the wallet got');
   console.log(`the holder's wallet went from 0 to ${got.value.uiAmountString} USDC (local prices are 1,000,000x)`);
   stop();
   await relay.close?.();

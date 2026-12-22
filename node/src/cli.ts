@@ -13,6 +13,7 @@ import { holderRateBp, seated } from './pricing.ts';
 import { TOY, encode, floorWeights, seatCountOf, show } from './model/toy.ts';
 import { Seat, toyRuntime } from './seat/server.ts';
 import { redeemAll } from './seat/redeem.ts';
+import { seatsReport } from './seat/report.ts';
 import { Swarm, discover } from './floor/swarm.ts';
 import { callCounts, resumeCalls, type CallCounts } from './floor/carry.ts';
 import { attach, Relay, RELAY_URL, relayEndpoint, relayOf } from './relay/relay.ts';
@@ -74,6 +75,7 @@ const HELP = `${NAME} ${VERSION}: one mixture-of-experts model, held seat by sea
 
   ${CLI} claim  --seats 0-7      take seats: 1,000 tokens held for each
   ${CLI} seat                    serve them, and redeem what they earn every 10 minutes
+  ${CLI} seats                   your own seats: backed, reachable, and paid so far
   ${CLI} atlas                   who holds which seats, and the front bench
 
   ${CLI} claim  --seats 0-7 [--wallet <keypair.json>] [--node-key <keypair.json>] [--endpoint https://… | --relay https://…]
@@ -119,6 +121,23 @@ async function atlas(f: Flags) {
     console.log(`  ${address.toBase58().slice(0, 8)}  ${String(node.seatCount).padStart(6)} seats  ${String(node.frontCount).padStart(4)} front  ${ok ? 'seated' : 'not enough held'}  ${node.endpoint}`);
   });
   console.log(`covered: ${covered.size}/${total} (${((covered.size / total) * 100).toFixed(1)}%)`);
+}
+
+async function mySeats(f: Flags) {
+  const conn = rpc(f), reader = new ChainReader(conn);
+  const id = Number(str(f, 'model', OPEN_MODEL));
+  const wallet = new PublicKey(str(f, 'authority') ?? loadKeypair(walletFile(f)).publicKey);
+  const [cfg, model, nodes] = await Promise.all([reader.config(), reader.model(id), reader.nodes(id)]);
+  const node = nodes.find((n) => n.node.authority.equals(wallet))?.node;
+  if (!node) return console.log(`${wallet.toBase58()} holds no seats of ${model.name} yet: ${CLI} claim --seats 0-7`);
+  const [held, keyLamports, reachable, decimals] = await Promise.all([
+    reader.holding(wallet),
+    conn.getBalance(node.nodeKey),
+    fetch(`${node.endpoint.replace(/\/$/, '')}/v1/seat`, { signal: AbortSignal.timeout(8000) }).then((r) => r.ok, () => false),
+    cfg.seatMint.equals(PublicKey.default) ? 6 : conn.getTokenSupply(cfg.seatMint).then((s) => s.value.decimals),
+  ]);
+  const seats = [...Array(seatCount(model)).keys()].filter((s) => hasBit(node.seats, s));
+  for (const l of seatsReport({ wallet: wallet.toBase58(), model: model.name, seats, node, cfg, held, decimals, keyLamports, reachable, now: Date.now() / 1000 })) console.log(l);
 }
 
 async function claim(f: Flags) {
@@ -280,6 +299,7 @@ async function main() {
   switch (cmd[0]) {
     case 'atlas': return atlas(flags);
     case 'claim': return claim(flags);
+    case 'seats': return mySeats(flags);
     case 'seat': return serve(flags);
     case 'tab': return tab(flags, cmd[1] ?? '');
     case 'ask': return ask(flags, cmd.slice(1).join(' '));
