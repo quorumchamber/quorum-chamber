@@ -28,12 +28,37 @@ export function relayOf(endpoint: string, nodeKey: PublicKey): string | null {
 }
 
 type Head = Record<string, string>;
+/** `raw` on the first two: this side can read calls as bytes. Both must say it, so either side can be an older version. */
 type Frame =
-  | { t: 'challenge'; nonce: string }
-  | { t: 'hello'; key: string; sig: string }
+  | { t: 'challenge'; nonce: string; raw?: boolean }
+  | { t: 'hello'; key: string; sig: string; raw?: boolean }
   | { t: 'ready'; path: string }
-  | { t: 'req'; id: number; method: string; path: string; headers: Head; body: string }
-  | { t: 'res'; id: number; status: number; headers: Head; body: string };
+  | { t: 'req'; id: number; method: string; path: string; headers: Head }
+  | { t: 'res'; id: number; status: number; headers: Head };
+type Call = Extract<Frame, { t: 'req' | 'res' }>;
+
+/**
+ * A call on the wire. As bytes: the length of the head in four bytes, the head as JSON, then the body untouched. The older
+ * way puts the body inside the JSON in base64, a third larger.
+ */
+export function pack(f: Call, body: Uint8Array, raw: boolean): string | Buffer {
+  if (!raw) return JSON.stringify({ ...f, body: Buffer.from(body.buffer, body.byteOffset, body.byteLength).toString('base64') });
+  const head = Buffer.from(JSON.stringify(f)), size = Buffer.alloc(4);
+  size.writeUInt32LE(head.length);
+  return Buffer.concat([size, head, body]);
+}
+
+/** The frame in a message, and the body that came with it. Throws on anything that is not one. */
+export function unpack(data: RawData, binary: boolean): { f: Frame; body: Buffer } {
+  const b = Array.isArray(data) ? Buffer.concat(data) : data instanceof ArrayBuffer ? Buffer.from(data) : data;
+  if (!binary) {
+    const { body, ...f } = JSON.parse(b.toString()) as Frame & { body?: string };
+    return { f: f as Frame, body: Buffer.from(body ?? '', 'base64') };
+  }
+  const end = 4 + b.readUInt32LE(0);
+  if (end > b.length) throw new Error('the head runs past the end');
+  return { f: JSON.parse(b.toString('utf8', 4, end)) as Frame, body: b.subarray(end) };
+}
 
 /** Only the protocol's own headers cross the relay, both ways. */
 function passHeaders(h: IncomingMessage['headers']): Head {
@@ -69,7 +94,7 @@ function send(res: ServerResponse, status: number, body: unknown) {
 }
 
 type Pending = { res: ServerResponse; timer: NodeJS.Timeout };
-type Attached = { ws: WebSocket; pending: Map<number, Pending>; next: number; since: number; served: number };
+type Attached = { ws: WebSocket; raw: boolean; pending: Map<number, Pending>; next: number; since: number; served: number };
 
 export type RelayOptions = { host?: string; port?: number; timeoutMs?: number };
 
@@ -104,8 +129,8 @@ export class Relay {
       send(res, 504, { error: 'the seat did not answer in time' });
     }, this.o.timeoutMs ?? 15_000);
     seat.pending.set(id, { res, timer });
-    const frame: Frame = { t: 'req', id, method: req.method ?? 'GET', path: m[2] + url.search, headers: passHeaders(req.headers), body: body.toString('base64') };
-    seat.ws.send(JSON.stringify(frame));
+    const frame = { t: 'req', id, method: req.method ?? 'GET', path: m[2] + url.search, headers: passHeaders(req.headers) } as const;
+    seat.ws.send(pack(frame, body, seat.raw));
   }
 
   private upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
@@ -125,10 +150,10 @@ export class Relay {
       ws.ping();
     }, PING_MS);
     ws.on('pong', () => (alive = true));
-    ws.on('message', (data: RawData) => {
-      let f: Frame;
+    ws.on('message', (data: RawData, binary: boolean) => {
+      let f: Frame, body: Buffer;
       try {
-        f = JSON.parse(data.toString());
+        ({ f, body } = unpack(data, binary));
       } catch {
         return ws.close(4003, 'bad frame');
       }
@@ -145,7 +170,7 @@ export class Relay {
         key = pk.toBase58();
         const old = this.seats.get(key);
         if (old) old.ws.close(4002, 'replaced by a newer connection');
-        me = { ws, pending: new Map(), next: 1, since: Date.now(), served: 0 };
+        me = { ws, raw: f.raw === true, pending: new Map(), next: 1, since: Date.now(), served: 0 };
         this.seats.set(key, me);
         const ready: Frame = { t: 'ready', path: `/k/${key}` };
         return ws.send(JSON.stringify(ready));
@@ -157,7 +182,6 @@ export class Relay {
       clearTimeout(p.timer);
       me.served++;
       this.forwarded++;
-      const body = Buffer.from(f.body, 'base64');
       const headers: Head = {};
       for (const [k, v] of Object.entries(f.headers ?? {})) if (k === 'content-type' || k.startsWith('x-quorum-')) headers[k] = v;
       if (p.res.headersSent) return;
@@ -176,7 +200,7 @@ export class Relay {
       me.pending.clear();
     });
     ws.on('error', () => ws.terminate());
-    const challenge: Frame = { t: 'challenge', nonce };
+    const challenge: Frame = { t: 'challenge', nonce, raw: true };
     ws.send(JSON.stringify(challenge));
   }
 
@@ -222,18 +246,17 @@ export function attach(o: AttachOptions) {
   let resolveReady: (url: string) => void;
   const ready = new Promise<string>((r) => (resolveReady = r));
 
-  const forward = (f: Extract<Frame, { t: 'req' }>) =>
-    new Promise<Frame>((resolve) => {
-      const body = Buffer.from(f.body, 'base64');
+  const forward = (f: Extract<Frame, { t: 'req' }>, body: Buffer) =>
+    new Promise<{ f: Call; body: Buffer }>((resolve) => {
       const req = httpRequest(
         { agent, host: base.hostname, port: base.port, method: f.method, path: f.path, headers: { ...f.headers, 'content-length': body.length } },
         (res) => {
           const parts: Buffer[] = [];
           res.on('data', (c: Buffer) => parts.push(c));
-          res.on('end', () => resolve({ t: 'res', id: f.id, status: res.statusCode ?? 502, headers: passHeaders(res.headers), body: Buffer.concat(parts).toString('base64') }));
+          res.on('end', () => resolve({ f: { t: 'res', id: f.id, status: res.statusCode ?? 502, headers: passHeaders(res.headers) }, body: Buffer.concat(parts) }));
         },
       );
-      req.on('error', (e) => resolve({ t: 'res', id: f.id, status: 502, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify({ error: e.message })).toString('base64') }));
+      req.on('error', (e) => resolve({ f: { t: 'res', id: f.id, status: 502, headers: { 'content-type': 'application/json' } }, body: Buffer.from(JSON.stringify({ error: e.message })) }));
       req.end(body);
     });
 
@@ -242,15 +265,17 @@ export function attach(o: AttachOptions) {
     o.onState?.(`connecting to ${o.relay}`);
     const sock = new WebSocket(wsUrl, { maxPayload: 2 * MAX_BODY });
     ws = sock;
-    sock.on('message', async (data: RawData) => {
-      let f: Frame;
+    let raw = false;
+    sock.on('message', async (data: RawData, binary: boolean) => {
+      let f: Frame, body: Buffer;
       try {
-        f = JSON.parse(data.toString());
+        ({ f, body } = unpack(data, binary));
       } catch {
         return;
       }
       if (f.t === 'challenge') {
-        const hello: Frame = { t: 'hello', key: o.key.toBase58(), sig: Buffer.from(o.sign(attachMessage(f.nonce))).toString('base64') };
+        raw = f.raw === true;
+        const hello: Frame = { t: 'hello', key: o.key.toBase58(), sig: Buffer.from(o.sign(attachMessage(f.nonce))).toString('base64'), raw };
         sock.send(JSON.stringify(hello));
       } else if (f.t === 'ready') {
         wait = 1000;
@@ -258,8 +283,8 @@ export function attach(o: AttachOptions) {
         o.onState?.(`attached: floors reach this seat at ${url}`);
         resolveReady(url);
       } else if (f.t === 'req') {
-        const out = await forward(f);
-        if (sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify(out));
+        const out = await forward(f, body);
+        if (sock.readyState === WebSocket.OPEN) sock.send(pack(out.f, out.body, raw));
       }
     });
     sock.on('close', (code, reason) => {
