@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { Keypair, PublicKey } from '@solana/web3.js';
+import { signer } from '../src/keys.ts';
+import { verifyVoucher } from '../src/chain/voucher.ts';
+import type { Replica, SwarmEvent } from '../src/floor/pool.ts';
+import { Checkpoint } from '../src/glm/checkpoint.ts';
+import { FloorLayer, chances, embed, nextToken, type FloorShape } from '../src/glm/floor.ts';
+import { LiveGlm } from '../src/glm/live.ts';
+import { packExpert } from '../src/glm/q4.ts';
+import { GlmRuntime, decodeOutput, encodeInput } from '../src/glm/runtime.ts';
+import { leafHash, merkleTree } from '../src/model/merkle.ts';
+import { Seat, type Runtime } from '../src/seat/server.ts';
+import { serveFiles } from './published.ts';
+
+// A small random model with GLM-5.2's architecture (devtools/glm-tiny.py), its experts packed and held by machines that only
+// speak HTTP, get paid by signed vouchers and are checked against each other: the whole live path, but for the size.
+const at = (f: string) => readFileSync(new URL(`fixtures/glm-tiny/${f}`, import.meta.url));
+const { shape: s, tokens: PROMPT } = JSON.parse(at('expected.json').toString()) as { shape: FloorShape; tokens: number[] };
+const PRICE = 2_000_000_000n, CREDIT = 200_000n, N = 12, SEATS = (s.layers - s.dense) * s.experts, ALL = [...Array(SEATS).keys()], shape = { hidden: s.hidden, inter: s.inter };
+let site: Awaited<ReturnType<typeof serveFiles>>, live: LiveGlm, load: (seats: number[]) => Promise<GlmRuntime>, alone: number[];
+
+before(async () => {
+  site = await serveFiles({ '/model.safetensors': at('model.safetensors'), '/model.safetensors.index.json': at('model.safetensors.index.json') });
+  const from = new Checkpoint(site.base, 1);
+  const blobs = await Promise.all(ALL.map(async (seat) => {
+    const n = (m: string) => `model.layers.${s.dense + Math.floor(seat / s.experts)}.mlp.experts.${seat % s.experts}.${m}_proj.weight`;
+    return packExpert(await from.matrix(n('gate'), s.inter, s.hidden), await from.matrix(n('up'), s.inter, s.hidden), await from.matrix(n('down'), s.hidden, s.inter), shape);
+  }));
+  const tree = merkleTree(blobs.map((b, i) => leafHash(i, b)));
+  load = (seats) => GlmRuntime.load({ name: 'GLM-5.2', root: tree.root, seats, fetch: async (i) => ({ bytes: blobs[i], proof: tree.proof(i) }), shape });
+  live = await LiveGlm.open(from, s);
+
+  // What one machine holding everything says, reading the whole sentence again for every token.
+  const all = await load(ALL), layers = await Promise.all(Array.from({ length: s.layers }, (_, i) => FloorLayer.read(from, i, s)));
+  const said = [...PROMPT];
+  for (let k = 0; k < N; k++) {
+    let xs = await embed(from, said, s);
+    layers.forEach((l, i) => { xs = l.attend(xs).map((x) => { const { shown, picks } = l.route(x); return l.finish(x, shown, picks, new Map([...(picks?.keys() ?? [])].map((e) => [e, decodeOutput(all.answer([(i - s.dense) * s.experts + e], encodeInput(shown))!, s.hidden)]))); }); });
+    said.push(chances((await nextToken(from, [xs.at(-1)!], s))[0], 1)[0].token);
+  }
+  alone = said.slice(PROMPT.length);
+});
+after(() => site.close());
+
+const seeded = (seed: number) => { let v = seed >>> 0; return () => ((v = (Math.imul(v ^ (v >>> 15), 2246822507) + 0x9e3779b9) >>> 0) / 4294967296); };
+/** An honest runtime but for one thing: its answers are off in the last place, from its `after`th call on. */
+const liar = (r: Runtime, after: number): Runtime => { let n = 0; return { name: r.name, seats: r.seats, has: (i) => r.has(i), expects: r.expects, answer: (i, x) => { const y = r.answer(i, x); if (y && n++ >= after) y[4] ^= 1; return y; } }; };
+
+async function chamber(plan: [string, number[]][], more: { lie?: Record<string, number>; probation?: number; crossCheck?: number } = {}) {
+  const session = Keypair.generate(), tab = Keypair.generate().publicKey, dir = mkdtempSync(join(tmpdir(), 'quorum-live-')), seats: Seat[] = [], replicas: Replica[] = [], events: SwarmEvent[] = [];
+  const chain = { tab: async () => ({ payer: tab, sessionKey: session.publicKey, mint: PublicKey.default, id: 1n, deposit: 1_000_000_000_000n, paid: 0n, openedAt: 0n, closingAt: 0n }), rateBp: async () => 0, redeemed: async () => 0n };
+  for (const [label, held] of plan) {
+    const node = Keypair.generate().publicKey, honest = await load(held), after = more.lie?.[label];
+    const seat = new Seat({ runtime: after === undefined ? honest : liar(honest, after), node, chain, pricePerMCalls: PRICE, creditMicro: CREDIT, store: join(dir, `${label}.json`) });
+    replicas.push({ address: node, authority: node, endpoint: await seat.listen(), seats: new Set(held), frontCount: 0, holdings: null, label, calls: 0n, paid: 0n }); seats.push(seat);
+  }
+  const pool = live.pool({ tab, sign: signer(session.secretKey), pricePerMCalls: PRICE, rateBp: 0, creditMicro: CREDIT, replicas, probation: more.probation ?? 3, crossCheck: more.crossCheck ?? 0.5, fetchExpert: async (i) => load([i]), random: seeded(7), onEvent: (e) => events.push(e) });
+  return { pool, seats, replicas, events, tab, session, close: () => Promise.all(seats.map((v) => v.close())) };
+}
+const HALVES: [string, number[]][] = [['north', ALL.filter((i) => i < SEATS / 2)], ['south', ALL.filter((i) => i >= SEATS / 2)], ['east', ALL.filter((i) => i % 2 === 0)]];
+
+test('machines that hold a few seats each say what one machine holding all of them says', async () => {
+  const c = await chamber(HALVES);
+  try {
+    const said = await live.say(PROMPT, N, c.pool);
+    assert.deepEqual(said.tokens, alone);
+    assert.equal(said.rewinds, 0);
+    assert.ok(new Set(alone).size > 2, 'the sentence must not be one token over and over, or this proves little');
+    const steps = PROMPT.length + N - 1, asked = steps * (s.layers - s.dense) * s.called, checks = c.events.filter((e) => e.kind === 'call').reduce((a, e) => a + (e.kind === 'call' ? e.seats.length : 0), 0) - asked;
+    assert.ok(said.traces.every((t) => t.calls.length === s.layers - s.dense && t.calls.every((k) => k.seats.length === s.called)));
+    assert.equal(c.replicas.reduce((a, r) => a + Number(r.calls), 0), asked + checks);
+    assert.ok(checks > 0, 'some answers must have been asked of a second holder');
+  } finally { await c.close(); }
+});
+
+test('every machine ends with a signed voucher for exactly the calls it answered', async () => {
+  const c = await chamber(HALVES);
+  try {
+    await live.say(PROMPT, N, c.pool);
+    await c.pool.settle();
+    c.replicas.forEach((r, i) => {
+      const l = [...c.seats[i].ledgers.values()][0];
+      assert.equal(l.calls, r.calls);
+      assert.equal(l.best!.cumulative, c.pool.owed(r));
+      assert.ok(verifyVoucher(c.session.publicKey, c.tab, r.address, l.best!));
+    });
+  } finally { await c.close(); }
+});
+
+test('a machine that starts lying mid-sentence is caught, unpaid from then on, and the sentence does not change', async () => {
+  const c = await chamber(HALVES, { lie: { east: 9 }, crossCheck: 1 });
+  try {
+    const said = await live.say(PROMPT, N, c.pool), east = c.replicas[2];
+    assert.deepEqual(said.tokens, alone);
+    assert.match(east.bad ?? '', /wrong \(second-opinion\)/);
+    assert.ok(said.rewinds >= 1);
+    const paid = east.paid;
+    await c.pool.settle();
+    assert.equal(east.paid, paid);
+    assert.ok(c.replicas.slice(0, 2).every((r) => !r.bad), 'nobody honest was dropped');
+  } finally { await c.close(); }
+});
+
+test('a missing seat, a cut reply and a conversation too long are errors, not guesses', async () => {
+  const c = await chamber([['north', ALL.filter((i) => i < SEATS / 2)]]);
+  try {
+    await assert.rejects(live.say(PROMPT, 1, c.pool), /no seated holder for seat/);
+    assert.throws(() => live.say(PROMPT, s.window, c.pool), /2048 tokens at most/);
+    assert.throws(() => live.say([], 1, c.pool), /nothing to say/);
+    await assert.rejects(c.pool.o.wire.read(new Response(new Uint8Array(100)), 1), /not a whole number of answers/);
+  } finally { await c.close(); }
+});
