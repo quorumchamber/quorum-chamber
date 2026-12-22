@@ -90,3 +90,10 @@ test('bad input is refused, not guessed at', () => {
   const e = seatExpert(mem, small());
   assert.throws(() => answer(mem, e, batch(1, 64, 1)), /matrix wants/);
 });
+
+test('packing does not change by a single byte', () => {
+  // Every holder of a seat has to end up with the same bytes, so these prints are fixed: a packer that moves them makes new
+  // seats. The weights are cut to 16-bit floats like the published ones, where values halfway between two steps are common.
+  const w = new Uint32Array(values(BLOCK * 4 * 256, 7).buffer).map((v) => v & 0xffff0000), src = new Float32Array(w.buffer);
+  assert.equal(leafHash(0, packMatrix(src, 256, BLOCK * 4)).toString('hex').slice(0, 16), '791eb30f581a533d');
+});
