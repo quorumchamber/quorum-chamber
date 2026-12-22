@@ -281,7 +281,7 @@ function Program() {
     { name: 'Node wallet', seeds: 'the holder’s own token account', per: 'paid', fields: ['USDC lands here on redeem', 'only if the wallet still holds its seats'], money: true },
   ];
   return (
-    <Fig n={7} title="The program’s accounts" note="Anchor 1.2, built for SBPF v2. The admin can tune bounded parameters; it cannot pay a deposit to anyone.">
+    <Fig n={7} title="The program’s accounts" note="Anchor 1.2, built for SBPF v3. The admin can tune bounded parameters; it cannot pay a deposit to anyone.">
       <div className={s.accts} data-kids="">
         {accts.map((a) => (
           <div key={a.name} className={`${s.acct} ${a.money ? s.acctMoney : ''}`}>

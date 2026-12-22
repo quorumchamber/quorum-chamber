@@ -16,7 +16,7 @@ How it works, in full: [docs/MECHANISM.md](docs/MECHANISM.md).
 
 | Path | What |
 |---|---|
-| `program/` | Anchor 1.2 program `quorum` (`FGwCo432WnRWuxaGVf5bWRb7MzkUcAhVpPyXEMeLB87K`), LiteSVM tests |
+| `program/` | Anchor 1.2 program `quorum` (`GhCsXjfVD7nZdTnwYTYBMG2LpvATy7i6Ht1e5NVWr5jK`), LiteSVM tests |
 | `node/` | TypeScript client, seat server, floor, CLI `quorum`, a seeded toy MoE (80 seats) and the local-validator rehearsal |
 | `web/` | The site: Next.js static export, runs the toy chamber in the browser and verifies a real rehearsal tally with WebCrypto |
 | `docs/` | Mechanism, the GLM-5.2 seat runtime plan ([COLIBRI.md](docs/COLIBRI.md)), design notes |
@@ -25,7 +25,7 @@ How it works, in full: [docs/MECHANISM.md](docs/MECHANISM.md).
 
 ```sh
 # program
-cd program && anchor build --arch v2 && cargo test -p quorum
+cd program && anchor build --arch v3 && cargo test -p quorum
 
 # node: unit tests, then the whole chamber on a local validator (127.0.0.1 only)
 cd node && pnpm install && pnpm test && pnpm rehearse

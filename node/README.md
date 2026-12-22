@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://www.npmjs.com/package/quorumchamber"><img src="https://img.shields.io/npm/v/quorumchamber?style=for-the-badge&color=7c6cff&labelColor=05080e&label=npm" alt="npm version"></a>
-  <a href="https://explorer.solana.com/address/FGwCo432WnRWuxaGVf5bWRb7MzkUcAhVpPyXEMeLB87K"><img src="https://img.shields.io/badge/Solana-mainnet-3fe0a4?style=for-the-badge&labelColor=05080e" alt="On Solana mainnet"></a>
+  <a href="https://explorer.solana.com/address/GhCsXjfVD7nZdTnwYTYBMG2LpvATy7i6Ht1e5NVWr5jK"><img src="https://img.shields.io/badge/Solana-mainnet-3fe0a4?style=for-the-badge&labelColor=05080e" alt="On Solana mainnet"></a>
   <img src="https://img.shields.io/badge/paid%20in-USDC-4aa3ff?style=for-the-badge&labelColor=05080e" alt="Paid in USDC">
   <img src="https://img.shields.io/badge/program%20share-0%25-3fe0a4?style=for-the-badge&labelColor=05080e" alt="The program keeps 0%">
   <img src="https://img.shields.io/badge/license-Apache--2.0-c9d3e6?style=for-the-badge&labelColor=05080e" alt="Apache-2.0">
@@ -147,7 +147,7 @@ It prints the tokens, then each node that answered, how many calls it served, wh
   └───────────────────────────────────────────────────────────────────────────┘
 ```
 
-Program `FGwCo432WnRWuxaGVf5bWRb7MzkUcAhVpPyXEMeLB87K` (Anchor 1.2, SBPF v2). It holds tab deposits, records which seats each node holds and pays signed tallies. It has no fee and no third recipient. The full account list and what the admin can and cannot change are in the [mechanism](https://quorumchamber.com/docs/).
+Program `GhCsXjfVD7nZdTnwYTYBMG2LpvATy7i6Ht1e5NVWr5jK` (Anchor 1.2, SBPF v3). It holds tab deposits, records which seats each node holds and pays signed tallies. It has no fee and no third recipient. The full account list and what the admin can and cannot change are in the [mechanism](https://quorumchamber.com/docs/).
 
 ## Not claimed
 
@@ -161,7 +161,7 @@ Program `FGwCo432WnRWuxaGVf5bWRb7MzkUcAhVpPyXEMeLB87K` (Anchor 1.2, SBPF v2). It
 - Take a seat: https://quorumchamber.com/seat/
 - Live chamber: https://quorumchamber.com/live/
 - Mechanism: https://quorumchamber.com/docs/
-- Program: https://explorer.solana.com/address/FGwCo432WnRWuxaGVf5bWRb7MzkUcAhVpPyXEMeLB87K
+- Program: https://explorer.solana.com/address/GhCsXjfVD7nZdTnwYTYBMG2LpvATy7i6Ht1e5NVWr5jK
 
 ## License
 
