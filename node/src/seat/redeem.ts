@@ -7,7 +7,8 @@ import type { ChainReader } from '../chain/reader.ts';
 import { programError, sendIxs } from '../chain/send.ts';
 import type { TabLedger } from './server.ts';
 
-export type RedeemResult = { tab: string; cumulative: bigint; ok: boolean; signature?: string; error?: string };
+/** `paid` is what this transaction moved: the voucher sent, less what the tab had already paid this node. */
+export type RedeemResult = { tab: string; cumulative: bigint; paid: bigint; ok: boolean; signature?: string; error?: string };
 
 export async function redeemAll(o: {
   conn: Connection; reader: ChainReader; caller: Keypair; modelId: number; authority: PublicKey; ledgers: Map<string, TabLedger>; minMicro?: bigint; pid?: PublicKey;
@@ -27,13 +28,16 @@ export async function redeemAll(o: {
     o.reader.forget(`slip:${tabKey}`);
     const slip = await o.reader.slip(tab, node, t.sessionKey);
     const floor = t.closingAt !== 0n ? 0n : o.minMicro ?? 0n;
-    if (l.best.cumulative - (slip?.redeemed ?? 0n) <= floor) continue;
+    // Calls keep arriving while the transaction is in flight, so hold on to the voucher that was actually sent.
+    const voucher = l.best;
+    const paid = voucher.cumulative - (slip?.redeemed ?? 0n);
+    if (paid <= floor) continue;
     try {
-      const ixs = redeemInstructions({ caller: o.caller.publicKey, modelId: o.modelId, nodeAuthority: o.authority, node, tab, mint: t.mint, sessionKey: t.sessionKey, holderTokens: holder, voucher: l.best, programId: pid });
+      const ixs = redeemInstructions({ caller: o.caller.publicKey, modelId: o.modelId, nodeAuthority: o.authority, node, tab, mint: t.mint, sessionKey: t.sessionKey, holderTokens: holder, voucher, programId: pid });
       const signature = await sendIxs(o.conn, ixs, [o.caller]);
-      out.push({ tab: tabKey, cumulative: l.best.cumulative, ok: true, signature });
+      out.push({ tab: tabKey, cumulative: voucher.cumulative, paid, ok: true, signature });
     } catch (err) {
-      out.push({ tab: tabKey, cumulative: l.best.cumulative, ok: false, error: programError(err) });
+      out.push({ tab: tabKey, cumulative: voucher.cumulative, paid: 0n, ok: false, error: programError(err) });
     }
   }
   return out;

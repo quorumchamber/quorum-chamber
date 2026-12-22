@@ -37,22 +37,29 @@ quorum --help
 
 The toy chamber is listed on Solana mainnet and open to anyone. It runs every part of the path with real USDC: tabs, signed tallies, payouts and wrong-answer checks.
 
+Hold 1,000 $QRM for each seat in the wallet you claim with, then:
+
 ```bash
-# the node key signs on the machine that serves; send its address a little SOL
-# for the network fee on each payout
-solana-keygen new -o node.json
-
-quorum claim --model 2 --seats 0-79 --wallet id.json --node-key node.json
-quorum seat  --model 2 --authority <your wallet address> --node-key node.json
+quorum claim --seats 0-7
+quorum seat
 ```
 
 ```
+made a node key in ~/.quorum/node.json
+send <node key> a little SOL: it pays the fee on each payout
 registered <node address> at https://relay.quorumchamber.com/k/<node key>
-holding 80 seats of toy-moe-80
+holding 8 seats of toy-moe-80
 
 connecting to https://relay.quorumchamber.com
-serving 80 seats through https://relay.quorumchamber.com
+serving 8 seats through https://relay.quorumchamber.com
 attached: floors reach this seat at https://relay.quorumchamber.com/k/<node key>
+```
+
+`claim` uses the wallet the Solana command line already has, `~/.config/solana/id.json`, and makes a node key on first use. To name them yourself, or to serve on a machine that never sees the wallet:
+
+```bash
+quorum claim --seats 0-7 --wallet id.json --node-key node.json
+quorum seat  --authority <your wallet address> --node-key node.json
 ```
 
 Your wallet signs once, to claim, and can go back offline. The node key signs on the serving machine. Payouts land in your wallet's own USDC account, never anywhere else.
@@ -61,7 +68,7 @@ Your wallet signs once, to claim, and can go back offline. The node key signs on
 
 ```
 toy-moe-80: 80 seats, 0 on the front bench, 1 node
-  4Q9d3jSi      80 seats     0 front  seated  https://quorum-seed.onrender.com
+  633knKeZ      80 seats     0 front  seated  https://quorum-seed.onrender.com
 covered: 80/80 (100.0%)
 ```
 
@@ -127,7 +134,7 @@ It prints the tokens, then each node that answered, how many calls it served, wh
 | Command | Does |
 |---|---|
 | `quorum atlas` | every node, the seats it holds, the front bench and how much of the model is covered |
-| `quorum claim` | register a node and claim seats (`--model`, `--seats 0-79`, `--wallet`, `--node-key`, `--endpoint` or `--relay`) |
+| `quorum claim` | register a node and claim seats (`--seats 0-7`, `--model`, `--wallet`, `--node-key`, `--endpoint` or `--relay`) |
 | `quorum seat` | serve your seats, check tallies and redeem (`--authority`, `--node-key`, `--redeem-every 600`, `--rpc-budget 60`) |
 | `quorum tab open \| close` | lock a USDC deposit for asking (`--deposit`, `--wallet`), or take back what is left (`--id`) |
 | `quorum ask "<prompt>"` | ask the chamber from this machine, paid from a tab |
