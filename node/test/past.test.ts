@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Past, Rows } from '../src/real/past.ts';
 
-const c = { layers: 2, heads: 3, headDim: 10, maxCtx: 41 }, hk = c.heads * c.headDim;
+const c = { layers: 2, heads: 3, headDim: 11, valueDim: 6, maxCtx: 41 }, hk = c.heads * c.headDim, hv = c.heads * c.valueDim;
 let h = 7;
 const rand = () => (((h = (Math.imul(h ^ (h >>> 15), 2246822519) + 0x9e3779b9) >>> 0) / 4294967296) * 2 - 1) * 10 ** ((h % 7) - 3);
 const vec = (n: number) => Float64Array.from({ length: n }, rand);
@@ -11,7 +11,7 @@ const bits = (x: Float64Array) => Buffer.from(x.buffer, x.byteOffset, x.byteLeng
 
 /** The loops as they were: every sum and every softmax first to last. */
 function plain(keys: Float32Array[], values: Float32Array[], query: Float64Array, count: number, inv: number) {
-  const out = new Float64Array(hk);
+  const out = new Float64Array(hv);
   for (let head = 0; head < c.heads; head++) {
     const o = head * c.headDim, score: number[] = [];
     for (let j = 0; j < count; j++) {
@@ -20,7 +20,7 @@ function plain(keys: Float32Array[], values: Float32Array[], query: Float64Array
       score.push(acc * inv);
     }
     const max = Math.max(...score), e = score.map((s) => Math.exp(s - max)), sum = e.reduce((a, b) => a + b, 0);
-    for (let j = 0; j < count; j++) for (let d = 0; d < c.headDim; d++) out[o + d] += (e[j] / sum) * values[j][o + d];
+    for (let j = 0; j < count; j++) for (let d = head * c.valueDim; d < (head + 1) * c.valueDim; d++) out[d] += (e[j] / sum) * values[j][d];
   }
   return out;
 }
@@ -30,7 +30,7 @@ test('attention gives the bits of the plain loops at every length, also after a 
   const inv = 1 / Math.sqrt(c.headDim), keys: Float32Array[][] = [[], []], values: Float32Array[][] = [[], []];
   const read = (pos: number) => {
     for (let l = 0; l < c.layers; l++) {
-      const k = vec(hk), v = vec(hk);
+      const k = vec(hk), v = vec(hv);
       keys[l][pos] = Float32Array.from(k);
       values[l][pos] = Float32Array.from(v);
       past.put(l, pos, k, v);
@@ -43,11 +43,13 @@ test('attention gives the bits of the plain loops at every length, also after a 
     }
   };
   for (let pos = 0; pos < c.maxCtx; pos++) { read(pos); same(pos + 1); }
-  const other = new Past(c);
+  const other = new Past({ ...c, maxCtx: 30 });
   other.copy(past, 21);
   past = other;
   same(21);
   for (let pos = 13; pos < 30; pos++) { read(pos); same(pos + 1); }
+  assert.throws(() => past.put(0, 30, vec(hk), vec(hv)), /room for 30/);
+  assert.throws(() => past.copy(other, 31), /room for 30/);
 });
 
 test('rows times a vector give the bits of the plain loops, and refuse numbers float32 cannot hold', () => {

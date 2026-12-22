@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { Checkpoint } from '../src/glm/checkpoint.ts';
-import { FloorLayer, chances, embed, nextToken, type FloorShape, type Past } from '../src/glm/floor.ts';
+import { FloorLayer, chances, embed, nextToken, reading, type FloorShape, type Reading } from '../src/glm/floor.ts';
 import { original, type Weights } from '../src/glm/trial.ts';
 import { serveFiles } from './published.ts';
 
@@ -22,7 +22,7 @@ before(async () => {
 });
 after(() => site.close());
 
-const through = (layer: FloorLayer, xs: Float64Array[], past?: Past) => layer.attend(xs, past).map((x) => {
+const through = (layer: FloorLayer, xs: Float64Array[], kept?: Reading) => layer.attend(xs, kept).map((x) => {
   const { shown, picks } = layer.route(x);
   return layer.finish(x, shown, picks, new Map([...(picks?.keys() ?? [])].map((e) => [e, original(experts.get(`${layer.layer}.${e}`)!, shown, s)])));
 });
@@ -36,7 +36,7 @@ test('the floor and its seats give the published code\'s answer for every token'
 });
 
 test('reading one token at a time gives the same answer as reading them together', async () => {
-  const pasts: Past[] = layers.map(() => ({ k: [], v: [] })), start = await embed(from, want.tokens, s);
+  const pasts = layers.map(() => reading(s, want.tokens.length)), start = await embed(from, want.tokens, s);
   let last: Float64Array[] = [];
   for (const x of start) { last = [x]; layers.forEach((l, i) => { last = through(l, last, pasts[i]); }); }
   near((await nextToken(from, last, s))[0], want.logits.at(-1)!, 5e-4, 'logit');

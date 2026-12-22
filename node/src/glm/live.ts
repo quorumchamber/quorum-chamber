@@ -5,7 +5,7 @@
 // The floor's half is 17B weights: 70 GB of memory as they were published, 9.7 or 18.9 packed (src/glm/packed.ts).
 import type { Wire } from '../floor/pool.ts';
 import { SeatPool, type PoolOptions } from '../floor/pool.ts';
-import { FloorLayer, GLM_FLOOR, HEAD_STEP, asPublished, chances, embed, nextToken, type FloorShape, type Mats, type Past, type Source } from './floor.ts';
+import { FloorLayer, GLM_FLOOR, HEAD_STEP, asPublished, chances, embed, goOn, nextToken, reading, type FloorShape, type Mats, type Reading, type Source } from './floor.ts';
 import { GlmRuntime, decodeOutput, encodeInput, vectorBytes } from './runtime.ts';
 
 /** Answers in one request: 197 KB of them, which the relay carries. */
@@ -47,7 +47,7 @@ function once<A extends unknown[], T>(read: (...a: A) => Promise<T>) {
 }
 
 /** Tokens many conversations start with, already read. */
-export type Begun = { tokens: number[]; pasts: Past[] };
+export type Begun = { tokens: number[]; pasts: Reading[] };
 
 export type LiveOptions = { shape?: FloorShape; mats?: Mats; onLayer?: (layer: number) => void };
 
@@ -66,7 +66,7 @@ export class LiveGlm {
 
   /** Reads tokens every conversation starts with, once. What was read here can't be taken back later, so `pool` should ask only this machine's own seats. */
   async begin(tokens: number[], pool: SeatPool<GlmRuntime>): Promise<Begun> {
-    const pasts: Past[] = this.layers.map(() => ({ k: [], v: [] }));
+    const pasts = this.layers.map(() => reading(this.s, tokens.length));
     for (let i = 0; i < tokens.length; i += READ) await this.pass(tokens.slice(i, i + READ), pasts, pool);
     return { tokens, pasts };
   }
@@ -79,12 +79,12 @@ export class LiveGlm {
     if (!prompt.length || n < 1) throw new Error('nothing to say');
     if (prompt.length + n - 1 > this.s.window) throw new Error(`this floor reads ${this.s.window} tokens at most`);
     if (begun && !startsWith(prompt, begun.tokens)) throw new Error('this prompt does not start with what was read before it');
-    const pasts: Past[] = this.layers.map((_, l) => ({ k: [...(begun?.pasts[l].k ?? [])], v: [...(begun?.pasts[l].v ?? [])] }));
+    const pasts = this.layers.map((_, l) => goOn(this.s, begun?.pasts[l], prompt.length + n));
     return pool.drive(prompt.slice(begun?.tokens.length ?? 0), n, {
       most: READ,
       stop: (next) => stops.includes(next),
-      mark: () => pasts[0].k.length,
-      back: (to: number) => pasts.forEach((p) => { p.k.length = to; p.v.length = to; }),
+      mark: () => pasts[0].count,
+      back: (to: number) => pasts.forEach((p) => { p.count = to; }),
       step: async (read, answers): Promise<Said> => {
         const { xs, calls } = await this.pass(read, pasts, pool);
         if (!answers) return { read, next: -1, chance: 0, calls };
@@ -95,7 +95,7 @@ export class LiveGlm {
   }
 
   /** These tokens through every layer, after the ones in `pasts`. */
-  private async pass(read: number[], pasts: Past[], pool: SeatPool<GlmRuntime>) {
+  private async pass(read: number[], pasts: Reading[], pool: SeatPool<GlmRuntime>) {
     const { dense, experts } = this.s, calls: SeatPick[] = [];
     let xs = await embed(this.from, read, this.s);
     for (const [i, layer] of this.layers.entries()) {

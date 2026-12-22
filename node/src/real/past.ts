@@ -16,12 +16,15 @@ function open(bytes: number): Kernels {
   return k;
 }
 
-export type PastShape = { layers: number; heads: number; headDim: number; maxCtx: number };
+/** `headDim` is how wide a key is, and a value too unless `valueDim` says otherwise. */
+export type PastShape = { layers: number; heads: number; headDim: number; valueDim?: number; maxCtx: number };
 
 export class Past {
   private readonly k: Kernels;
   private readonly blocks: number;
+  private readonly keys: number;
   private readonly head: number;
+  private readonly wide: number;
   private readonly f32: Float32Array;
   /** The numbers a head is asked with, the scores or shares of the words, and the answer: one of each, reused. */
   private readonly q: Float64Array;
@@ -30,35 +33,39 @@ export class Past {
   private readonly start: number;
 
   constructor(readonly c: PastShape) {
-    if (c.headDim % 2) throw new Error('a head must have an even width');
+    this.wide = c.valueDim ?? c.headDim;
+    if (this.wide % 2) throw new Error('a head must have an even width');
     this.blocks = Math.ceil(c.maxCtx / 8);
-    this.head = this.blocks * 8 * c.headDim;
-    this.start = 16 * c.headDim + 64 * this.blocks;
-    this.k = open(this.start + 8 * this.head * c.layers * c.heads);
+    this.keys = this.blocks * 8 * c.headDim;
+    this.head = this.keys + this.blocks * 8 * this.wide;
+    const out = 8 * (c.headDim + (c.headDim & 1)), p = out + 8 * this.wide;
+    this.start = p + 64 * this.blocks;
+    this.k = open(this.start + 4 * this.head * c.layers * c.heads);
     const b = this.k.mem.buffer;
     this.q = new Float64Array(b, 0, c.headDim);
-    this.out = new Float64Array(b, 8 * c.headDim, c.headDim);
-    this.p = new Float64Array(b, 16 * c.headDim, 8 * this.blocks);
+    this.out = new Float64Array(b, out, this.wide);
+    this.p = new Float64Array(b, p, 8 * this.blocks);
     this.f32 = new Float32Array(b, this.start);
   }
 
   /** Where a head's keys start, in float32 steps. Its values follow. Keys: [block of 8 words][place][word]. */
   private at(layer: number, head: number) {
-    return 2 * this.head * (layer * this.c.heads + head);
+    return this.head * (layer * this.c.heads + head);
   }
 
   put(layer: number, pos: number, key: Float64Array, value: Float64Array) {
-    const { heads, headDim: n } = this.c, f = this.f32, lane = (pos >> 3) * 8 * n + (pos & 7);
+    if (pos >= this.c.maxCtx) throw new Error(`there is room for ${this.c.maxCtx} words`);
+    const { heads, headDim: n } = this.c, { f32: f, wide } = this, lane = (pos >> 3) * 8 * n + (pos & 7);
     for (let h = 0; h < heads; h++) {
-      const at = this.at(layer, h), o = h * n, v = at + this.head + pos * n;
+      const at = this.at(layer, h), o = h * n, vo = h * wide, v = at + this.keys + pos * wide;
       for (let d = 0; d < n; d++) f[at + lane + 8 * d] = key[o + d];
-      for (let d = 0; d < n; d++) f[v + d] = value[o + d];
+      for (let d = 0; d < wide; d++) f[v + d] = value[vo + d];
     }
   }
 
   /** One word's attention over the first `count` words: every head's answer, side by side. */
   attend(layer: number, query: Float64Array, count: number, inv: number): Float64Array {
-    const { heads, headDim: n } = this.c, { q, p, out } = this, all = new Float64Array(heads * n);
+    const { heads, headDim: n } = this.c, { q, p, out, wide } = this, all = new Float64Array(heads * wide);
     for (let h = 0; h < heads; h++) {
       const at = this.start + 4 * this.at(layer, h), o = h * n;
       for (let d = 0; d < n; d++) q[d] = query[o + d];
@@ -72,19 +79,20 @@ export class Past {
       for (let j = 0; j < count; j++) sum += p[j] = Math.exp(p[j] - max);
       for (let j = 0; j < count; j++) p[j] /= sum;
       out.fill(0);
-      this.k.mix(p.byteOffset, at + 4 * this.head, n, count, out.byteOffset);
-      all.set(out, o);
+      this.k.mix(p.byteOffset, at + 4 * this.keys, wide, count, out.byteOffset);
+      all.set(out, h * wide);
     }
     return all;
   }
 
-  /** Copy another conversation's first `count` words over this one's. */
+  /** Copy another conversation's first `count` words over this one's. The other one may have room for more or fewer. */
   copy(from: Past, count: number) {
+    if (count > this.c.maxCtx) throw new Error(`there is room for ${this.c.maxCtx} words`);
     const { layers, heads, headDim: n } = this.c, keys = Math.ceil(count / 8) * 8 * n;
     for (let l = 0; l < layers; l++) for (let h = 0; h < heads; h++) {
-      const at = this.at(l, h);
-      this.f32.set(from.f32.subarray(at, at + keys), at);
-      this.f32.set(from.f32.subarray(at + this.head, at + this.head + count * n), at + this.head);
+      const at = this.at(l, h), was = from.at(l, h);
+      this.f32.set(from.f32.subarray(was, was + keys), at);
+      this.f32.set(from.f32.subarray(was + from.keys, was + from.keys + count * this.wide), at + this.keys);
     }
   }
 }

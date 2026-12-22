@@ -4,6 +4,7 @@
 // Follows the published implementation (GlmMoeDsa in transformers), and test/glm-floor.test.ts holds it to that code's own
 // numbers. GLM-5.2's sparse attention keeps the best 2,048 earlier tokens for each token, so up to 2,048 tokens it keeps all
 // of them and is the plain attention written here. Longer conversations need the model's indexer, which this leaves out.
+import { Past } from '../real/past.ts';
 import type { Checkpoint } from './checkpoint.ts';
 
 export const GLM_FLOOR = {
@@ -17,8 +18,17 @@ export type Mat = { times(x: Float64Array): Float64Array };
 /** Rows `a` to `b` of a named matrix, or all of them. */
 export type Mats = (name: string, rows: number, cols: number, a?: number, b?: number) => Promise<Mat>;
 type Mlp = { g: Mat; u: Mat; d: Mat };
-/** Keys and values of the tokens so far, one entry a token. */
-export type Past = { k: Float64Array[]; v: Float64Array[] };
+/** What one layer keeps of the tokens so far: a key and a value each, 131 kB a token in GLM-5.2. Tokens after `count` are forgotten. */
+export type Reading = { count: number; past: Past };
+/** Room for `longest` tokens. It is taken up as they come. */
+export const reading = (s: FloorShape, longest: number): Reading =>
+  ({ count: 0, past: new Past({ layers: 1, heads: s.heads, headDim: s.nope + s.rope, valueDim: s.value, maxCtx: longest }) });
+/** The same tokens again, with room for `longest`, so two conversations can go on from one start. */
+export function goOn(s: FloorShape, from: Reading | undefined, longest: number): Reading {
+  const r = reading(s, longest);
+  if (from) { r.past.copy(from.past, from.count); r.count = from.count; }
+  return r;
+}
 /** Which experts one token calls, and how much each answer counts. */
 export type Picks = Map<number, number>;
 
@@ -93,27 +103,23 @@ export class FloorLayer {
     return this.gate !== null;
   }
 
-  /** New tokens look at everything up to themselves. Adds what they find to `xs`, and their keys and values to `past`. */
-  attend(xs: Float64Array[], past: Past = { k: [], v: [] }): Float64Array[] {
+  /** New tokens look at everything up to themselves. Adds what they find to `xs`, and their keys and values to `kept`. */
+  attend(xs: Float64Array[], kept?: Reading): Float64Array[] {
     const { heads, nope, rope, value, kvRank, theta, window } = this.s, q = nope + rope, { a } = this;
-    if (past.k.length + xs.length > window) throw new Error(`this floor reads ${window} tokens at most`);
+    if ((kept?.count ?? 0) + xs.length > window) throw new Error(`this floor reads ${window} tokens at most`);
+    const r = kept ?? reading(this.s, xs.length);
     return xs.map((x) => {
-      const position = past.k.length, h = rmsNorm(x, this.before, this.s.eps);
+      const position = r.count++, h = rmsNorm(x, this.before, this.s.eps);
       const query = a.qb.times(rmsNorm(a.qa.times(h), a.qn, INNER_EPS)), squeezed = a.ka.times(h);
-      const both = a.kb.times(rmsNorm(squeezed.slice(0, kvRank), a.kn, INNER_EPS)), k = new Float64Array(heads * q), v = new Float64Array(heads * value), turned = new Float64Array(rope), seen = new Float64Array(heads * value);
+      const both = a.kb.times(rmsNorm(squeezed.slice(0, kvRank), a.kn, INNER_EPS)), k = new Float64Array(heads * q), v = new Float64Array(heads * value), turned = new Float64Array(rope), asked = new Float64Array(heads * q);
       turn(squeezed, kvRank, rope, position, theta, turned, 0);
       for (let i = 0; i < heads; i++) {
         const own = i * (nope + value);
         k.set(both.subarray(own, own + nope), i * q); k.set(turned, i * q + nope); v.set(both.subarray(own + nope, own + nope + value), i * value);
       }
-      past.k.push(k); past.v.push(v);
-      const asked = new Float64Array(q);
-      for (let i = 0; i < heads; i++) {
-        asked.set(query.subarray(i * q, i * q + nope)); turn(query, i * q + nope, rope, position, theta, asked, nope);
-        const score = past.k.map((key) => { let s = 0; for (let j = 0, o = i * q; j < q; j++) s += asked[j] * key[o + j]; return s / Math.sqrt(q); });
-        const top = Math.max(...score), weight = score.map((s) => Math.exp(s - top)), sum = weight.reduce((m, w) => m + w, 0);
-        past.v.forEach((val, t) => { const w = weight[t] / sum; for (let j = 0, o = i * value; j < value; j++) seen[o + j] += w * val[o + j]; });
-      }
+      r.past.put(0, position, k, v);
+      for (let i = 0; i < heads; i++) { asked.set(query.subarray(i * q, i * q + nope), i * q); turn(query, i * q + nope, rope, position, theta, asked, i * q + nope); }
+      const seen = r.past.attend(0, asked, r.count, 1 / Math.sqrt(q));
       return a.o.times(seen).map((y, i) => x[i] + y);
     });
   }
