@@ -1,0 +1,76 @@
+// Answers for the GLM-5.2 seats nobody holds yet, from the packed files on this machine's own disk.
+//
+// All 19,200 seats are 386 GB, more than a server's memory and less than its disk. A token calls 600 of them, so the ones
+// called lately stay in memory and the rest are read when they are needed, by as many threads as the machine can spare. The
+// answers are the very bytes a holder's machine would send, so as holders arrive the sentence stays the same and this
+// machine has less to do.
+import { extname } from 'node:path';
+import { Worker } from 'node:worker_threads';
+import { GLM_EXPERT, seatBytes, type ExpertShape } from './q4.ts';
+import { decodeOutput, encodeInput, vectorBytes } from './runtime.ts';
+
+export type SpareOptions = {
+  /** Where the packed seats are, or go when they are first needed. */
+  dir: string;
+  prints: Uint8Array;
+  root: Uint8Array;
+  /** Bytes of seats to keep in memory, over all threads. */
+  room: number;
+  threads?: number;
+  /** The published model, for seats not on disk yet. */
+  base?: string;
+  shape?: ExpertShape;
+};
+export type SpareJob = { id: number; seats: number[]; x: Uint8Array };
+export type SpareDone = { id: number; out: Uint8Array; read: number } | { id: number; error: string };
+export type SpareSetup = Omit<SpareOptions, 'room' | 'threads' | 'shape'> & { shape: ExpertShape; most: number };
+
+export class SpareSeats {
+  private readonly threads: { w: Worker; waiting: Map<number, { ok: (d: Uint8Array) => void; no: (e: Error) => void }> }[];
+  private readonly shape: ExpertShape;
+  private next = 0;
+  private closed = false;
+  /** Answers given, and how many of them had to wait for the disk. */
+  readonly served = { calls: 0, read: 0 };
+
+  constructor(o: SpareOptions) {
+    const { room, threads: count = 1, shape = GLM_EXPERT, ...rest } = o, most = Math.floor(room / seatBytes(shape) / count);
+    if (most < 1) throw new Error(`${count} threads need room for a seat each, ${count * seatBytes(shape)} bytes at least`);
+    this.shape = shape;
+    this.threads = Array.from({ length: count }, () => {
+      const setup: SpareSetup = { ...rest, shape, most }, waiting = new Map<number, { ok: (d: Uint8Array) => void; no: (e: Error) => void }>();
+      const w = new Worker(new URL(`./spare-thread${extname(import.meta.url)}`, import.meta.url), { workerData: setup });
+      const stop = (e: Error) => { waiting.forEach((p) => p.no(e)); waiting.clear(); };
+      w.on('message', (d: SpareDone) => {
+        const p = waiting.get(d.id);
+        waiting.delete(d.id);
+        if ('error' in d) p?.no(new Error(d.error)); else { this.served.read += d.read; p?.ok(d.out); }
+      });
+      w.on('error', stop);
+      w.on('exit', () => { if (!this.closed) stop(new Error('a thread that reads spare seats stopped')); });
+      return { w, waiting };
+    });
+  }
+
+  /** The answers of these seats to one vector, in the order asked. A seat always goes to the same thread, which may still have it. */
+  answer = async (seats: number[], x: Float64Array): Promise<Float64Array[]> => {
+    if (this.closed) throw new Error('the spare seats are closed');
+    const asked = new Uint8Array(encodeInput(x)), one = vectorBytes(this.shape.hidden), out = new Array<Float64Array>(seats.length);
+    await Promise.all(this.threads.map(async ({ w, waiting }, t) => {
+      const mine = seats.flatMap((s, i) => (s % this.threads.length === t ? [i] : []));
+      if (!mine.length) return;
+      const id = this.next++, got = await new Promise<Uint8Array>((ok, no) => {
+        waiting.set(id, { ok, no });
+        w.postMessage({ id, seats: mine.map((i) => seats[i]), x: asked } satisfies SpareJob);
+      });
+      mine.forEach((i, k) => { out[i] = decodeOutput(got.slice(k * one, (k + 1) * one), this.shape.hidden); });
+    }));
+    this.served.calls += seats.length;
+    return out;
+  };
+
+  async close() {
+    this.closed = true;
+    await Promise.all(this.threads.map(({ w }) => w.terminate()));
+  }
+}

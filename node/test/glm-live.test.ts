@@ -10,8 +10,10 @@ import type { Replica, SwarmEvent } from '../src/floor/pool.ts';
 import { Checkpoint } from '../src/glm/checkpoint.ts';
 import { FloorLayer, chances, embed, nextToken, type FloorShape } from '../src/glm/floor.ts';
 import { LiveGlm } from '../src/glm/live.ts';
-import { packExpert } from '../src/glm/q4.ts';
+import { packExpert, seatBytes } from '../src/glm/q4.ts';
 import { GlmRuntime, decodeOutput, encodeInput } from '../src/glm/runtime.ts';
+import { keepSeat } from '../src/glm/shelf.ts';
+import { SpareSeats } from '../src/glm/spare.ts';
 import { leafHash, merkleTree } from '../src/model/merkle.ts';
 import { Seat, type Runtime } from '../src/seat/server.ts';
 import { serveFiles } from './published.ts';
@@ -21,7 +23,7 @@ import { serveFiles } from './published.ts';
 const at = (f: string) => readFileSync(new URL(`fixtures/glm-tiny/${f}`, import.meta.url));
 const { shape: s, tokens: PROMPT } = JSON.parse(at('expected.json').toString()) as { shape: FloorShape; tokens: number[] };
 const PRICE = 2_000_000_000n, CREDIT = 200_000n, N = 12, SEATS = (s.layers - s.dense) * s.experts, ALL = [...Array(SEATS).keys()], shape = { hidden: s.hidden, inter: s.inter };
-let site: Awaited<ReturnType<typeof serveFiles>>, live: LiveGlm, load: (seats: number[]) => Promise<GlmRuntime>, alone: number[];
+let site: Awaited<ReturnType<typeof serveFiles>>, live: LiveGlm, load: (seats: number[]) => Promise<GlmRuntime>, spare: (dir: string) => SpareSeats, alone: number[];
 
 before(async () => {
   site = await serveFiles({ '/model.safetensors': at('model.safetensors'), '/model.safetensors.index.json': at('model.safetensors.index.json') });
@@ -30,7 +32,8 @@ before(async () => {
     const n = (m: string) => `model.layers.${s.dense + Math.floor(seat / s.experts)}.mlp.experts.${seat % s.experts}.${m}_proj.weight`;
     return packExpert(await from.matrix(n('gate'), s.inter, s.hidden), await from.matrix(n('up'), s.inter, s.hidden), await from.matrix(n('down'), s.hidden, s.inter), shape);
   }));
-  const tree = merkleTree(blobs.map((b, i) => leafHash(i, b)));
+  const prints = blobs.map((b, i) => leafHash(i, b)), tree = merkleTree(prints);
+  spare = (dir) => { blobs.forEach((b, i) => keepSeat(dir, i, b)); return new SpareSeats({ dir, prints: Buffer.concat(prints), root: tree.root, room: 5 * seatBytes(shape), threads: 2, shape }); };
   load = (seats) => GlmRuntime.load({ name: 'GLM-5.2', root: tree.root, seats, fetch: async (i) => ({ bytes: blobs[i], proof: tree.proof(i) }), shape });
   live = await LiveGlm.open(from, { shape: s });
 
@@ -50,7 +53,7 @@ const seeded = (seed: number) => { let v = seed >>> 0; return () => ((v = (Math.
 /** An honest runtime but for one thing: its answers are off in the last place, from its `after`th call on. */
 const liar = (r: Runtime, after: number): Runtime => { let n = 0; return { name: r.name, seats: r.seats, has: (i) => r.has(i), expects: r.expects, answer: (i, x) => { const y = r.answer(i, x); if (y && n++ >= after) y[4] ^= 1; return y; } }; };
 
-async function chamber(plan: [string, number[]][], more: { lie?: Record<string, number>; probation?: number; crossCheck?: number } = {}) {
+async function chamber(plan: [string, number[]][], more: { lie?: Record<string, number>; probation?: number; crossCheck?: number; spare?: SpareSeats } = {}) {
   const session = Keypair.generate(), tab = Keypair.generate().publicKey, dir = mkdtempSync(join(tmpdir(), 'quorum-live-')), seats: Seat[] = [], replicas: Replica[] = [], events: SwarmEvent[] = [];
   const chain = { tab: async () => ({ payer: tab, sessionKey: session.publicKey, mint: PublicKey.default, id: 1n, deposit: 1_000_000_000_000n, paid: 0n, openedAt: 0n, closingAt: 0n }), rateBp: async () => 0, redeemed: async () => 0n };
   for (const [label, held] of plan) {
@@ -58,7 +61,7 @@ async function chamber(plan: [string, number[]][], more: { lie?: Record<string, 
     const seat = new Seat({ runtime: after === undefined ? honest : liar(honest, after), node, chain, pricePerMCalls: PRICE, creditMicro: CREDIT, store: join(dir, `${label}.json`) });
     replicas.push({ address: node, authority: node, endpoint: await seat.listen(), seats: new Set(held), frontCount: 0, holdings: null, label, calls: 0n, paid: 0n }); seats.push(seat);
   }
-  const pool = live.pool({ tab, sign: signer(session.secretKey), pricePerMCalls: PRICE, rateBp: 0, creditMicro: CREDIT, replicas, probation: more.probation ?? 3, crossCheck: more.crossCheck ?? 0.5, fetchExpert: async (i) => load([i]), random: seeded(7), onEvent: (e) => events.push(e) });
+  const pool = live.pool({ tab, sign: signer(session.secretKey), pricePerMCalls: PRICE, rateBp: 0, creditMicro: CREDIT, replicas, probation: more.probation ?? 3, crossCheck: more.crossCheck ?? 0.5, spare: more.spare?.answer, fetchExpert: async (i) => load([i]), random: seeded(7), onEvent: (e) => events.push(e) });
   return { pool, seats, replicas, events, tab, session, close: () => Promise.all(seats.map((v) => v.close())) };
 }
 const HALVES: [string, number[]][] = [['north', ALL.filter((i) => i < SEATS / 2)], ['south', ALL.filter((i) => i >= SEATS / 2)], ['east', ALL.filter((i) => i % 2 === 0)]];
@@ -113,4 +116,16 @@ test('a missing seat, a cut reply and a conversation too long are errors, not gu
     assert.throws(() => live.say([], 1, c.pool), /nothing to say/);
     await assert.rejects(c.pool.o.wire.read(new Response(new Uint8Array(100)), 1), /not a whole number of answers/);
   } finally { await c.close(); }
+});
+
+test('with only some seats held, the floor answers for the rest and the sentence is the same', async () => {
+  const rest = spare(mkdtempSync(join(tmpdir(), 'quorum-spare-'))), c = await chamber([['north', ALL.filter((i) => i % 3 === 0)]], { spare: rest, probation: 0, crossCheck: 0 });
+  try {
+    const said = await live.say(PROMPT, N, c.pool), asked = said.traces.flatMap((t) => t.calls.flatMap((k) => k.seats)), own = asked.filter((i) => i % 3 !== 0);
+    assert.deepEqual(said.tokens, alone);
+    assert.ok(own.length > 0 && own.length < asked.length);
+    assert.equal(rest.served.calls, own.length);
+    assert.equal(Number(c.replicas[0].calls), asked.length - own.length, 'a held seat is asked of its holder, and only its holder is owed');
+    assert.deepEqual(c.events.flatMap((e) => (e.kind === 'local' ? [e.seat] : [])), own);
+  } finally { await rest.close(); await c.close(); }
 });

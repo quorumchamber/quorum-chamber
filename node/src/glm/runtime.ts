@@ -52,23 +52,38 @@ export class GlmRuntime implements Runtime {
   readonly name: string;
   readonly expects: string;
   private readonly held = new Map<number, { mem: SeatMemory; e: Q4Expert }>();
+  private readonly free: { mem: SeatMemory; e: Q4Expert }[] = [];
+  private mem: { mem: SeatMemory; seats: number } | null = null;
 
-  private constructor(name: string, readonly shape: ExpertShape) {
+  constructor(name: string, readonly shape: ExpertShape = GLM_EXPERT, private readonly perBlock = 100) {
     this.name = name;
     this.expects = `${vectorBytes(shape.hidden)} bytes: a float32 scale and ${shape.hidden} integers of 12 bits`;
   }
 
   /** Fetch seats one by one, check each against the root on chain, and only then sit it. A bad one stops the load. */
   static async load(o: { name: string; root: Uint8Array; seats: number[]; fetch: (seat: number) => Promise<SeatBlob>; shape?: ExpertShape; perBlock?: number }): Promise<GlmRuntime> {
-    const shape = o.shape ?? GLM_EXPERT, rt = new GlmRuntime(o.name, shape), per = o.perBlock ?? 100;
-    let mem: SeatMemory | null = null;
-    for (const [i, seat] of [...new Set(o.seats)].entries()) {
+    const shape = o.shape ?? GLM_EXPERT, rt = new GlmRuntime(o.name, shape, o.perBlock);
+    for (const seat of new Set(o.seats)) {
       const { bytes, proof } = await o.fetch(seat);
       if (bytes.length !== seatBytes(shape) || !verifyProof(o.root, leafHash(seat, bytes), seat, proof)) throw new Error(`seat ${seat}: the weights do not match the root on chain`);
-      if (i % per === 0) mem = new SeatMemory(1, shape);
-      rt.held.set(seat, { mem: mem!, e: seatExpert(mem!, bytes) });
+      rt.sit(seat, bytes);
     }
     return rt;
+  }
+
+  /** Puts a seat in memory. Only for bytes somebody has already checked: this doesn't. */
+  sit(seat: number, bytes: Uint8Array) {
+    const old = this.free.pop();
+    if (!old && (!this.mem || this.mem.seats === this.perBlock)) this.mem = { mem: new SeatMemory(1, this.shape), seats: 0 };
+    if (!old) this.mem!.seats++;
+    const mem = old?.mem ?? this.mem!.mem;
+    this.held.set(seat, { mem, e: seatExpert(mem, bytes, old?.e) });
+  }
+
+  /** Lets a seat go. The next one to sit takes its place in memory. */
+  leave(seat: number) {
+    const h = this.held.get(seat);
+    if (h) { this.held.delete(seat); this.free.push(h); }
   }
 
   get seats() {

@@ -1,0 +1,34 @@
+// One thread of src/glm/spare.ts: keeps the seats it was asked for lately, and reads the others off the disk.
+import { parentPort, workerData } from 'node:worker_threads';
+import { Checkpoint } from './checkpoint.ts';
+import { GlmRuntime } from './runtime.ts';
+import { SeatShelf } from './shelf.ts';
+import type { SpareDone, SpareJob, SpareSetup } from './spare.ts';
+
+const { dir, prints, root, base, shape, most } = workerData as SpareSetup;
+const shelf = new SeatShelf({ dir, prints, root, shape, source: new Checkpoint(base) }), rt = new GlmRuntime('GLM-5.2', shape);
+/** Seats in memory, the one used longest ago first. */
+const lately = new Set<number>();
+
+async function answer({ id, seats, x }: SpareJob): Promise<SpareDone> {
+  const parts: Uint8Array[] = [];
+  let read = 0;
+  for (const seat of seats) {
+    if (!lately.delete(seat)) {
+      const { bytes } = await shelf.seat(seat);
+      if (lately.size === most) { const [oldest] = lately; lately.delete(oldest); rt.leave(oldest); }
+      rt.sit(seat, bytes);
+      read++;
+    }
+    lately.add(seat);
+    const out = rt.answer([seat], x);
+    if (!out) throw new Error('that is not a vector for a seat');
+    parts.push(out);
+  }
+  return { id, out: new Uint8Array(Buffer.concat(parts)), read };
+}
+
+let turn: Promise<unknown> = Promise.resolve();
+parentPort!.on('message', (j: SpareJob) => {
+  turn = turn.then(() => answer(j)).catch((e: Error): SpareDone => ({ id: j.id, error: e.message })).then((d) => parentPort!.postMessage(d));
+});

@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join } from 'node:path';
 import { leafHash, merkleTree } from '../model/merkle.ts';
 import type { Checkpoint } from './checkpoint.ts';
-import { GLM_EXPERT, packExpert, type ExpertShape } from './q4.ts';
+import { GLM_EXPERT, packExpert, seatBytes, type ExpertShape } from './q4.ts';
 import type { SeatBlob } from './runtime.ts';
 import { expertWeights, type Weights } from './trial.ts';
 
@@ -41,6 +41,8 @@ export class SeatShelf {
   private readonly prints: Buffer[];
   private readonly shape: ExpertShape;
   private ahead: { seat: number; weights: Promise<Weights> } | null = null;
+  /** Seats whose file was checked since this start. Reading one again doesn't check it again. */
+  private readonly good = new Set<number>();
 
   constructor(private readonly o: ShelfOptions) {
     const all = Buffer.from(o.prints);
@@ -54,7 +56,9 @@ export class SeatShelf {
   private onDisk(seat: number): Buffer | null {
     try {
       const bytes = readFileSync(seatFile(this.o.dir, seat));
-      return leafHash(seat, bytes).equals(this.prints[seat]) ? bytes : null;
+      if (bytes.length !== seatBytes(this.shape) || !(this.good.has(seat) || leafHash(seat, bytes).equals(this.prints[seat]))) return null;
+      this.good.add(seat);
+      return bytes;
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
       throw e;

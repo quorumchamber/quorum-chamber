@@ -62,6 +62,8 @@ export type PoolOptions<Copy> = {
   /** A seat's first answers are all checked against a second holder before it is trusted (and paid) like the rest. */
   probation?: number;
   fetchExpert?: (seat: number) => Promise<Copy>;
+  /** Answers for seats nobody holds yet. Without it, such a seat stops the sentence. */
+  spare?: (seats: number[], x: Float64Array) => Promise<Float64Array[]>;
   random?: () => number;
   onEvent?: (e: SwarmEvent) => void;
 };
@@ -143,12 +145,12 @@ export class SeatPool<Copy> {
   /** One vector to the seats the gate picked, and their answers back in the order asked. Seats are numbered across the model. */
   experts = async (layer: number, seats: number[], xn: Float64Array): Promise<Float64Array[]> => {
     const plan = new Map<Replica, number[]>();
-    const local: number[] = [];
+    const local: number[] = [], empty: number[] = [];
     for (const s of seats) {
       const cands = this.eligible(s);
       if (cands.length === 0) {
-        if (!this.audit.has(s)) throw new Error(`no seated holder for seat ${s}`);
-        local.push(s);
+        if (!this.audit.has(s) && !this.o.spare) throw new Error(`no seated holder for seat ${s}`);
+        (this.audit.has(s) ? local : empty).push(s);
         this.o.onEvent?.({ kind: 'local', seat: s });
         continue;
       }
@@ -157,12 +159,13 @@ export class SeatPool<Copy> {
     }
     const answers = new Map<number, { out: Float64Array; by: Replica | null }>();
     for (const s of local) answers.set(s, { out: this.local(s, xn), by: null });
-    await Promise.all(
-      [...plan].map(async ([r, ss]) => {
+    await Promise.all([
+      ...[...plan].map(async ([r, ss]) => {
         const outs = await this.call(r, layer, ss, xn);
         ss.forEach((s, i) => answers.set(s, { out: outs[i], by: r }));
       }),
-    );
+      ...(empty.length ? [this.o.spare!(empty, xn).then((outs) => empty.forEach((s, i) => answers.set(s, { out: outs[i], by: null })))] : []),
+    ]);
 
     for (const [s, a] of answers) if (a.by && this.audit.has(s) && !same(a.out, this.local(s, xn))) this.drop(a.by, s, 'audit');
 

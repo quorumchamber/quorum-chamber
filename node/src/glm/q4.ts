@@ -133,25 +133,29 @@ export const packExpert = (g: ArrayLike<number>, u: ArrayLike<number>, d: ArrayL
 
 /** Put one packed matrix in memory, ready to multiply. */
 export function placeMatrix(mem: SeatMemory, blob: Uint8Array, rows: number, cols: number): Q4Matrix {
-  if (blob.length !== matrixBytes(rows, cols)) throw new Error(`a ${rows}x${cols} matrix is ${matrixBytes(rows, cols)} bytes, got ${blob.length}`);
-  const nw = (rows * cols) / 2, ns = (rows * cols * 2) / BLOCK, w = mem.alloc(nw), s = mem.alloc(ns);
-  mem.u8(w, nw).set(blob.subarray(0, nw));
-  mem.u8(s, ns).set(blob.subarray(nw, nw + ns));
-  // Copied, not sliced: a Buffer's slice shares its parent's memory, and .buffer would then start at the wrong byte.
-  const unit = new Float32Array(rows);
-  new Uint8Array(unit.buffer).set(blob.subarray(nw + ns));
-  return { w, s, unit, rows, cols };
+  return fill(mem, { w: mem.alloc((rows * cols) / 2), s: mem.alloc((rows * cols * 2) / BLOCK), unit: new Float32Array(rows), rows, cols }, blob);
 }
 
-/** Put a seat's bytes in memory, ready to answer. */
-export function seatExpert(mem: SeatMemory, blob: Uint8Array): Q4Expert {
+/** Writes a packed matrix where another of the same size was, or where one is about to be for the first time. */
+function fill(mem: SeatMemory, m: Q4Matrix, blob: Uint8Array): Q4Matrix {
+  const { rows, cols } = m, nw = (rows * cols) / 2, ns = (rows * cols * 2) / BLOCK;
+  if (blob.length !== matrixBytes(rows, cols)) throw new Error(`a ${rows}x${cols} matrix is ${matrixBytes(rows, cols)} bytes, got ${blob.length}`);
+  mem.u8(m.w, nw).set(blob.subarray(0, nw));
+  mem.u8(m.s, ns).set(blob.subarray(nw, nw + ns));
+  // Copied, not sliced: a Buffer's slice shares its parent's memory, and .buffer would then start at the wrong byte.
+  new Uint8Array(m.unit.buffer).set(blob.subarray(nw + ns));
+  return m;
+}
+
+/** Put a seat's bytes in memory, ready to answer: in new memory, or over a seat that is no longer needed. */
+export function seatExpert(mem: SeatMemory, blob: Uint8Array, over?: Q4Expert): Q4Expert {
   const { hidden, inter } = mem.shape, one = matrixBytes(inter, hidden);
   if (blob.length !== seatBytes(mem.shape)) throw new Error(`a seat is ${seatBytes(mem.shape)} bytes, got ${blob.length}`);
-  return {
-    gate: placeMatrix(mem, blob.subarray(0, one), inter, hidden),
-    up: placeMatrix(mem, blob.subarray(one, 2 * one), inter, hidden),
-    down: placeMatrix(mem, blob.subarray(2 * one), hidden, inter),
+  const put = (at: number, rows: number, cols: number, old?: Q4Matrix) => {
+    const b = blob.subarray(at, at + matrixBytes(rows, cols));
+    return old ? fill(mem, old, b) : placeMatrix(mem, b, rows, cols);
   };
+  return { gate: put(0, inter, hidden, over?.gate), up: put(one, inter, hidden, over?.up), down: put(2 * one, hidden, inter, over?.down) };
 }
 
 /** The weights a packed matrix stands for. */
