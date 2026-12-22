@@ -99,7 +99,7 @@ async function main() {
   for (let i = 0; !served.includes('attached') && i < 60; i++) await new Promise((r) => setTimeout(r, 500));
   assert.match(served, /serving 80 seats/);
 
-  const opened = await run(asker.dir, ['tab', 'open', '--deposit', '1', '--wallet', asker.wallet]);
+  const opened = await run(asker.dir, ['tab', 'open', '--deposit', '3', '--wallet', asker.wallet]);
   const tab = opened.match(/tab (\d+)/)![1];
   await run(asker.dir, ['ask', 'who holds the experts?', '--tab', tab, '--wallet', asker.wallet]);
   for (let i = 0; !served.includes('redeem') && i < 60; i++) await new Promise((r) => setTimeout(r, 500));

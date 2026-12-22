@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { quantBatch, type QBatch } from '../src/real/arena.ts';
-import { BLOCK, SeatMemory, answer, matmulQ4, matrixBytes, packExpert, packMatrix, seatBytes, seatExpert, seatHash, sumsJs } from '../src/glm/q4.ts';
+import { leafHash } from '../src/model/merkle.ts';
+import { BLOCK, SeatMemory, answer, matmulQ4, matrixBytes, packExpert, packMatrix, seatBytes, seatExpert, sumsJs } from '../src/glm/q4.ts';
 
 const rng = (seed: number) => () => ((seed = (Math.imul(seed ^ (seed >>> 15), 2246822519) + 0x9e3779b9) | 0) >>> 0) / 2 ** 32;
 const values = (n: number, seed: number, scale = 0.02) => { const r = rng(seed); return Float32Array.from({ length: n }, () => (r() + r() + r() - 1.5) * scale); };
@@ -64,9 +65,9 @@ test('zero rows stay zero, the same input packs to the same bytes, and a changed
   assert.ok(z.every((b) => b === 0));
   assert.equal(z.length, matrixBytes(2, 64));
   const a = small(5), b = small(5);
-  assert.equal(seatHash(a), seatHash(b));
+  assert.deepEqual(leafHash(0, a), leafHash(0, b));
   b[100] ^= 1;
-  assert.notEqual(seatHash(a), seatHash(b));
+  assert.notDeepEqual(leafHash(0, a), leafHash(0, b));
 });
 
 test('bad input is refused, not guessed at', () => {

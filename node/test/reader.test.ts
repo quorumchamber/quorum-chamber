@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Keypair, type Connection, type PublicKey } from '@solana/web3.js';
 import { ChainReader, RpcBudgetError, maskRpc } from '../src/chain/reader.ts';
-import { Seat } from '../src/seat/server.ts';
+import { Seat, toyRuntime } from '../src/seat/server.ts';
 import { TOY } from '../src/model/toy.ts';
 
 const SECRET = 'alch_SECRETkey-123';
@@ -79,11 +79,12 @@ test('RPC keys are masked in text that may be printed or sent', () => {
 
 test('a seat that cannot read chain answers 503 and never repeats the RPC error', async () => {
   const seat = new Seat({
-    shape: TOY, seats: [0, 1], node: Keypair.generate().publicKey, pricePerMCalls: 2_000n, creditMicro: 20_000n,
+    runtime: toyRuntime(TOY, [0, 1]), node: Keypair.generate().publicKey, pricePerMCalls: 2_000n, creditMicro: 20_000n,
     store: join(mkdtempSync(join(tmpdir(), 'quorum-reader-')), 'seat.json'),
     chain: {
       tab: async () => { throw new Error(`error sending request for url (https://solana-mainnet.g.alchemy.com/v2/${SECRET})`); },
       rateBp: async () => 0,
+      redeemed: async () => 0n,
     },
   });
   const url = await seat.listen();

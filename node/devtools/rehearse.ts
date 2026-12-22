@@ -24,7 +24,7 @@ import { sendIxs } from '../src/chain/send.ts';
 import { holderRateBp } from '../src/pricing.ts';
 import { leafHash, merkleProof, merkleRoot, verifyProof } from '../src/model/merkle.ts';
 import { TOY, encode, expertBlob, expertBytesOf, expertFromBlob, expertWeights, fingerprint, floorWeights, generate, localExperts, seatCountOf, show } from '../src/model/toy.ts';
-import { Seat } from '../src/seat/server.ts';
+import { Seat, toyRuntime } from '../src/seat/server.ts';
 import { redeemAll } from '../src/seat/redeem.ts';
 import { Swarm, discover, type SwarmEvent } from '../src/floor/swarm.ts';
 
@@ -135,6 +135,7 @@ async function main() {
     const chain = {
       tab: (t: PublicKey) => reader.tab(t),
       rateBp: async (payer: PublicKey) => holderRateBp(await reader.config(), (await reader.holding(payer)) ?? 0n),
+      redeemed: async (t: PublicKey, n: PublicKey, key: PublicKey) => (await reader.slip(t, n, key))?.redeemed ?? 0n,
     };
     const hands: { label: string; wallet: Keypair; key: Keypair; seat: Seat; address: PublicKey; role: string; hold: bigint }[] = [];
     let port = 7401;
@@ -149,7 +150,7 @@ async function main() {
       await sendIxs(conn, [ins.registerNode(wallet.publicKey, 1, key.publicKey, endpoint, 1)], [wallet]);
       await sendIxs(conn, [ins.setSeats(wallet.publicKey, 1, 0, bitsOf(p.seats, 10), holder.address)], [wallet]);
       const address = pda.node(pda.model(1), wallet.publicKey);
-      const seat = new Seat({ shape: TOY, seats: p.seats, node: address, chain, pricePerMCalls: PARAMS.pricePerMCalls, creditMicro: 20_000n, store: join(root, `.local/seats/${p.label}.json`), port, lie: p.lie, latencyMs: LATENCY_MS });
+      const seat = new Seat({ runtime: toyRuntime(TOY, p.seats, p.lie), node: address, chain, pricePerMCalls: PARAMS.pricePerMCalls, creditMicro: 20_000n, store: join(root, `.local/seats/${p.label}.json`), port, latencyMs: LATENCY_MS });
       await seat.listen();
       seats.push(seat);
       hands.push({ label: p.label, wallet, key, seat, address, role: p.role, hold: p.hold });

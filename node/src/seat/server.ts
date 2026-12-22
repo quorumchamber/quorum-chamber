@@ -2,7 +2,8 @@
 // vector and the seats it wants; the seat answers with their outputs. Weights never move and no text arrives here.
 //
 // It runs on credit: each tab may owe up to `creditMicro` beyond the best voucher it has sent. Past that the seat asks
-// to be paid (402) before it answers again. Vouchers are kept on disk, so a restart never loses money already earned.
+// to be paid (402) before it answers again. A voucher is only worth what the tab can still pay, so a seat also stops
+// (402) at the end of the tab's deposit. Vouchers are kept on disk, so a restart never loses money already earned.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -16,11 +17,42 @@ export interface SeatChain {
   tab(tab: PublicKey): Promise<TabAccount | null>;
   /** The holder rate the tab's payer earns, in basis points. */
   rateBp(payer: PublicKey): Promise<number>;
+  /** What this tab has already paid `node` on chain, under this session key. */
+  redeemed(tab: PublicKey, node: PublicKey, sessionKey: PublicKey): Promise<bigint>;
+}
+
+/** What a seat computes with. The server handles tabs, credit and tallies; the runtime turns a vector into answers. */
+export interface Runtime {
+  name: string;
+  seats: number[];
+  has(seat: number): boolean;
+  /** One vector in, the asked seats' answers out, end to end in the order asked. Null when the vector is malformed. */
+  answer(seats: number[], x: Uint8Array): Uint8Array | null;
+  /** What a vector must look like, for the caller that sent a wrong one. */
+  expects: string;
+}
+
+/** The toy chamber: float64 vectors, weights made from a seed. */
+export function toyRuntime(shape: ToyShape, seats: number[], lie = false): Runtime {
+  const held = new Map<number, ExpertWeights>(seats.map((s) => [s, expertWeights(shape, s)]));
+  return {
+    name: shape.name, seats: [...held.keys()], has: (s) => held.has(s), expects: `${shape.hidden} float64 values`,
+    answer(asked, bytes) {
+      const x = fromBytes(bytes, shape.hidden)[0];
+      if (!x) return null;
+      const flat = new Float64Array(asked.length * shape.hidden);
+      asked.forEach((s, i) => {
+        const out = ffn(held.get(s)!, x, shape.hidden, shape.inter);
+        if (lie) out[0] += 1e-3;
+        flat.set(out, i * shape.hidden);
+      });
+      return toBytes(flat);
+    },
+  };
 }
 
 export type SeatOptions = {
-  shape: ToyShape;
-  seats: number[];
+  runtime: Runtime;
   node: PublicKey;
   chain: SeatChain;
   pricePerMCalls: bigint;
@@ -30,8 +62,6 @@ export type SeatOptions = {
   port?: number;
   /** RPC requests made for this seat so far, shown on /v1/seat so usage is a number, not a guess. */
   rpc?: () => { calls: number; refused: number };
-  /** Rehearsal only: answer every call slightly wrong, to show that lying is caught and not paid. */
-  lie?: boolean;
   /** Rehearsal only: hold each answer this long, to stand in for distance on the internet. */
   latencyMs?: number;
 };
@@ -65,13 +95,11 @@ function send(res: ServerResponse, status: number, body: unknown) {
 }
 
 export class Seat {
-  readonly held: Map<number, ExpertWeights>;
   readonly ledgers = new Map<string, TabLedger>();
   private server: Server | null = null;
   served = 0;
 
   constructor(readonly o: SeatOptions) {
-    this.held = new Map(o.seats.map((s) => [s, expertWeights(o.shape, s)]));
     this.load();
   }
 
@@ -149,7 +177,7 @@ export class Seat {
   async handle(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url ?? '/', 'http://seat');
     if (req.method === 'GET' && url.pathname === '/v1/seat') {
-      return send(res, 200, { node: this.o.node.toBase58(), model: this.o.shape.name, seats: [...this.held.keys()], pricePerMCalls: this.o.pricePerMCalls.toString(), creditMicro: this.o.creditMicro.toString(), rpc: this.o.rpc?.() ?? null });
+      return send(res, 200, { node: this.o.node.toBase58(), model: this.o.runtime.name, seats: this.o.runtime.seats, pricePerMCalls: this.o.pricePerMCalls.toString(), creditMicro: this.o.creditMicro.toString(), rpc: this.o.rpc?.() ?? null });
     }
     if (req.method !== 'POST' || (url.pathname !== '/v1/call' && url.pathname !== '/v1/pay')) return send(res, 404, { error: 'not found' });
 
@@ -162,31 +190,51 @@ export class Seat {
     const paid = l.best?.cumulative ?? 0n;
     if (url.pathname === '/v1/pay') return send(res, 200, { calls: l.calls.toString(), owed: this.owed(l).toString(), paid: paid.toString() });
 
-    let body: { seats: number[]; x: string };
+    // Two ways to ask: JSON with the vector in base64, or the vector's own bytes with the seats in a header.
+    const raw = req.headers['content-type'] === 'application/octet-stream';
+    let seats: number[], x: Uint8Array;
     try {
-      body = JSON.parse((await readBody(req)).toString('utf8'));
+      const body = await readBody(req);
+      if (raw) {
+        seats = String(req.headers['x-quorum-seats'] ?? '').split(',').filter(Boolean).map(Number);
+        x = body;
+      } else {
+        const j = JSON.parse(body.toString('utf8')) as { seats?: unknown; x?: unknown };
+        seats = Array.isArray(j.seats) ? (j.seats as number[]) : [];
+        x = Buffer.from(String(j.x ?? ''), 'base64');
+      }
     } catch {
-      return send(res, 400, { error: 'body must be JSON: {seats, x}' });
+      return send(res, 400, { error: raw ? 'the vector did not arrive whole' : 'body must be JSON: {seats, x}' });
     }
-    const seats = Array.isArray(body.seats) ? body.seats : [];
-    const missing = seats.filter((s) => !this.held.has(s));
+    const missing = seats.filter((s) => !this.o.runtime.has(s));
     if (seats.length === 0 || missing.length > 0) return send(res, 409, { error: 'not seated here', missing });
-    const x = fromBytes(Buffer.from(String(body.x ?? ''), 'base64'), this.o.shape.hidden)[0];
-    if (!x) return send(res, 400, { error: `x must be ${this.o.shape.hidden} float64 values` });
 
     const after = { ...l, calls: l.calls + BigInt(seats.length) };
     if (this.owed(after) - paid > this.o.creditMicro) {
       return send(res, 402, { error: 'pay', calls: l.calls.toString(), owed: this.owed(l).toString(), paid: paid.toString() });
     }
 
-    const outs = seats.map((s) => ffn(this.held.get(s)!, x, this.o.shape.hidden, this.o.shape.inter));
-    if (this.o.lie) for (const o of outs) o[0] += 1e-3;
+    // Vouchers past the deposit are never paid. The slip is only read once the total outgrows what is left in the tab.
+    const left = tab.deposit - tab.paid;
+    if (this.owed(after) > left) {
+      let redeemed: bigint;
+      try {
+        redeemed = await this.o.chain.redeemed(new PublicKey(tabKey), this.o.node, tab.sessionKey);
+      } catch {
+        return send(res, 503, { error: 'the seat could not read what that tab has paid right now; try again shortly' });
+      }
+      if (this.owed(after) - redeemed > left) return send(res, 402, { error: "the tab's deposit is used up: open another tab", calls: l.calls.toString(), owed: this.owed(l).toString(), paid: paid.toString() });
+    }
+
+    const out = this.o.runtime.answer(seats, x);
+    if (!out) return send(res, 400, { error: `x must be ${this.o.runtime.expects}` });
     l.calls = after.calls;
     this.served += seats.length;
-    const flat = new Float64Array(outs.length * this.o.shape.hidden);
-    outs.forEach((o, i) => flat.set(o, i * this.o.shape.hidden));
     if (this.o.latencyMs) await new Promise((r) => setTimeout(r, this.o.latencyMs));
-    send(res, 200, { out: Buffer.from(toBytes(flat)).toString('base64'), calls: l.calls.toString(), owed: this.owed(l).toString(), paid: paid.toString() });
+    const tally = { calls: l.calls.toString(), owed: this.owed(l).toString(), paid: paid.toString() };
+    if (!raw) return send(res, 200, { out: Buffer.from(out).toString('base64'), ...tally });
+    res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': out.byteLength, 'x-quorum-calls': tally.calls, 'x-quorum-owed': tally.owed, 'x-quorum-paid': tally.paid });
+    res.end(out);
   }
 
   listen(): Promise<string> {

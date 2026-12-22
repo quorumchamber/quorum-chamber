@@ -7,7 +7,7 @@ import type { ChainReader } from '../chain/reader.ts';
 import { programError, sendIxs } from '../chain/send.ts';
 import type { TabLedger } from './server.ts';
 
-/** `paid` is what this transaction moved: the voucher sent, less what the tab had already paid this node. */
+/** `paid` is what this transaction moved, read back from the slip: a tab pays at most what is left of its deposit. */
 export type RedeemResult = { tab: string; cumulative: bigint; paid: bigint; ok: boolean; signature?: string; error?: string };
 
 export async function redeemAll(o: {
@@ -30,12 +30,17 @@ export async function redeemAll(o: {
     const floor = t.closingAt !== 0n ? 0n : o.minMicro ?? 0n;
     // Calls keep arriving while the transaction is in flight, so hold on to the voucher that was actually sent.
     const voucher = l.best;
-    const paid = voucher.cumulative - (slip?.redeemed ?? 0n);
-    if (paid <= floor) continue;
+    const before = slip?.redeemed ?? 0n;
+    const owed = voucher.cumulative - before, left = t.deposit - t.paid;
+    const due = owed < left ? owed : left;
+    if (due <= floor) continue;
     try {
       const ixs = redeemInstructions({ caller: o.caller.publicKey, modelId: o.modelId, nodeAuthority: o.authority, node, tab, mint: t.mint, sessionKey: t.sessionKey, holderTokens: holder, voucher, programId: pid });
       const signature = await sendIxs(o.conn, ixs, [o.caller]);
-      out.push({ tab: tabKey, cumulative: voucher.cumulative, paid, ok: true, signature });
+      o.reader.forget(`tab:${tabKey}`);
+      o.reader.forget(`slip:${tabKey}`);
+      const after = await o.reader.slip(tab, node, t.sessionKey).catch(() => null);
+      out.push({ tab: tabKey, cumulative: voucher.cumulative, paid: after && after.redeemed > before ? after.redeemed - before : due, ok: true, signature });
     } catch (err) {
       out.push({ tab: tabKey, cumulative: voucher.cumulative, paid: 0n, ok: false, error: programError(err) });
     }

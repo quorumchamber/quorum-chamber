@@ -11,7 +11,7 @@ import { ChainReader, maskRpc } from './chain/reader.ts';
 import { programError, sendIxs } from './chain/send.ts';
 import { holderRateBp, seated } from './pricing.ts';
 import { TOY, encode, floorWeights, seatCountOf, show } from './model/toy.ts';
-import { Seat } from './seat/server.ts';
+import { Seat, toyRuntime } from './seat/server.ts';
 import { redeemAll } from './seat/redeem.ts';
 import { Swarm, discover } from './floor/swarm.ts';
 import { callCounts, resumeCalls, type CallCounts } from './floor/carry.ts';
@@ -167,10 +167,14 @@ async function serve(f: Flags) {
   const nodeKey = str(f, 'node-key') ? loadKeypair(need(f, 'node-key')) : keypairFor(node.nodeKey, [NODE_KEY, ...(str(f, 'authority') ? [] : [walletFile(f)])]);
   if (!nodeKey) throw new Error(`this node signs with ${node.nodeKey.toBase58()}: pass --node-key with its keypair file`);
   const seats = [...Array(seatCount(model)).keys()].filter((s) => hasBit(node.seats, s));
-  const chain = { tab: (t: PublicKey) => reader.tab(t), rateBp: async (payer: PublicKey) => holderRateBp(cfg, (await reader.holding(payer)) ?? 0n) };
+  const chain = {
+    tab: (t: PublicKey) => reader.tab(t),
+    rateBp: async (payer: PublicKey) => holderRateBp(cfg, (await reader.holding(payer)) ?? 0n),
+    redeemed: async (t: PublicKey, n: PublicKey, key: PublicKey) => (await reader.slip(t, n, key))?.redeemed ?? 0n,
+  };
   const relay = str(f, 'relay') ?? relayOf(node.endpoint, nodeKey.publicKey);
   const seat = new Seat({
-    shape: TOY, seats, node: address, chain, rpc: () => ({ calls: reader.rpcCalls, refused: reader.refused }), pricePerMCalls: cfg.pricePerMCalls, creditMicro: BigInt(str(f, 'credit', '20000')!),
+    runtime: toyRuntime(TOY, seats), node: address, chain, rpc: () => ({ calls: reader.rpcCalls, refused: reader.refused }), pricePerMCalls: cfg.pricePerMCalls, creditMicro: BigInt(str(f, 'credit', '20000')!),
     store: join(HOME_DIR, 'seats', `${address.toBase58()}.json`),
     host: relay ? '127.0.0.1' : str(f, 'host', '127.0.0.1'), port: relay ? 0 : Number(str(f, 'port', '7401')),
   });

@@ -4,7 +4,6 @@
 // Weights are 4-bit in blocks of 64. A block has a 16-bit integer scale, a row has one float32 unit, so a row's sum is
 // an exact integer whatever order it is added in, and scaling happens once at the end. A seat is 20.09 MB this way,
 // and 19,200 of them are 385.8 GB.
-import { createHash } from 'node:crypto';
 import { quantBatch, type QBatch } from '../real/arena.ts';
 import { Q4_WASM } from './q4.wasm.ts';
 
@@ -162,6 +161,3 @@ export function answer(mem: SeatMemory, e: Q4Expert, x: QBatch, useJs = false): 
   const mid = Array.from({ length: x.t }, (_, k) => Float64Array.from({ length: n }, (_, i) => silu(g[k * n + i]) * u[k * n + i]));
   return Float32Array.from(matmulQ4(mem, e.down, quantBatch(mid, n), useJs));
 }
-
-/** The leaf a seat's bytes make under the model's weights root (node/src/model/merkle.ts). */
-export const seatHash = (blob: Uint8Array) => createHash('sha256').update(blob).digest('hex');

@@ -7,7 +7,7 @@ import { Keypair, PublicKey } from '@solana/web3.js';
 import { signer } from '../src/keys.ts';
 import { verifyVoucher } from '../src/chain/voucher.ts';
 import type { TabAccount } from '../src/chain/program.ts';
-import { Seat, type SeatChain } from '../src/seat/server.ts';
+import { Seat, toyRuntime, type SeatChain } from '../src/seat/server.ts';
 import { Swarm, type Replica } from '../src/floor/swarm.ts';
 import { TOY, encode, expertWeights, fingerprint, floorWeights, generate, localExperts, seatCountOf } from '../src/model/toy.ts';
 
@@ -22,8 +22,8 @@ function seeded(seed: number) {
 async function chamber(lie: Set<string>, rateBp = 0) {
   const session = Keypair.generate();
   const tab = Keypair.generate().publicKey;
-  const tabAccount: TabAccount = { payer: Keypair.generate().publicKey, sessionKey: session.publicKey, mint: PublicKey.default, id: 1n, deposit: 0n, paid: 0n, openedAt: 0n, closingAt: 0n };
-  const chain: SeatChain = { tab: async (t) => (t.equals(tab) ? tabAccount : null), rateBp: async () => rateBp };
+  const tabAccount: TabAccount = { payer: Keypair.generate().publicKey, sessionKey: session.publicKey, mint: PublicKey.default, id: 1n, deposit: 1_000_000_000_000n, paid: 0n, openedAt: 0n, closingAt: 0n };
+  const chain: SeatChain = { tab: async (t) => (t.equals(tab) ? tabAccount : null), rateBp: async () => rateBp, redeemed: async () => 0n };
   const dir = mkdtempSync(join(tmpdir(), 'quorum-seat-'));
   const all = [...Array(seatCountOf(TOY)).keys()];
   const plan: [string, number[]][] = [
@@ -35,7 +35,7 @@ async function chamber(lie: Set<string>, rateBp = 0) {
   const replicas: Replica[] = [];
   for (const [label, held] of plan) {
     const node = Keypair.generate().publicKey;
-    const seat = new Seat({ shape: TOY, seats: held, node, chain, pricePerMCalls: PRICE, creditMicro: CREDIT, store: join(dir, `${label}.json`), lie: lie.has(label) });
+    const seat = new Seat({ runtime: toyRuntime(TOY, held, lie.has(label)), node, chain, pricePerMCalls: PRICE, creditMicro: CREDIT, store: join(dir, `${label}.json`), });
     const endpoint = await seat.listen();
     seats.push(seat);
     replicas.push({ address: node, authority: Keypair.generate().publicKey, endpoint, seats: new Set(held), frontCount: 0, holdings: null, label, calls: 0n, paid: 0n });

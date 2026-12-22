@@ -52,4 +52,6 @@ Run GLM-5.2 over a public prompt set (published with the counts), count calls pe
 - **Speed.** `npx tsx devtools/glm-bench.ts`, MacBook Pro M4, Node 22: see the numbers on quorumchamber.com/fast. No GPU, and only WebAssembly SIMD, so any laptop with Node runs it.
 - **Not tested on the real weights.** The benchmark makes up weights in GLM-5.2's shape, because the checkpoint is not downloaded on this machine. That measures the work and proves the arithmetic; it says nothing about answer quality at this quantisation, which has to be checked against the checkpoint.
 
-Next: read the checkpoint's tensors into this format on a server, compute the weights root over the packed seats, and put the kernel behind the call protocol in `node/src/seat/server.ts`.
+- **Behind the seat server** (`node/src/glm/runtime.ts`). `Seat` now takes a `Runtime`, so the tabs, credit, vouchers and tallies are the same code for the toy model and for GLM-5.2. A GLM-5.2 call travels as bytes instead of JSON: `content-type: application/octet-stream`, the seats in `x-quorum-seats`, 12,292 bytes each way for 6,144 numbers. `GlmRuntime.load` checks every packed seat against the model's weights root before it serves it. Through the server on the same MacBook: 1.91 ms median a call, kernel included.
+
+Next: read the checkpoint's tensors into this format on a server and compute the weights root over the packed seats.

@@ -7,7 +7,7 @@ import { Keypair, PublicKey } from '@solana/web3.js';
 import { WebSocket } from 'ws';
 import { signer } from '../src/keys.ts';
 import type { TabAccount } from '../src/chain/program.ts';
-import { Seat, type SeatChain } from '../src/seat/server.ts';
+import { Seat, toyRuntime, type SeatChain } from '../src/seat/server.ts';
 import { Swarm, type Replica } from '../src/floor/swarm.ts';
 import { TOY, encode, expertWeights, fingerprint, floorWeights, generate, localExperts, seatCountOf } from '../src/model/toy.ts';
 import { attach, attachMessage, Relay, relayEndpoint, relayOf } from '../src/relay/relay.ts';
@@ -20,8 +20,8 @@ test('three seats behind a relay give the same bits as one machine, and are paid
   const relayUrl = await relay.listen();
   const session = Keypair.generate();
   const tab = Keypair.generate().publicKey;
-  const tabAccount: TabAccount = { payer: Keypair.generate().publicKey, sessionKey: session.publicKey, mint: PublicKey.default, id: 1n, deposit: 0n, paid: 0n, openedAt: 0n, closingAt: 0n };
-  const chain: SeatChain = { tab: async (t) => (t.equals(tab) ? tabAccount : null), rateBp: async () => 0 };
+  const tabAccount: TabAccount = { payer: Keypair.generate().publicKey, sessionKey: session.publicKey, mint: PublicKey.default, id: 1n, deposit: 1_000_000_000_000n, paid: 0n, openedAt: 0n, closingAt: 0n };
+  const chain: SeatChain = { tab: async (t) => (t.equals(tab) ? tabAccount : null), rateBp: async () => 0, redeemed: async () => 0n };
   const dir = mkdtempSync(join(tmpdir(), 'quorum-relay-'));
   const all = [...Array(seatCountOf(TOY)).keys()];
   const plan: [string, number[]][] = [['north', all.filter((s) => s < 40)], ['south', all.filter((s) => s >= 40)], ['east', all.filter((s) => s % 2 === 0)]];
@@ -32,7 +32,7 @@ test('three seats behind a relay give the same bits as one machine, and are paid
     for (const [label, held] of plan) {
       const node = Keypair.generate().publicKey;
       const key = Keypair.generate();
-      const seat = new Seat({ shape: TOY, seats: held, node, chain, pricePerMCalls: PRICE, creditMicro: CREDIT, store: join(dir, `${label}.json`) });
+      const seat = new Seat({ runtime: toyRuntime(TOY, held), node, chain, pricePerMCalls: PRICE, creditMicro: CREDIT, store: join(dir, `${label}.json`) });
       const local = await seat.listen();
       const link = attach({ relay: relayUrl, local, key: key.publicKey, sign: signer(key.secretKey) });
       const endpoint = await link.ready;
