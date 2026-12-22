@@ -28,17 +28,13 @@ function levels(leaves: Buffer[]): Buffer[][] {
   return out;
 }
 
-export const merkleRoot = (leaves: Buffer[]): Buffer => levels(leaves).at(-1)![0];
-
-export function merkleProof(leaves: Buffer[], index: number): Buffer[] {
-  const proof: Buffer[] = [];
-  let i = index;
-  for (const level of levels(leaves).slice(0, -1)) {
-    proof.push(level[i ^ 1] ?? level[i]);
-    i >>= 1;
-  }
-  return proof;
+/** The tree once, for a root and as many proofs as are asked for. */
+export function merkleTree(leaves: Buffer[]): { root: Buffer; proof: (index: number) => Buffer[] } {
+  const all = levels(leaves);
+  return { root: all.at(-1)![0], proof: (index) => all.slice(0, -1).map((level, d) => level[(index >> d) ^ 1] ?? level[index >> d]) };
 }
+export const merkleRoot = (leaves: Buffer[]): Buffer => merkleTree(leaves).root;
+export const merkleProof = (leaves: Buffer[], index: number): Buffer[] => merkleTree(leaves).proof(index);
 
 export function verifyProof(root: Uint8Array, leaf: Buffer, index: number, proof: Buffer[]): boolean {
   let h = leaf;

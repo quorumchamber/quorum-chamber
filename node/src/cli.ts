@@ -17,6 +17,7 @@ import { seatsReport } from './seat/report.ts';
 import { Swarm, discover } from './floor/swarm.ts';
 import { callCounts, resumeCalls, type CallCounts } from './floor/carry.ts';
 import { Checkpoint, FIRST, PER } from './glm/checkpoint.ts';
+import { keepSeat } from './glm/shelf.ts';
 import { expertWeights, tryExpert } from './glm/trial.ts';
 import { attach, Relay, RELAY_URL, relayEndpoint, relayOf } from './relay/relay.ts';
 
@@ -160,10 +161,7 @@ async function expert(given?: string) {
   console.log(`match      ${r.cosine.toFixed(3)} of 1 with the original's answers, on 16 random inputs`);
   console.log(`speed      ${r.callMs.toFixed(1)} ms a call on one core`);
   console.log(`room       half of this machine's memory holds ${Math.floor(totalmem() / 2 / r.blob.length).toLocaleString('en-US')} seats like it`);
-  const dir = join(HOME_DIR, 'glm'), file = join(dir, `${seat}.q4`);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(file, r.blob);
-  console.log(`saved      ${file}\n\nGLM-5.2 seats are not open to claim yet. The ones that are: ${CLI} claim --seats 0-7`);
+  console.log(`saved      ${keepSeat(join(HOME_DIR, 'glm'), seat, r.blob)}\n\nGLM-5.2 seats are not open to claim yet. The ones that are: ${CLI} claim --seats 0-7`);
 }
 
 async function claim(f: Flags) {
