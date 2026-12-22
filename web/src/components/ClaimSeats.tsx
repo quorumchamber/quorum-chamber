@@ -33,7 +33,7 @@ const declined = (e: unknown) => /reject|declin|denied|cancel/i.test((e as Error
 
 function Map({ st, mine }: { st: Standing | null; mine: number[] }) {
   const perRing = st?.perRing ?? 16, rings = (st?.total ?? 80) / perRing, lit = new Set(mine);
-  const g: Geometry = { cx: 300, cy: 292, r0: 112, r1: 282, rings, perRing };
+  const g: Geometry = { cx: 300, cy: 292, r0: 136, r1: 284, rings, perRing };
   return (
     <svg viewBox="0 0 600 306" role="img" aria-label={mine.length ? `${mine.length} of ${st?.total} seats chosen: ${ranges(mine)}` : `${rings * perRing} seats, none chosen`}>
       {Array.from({ length: rings * perRing }, (_, i) => {

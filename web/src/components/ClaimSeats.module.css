@@ -58,5 +58,7 @@
   .fig { order: -1; }
 }
 @media (max-width: 480px) {
+  .fig b { font-size: 30px; }
+  .fig span { margin-top: 0; font-size: 12px; }
   .end { flex-direction: column; align-items: stretch; }
 }
