@@ -11,8 +11,12 @@ export const GLM_FLOOR = {
   inter: 2048, experts: 256, called: 8, scale: 2.5, layers: 78, dense: 3, vocab: 154880, window: 2048,
 };
 export type FloorShape = typeof GLM_FLOOR;
-type Source = Pick<Checkpoint, 'matrix' | 'vector' | 'rows'>;
-type Mlp = { g: Float32Array; u: Float32Array; d: Float32Array; inter: number };
+export type Source = Pick<Checkpoint, 'vector' | 'rows'>;
+/** A matrix the floor can multiply by, however its weights are kept. */
+export type Mat = { times(x: Float64Array): Float64Array };
+/** Rows `a` to `b` of a named matrix, or all of them. */
+export type Mats = (name: string, rows: number, cols: number, a?: number, b?: number) => Promise<Mat>;
+type Mlp = { g: Mat; u: Mat; d: Mat };
 /** Keys and values of the tokens so far, one entry a token. */
 export type Past = { k: Float64Array[]; v: Float64Array[] };
 /** Which experts one token calls, and how much each answer counts. */
@@ -32,6 +36,12 @@ export function product(w: Float32Array, rows: number, cols: number, x: Float64A
   return out;
 }
 
+/** Weights kept exactly as they were published, four bytes each. */
+export const asPublished = (from: Source): Mats => async (name, rows, cols, a = 0, b = rows) => {
+  const w = await from.rows(name, a, b, rows, cols);
+  return { times: (x) => product(w, b - a, cols, x) };
+};
+
 export function rmsNorm(x: Float64Array, w: Float32Array, eps: number): Float64Array {
   let s = 0;
   for (const v of x) s += v * v;
@@ -39,9 +49,9 @@ export function rmsNorm(x: Float64Array, w: Float32Array, eps: number): Float64A
   return x.map((v, i) => v * k * w[i]);
 }
 
-function mlp({ g, u, d, inter }: Mlp, x: Float64Array): Float64Array {
-  const a = product(g, inter, x.length, x), b = product(u, inter, x.length, x);
-  return product(d, x.length, inter, a.map((v, i) => (v / (1 + Math.exp(-v))) * b[i]));
+function mlp({ g, u, d }: Mlp, x: Float64Array): Float64Array {
+  const a = g.times(x), b = u.times(x);
+  return d.times(a.map((v, i) => (v / (1 + Math.exp(-v))) * b[i]));
 }
 
 /** Turn pairs of neighbours by the token's position. The result keeps the published order: firsts, then seconds. */
@@ -53,27 +63,30 @@ function turn(v: Float64Array, at: number, n: number, position: number, theta: n
   }
 }
 
-type Attention = { qa: Float32Array; qn: Float32Array; qb: Float32Array; ka: Float32Array; kn: Float32Array; kb: Float32Array; o: Float32Array };
+type Attention = { qa: Mat; qn: Float32Array; qb: Mat; ka: Mat; kn: Float32Array; kb: Mat; o: Mat };
 
 export class FloorLayer {
   private constructor(
     readonly layer: number, readonly s: FloorShape, private readonly before: Float32Array, private readonly after: Float32Array,
-    private readonly a: Attention, private readonly own: Mlp, private readonly gate: { w: Float32Array; bias: Float32Array } | null,
+    private readonly a: Attention, private readonly own: Mlp, private readonly gate: { w: Mat; bias: Float32Array } | null,
   ) {}
 
-  /** Everything of one layer except its experts: 330 MB of GLM-5.2's published weights. */
-  static async read(from: Source, layer: number, s: FloorShape = GLM_FLOOR): Promise<FloorLayer> {
+  /**
+   * Everything of one layer except its experts: 409 MB of GLM-5.2's published weights. The gate is always kept as published:
+   * it is small, and one wrong pick costs more than every other matrix being a little off.
+   */
+  static async read(from: Source, layer: number, s: FloorShape = GLM_FLOOR, mats: Mats = asPublished(from)): Promise<FloorLayer> {
     const at = (n: string) => `model.layers.${layer}.${n}.weight`, q = s.nope + s.rope, sparse = layer >= s.dense;
     const own = sparse ? 'mlp.shared_experts' : 'mlp', inter = sparse ? s.inter : s.wide;
     const [before, after, qa, qn, qb, ka, kn, kb, o, g, u, d, w, bias] = await Promise.all([
       from.vector(at('input_layernorm'), s.hidden), from.vector(at('post_attention_layernorm'), s.hidden),
-      from.matrix(at('self_attn.q_a_proj'), s.qRank, s.hidden), from.vector(at('self_attn.q_a_layernorm'), s.qRank), from.matrix(at('self_attn.q_b_proj'), s.heads * q, s.qRank),
-      from.matrix(at('self_attn.kv_a_proj_with_mqa'), s.kvRank + s.rope, s.hidden), from.vector(at('self_attn.kv_a_layernorm'), s.kvRank), from.matrix(at('self_attn.kv_b_proj'), s.heads * (s.nope + s.value), s.kvRank),
-      from.matrix(at('self_attn.o_proj'), s.hidden, s.heads * s.value),
-      from.matrix(at(`${own}.gate_proj`), inter, s.hidden), from.matrix(at(`${own}.up_proj`), inter, s.hidden), from.matrix(at(`${own}.down_proj`), s.hidden, inter),
-      sparse ? from.matrix(at('mlp.gate'), s.experts, s.hidden) : null, sparse ? from.vector(`model.layers.${layer}.mlp.gate.e_score_correction_bias`, s.experts) : null,
+      mats(at('self_attn.q_a_proj'), s.qRank, s.hidden), from.vector(at('self_attn.q_a_layernorm'), s.qRank), mats(at('self_attn.q_b_proj'), s.heads * q, s.qRank),
+      mats(at('self_attn.kv_a_proj_with_mqa'), s.kvRank + s.rope, s.hidden), from.vector(at('self_attn.kv_a_layernorm'), s.kvRank), mats(at('self_attn.kv_b_proj'), s.heads * (s.nope + s.value), s.kvRank),
+      mats(at('self_attn.o_proj'), s.hidden, s.heads * s.value),
+      mats(at(`${own}.gate_proj`), inter, s.hidden), mats(at(`${own}.up_proj`), inter, s.hidden), mats(at(`${own}.down_proj`), s.hidden, inter),
+      sparse ? asPublished(from)(at('mlp.gate'), s.experts, s.hidden) : null, sparse ? from.vector(`model.layers.${layer}.mlp.gate.e_score_correction_bias`, s.experts) : null,
     ]);
-    return new FloorLayer(layer, s, before, after, { qa, qn, qb, ka, kn, kb, o }, { g, u, d, inter }, w && bias ? { w, bias } : null);
+    return new FloorLayer(layer, s, before, after, { qa, qn, qb, ka, kn, kb, o }, { g, u, d }, w && bias ? { w, bias } : null);
   }
 
   get seated() {
@@ -82,12 +95,12 @@ export class FloorLayer {
 
   /** New tokens look at everything up to themselves. Adds what they find to `xs`, and their keys and values to `past`. */
   attend(xs: Float64Array[], past: Past = { k: [], v: [] }): Float64Array[] {
-    const { heads, nope, rope, value, kvRank, qRank, hidden, theta, window } = this.s, q = nope + rope, { a } = this;
+    const { heads, nope, rope, value, kvRank, theta, window } = this.s, q = nope + rope, { a } = this;
     if (past.k.length + xs.length > window) throw new Error(`this floor reads ${window} tokens at most`);
     return xs.map((x) => {
       const position = past.k.length, h = rmsNorm(x, this.before, this.s.eps);
-      const query = product(a.qb, heads * q, qRank, rmsNorm(product(a.qa, qRank, hidden, h), a.qn, INNER_EPS)), squeezed = product(a.ka, kvRank + rope, hidden, h);
-      const both = product(a.kb, heads * (nope + value), kvRank, rmsNorm(squeezed.slice(0, kvRank), a.kn, INNER_EPS)), k = new Float64Array(heads * q), v = new Float64Array(heads * value), turned = new Float64Array(rope), seen = new Float64Array(heads * value);
+      const query = a.qb.times(rmsNorm(a.qa.times(h), a.qn, INNER_EPS)), squeezed = a.ka.times(h);
+      const both = a.kb.times(rmsNorm(squeezed.slice(0, kvRank), a.kn, INNER_EPS)), k = new Float64Array(heads * q), v = new Float64Array(heads * value), turned = new Float64Array(rope), seen = new Float64Array(heads * value);
       turn(squeezed, kvRank, rope, position, theta, turned, 0);
       for (let i = 0; i < heads; i++) {
         const own = i * (nope + value);
@@ -101,7 +114,7 @@ export class FloorLayer {
         const top = Math.max(...score), weight = score.map((s) => Math.exp(s - top)), sum = weight.reduce((m, w) => m + w, 0);
         past.v.forEach((val, t) => { const w = weight[t] / sum; for (let j = 0, o = i * value; j < value; j++) seen[o + j] += w * val[o + j]; });
       }
-      return product(a.o, hidden, heads * value, seen).map((y, i) => x[i] + y);
+      return a.o.times(seen).map((y, i) => x[i] + y);
     });
   }
 
@@ -109,7 +122,7 @@ export class FloorLayer {
   route(x: Float64Array): { shown: Float64Array; picks: Picks | null } {
     const shown = rmsNorm(x, this.after, this.s.eps);
     if (!this.gate) return { shown, picks: null };
-    const { experts, hidden, called, scale } = this.s, { w, bias } = this.gate, score = product(w, experts, hidden, shown).map((v) => 1 / (1 + Math.exp(-v)));
+    const { called, scale } = this.s, { w, bias } = this.gate, score = w.times(shown).map((v) => 1 / (1 + Math.exp(-v)));
     const top = [...score.keys()].sort((a, b) => score[b] + bias[b] - score[a] - bias[a] || a - b).slice(0, called), sum = top.reduce((a, i) => a + score[i], 0);
     return { shown, picks: new Map(top.map((i) => [i, (score[i] / sum) * scale])) };
   }
@@ -130,12 +143,15 @@ export class FloorLayer {
 export const embed = (from: Source, tokens: number[], s: FloorShape = GLM_FLOOR): Promise<Float64Array[]> =>
   Promise.all(tokens.map(async (t) => Float64Array.from(await from.rows('model.embed_tokens.weight', t, t + 1, s.vocab, s.hidden))));
 
+/** The output head is read this many words at a time. */
+export const HEAD_STEP = 8192;
+
 /** How strongly the model wants each token of its vocabulary next, read off the last token's vector. */
-export async function nextToken(from: Source, xs: Float64Array[], s: FloorShape = GLM_FLOOR, step = 8192): Promise<Float64Array[]> {
+export async function nextToken(from: Source, xs: Float64Array[], s: FloorShape = GLM_FLOOR, step = HEAD_STEP, mats: Mats = asPublished(from)): Promise<Float64Array[]> {
   const norm = await from.vector('model.norm.weight', s.hidden), hs = xs.map((x) => rmsNorm(x, norm, s.eps)), out = xs.map(() => new Float64Array(s.vocab));
   for (let r = 0; r < s.vocab; r += step) {
-    const to = Math.min(s.vocab, r + step), w = await from.rows('lm_head.weight', r, to, s.vocab, s.hidden);
-    hs.forEach((h, i) => out[i].set(product(w, to - r, s.hidden, h), r));
+    const to = Math.min(s.vocab, r + step), w = await mats('lm_head.weight', s.vocab, s.hidden, r, to);
+    hs.forEach((h, i) => out[i].set(w.times(h), r));
   }
   return out;
 }

@@ -2,14 +2,11 @@
 // read once and kept; a conversation is each layer's keys and values, one entry a token, so a new token costs one pass and
 // going back after a bad answer is only forgetting the last few.
 //
-// The floor's half is about 18B weights and is kept here as they were published. Packing it, so that it fits a desk machine
-// the way a seat fits a laptop, comes next.
+// The floor's half is 17B weights: 70 GB of memory as they were published, 9.7 or 18.9 packed (src/glm/packed.ts).
 import type { Wire } from '../floor/pool.ts';
 import { SeatPool, type PoolOptions } from '../floor/pool.ts';
-import { FloorLayer, GLM_FLOOR, chances, embed, nextToken, type FloorShape, type Past } from './floor.ts';
+import { FloorLayer, GLM_FLOOR, HEAD_STEP, asPublished, chances, embed, nextToken, type FloorShape, type Mats, type Past, type Source } from './floor.ts';
 import { GlmRuntime, decodeOutput, encodeInput, vectorBytes } from './runtime.ts';
-
-type Source = Parameters<typeof FloorLayer.read>[0];
 
 /** A vector goes out as 12-bit integers and each answer comes back as 16-bit ones, both with their own scale. */
 export const glmWire = (hidden: number): Wire<GlmRuntime> => {
@@ -28,27 +25,25 @@ export const glmWire = (hidden: number): Wire<GlmRuntime> => {
 export type SeatPick = { layer: number; seats: number[] };
 export type Said = { token: number; next: number; chance: number; calls: SeatPick[] };
 
-/** Asks for each part of a file once and keeps it: the word table and the output head are read again for every token. */
-function kept(from: Source): Source {
-  const have = new Map<string, Promise<unknown>>();
-  const once = <T>(key: string, read: () => Promise<T>) => {
-    if (!have.has(key)) have.set(key, read().catch((e) => { have.delete(key); throw e; }));
-    return have.get(key) as Promise<T>;
-  };
-  return {
-    matrix: (...a) => from.matrix(...a),
-    vector: (...a) => once(a.join(), () => from.vector(...a)),
-    rows: (...a) => once(a.join(), () => from.rows(...a)),
+/** Asks for each thing once and keeps it: the word table and the output head are read again for every token. */
+function once<A extends unknown[], T>(read: (...a: A) => Promise<T>) {
+  const have = new Map<string, Promise<T>>();
+  return (...a: A): Promise<T> => {
+    const key = a.join();
+    if (!have.has(key)) have.set(key, read(...a).catch((e) => { have.delete(key); throw e; }));
+    return have.get(key)!;
   };
 }
 
-export class LiveGlm {
-  private constructor(private readonly from: Source, private readonly layers: FloorLayer[], readonly s: FloorShape) {}
+export type LiveOptions = { shape?: FloorShape; mats?: Mats; onLayer?: (layer: number) => void };
 
-  static async open(from: Source, s: FloorShape = GLM_FLOOR, onLayer?: (layer: number) => void): Promise<LiveGlm> {
+export class LiveGlm {
+  private constructor(private readonly from: Source, private readonly head: Mats, private readonly layers: FloorLayer[], readonly s: FloorShape) {}
+
+  static async open(from: Source, { shape: s = GLM_FLOOR, mats = asPublished(from), onLayer }: LiveOptions = {}): Promise<LiveGlm> {
     const layers: FloorLayer[] = [];
-    for (let l = 0; l < s.layers; l++) { layers.push(await FloorLayer.read(from, l, s)); onLayer?.(l); }
-    return new LiveGlm(kept(from), layers, s);
+    for (let l = 0; l < s.layers; l++) { layers.push(await FloorLayer.read(from, l, s, mats)); onLayer?.(l); }
+    return new LiveGlm({ vector: once((...a) => from.vector(...a)), rows: once((...a) => from.rows(...a)) }, once(mats), layers, s);
   }
 
   pool(o: Omit<PoolOptions<GlmRuntime>, 'wire'>): SeatPool<GlmRuntime> {
@@ -74,7 +69,7 @@ export class LiveGlm {
           x = layer.finish(x, shown, picks, new Map(called.map((e, k) => [e, back[k]])));
         }
         if (!answers) return { token, next: -1, chance: 0, calls };
-        const [best] = chances((await nextToken(this.from, [x], this.s))[0], 1);
+        const [best] = chances((await nextToken(this.from, [x], this.s, HEAD_STEP, this.head))[0], 1);
         return { token, next: best.token, chance: best.chance, calls };
       },
     }, onToken);

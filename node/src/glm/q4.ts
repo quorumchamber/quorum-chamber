@@ -25,7 +25,10 @@ export const seatLayout = (e: ExpertShape = GLM_EXPERT) => ([['gate', e.inter, e
 type Exports = { mem: WebAssembly.Memory; matmul: (w: number, s: number, rows: number, cols: number, x: number, t: number, out: number) => void };
 let compiled: WebAssembly.Module | null = null;
 
-/** Memory for a run of seats and the kernel that reads it. One block holds up to 2 GiB, about 105 seats. */
+/** What one block of memory holds: 2 GiB, about 105 seats. */
+export const BLOCK_BYTES = 2 ** 31 - PAGE;
+
+/** Memory for a run of seats and the kernel that reads it. */
 export class SeatMemory {
   private readonly e: Exports;
   private top = 0;
@@ -47,7 +50,7 @@ export class SeatMemory {
   alloc(n: number): number {
     const at = Math.ceil(this.top / 16) * 16;
     const end = at + n;
-    if (end > 2 ** 31 - PAGE) throw new Error('this block of seat memory is full; open another');
+    if (end > BLOCK_BYTES) throw new Error('this block of seat memory is full; open another');
     const have = this.e.mem.buffer.byteLength;
     if (end > have) this.e.mem.grow(Math.ceil((end - have) / PAGE));
     this.top = end;
@@ -128,23 +131,44 @@ export function packMatrix(src: ArrayLike<number>, rows: number, cols: number, f
 export const packExpert = (g: ArrayLike<number>, u: ArrayLike<number>, d: ArrayLike<number>, e: ExpertShape = GLM_EXPERT, fit = true) =>
   Buffer.concat([packMatrix(g, e.inter, e.hidden, fit), packMatrix(u, e.inter, e.hidden, fit), packMatrix(d, e.hidden, e.inter, fit)]);
 
+/** Put one packed matrix in memory, ready to multiply. */
+export function placeMatrix(mem: SeatMemory, blob: Uint8Array, rows: number, cols: number): Q4Matrix {
+  if (blob.length !== matrixBytes(rows, cols)) throw new Error(`a ${rows}x${cols} matrix is ${matrixBytes(rows, cols)} bytes, got ${blob.length}`);
+  const nw = (rows * cols) / 2, ns = (rows * cols * 2) / BLOCK, w = mem.alloc(nw), s = mem.alloc(ns);
+  mem.u8(w, nw).set(blob.subarray(0, nw));
+  mem.u8(s, ns).set(blob.subarray(nw, nw + ns));
+  // Copied, not sliced: a Buffer's slice shares its parent's memory, and .buffer would then start at the wrong byte.
+  const unit = new Float32Array(rows);
+  new Uint8Array(unit.buffer).set(blob.subarray(nw + ns));
+  return { w, s, unit, rows, cols };
+}
+
 /** Put a seat's bytes in memory, ready to answer. */
 export function seatExpert(mem: SeatMemory, blob: Uint8Array): Q4Expert {
-  const { hidden, inter } = mem.shape;
+  const { hidden, inter } = mem.shape, one = matrixBytes(inter, hidden);
   if (blob.length !== seatBytes(mem.shape)) throw new Error(`a seat is ${seatBytes(mem.shape)} bytes, got ${blob.length}`);
-  let at = 0;
-  const place = (rows: number, cols: number): Q4Matrix => {
-    const nw = (rows * cols) / 2, ns = (rows * cols * 2) / BLOCK;
-    const w = mem.alloc(nw), s = mem.alloc(ns);
-    mem.u8(w, nw).set(blob.subarray(at, at + nw));
-    mem.u8(s, ns).set(blob.subarray(at + nw, at + nw + ns));
-    // Copied, not sliced: a Buffer's slice shares its parent's memory, and .buffer would then start at the wrong byte.
-    const unit = new Float32Array(rows);
-    new Uint8Array(unit.buffer).set(blob.subarray(at + nw + ns, at + nw + ns + rows * 4));
-    at += nw + ns + rows * 4;
-    return { w, s, unit, rows, cols };
+  return {
+    gate: placeMatrix(mem, blob.subarray(0, one), inter, hidden),
+    up: placeMatrix(mem, blob.subarray(one, 2 * one), inter, hidden),
+    down: placeMatrix(mem, blob.subarray(2 * one), hidden, inter),
   };
-  return { gate: place(inter, hidden), up: place(inter, hidden), down: place(hidden, inter) };
+}
+
+/** The weights a packed matrix stands for. */
+export function unpackMatrix(blob: Uint8Array, rows: number, cols: number): Float32Array {
+  const view = new DataView(blob.buffer, blob.byteOffset, blob.length), blocks = cols / BLOCK, sAt = (rows * cols) / 2, uAt = sAt + rows * blocks * 2;
+  const out = new Float32Array(rows * cols);
+  for (let r = 0; r < rows; r++) {
+    const unit = view.getFloat32(uAt + r * 4, true);
+    for (let b = 0; b < blocks; b++) {
+      const o = r * cols + b * BLOCK, scale = view.getUint16(sAt + (r * blocks + b) * 2, true) * unit;
+      for (let c = 0; c < BLOCK; c++) {
+        const byte = blob[o / 2 + (c >> 5) * 16 + (c & 15)], n = c & 16 ? byte >> 4 : byte & 15;
+        out[o + c] = (n > 7 ? n - 16 : n) * scale;
+      }
+    }
+  }
+  return out;
 }
 
 /** The same sums in plain JavaScript: slow, obvious, and what the kernel is tested against. */

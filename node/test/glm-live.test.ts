@@ -32,7 +32,7 @@ before(async () => {
   }));
   const tree = merkleTree(blobs.map((b, i) => leafHash(i, b)));
   load = (seats) => GlmRuntime.load({ name: 'GLM-5.2', root: tree.root, seats, fetch: async (i) => ({ bytes: blobs[i], proof: tree.proof(i) }), shape });
-  live = await LiveGlm.open(from, s);
+  live = await LiveGlm.open(from, { shape: s });
 
   // What one machine holding everything says, reading the whole sentence again for every token.
   const all = await load(ALL), layers = await Promise.all(Array.from({ length: s.layers }, (_, i) => FloorLayer.read(from, i, s)));
