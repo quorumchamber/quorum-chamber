@@ -10,8 +10,9 @@ import { bitmapLen, bitsOf, hasBit, ins, pda, seatCount } from './chain/program.
 import { ChainReader, maskRpc } from './chain/reader.ts';
 import { programError, sendIxs } from './chain/send.ts';
 import { holderRateBp, seated } from './pricing.ts';
-import { TOY, encode, floorWeights, seatCountOf, show } from './model/toy.ts';
-import { Seat, toyRuntime } from './seat/server.ts';
+import { TOY, encode, floorWeights, show } from './model/toy.ts';
+import { Seat } from './seat/server.ts';
+import { openSeats } from './seat/open.ts';
 import { redeemAll } from './seat/redeem.ts';
 import { seatsReport } from './seat/report.ts';
 import { Swarm, discover } from './floor/swarm.ts';
@@ -101,8 +102,9 @@ for sending in bulk. The node key pays the fee for each redeem, so give it a lit
 expert reads about 75 MB of GLM-5.2 from the model's own published files, packs it to 20 MB and compares its answers
 with the original's. It needs no wallet and signs nothing. Seats are 0-19199; without one it picks from layer 3.
 
-v${VERSION} serves the toy chamber, model 2 (${TOY.name}). GLM-5.2 (model 1) is not listed yet; its seats open
-when a version that serves it ships. More at https://quorumchamber.com/seat/`;
+v${VERSION} serves the toy chamber, model 2 (${TOY.name}). It can hold GLM-5.2 seats too, once that model is listed as
+model 1: seat reads each one from the published files (75 MB), packs it to 20 MB and checks it against the chain.
+Nothing calls those seats before a live GLM-5.2 floor exists. More at https://quorumchamber.com/seat/`;
 
 /** The address floors will use: --endpoint as given, or this node key's path on a relay that is answering. */
 async function endpointFor(f: Flags, nodeKey: PublicKey): Promise<string> {
@@ -203,13 +205,13 @@ async function serve(f: Flags) {
   const id = Number(str(f, 'model', OPEN_MODEL));
   const wallet = new PublicKey(str(f, 'authority') ?? loadKeypair(walletFile(f)).publicKey);
   const [cfg, model] = await Promise.all([reader.config(), reader.model(id)]);
-  if (model.name !== TOY.name || seatCountOf(TOY) !== seatCount(model)) throw new Error(`v${VERSION} serves ${TOY.name} (model 2) only; ${model.name} opens in a later version`);
   const address = pda.node(pda.model(id), wallet);
   const node = (await reader.nodes(id)).find((n) => n.address.equals(address))?.node;
   if (!node) throw new Error('no node for this wallet: run claim first');
   const nodeKey = str(f, 'node-key') ? loadKeypair(need(f, 'node-key')) : keypairFor(node.nodeKey, [NODE_KEY, ...(str(f, 'authority') ? [] : [walletFile(f)])]);
   if (!nodeKey) throw new Error(`this node signs with ${node.nodeKey.toBase58()}: pass --node-key with its keypair file`);
   const seats = [...Array(seatCount(model)).keys()].filter((s) => hasBit(node.seats, s));
+  const runtime = await openSeats({ model, seats, dir: join(HOME_DIR, 'glm'), memory: totalmem(), log: (m) => console.log(m) });
   const chain = {
     tab: (t: PublicKey) => reader.tab(t),
     rateBp: async (payer: PublicKey) => holderRateBp(cfg, (await reader.holding(payer)) ?? 0n),
@@ -217,7 +219,7 @@ async function serve(f: Flags) {
   };
   const relay = str(f, 'relay') ?? relayOf(node.endpoint, nodeKey.publicKey);
   const seat = new Seat({
-    runtime: toyRuntime(TOY, seats), node: address, chain, rpc: () => ({ calls: reader.rpcCalls, refused: reader.refused }), pricePerMCalls: cfg.pricePerMCalls, creditMicro: BigInt(str(f, 'credit', '20000')!),
+    runtime, node: address, chain, rpc: () => ({ calls: reader.rpcCalls, refused: reader.refused }), pricePerMCalls: cfg.pricePerMCalls, creditMicro: BigInt(str(f, 'credit', '20000')!),
     store: join(HOME_DIR, 'seats', `${address.toBase58()}.json`),
     host: relay ? '127.0.0.1' : str(f, 'host', '127.0.0.1'), port: relay ? 0 : Number(str(f, 'port', '7401')),
   });
