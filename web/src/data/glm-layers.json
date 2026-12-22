@@ -1,0 +1,27 @@
+[
+ {
+  "layer": 3,
+  "root": "3699ec39f4c5f576fbe074583c016cfb0140b4b9bb43b79cc4b8e08c65a3454c",
+  "agreement": 0.9917
+ },
+ {
+  "layer": 4,
+  "root": "a27271a438ceffee38f80891f8cbf4f8eadfdcb022a601244d79e3bea9740674",
+  "agreement": 0.9898
+ },
+ {
+  "layer": 5,
+  "root": "717414e3a94a65c235efe95c4e4a508107e22cf7fc104bfc9ce64f2407151017",
+  "agreement": 0.9898
+ },
+ {
+  "layer": 6,
+  "root": "61c29d11cd454457f31ab024668df3751e687806bb88ae5c24632f80a5a145cd",
+  "agreement": 0.9892
+ },
+ {
+  "layer": 7,
+  "root": "6d7a884aea860d4e028e569adccce1a049506bce08760c80b42347389ffe707b",
+  "agreement": 0.9884
+ }
+]

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { Layers } from './Layers';
 import { Roll } from './Roll';
 import { Words } from './Words';
 import s from './Roadmap.module.css';
@@ -37,6 +38,7 @@ export function Roadmap() {
           ))}
         </div>
         <p className={s.foot}>Seats are each model&rsquo;s routed experts, from its published config. <Link className="link" href="/live/">Talk to the live one</Link>.</p>
+        <Layers />
       </div>
     </section>
   );
