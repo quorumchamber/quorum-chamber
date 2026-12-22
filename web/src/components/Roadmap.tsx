@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { run } from '@/lib/firstWord';
+import { FirstWord } from './FirstWord';
 import { Layers } from './Layers';
 import { Roll } from './Roll';
 import { Words } from './Words';
@@ -39,6 +41,7 @@ export function Roadmap() {
         </div>
         <p className={s.foot}>Seats are each model&rsquo;s routed experts, from its published config. <Link className="link" href="/live/">Talk to the live one</Link>.</p>
         <Layers />
+        {(!run.draft || process.env.NODE_ENV !== 'production') && <FirstWord />}
       </div>
     </section>
   );

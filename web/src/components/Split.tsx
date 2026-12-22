@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { GLM } from '@/lib/glm';
+import { lastWordRoute, run as firstWord } from '@/lib/firstWord';
 import { orbitXY, rng, type Orbit } from '@/lib/hemi';
 import { R } from '@/lib/rehearsal';
 import { spectrumRgba } from '@/lib/spectrum';
@@ -29,7 +30,7 @@ const STEPS: Step[] = [
     at: 0.4,
     title: 'One token, 75 rings',
     body: 'At each layer the gate on your floor picks 8 seats. Each of their holders gets one 12 KB vector and sends one back. The floor adds the answers in a fixed order and moves out a ring.',
-    note: 'Seats lit here are illustrative. Measured routing is published once the chamber is live.',
+    note: firstWord.draft ? 'Seats lit here are illustrative. Measured routing is published once the chamber is live.' : `These are the 600 seats GLM-5.2 really called to answer “${firstWord.words.join('')}”, on rented servers.`,
   },
   {
     at: 0.66,
@@ -57,8 +58,8 @@ function geometry(w: number, h: number): Geo {
 
 function plan() {
   const r = rng(52);
-  const route: number[][] = [];
-  for (let ring = 0; ring < RINGS; ring++) {
+  const route: number[][] = lastWordRoute() ?? [];
+  for (let ring = route.length; ring < RINGS; ring++) {
     const set = new Set<number>();
     while (set.size < GLM.topK) set.add(Math.floor(r() * PER));
     route.push([...set].sort((a, b) => a - b));

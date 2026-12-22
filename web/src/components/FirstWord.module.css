@@ -1,0 +1,23 @@
+.box { margin-top: var(--s9); padding-top: var(--s7); border-top: 1px solid var(--line-2); }
+.head { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: var(--s5) var(--s8); align-items: end; margin-bottom: var(--s6); }
+.head h3 { margin: 0; font-family: var(--display); font-weight: 500; font-size: clamp(26px, 3vw, 44px); line-height: 1.08; letter-spacing: -0.03em; color: var(--text); text-wrap: balance; }
+.head p { margin: 0; font-size: 16px; line-height: 1.55; color: var(--text-2); }
+.line { display: flex; flex-wrap: wrap; align-items: baseline; margin-bottom: var(--s5); font-size: clamp(26px, 3.4vw, 48px); font-weight: 500; line-height: 1.24; letter-spacing: -0.03em; }
+.line button { margin: 0; padding: 0; border: 0; background: none; font: inherit; letter-spacing: inherit; cursor: pointer; transition: opacity 0.18s var(--ease); }
+.line .apart { margin-right: 0.26em; }
+.line button[aria-pressed='true'] { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.16em; }
+.line b { padding: 0 0.2em 0.04em; border-radius: var(--r); background: var(--text); color: var(--void); font-weight: 500; }
+.map { width: 100%; height: 512px; }
+.ends { display: flex; justify-content: space-between; margin-top: var(--s3); font-size: 13px; color: var(--text-3); }
+.note { margin: var(--s4) 0 0; min-height: 48px; font-size: 16px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.note b { font-weight: 500; color: var(--text); }
+.facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5); margin: var(--s5) 0 0; }
+.facts div { display: flex; flex-direction: column; gap: 4px; }
+.facts dt { font-weight: 500; font-size: 28px; letter-spacing: -0.02em; color: var(--text); font-variant-numeric: tabular-nums; }
+.facts dd { margin: 0; font-size: 14px; line-height: 1.45; color: var(--text-3); max-width: 34ch; }
+@media (max-width: 899px) {
+  .box { margin-top: var(--s8); padding-top: var(--s6); }
+  .head { grid-template-columns: minmax(0, 1fr); }
+  .facts { grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
+}
+@media (max-width: 639px) { .ends { display: none; } .map { height: 450px; } .line button { padding: 6px 0; } }
