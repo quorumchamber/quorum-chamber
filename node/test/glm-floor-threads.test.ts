@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import { FloorThreads, cutRows } from '../src/glm/floor-threads.ts';
+import { packPasses } from '../src/glm/packed.ts';
+import { SeatMemory, matmulQ4, matrixBytes, packMatrix, placeMatrix } from '../src/glm/q4.ts';
+import { randomInputs } from '../src/glm/trial.ts';
+import { quantBatch } from '../src/real/arena.ts';
+
+const WIDE = 256, open: FloorThreads[] = [], crew = async (n: number) => { const t = n === 1 ? FloorThreads.alone(WIDE) : await FloorThreads.open(n, WIDE); open.push(t); return t; };
+after(async () => { await Promise.all(open.map((t) => t.close())); });
+const weights = (rows: number, cols: number, seed: number) => Float32Array.from(randomInputs(1, rows * cols, seed)[0]), vector = (n: number, seed: number) => quantBatch(randomInputs(1, n, seed), n);
+const split = (blob: Uint8Array, one: number) => Array.from({ length: blob.length / one }, (_, p) => blob.subarray(p * one, (p + 1) * one));
+
+test('a packed matrix cut by rows is each of those rows packed', () => {
+  const w = weights(10, 128, 1), blob = packMatrix(w, 10, 128);
+  assert.deepEqual(cutRows(blob, 10, 128, 0, 10), blob);
+  assert.deepEqual(cutRows(blob, 10, 128, 3, 7), packMatrix(w.subarray(3 * 128, 7 * 128), 4, 128));
+  assert.equal(cutRows(blob, 10, 128, 4, 4).length, 0);
+});
+
+test('any number of threads gives the same bits as one, for every matrix and in any order', async () => {
+  const shapes = [[256, 64], [2, 128], [77, 192], [1, 64], [200, 256]], blobs = shapes.map(([r, c], i) => split(packPasses(weights(r, c, i + 1), r, c, i % 2 ? 2 : 1), matrixBytes(r, c)));
+  const want = (i: number, seed: number) => {
+    const [r, c] = shapes[i], mem = new SeatMemory(1, { hidden: WIDE, inter: WIDE }), out = new Float64Array(r);
+    for (const b of blobs[i]) matmulQ4(mem, placeMatrix(mem, b, r, c), vector(c, seed)).forEach((v, k) => { out[k] += v; });
+    return out;
+  };
+  for (const n of [1, 2, 3, 7]) {
+    const t = await crew(n), times = shapes.map(([r, c], i) => t.place(blobs[i], r, c));
+    for (let go = 0; go < 60; go++) { const i = (go * 7) % shapes.length; assert.deepEqual(times[i](vector(shapes[i][1], go)), want(i, go), `${n} threads, matrix ${i}`); }
+  }
+});
+
+test('an answer is not changed by the next one', async () => {
+  const t = await crew(2), times = t.place([packMatrix(weights(8, 64, 3), 8, 64)], 8, 64), a = times(vector(64, 1)), kept = a.slice();
+  times(vector(64, 2));
+  assert.deepEqual(a, kept);
+});
+
+test('what does not fit is refused', async () => {
+  const t = await crew(2), times = t.place([packMatrix(weights(8, 64, 3), 8, 64)], 8, 64);
+  assert.throws(() => times(vector(128, 1)), /one vector of 64/);
+  assert.throws(() => t.place([], WIDE + 1, 64), /wider than/);
+  assert.throws(() => t.place([], 8, WIDE + 64), /wider than/);
+});

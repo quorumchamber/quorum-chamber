@@ -34,7 +34,7 @@ const o: MachineOptions = {
   chain: process.env.MODEL ? { model: Number(process.env.MODEL), reader: new ChainReader(new Connection(env('RPC'), 'confirmed')), tab: new PublicKey(env('TAB')), session: Uint8Array.from(JSON.parse(env('SESSION'))), creditMicro: BigInt(env('CREDIT_MICRO', '20000')) } : undefined,
 };
 log(`${threads} threads, ${gb(room)} of memory for seats, ${gb(floorRoom(passes))} for the floor; checking the disk`);
-if (process.env.PREPARE === '1') { await (await prepare(o)).spare.close(); process.exit(0); }
+if (process.env.PREPARE === '1') { await (await prepare(o)).close(); process.exit(0); }
 const { server, meet } = await openGlm(o);
 log(`answering at ${await server.listen(Number(env('PORT', '8080')), env('HOST', '127.0.0.1'))}, ${server.status().held} seats held by others`);
 if (o.chain) setInterval(() => { meet().catch((e: Error) => console.error('reading holders:', e.message)); }, 60_000);

@@ -75,6 +75,15 @@ test('it can put every seat on disk before the first question', async () => {
   await assert.rejects(it.fill([99]), /not 99/);
 });
 
+test('a thread that could not start says why, whenever it is asked', async () => {
+  const wrong = Buffer.from(prints);
+  wrong[3] ^= 1;
+  const { it } = spare({ prints: wrong });
+  await assert.rejects(it.answer([0], x), /does not add up/);
+  await assert.rejects(it.answer([0], x), /does not add up/);
+  await assert.rejects(it.fill([0]), /does not add up/);
+});
+
 test('what cannot be answered is an error, and the next question still works', async () => {
   const { it } = spare();
   await assert.rejects(it.answer([ALL.length], x), /the model has seats 0-7, not 8/);

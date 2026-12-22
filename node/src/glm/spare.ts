@@ -26,7 +26,7 @@ export type SpareJob = { id: number; seats: number[]; x: Uint8Array | null };
 export type SpareDone = { id: number; out: Uint8Array; read: number } | { id: number; error: string };
 export type SpareSetup = Omit<SpareOptions, 'room' | 'threads' | 'shape'> & { shape: ExpertShape; most: number };
 
-type Thread = { w: Worker; waiting: Map<number, { ok: (d: Uint8Array) => void; no: (e: Error) => void }> };
+type Thread = { w: Worker; waiting: Map<number, { ok: (d: Uint8Array) => void; no: (e: Error) => void }>; gone?: Error };
 
 export class SpareSeats {
   private readonly threads: Thread[];
@@ -43,7 +43,7 @@ export class SpareSeats {
     this.threads = Array.from({ length: count }, () => {
       const setup: SpareSetup = { ...rest, shape, most }, waiting = new Map<number, { ok: (d: Uint8Array) => void; no: (e: Error) => void }>();
       const w = new Worker(new URL(`./spare-thread${extname(import.meta.url)}`, import.meta.url), { workerData: setup });
-      const stop = (e: Error) => { waiting.forEach((p) => p.no(e)); waiting.clear(); };
+      const thread: Thread = { w, waiting }, stop = (e: Error) => { thread.gone ??= e; waiting.forEach((p) => p.no(e)); waiting.clear(); };
       w.on('message', (d: SpareDone) => {
         const p = waiting.get(d.id);
         waiting.delete(d.id);
@@ -51,11 +51,12 @@ export class SpareSeats {
       });
       w.on('error', stop);
       w.on('exit', () => { if (!this.closed) stop(new Error('a thread that reads spare seats stopped')); });
-      return { w, waiting };
+      return thread;
     });
   }
 
-  private ask({ w, waiting }: Thread, seats: number[], x: Uint8Array | null) {
+  private async ask({ w, waiting, gone }: Thread, seats: number[], x: Uint8Array | null) {
+    if (gone) throw gone;
     const id = this.next++;
     return new Promise<Uint8Array>((ok, no) => { waiting.set(id, { ok, no }); w.postMessage({ id, seats, x } satisfies SpareJob); });
   }
@@ -73,10 +74,10 @@ export class SpareSeats {
   answer = async (seats: number[], x: Float64Array): Promise<Float64Array[]> => {
     if (this.closed) throw new Error('the spare seats are closed');
     const asked = new Uint8Array(encodeInput(x)), one = vectorBytes(this.shape.hidden), out = new Array<Float64Array>(seats.length);
-    await Promise.all(this.threads.map(async ({ w, waiting }, t) => {
+    await Promise.all(this.threads.map(async (thread, t) => {
       const mine = seats.flatMap((s, i) => (s % this.threads.length === t ? [i] : []));
       if (!mine.length) return;
-      const got = await this.ask({ w, waiting }, mine.map((i) => seats[i]), asked);
+      const got = await this.ask(thread, mine.map((i) => seats[i]), asked);
       mine.forEach((i, k) => { out[i] = decodeOutput(got.slice(k * one, (k + 1) * one), this.shape.hidden); });
     }));
     this.served.calls += seats.length;

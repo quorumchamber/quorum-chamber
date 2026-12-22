@@ -8,8 +8,9 @@ import { callCounts, resumeCalls, type CallCounts } from '../floor/carry.ts';
 import { signer } from '../keys.ts';
 import { Checkpoint, LAYERS, PER } from './checkpoint.ts';
 import type { FloorShape } from './floor.ts';
+import { FloorThreads } from './floor-threads.ts';
 import { LiveGlm } from './live.ts';
-import { floorBytes, packed } from './packed.ts';
+import { floorBytes, packed, widest } from './packed.ts';
 import { GlmServer, type GlmServerOptions } from './server.ts';
 import { SpareSeats } from './spare.ts';
 
@@ -43,13 +44,14 @@ export async function prepare(o: MachineOptions) {
   const seats = Array.from({ length: shape ? (shape.layers - shape.dense) * shape.experts : LAYERS * PER }, (_, i) => i);
   mkdirSync(dir, { recursive: true });
   const spare = new SpareSeats({ dir: join(dir, 'seats'), prints, root, room, threads, base: source.base, shape: shape && { hidden: shape.hidden, inter: shape.inter } });
+  const floor = await FloorThreads.open(threads, widest(shape)), close = async () => { await Promise.all([spare.close(), floor.close()]); };
   try {
     let last = Date.now();
     await spare.fill(seats, (n) => { if (n === seats.length || Date.now() - last > 30_000) { last = Date.now(); log(`${n.toLocaleString('en-US')} of ${seats.length.toLocaleString('en-US')} seats on disk`); } });
-    const live = await LiveGlm.open(source, { shape, mats: packed(source, { shape, passes, dir: join(dir, 'floor') }), onLayer: (l) => { if (l % 10 === 9) log(`floor: ${l + 1} layers`); } });
+    const live = await LiveGlm.open(source, { shape, mats: packed(source, { shape, passes, dir: join(dir, 'floor'), threads: floor }), onLayer: (l) => { if (l % 10 === 9) log(`floor: ${l + 1} layers`); } });
     log('floor ready');
-    return { spare, live };
-  } catch (e) { await spare.close(); throw e; }
+    return { spare, live, close };
+  } catch (e) { await close(); throw e; }
 }
 
 /** A machine that answers. With a chain it asks the holders first, pays them, and looks for new ones when `meet` is called. */
@@ -59,7 +61,7 @@ export async function openGlm(o: MachineOptions) {
   const file = join(dir, `calls-${chain?.tab.toBase58()}.json`);
   const counts = (): CallCounts => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return {}; throw e; } };
   counts();
-  const price = chain ? (await chain.reader.config()).pricePerMCalls : 1n, { spare, live } = await prepare(o);
+  const price = chain ? (await chain.reader.config()).pricePerMCalls : 1n, { spare, live, close: stop } = await prepare(o);
   const server: GlmServer = new GlmServer({
     ...o, live,
     pool: {
@@ -69,7 +71,7 @@ export async function openGlm(o: MachineOptions) {
     onAnswered: () => { if (!chain) return; writeFileSync(`${file}.part`, JSON.stringify(callCounts(server.pool.replicas, counts()))); renameSync(`${file}.part`, file); },
   });
   const meet = async () => { if (chain) await server.pool.meet(chain.reader, chain.model, (fresh) => resumeCalls(fresh, counts(), (r) => server.pool.owed(r))); };
-  const close = async () => { await server.close(); await spare.close(); };
+  const close = async () => { await server.close(); await stop(); };
   try { await meet(); } catch (e) { await close(); throw e; }
   return { server, spare, meet, close };
 }

@@ -11,11 +11,12 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { quantBatch } from '../real/arena.ts';
+import { FloorThreads } from './floor-threads.ts';
 import { GLM_FLOOR, HEAD_STEP, type FloorShape, type Mat, type Mats, type Source } from './floor.ts';
-import { BLOCK, BLOCK_BYTES, SeatMemory, matmulQ4, matrixBytes, packMatrix, placeMatrix, unpackMatrix } from './q4.ts';
+import { BLOCK, matrixBytes, packMatrix, unpackMatrix } from './q4.ts';
 
 export type Passes = 1 | 2;
-export type PackedOptions = { passes?: Passes; dir?: string; shape?: FloorShape; onMatrix?: (name: string, from: 'disk' | 'model') => void };
+export type PackedOptions = { passes?: Passes; dir?: string; shape?: FloorShape; threads?: FloorThreads; onMatrix?: (name: string, from: 'disk' | 'model') => void };
 
 const HASH = 32;
 /** The kernel reads whole blocks of 64. All of GLM-5.2's matrices already are; a smaller model's are padded with zeros. */
@@ -42,14 +43,12 @@ export function floorBytes(s: FloorShape = GLM_FLOOR, passes: Passes = 2): numbe
   return passes * (s.layers * attention + s.dense * own(s.wide) + (s.layers - s.dense) * own(s.inter) + m(s.vocab, s.hidden));
 }
 
+/** The longest row or column any of the floor's matrices has here. */
+export const widest = (s: FloorShape = GLM_FLOOR) => whole(Math.max(s.hidden, s.wide, s.inter, HEAD_STEP, s.heads * Math.max(s.nope + s.rope, s.nope + s.value)));
+
 /** Gives the floor its matrices packed, from the folder when they are there and from the model when they are not. */
-export function packed(from: Source, { passes = 2, dir, shape: s = GLM_FLOOR, onMatrix }: PackedOptions = {}): Mats {
-  const widest = Math.max(s.hidden, s.wide, s.inter, HEAD_STEP, s.heads * Math.max(s.nope + s.rope, s.nope + s.value));
-  let mem: SeatMemory | null = null;
-  const place = (blob: Uint8Array, rows: number, cols: number) => {
-    if (!mem || mem.bytes + blob.length + 32 > BLOCK_BYTES) mem = new SeatMemory(1, { hidden: widest, inter: widest });
-    return { mem, m: placeMatrix(mem, blob, rows, cols) };
-  };
+export function packed(from: Source, { passes = 2, dir, shape: s = GLM_FLOOR, threads, onMatrix }: PackedOptions = {}): Mats {
+  const on = threads ?? FloorThreads.alone(widest(s));
   const onDisk = (file: string, bytes: number): Buffer | null => {
     try {
       const all = readFileSync(file), blob = all.subarray(0, -HASH);
@@ -71,15 +70,13 @@ export function packed(from: Source, { passes = 2, dir, shape: s = GLM_FLOOR, on
         renameSync(`${file}.part`, file);
       }
     }
-    const parts = Array.from({ length: passes }, (_, p) => place(blob.subarray(p * one, (p + 1) * one), n, wide));
+    const times = on.place(Array.from({ length: passes }, (_, p) => blob.subarray(p * one, (p + 1) * one)), n, wide);
     return {
       times: (x) => {
         if (x.length !== cols) throw new Error(`${name} takes ${cols} values, got ${x.length}`);
-        const full = wide === cols ? x : new Float64Array(wide), out = new Float64Array(n);
+        const full = wide === cols ? x : new Float64Array(wide);
         if (full !== x) full.set(x);
-        const q = quantBatch([full], wide);
-        for (const { mem, m } of parts) matmulQ4(mem, m, q).forEach((v, i) => { out[i] += v; });
-        return out;
+        return times(quantBatch([full], wide));
       },
     };
   };
