@@ -70,13 +70,15 @@ export type Q4Expert = { gate: Q4Matrix; up: Q4Matrix; down: Q4Matrix };
  * The block scale that loses the least. Dividing by the largest weight wastes the four bits on one outlier, so try letting
  * the largest few clip and keep the scale whose least-squares fit explains the most of the block.
  */
+const size = new Float64Array(BLOCK);
 function fitScale(src: ArrayLike<number>, o: number, top: number): number {
   let best = 0, scale = top / W4;
+  for (let c = 0; c < BLOCK; c++) size[c] = Math.abs(src[o + c]);
   for (let reach = W4; reach <= 12; reach += 0.5) {
     const inv = reach / top;
     let wq = 0, qq = 0;
     for (let c = 0; c < BLOCK; c++) {
-      const w = src[o + c], q = Math.max(-W4, Math.min(W4, Math.round(w * inv)));
+      const w = size[c], n = (w * inv + 0.5) | 0, q = n > W4 ? W4 : n;
       wq += w * q;
       qq += q * q;
     }
