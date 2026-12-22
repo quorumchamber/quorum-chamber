@@ -1,6 +1,6 @@
 # The GLM-5.2 seat runtime: plan
 
-Status: **plan**. The toy chamber (node/, 80 seats) runs end to end today. Serving GLM-5.2 needs the real weights, which are not downloaded or run on the development machine where this repo was started (company machine policy). The work below happens on the founder's machine or a rented server.
+Status: **the seat's arithmetic is built, the rest is a plan**. `node/src/glm/q4.ts` computes one GLM-5.2-size expert at 4 bits (see §6). The toy chamber (node/, 80 seats) runs end to end today. Serving GLM-5.2 needs the real weights, which are not downloaded or run on the development machine where this repo was started (company machine policy). The work below happens on the founder's machine or a rented server.
 
 Colibri (github.com/JustVugg/colibri, Apache-2.0) already runs GLM-5.2 on one machine with experts in GPU, RAM or streamed from NVMe. Quorum adds a fourth place an expert can be: **in another holder's RAM**. Both halves below are a fork of Colibri, credited in NOTICE.
 
@@ -42,3 +42,14 @@ Run GLM-5.2 over a public prompt set (published with the counts), count calls pe
 2. `coli seat` with the existing tally protocol; rehearsal on two machines on one LAN.
 3. Public prompt set, routing counts, front bench on the toy validator, then devnet.
 4. Seed seats (the team's machines) on mainnet before the token, so the chamber answers from day one.
+
+## 6. What exists: the seat kernel (2026-12-22)
+
+`node/src/glm/q4.wat` and `q4.ts` compute one routed expert of GLM-5.2's shape: gate and up (2,048 × 6,144), down (6,144 × 2,048), SiLU between them.
+
+- **Format.** 4-bit weights (-7..7) in blocks of 64. A block has a 16-bit integer scale, a row has one float32 unit. One seat is 20,094,976 bytes; 19,200 are 385.8 GB, which is the figure MECHANISM.md uses.
+- **Exact.** Inputs are 12-bit integers, so a block sum is at most 917,056 and a whole row stays under 2^43. The row sum is an integer in an int64 that a float64 holds exactly: the order of additions cannot change it. The WebAssembly kernel and a plain JavaScript loop give the same bytes (`test/glm-q4.test.ts`, and once more on a full-size seat in the benchmark).
+- **Speed.** `npx tsx devtools/glm-bench.ts`, MacBook Pro M4, Node 22: see the numbers on quorumchamber.com/fast. No GPU, and only WebAssembly SIMD, so any laptop with Node runs it.
+- **Not tested on the real weights.** The benchmark makes up weights in GLM-5.2's shape, because the checkpoint is not downloaded on this machine. That measures the work and proves the arithmetic; it says nothing about answer quality at this quantisation, which has to be checked against the checkpoint.
+
+Next: read the checkpoint's tensors into this format on a server, compute the weights root over the packed seats, and put the kernel behind the call protocol in `node/src/seat/server.ts`.

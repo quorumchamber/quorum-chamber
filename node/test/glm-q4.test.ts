@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { quantBatch, type QBatch } from '../src/real/arena.ts';
+import { BLOCK, SeatMemory, answer, matmulQ4, matrixBytes, packExpert, packMatrix, seatBytes, seatExpert, seatHash, sumsJs } from '../src/glm/q4.ts';
+
+const rng = (seed: number) => () => ((seed = (Math.imul(seed ^ (seed >>> 15), 2246822519) + 0x9e3779b9) | 0) >>> 0) / 2 ** 32;
+const values = (n: number, seed: number, scale = 0.02) => { const r = rng(seed); return Float32Array.from({ length: n }, () => (r() + r() + r() - 1.5) * scale); };
+const SMALL = { hidden: 256, inter: 128 };
+const small = (seed = 1) => {
+  const n = SMALL.hidden * SMALL.inter;
+  return packExpert(values(n, seed), values(n, seed + 1), values(n, seed + 2), SMALL);
+};
+const batch = (t: number, n: number, seed: number) => quantBatch(Array.from({ length: t }, (_, k) => values(n, seed + k, 3)), n);
+
+test('a GLM-5.2 seat is 20.09 MB and all of them are 385.8 GB', () => {
+  assert.equal(seatBytes(), 20_094_976);
+  assert.equal(Math.round((seatBytes() * 19_200) / 1e8), 3858);
+});
+
+test('the kernel and plain JavaScript give the same bytes', () => {
+  const mem = new SeatMemory(8, SMALL), e = seatExpert(mem, small());
+  const x = batch(11, SMALL.hidden, 40);
+  assert.deepEqual(Buffer.from(answer(mem, e, x).buffer), Buffer.from(answer(mem, e, x, true).buffer));
+});
+
+test('a token gets the same answer alone as in a batch', () => {
+  const mem = new SeatMemory(8, SMALL), e = seatExpert(mem, small());
+  const x = batch(5, SMALL.hidden, 90), all = answer(mem, e, x), n = SMALL.hidden;
+  for (let k = 0; k < 5; k++) {
+    const one: QBatch = { q: x.q.slice(k * n, (k + 1) * n), scale: x.scale.slice(k, k + 1), t: 1, n };
+    assert.deepEqual(answer(mem, e, one), all.slice(k * n, (k + 1) * n));
+  }
+});
+
+test('the largest sum a full GLM-5.2 row can make is still exact', () => {
+  const cols = 6144, shape = { hidden: cols, inter: 64 };
+  const mem = new SeatMemory(2, shape);
+  const blob = packMatrix(new Float32Array(cols).fill(1), 1, cols);
+  const w = mem.alloc(cols / 2), s = mem.alloc((cols * 2) / BLOCK);
+  mem.u8(w, cols / 2).set(blob.subarray(0, cols / 2));
+  mem.u8(s, (cols * 2) / BLOCK).fill(255);
+  const m = { w, s, unit: new Float32Array([1]), rows: 1, cols };
+  const x: QBatch = { q: new Int16Array(cols * 2).fill(2047, 0, cols).fill(-2047, cols), scale: new Float64Array([1, 1]), t: 2, n: cols };
+  const most = cols * 7 * 2047 * 65535;
+  assert.ok(most < Number.MAX_SAFE_INTEGER);
+  assert.deepEqual([...mem.sums(m, x, 0, 2)], [most, -most]);
+  assert.deepEqual([...sumsJs(mem, m, x, 0, 2)], [most, -most]);
+});
+
+test('four bits keep a matrix close to the original', () => {
+  const src = values(64 * 256, 7), mem = new SeatMemory(1, { hidden: 256, inter: 64 });
+  const blob = packMatrix(src, 64, 256), w = mem.alloc((64 * 256) / 2), s = mem.alloc(64 * 4 * 2);
+  mem.u8(w, 8192).set(blob.subarray(0, 8192));
+  mem.u8(s, 512).set(blob.subarray(8192, 8704));
+  const m = { w, s, unit: new Float32Array(blob.slice(8704).buffer), rows: 64, cols: 256 };
+  const xs = values(256, 9, 1), y = matmulQ4(mem, m, quantBatch([xs], 256));
+  let err = 0, ref = 0;
+  for (let r = 0; r < 64; r++) { let v = 0; for (let c = 0; c < 256; c++) v += src[r * 256 + c] * xs[c]; err += (y[r] - v) ** 2; ref += v * v; }
+  assert.ok(Math.sqrt(err / ref) < 0.12, `relative error ${Math.sqrt(err / ref)}`);
+});
+
+test('zero rows stay zero, the same input packs to the same bytes, and a changed byte changes the hash', () => {
+  const z = packMatrix(new Float32Array(2 * 64), 2, 64);
+  assert.ok(z.every((b) => b === 0));
+  assert.equal(z.length, matrixBytes(2, 64));
+  const a = small(5), b = small(5);
+  assert.equal(seatHash(a), seatHash(b));
+  b[100] ^= 1;
+  assert.notEqual(seatHash(a), seatHash(b));
+});
+
+test('bad input is refused, not guessed at', () => {
+  const mem = new SeatMemory(1, SMALL);
+  assert.throws(() => packMatrix(new Float32Array(100), 2, 50), /multiple of 64/);
+  assert.throws(() => packMatrix(new Float32Array(64).fill(NaN), 1, 64), /not a number/);
+  assert.throws(() => seatExpert(mem, new Uint8Array(10)), /a seat is/);
+  const e = seatExpert(mem, small());
+  assert.throws(() => answer(mem, e, batch(1, 64, 1)), /matrix wants/);
+});

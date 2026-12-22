@@ -27,3 +27,8 @@ writeFileSync(
     `export const KERNELS_WASM_SHARED = '${shared.toString('base64')}';\n`,
 );
 console.log(`kernels.wasm.ts: ${own.length} bytes, shared ${shared.length} bytes`);
+
+const glm = join(dirname(fileURLToPath(import.meta.url)), '../src/glm');
+const q4 = build('q4.wat', readFileSync(join(glm, 'q4.wat'), 'utf8'));
+writeFileSync(join(glm, 'q4.wasm.ts'), `// Built from q4.wat by devtools/build-kernels.ts. Do not edit.\nexport const Q4_WASM = '${q4.toString('base64')}';\n`);
+console.log(`q4.wasm.ts: ${q4.length} bytes`);
