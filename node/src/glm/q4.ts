@@ -66,8 +66,27 @@ export class SeatMemory {
 export type Q4Matrix = { w: number; s: number; unit: Float32Array; rows: number; cols: number };
 export type Q4Expert = { gate: Q4Matrix; up: Q4Matrix; down: Q4Matrix };
 
+/**
+ * The block scale that loses the least. Dividing by the largest weight wastes the four bits on one outlier, so try letting
+ * the largest few clip and keep the scale whose least-squares fit explains the most of the block.
+ */
+function fitScale(src: ArrayLike<number>, o: number, top: number): number {
+  let best = 0, scale = top / W4;
+  for (let reach = W4; reach <= 12; reach += 0.5) {
+    const inv = reach / top;
+    let wq = 0, qq = 0;
+    for (let c = 0; c < BLOCK; c++) {
+      const w = src[o + c], q = Math.max(-W4, Math.min(W4, Math.round(w * inv)));
+      wq += w * q;
+      qq += q * q;
+    }
+    if (wq * wq > best * qq) { best = (wq * wq) / qq; scale = wq / qq; }
+  }
+  return scale;
+}
+
 /** Quantise a row-major matrix to the bytes a seat stores and serves. Same input, same bytes. */
-export function packMatrix(src: ArrayLike<number>, rows: number, cols: number): Uint8Array {
+export function packMatrix(src: ArrayLike<number>, rows: number, cols: number, fit = true): Uint8Array {
   if (src.length !== rows * cols) throw new Error(`matrix is ${src.length} values, expected ${rows}x${cols}`);
   if (cols % BLOCK !== 0) throw new Error(`columns must be a multiple of ${BLOCK}`);
   const out = new Uint8Array(matrixBytes(rows, cols));
@@ -80,14 +99,14 @@ export function packMatrix(src: ArrayLike<number>, rows: number, cols: number): 
       let t = 0;
       for (let c = 0, o = r * cols + b * BLOCK; c < BLOCK; c++) t = Math.max(t, Math.abs(src[o + c]));
       if (!Number.isFinite(t)) throw new Error(`row ${r} has a weight that is not a number`);
-      top[b] = t;
-      m = Math.max(m, t);
+      top[b] = t === 0 ? 0 : fit ? fitScale(src, r * cols + b * BLOCK, t) : t / W4;
+      m = Math.max(m, top[b]);
     }
-    const unit = Math.fround(m / W4 / S16);
+    const unit = Math.fround(m / S16);
     view.setFloat32(uAt + r * 4, unit, true);
     if (unit === 0) continue;
     for (let b = 0; b < blocks; b++) {
-      const s = Math.min(S16, Math.round(top[b] / W4 / unit));
+      const s = Math.min(S16, Math.round(top[b] / unit));
       view.setUint16(sAt + (r * blocks + b) * 2, s, true);
       if (s === 0) continue;
       const o = r * cols + b * BLOCK, at = o / 2;
@@ -100,8 +119,8 @@ export function packMatrix(src: ArrayLike<number>, rows: number, cols: number): 
   return out;
 }
 
-export const packExpert = (g: ArrayLike<number>, u: ArrayLike<number>, d: ArrayLike<number>, e: ExpertShape = GLM_EXPERT) =>
-  Buffer.concat([packMatrix(g, e.inter, e.hidden), packMatrix(u, e.inter, e.hidden), packMatrix(d, e.hidden, e.inter)]);
+export const packExpert = (g: ArrayLike<number>, u: ArrayLike<number>, d: ArrayLike<number>, e: ExpertShape = GLM_EXPERT, fit = true) =>
+  Buffer.concat([packMatrix(g, e.inter, e.hidden, fit), packMatrix(u, e.inter, e.hidden, fit), packMatrix(d, e.hidden, e.inter, fit)]);
 
 /** Put a seat's bytes in memory, ready to answer. */
 export function seatExpert(mem: SeatMemory, blob: Uint8Array): Q4Expert {
@@ -113,7 +132,9 @@ export function seatExpert(mem: SeatMemory, blob: Uint8Array): Q4Expert {
     const w = mem.alloc(nw), s = mem.alloc(ns);
     mem.u8(w, nw).set(blob.subarray(at, at + nw));
     mem.u8(s, ns).set(blob.subarray(at + nw, at + nw + ns));
-    const unit = new Float32Array(blob.slice(at + nw + ns, at + nw + ns + rows * 4).buffer);
+    // Copied, not sliced: a Buffer's slice shares its parent's memory, and .buffer would then start at the wrong byte.
+    const unit = new Float32Array(rows);
+    new Uint8Array(unit.buffer).set(blob.subarray(at + nw + ns, at + nw + ns + rows * 4));
     at += nw + ns + rows * 4;
     return { w, s, unit, rows, cols };
   };

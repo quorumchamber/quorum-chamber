@@ -60,6 +60,18 @@ test('four bits keep a matrix close to the original', () => {
   assert.ok(Math.sqrt(err / ref) < 0.12, `relative error ${Math.sqrt(err / ref)}`);
 });
 
+test('a packed seat answers like the weights it was made from, whether its bytes arrive as a Buffer or an array', () => {
+  const { hidden, inter } = SMALL, n = hidden * inter, [g, u, d] = [1, 2, 3].map((s) => values(n, s));
+  const times = (w: Float32Array, rows: number, cols: number, x: ArrayLike<number>) => Float64Array.from({ length: rows }, (_, r) => { let s = 0; for (let c = 0; c < cols; c++) s += w[r * cols + c] * x[c]; return s; });
+  const x = values(hidden, 70, 3), a = times(g, inter, hidden, x), b = times(u, inter, hidden, x);
+  const full = times(d, hidden, inter, a.map((v, i) => (v / (1 + Math.exp(-v))) * b[i]));
+  const off = (blob: Uint8Array) => { const mem = new SeatMemory(1, SMALL), y = answer(mem, seatExpert(mem, blob), quantBatch([x], hidden)); let e = 0, f = 0; full.forEach((v, i) => { e += (v - y[i]) ** 2; f += v * v; }); return Math.sqrt(e / f); };
+  const fitted = packExpert(g, u, d, SMALL), plain = packExpert(g, u, d, SMALL, false);
+  assert.equal(off(fitted), off(Uint8Array.from(fitted)));
+  assert.ok(off(fitted) < 0.2, `relative error ${off(fitted)}`);
+  assert.ok(off(fitted) < off(plain), `fitted ${off(fitted)}, plain ${off(plain)}`);
+});
+
 test('zero rows stay zero, the same input packs to the same bytes, and a changed byte changes the hash', () => {
   const z = packMatrix(new Float32Array(2 * 64), 2, 64);
   assert.ok(z.every((b) => b === 0));
