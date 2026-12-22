@@ -5,7 +5,7 @@
 // itself, and once what the first packing missed. Two passes through the same kernel, twice the bytes, and what is left of
 // the error is about a tenth.
 //
-// Packing takes minutes a layer, so with a folder it happens once: each matrix is written there with its hash and read back
+// Packing 17.3B weights twice takes one core a quarter of an hour, so every thread packs its own rows, and with a folder it happens once: each matrix is written there with its hash and read back
 // on the next start. A folder belongs to one published model.
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -13,9 +13,8 @@ import { join } from 'node:path';
 import { quantBatch } from '../real/arena.ts';
 import { FloorThreads } from './floor-threads.ts';
 import { GLM_FLOOR, HEAD_STEP, type FloorShape, type Mat, type Mats, type Source } from './floor.ts';
-import { BLOCK, matrixBytes, packMatrix, unpackMatrix } from './q4.ts';
+import { BLOCK, matrixBytes, type Passes } from './q4.ts';
 
-export type Passes = 1 | 2;
 export type PackedOptions = { passes?: Passes; dir?: string; shape?: FloorShape; threads?: FloorThreads; onMatrix?: (name: string, from: 'disk' | 'model') => void };
 
 const HASH = 32;
@@ -23,17 +22,11 @@ const HASH = 32;
 const whole = (cols: number) => Math.ceil(cols / BLOCK) * BLOCK;
 const sha = (b: Uint8Array) => createHash('sha256').update(b).digest();
 
-/** A matrix as one packed copy, or as one packed copy and one of everything it missed. */
-export function packPasses(w: Float32Array, rows: number, cols: number, passes: Passes): Buffer {
-  const wide = whole(cols), out: Uint8Array[] = [];
-  let left = w;
-  if (wide !== cols) { left = new Float32Array(rows * wide); for (let r = 0; r < rows; r++) left.set(w.subarray(r * cols, (r + 1) * cols), r * wide); }
-  for (let p = 0; p < passes; p++) {
-    const blob = packMatrix(left, rows, wide);
-    out.push(blob);
-    if (p + 1 < passes) { const had = unpackMatrix(blob, rows, wide); left = left.map((v, i) => v - had[i]); }
-  }
-  return Buffer.concat(out);
+/** A matrix with its rows padded to whole blocks. */
+function padded(w: Float32Array, rows: number, cols: number): Float32Array {
+  const wide = whole(cols), out = new Float32Array(rows * wide);
+  for (let r = 0; r < rows; r++) out.set(w.subarray(r * cols, (r + 1) * cols), r * wide);
+  return out;
 }
 
 /** The bytes a model's floor takes, leaving out the gates and the word table, which stay as published. */
@@ -63,7 +56,8 @@ export function packed(from: Source, { passes = 2, dir, shape: s = GLM_FLOOR, th
     let blob = file ? onDisk(file, one * passes) : null;
     onMatrix?.(name, blob ? 'disk' : 'model');
     if (!blob) {
-      blob = packPasses(await from.rows(name, a, b, rows, cols), n, cols, passes);
+      const w = await from.rows(name, a, b, rows, cols);
+      blob = on.pack(wide === cols ? w : padded(w, n, cols), n, wide, passes);
       if (file) {
         mkdirSync(dir!, { recursive: true });
         writeFileSync(`${file}.part`, Buffer.concat([blob, sha(blob)]));

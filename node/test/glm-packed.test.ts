@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { Checkpoint } from '../src/glm/checkpoint.ts';
 import { FloorLayer, HEAD_STEP, asPublished, embed, nextToken, type FloorShape, type Mats, type Picks } from '../src/glm/floor.ts';
-import { floorBytes, packPasses, packed } from '../src/glm/packed.ts';
-import { matrixBytes, unpackMatrix } from '../src/glm/q4.ts';
+import { floorBytes, packed } from '../src/glm/packed.ts';
+import { matrixBytes, packPasses, unpackMatrix } from '../src/glm/q4.ts';
 import { cosine, original, relative, type Weights } from '../src/glm/trial.ts';
 import { serveFiles } from './published.ts';
 

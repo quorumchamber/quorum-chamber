@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { FloorThreads, cutRows } from '../src/glm/floor-threads.ts';
-import { packPasses } from '../src/glm/packed.ts';
-import { SeatMemory, matmulQ4, matrixBytes, packMatrix, placeMatrix } from '../src/glm/q4.ts';
+import { SeatMemory, matmulQ4, matrixBytes, packMatrix, packPasses, placeMatrix } from '../src/glm/q4.ts';
 import { randomInputs } from '../src/glm/trial.ts';
 import { quantBatch } from '../src/real/arena.ts';
 
@@ -28,6 +27,13 @@ test('any number of threads gives the same bits as one, for every matrix and in 
   for (const n of [1, 2, 3, 7]) {
     const t = await crew(n), times = shapes.map(([r, c], i) => t.place(blobs[i], r, c));
     for (let go = 0; go < 60; go++) { const i = (go * 7) % shapes.length; assert.deepEqual(times[i](vector(shapes[i][1], go)), want(i, go), `${n} threads, matrix ${i}`); }
+  }
+});
+
+test('threads pack a matrix into the bytes one would', async () => {
+  for (const n of [1, 2, 7]) for (const [r, c] of [[77, 192], [3, 64], [1, 128]]) for (const passes of [1, 2] as const) {
+    const w = weights(r, c, r + passes), t = open.find((o) => o.size === n) ?? await crew(n);
+    assert.deepEqual(t.pack(w, r, c, passes), packPasses(w, r, c, passes), `${n} threads, ${r}x${c}, ${passes} passes`);
   }
 });
 

@@ -94,7 +94,7 @@ function fitScale(src: ArrayLike<number>, o: number, top: number): number {
   return scale;
 }
 
-/** Quantise a row-major matrix to the bytes a seat stores and serves. Same input, same bytes. */
+/** Quantise a row-major matrix to the bytes a seat stores and serves. Same input, same bytes, and each row's depend on that row alone. */
 export function packMatrix(src: ArrayLike<number>, rows: number, cols: number, fit = true): Uint8Array {
   if (src.length !== rows * cols) throw new Error(`matrix is ${src.length} values, expected ${rows}x${cols}`);
   if (cols % BLOCK !== 0) throw new Error(`columns must be a multiple of ${BLOCK}`);
@@ -126,6 +126,15 @@ export function packMatrix(src: ArrayLike<number>, rows: number, cols: number, f
     }
   }
   return out;
+}
+
+export type Passes = 1 | 2;
+/** A matrix as one packed copy, or as one packed copy and one of everything it missed, end to end. */
+export function packPasses(w: Float32Array, rows: number, cols: number, passes: Passes): Buffer {
+  const first = packMatrix(w, rows, cols);
+  if (passes === 1) return Buffer.from(first.buffer);
+  const had = unpackMatrix(first, rows, cols);
+  return Buffer.concat([first, packMatrix(had.map((v, i) => w[i] - v), rows, cols)]);
 }
 
 export const packExpert = (g: ArrayLike<number>, u: ArrayLike<number>, d: ArrayLike<number>, e: ExpertShape = GLM_EXPERT, fit = true) =>

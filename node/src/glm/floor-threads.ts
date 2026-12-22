@@ -7,18 +7,30 @@
 import { extname } from 'node:path';
 import { Worker, isMainThread, parentPort, receiveMessageOnPort, workerData } from 'node:worker_threads';
 import type { QBatch } from '../real/arena.ts';
-import { BLOCK, BLOCK_BYTES, SeatMemory, matmulQ4, placeMatrix, type Q4Matrix } from './q4.ts';
+import { BLOCK, BLOCK_BYTES, SeatMemory, matmulQ4, matrixBytes, packPasses, placeMatrix, type Passes, type Q4Matrix } from './q4.ts';
 
 type Setup = { ctl: SharedArrayBuffer; page: SharedArrayBuffer; widest: number };
 type Share = { parts: Uint8Array[]; rows: number; cols: number; at: number };
-/** The counter threads wait on, how many are still at work, which matrix (-1: a new one is in the mail), and what went wrong. */
+type Packing = { w: SharedArrayBuffer; out: SharedArrayBuffer; rows: number; cols: number; passes: Passes; from: number; to: number };
+/** The counter threads wait on, how many are still at work, which matrix (-1: something else to do is in the mail), and what went wrong. */
 const GO = 0, LEFT = 1, WHICH = 2, FAILED = 3;
 const SPIN = 2_000, PATIENCE = 60_000;
 
-/** Rows a up to b of a packed matrix, packed. */
-export function cutRows(blob: Uint8Array, rows: number, cols: number, a: number, b: number): Uint8Array {
+/** Where rows a up to b of a packed matrix are: their weights, their scales, their units. */
+function pieces(blob: Uint8Array, rows: number, cols: number, a: number, b: number): Uint8Array[] {
   const line = cols / 2, scales = (cols / BLOCK) * 2, sAt = rows * line, uAt = sAt + rows * scales;
-  return Uint8Array.from(Buffer.concat([blob.subarray(a * line, b * line), blob.subarray(sAt + a * scales, sAt + b * scales), blob.subarray(uAt + a * 4, uAt + b * 4)]));
+  return [blob.subarray(a * line, b * line), blob.subarray(sAt + a * scales, sAt + b * scales), blob.subarray(uAt + a * 4, uAt + b * 4)];
+}
+/** Those rows as a packed matrix of their own. */
+export const cutRows = (blob: Uint8Array, rows: number, cols: number, a: number, b: number) => Uint8Array.from(Buffer.concat(pieces(blob, rows, cols, a, b)));
+
+/** Packs its rows of a matrix into their places in the whole. */
+function packRows({ w, out, rows, cols, passes, from, to }: Packing) {
+  const n = to - from, mine = packPasses(new Float32Array(w, from * cols * 4, n * cols), n, cols, passes), all = new Uint8Array(out), one = matrixBytes(rows, cols), part = matrixBytes(n, cols);
+  for (let p = 0; p < passes; p++) {
+    const got = pieces(mine.subarray(p * part, (p + 1) * part), n, cols, 0, n);
+    pieces(all.subarray(p * one, (p + 1) * one), rows, cols, from, to).forEach((to, i) => to.set(got[i]));
+  }
 }
 
 /** One thread's rows of every matrix. */
@@ -53,6 +65,8 @@ export class FloorThreads {
     this.page = pageOf(setup);
   }
 
+  get size() { return this.crew.length + 1; }
+
   /** Only the thread that asks. */
   static alone(widest: number): FloorThreads {
     return new FloorThreads([], { ctl: new SharedArrayBuffer(16), page: new SharedArrayBuffer(8 + widest * 10), widest });
@@ -80,6 +94,16 @@ export class FloorThreads {
       this.together(id, () => this.own.times(id, x, out));
       return out.slice(0, rows);
     };
+  }
+
+  /** Packs a matrix, every thread its own rows: the bytes are those of packing it whole. */
+  pack(w: Float32Array, rows: number, cols: number, passes: Passes): Buffer {
+    const n = this.crew.length + 1, cut = (i: number) => Math.floor((rows * i) / n), shared = new SharedArrayBuffer(rows * cols * 4), out = new SharedArrayBuffer(matrixBytes(rows, cols) * passes);
+    new Float32Array(shared).set(w);
+    const job = (i: number): Packing => ({ w: shared, out, rows, cols, passes, from: cut(i), to: cut(i + 1) });
+    this.crew.forEach((c, i) => c.postMessage(job(i + 1)));
+    this.together(-1, () => packRows(job(0)));
+    return Buffer.from(new Uint8Array(out));
   }
 
   private together(which: number, mine: () => void) {
@@ -110,7 +134,7 @@ function work(setup: Setup): never {
     for (let turns = 0; Atomics.load(ctl, GO) === seen; turns++) if (turns > SPIN) Atomics.wait(ctl, GO, seen);
     seen = (seen + 1) | 0;
     try {
-      if (ctl[WHICH] < 0) { const s = receiveMessageOnPort(parentPort!)!.message as Share; widths.push(s.cols); rows.add(s); }
+      if (ctl[WHICH] < 0) { const m = receiveMessageOnPort(parentPort!)!.message as Share | Packing; if ('w' in m) packRows(m); else { widths.push(m.cols); rows.add(m); } }
       else { const cols = widths[ctl[WHICH]]; rows.times(ctl[WHICH], { q: q.subarray(0, cols), scale, t: 1, n: cols } as QBatch, out); }
     } catch { ctl[FAILED] = 1; }
     if (Atomics.sub(ctl, LEFT, 1) === 1) Atomics.notify(ctl, LEFT);

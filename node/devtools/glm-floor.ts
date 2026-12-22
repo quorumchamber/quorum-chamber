@@ -3,14 +3,17 @@
 // layer's attention, gate and shared expert are then asked with their weights as published, packed once and packed twice.
 //   npx tsx devtools/glm-floor.ts out.json state-a.json state-b.json ...
 import { readFileSync, writeFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { Checkpoint, GLM_REPO } from '../src/glm/checkpoint.ts';
 import { FloorLayer, GLM_FLOOR, HEAD_STEP, asPublished, chances, embed, nextToken, type FloorShape, type Mats } from '../src/glm/floor.ts';
-import { packed, type Passes } from '../src/glm/packed.ts';
+import { FloorThreads } from '../src/glm/floor-threads.ts';
+import { packed, widest } from '../src/glm/packed.ts';
+import type { Passes } from '../src/glm/q4.ts';
 import { cosine, relative } from '../src/glm/trial.ts';
 
 const s: FloorShape = process.env.SHAPE ? JSON.parse(readFileSync(process.env.SHAPE, 'utf8')).shape : GLM_FLOOR;
 const from = new Checkpoint(process.env.BASE ?? GLM_REPO), [outFile, ...states] = process.argv.slice(2);
-const kinds: { passes: Passes; mats: Mats }[] = ([1, 2] as const).map((passes) => ({ passes, mats: packed(from, { passes, shape: s }) }));
+const threads = await FloorThreads.open(availableParallelism(), widest(s)), kinds: { passes: Passes; mats: Mats }[] = ([1, 2] as const).map((passes) => ({ passes, mats: packed(from, { passes, shape: s, threads }) }));
 const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length, less = (a: Float64Array, b: Float64Array) => a.map((v, i) => v - b[i]);
 type Row = { layer: number; tokens: number; passes: Passes; attention: number; own: number; after: number; samePicks: number; picks: number; loadS: number; tokenMs: number };
 const rows: Row[] = [], timed = async <T>(run: () => T | Promise<T>) => { const t = performance.now(); return { v: await run(), ms: performance.now() - t }; };
