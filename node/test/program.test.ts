@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { Keypair, PublicKey } from '@solana/web3.js';
 import { getAssociatedTokenAddressSync, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from '@solana/spl-token';
 import { ACCOUNT, IX, IX_NAMES, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, ins, pda, programId } from '../src/chain/program.ts';
@@ -10,21 +10,24 @@ type Idl = {
   instructions: { name: string; discriminator: number[]; accounts: { name: string; writable?: boolean; signer?: boolean }[] }[];
   accounts: { name: string; discriminator: number[] }[];
 };
-const idl = JSON.parse(readFileSync(new URL('../../program/target/idl/quorum.json', import.meta.url), 'utf8')) as Idl;
+// anchor build writes it, so a fresh checkout has none.
+const file = new URL('../../program/target/idl/quorum.json', import.meta.url), built = existsSync(file);
+const idl = (built ? JSON.parse(readFileSync(file, 'utf8')) : { address: '', instructions: [], accounts: [] }) as Idl;
+const needs = { skip: built ? false : 'build the program first: anchor build' };
 const k = () => Keypair.generate().publicKey;
 
-test('the client talks to the program the IDL describes', () => {
+test('the client talks to the program the IDL describes', needs, () => {
   assert.equal(idl.address, programId().toBase58());
   assert.deepEqual(new Set(idl.instructions.map((i) => i.name)), new Set(IX_NAMES));
   for (const i of idl.instructions) assert.deepEqual([...IX[i.name as keyof typeof IX]], i.discriminator, i.name);
   for (const a of idl.accounts) assert.deepEqual([...ACCOUNT[a.name as keyof typeof ACCOUNT]], a.discriminator, a.name);
 });
 
-test('every encoder lists its accounts in the IDL order, with the IDL flags', () => {
+test('every encoder lists its accounts in the IDL order, with the IDL flags', needs, () => {
   const params = { closeGraceSecs: 3600n, minDeposit: 1n, seatUnit: 1n, frontMin: 1n, pricePerMCalls: 1n, tier1Min: 1n, tier1Bp: 1, tier2Min: 1n, tier2Bp: 1 };
   const shape = { id: 1, name: 'x', weightsRoot: Buffer.alloc(32), layers: 2, denseLayers: 1, experts: 2, topK: 1, hidden: 1, expertBytes: 1 };
   const tab = k();
-  const built = {
+  const encoded = {
     initialize: ins.initialize(k(), k(), params),
     set_params: ins.setParams(k(), params),
     set_seat_mint: ins.setSeatMint(k(), k()),
@@ -43,7 +46,7 @@ test('every encoder lists its accounts in the IDL order, with the IDL flags', ()
     close_tab: ins.closeTab(k(), tab, k()),
     close_slip: ins.closeSlip(k(), 1, k(), tab, k()),
   } as const;
-  for (const [name, ix] of Object.entries(built)) {
+  for (const [name, ix] of Object.entries(encoded)) {
     const spec = idl.instructions.find((i) => i.name === name)!;
     assert.equal(ix.keys.length, spec.accounts.length, `${name}: account count`);
     spec.accounts.forEach((a, n) => {
