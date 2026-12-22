@@ -33,6 +33,8 @@ npm install -g quorumchamber      # Node.js 22 or newer
 quorum --help
 ```
 
+Works on macOS, Linux and Windows. On Windows, type the commands in Command Prompt: PowerShell's default settings block tools installed with npm.
+
 ## Take a seat in a minute
 
 The toy chamber is listed on Solana mainnet and open to anyone. It runs every part of the path with real USDC: tabs, signed tallies, payouts and wrong-answer checks.

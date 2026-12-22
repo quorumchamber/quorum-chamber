@@ -37,7 +37,7 @@ test('the kept wallet is per key and per model, and a broken file is only forgot
   keepHolder(path, a, 2, w);
   keepHolder(path, b, 2, v);
   assert.deepEqual([keptHolder(path, a, 2), keptHolder(path, b, 2), keptHolder(path, a, 1)], [w.toBase58(), v.toBase58(), null]);
-  assert.equal(statSync(path).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal(statSync(path).mode & 0o777, 0o600);
   writeFileSync(path, '{');
   assert.equal(keptHolder(path, a, 2), null);
   rmSync(dir, { recursive: true });
