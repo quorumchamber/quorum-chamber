@@ -26,7 +26,7 @@ export function SeatCalc({ className }: { className?: string }) {
         <div><dt>Tokens to back them</dt><dd className="num"><Roll live value={tokens.toLocaleString('en-US')} /></dd></div>
         <div><dt>Share of GLM-5.2</dt><dd className="num"><Roll live value={`${share < 10 ? share.toFixed(1) : Math.round(share)}%`} /></dd></div>
       </dl>
-      <p className="note">At the proposed {TOKENS_PER_SEAT.toLocaleString('en-US')} tokens a seat and about {GLM.expertMB} MB of memory per seat. Two 256 GB servers hold the whole model.</p>
+      <p className="note">At {TOKENS_PER_SEAT.toLocaleString('en-US')} tokens a seat and about {GLM.expertMB} MB of memory per seat. Two 256 GB servers hold the whole model.</p>
     </div>
   );
 }

@@ -39,7 +39,7 @@ export function Holders() {
             </div>
           ))}
         </dl>
-        <p className="note">Seat unit, front bench and holder rates are proposed launch parameters, set in the program&rsquo;s config account and readable on chain.</p>
+        <p className="note">Seat unit, front bench and holder rates are set in the program&rsquo;s config account and readable on chain.</p>
 
         <div className={s.three} data-kids="">
           <article>

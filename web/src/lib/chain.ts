@@ -1,0 +1,109 @@
+// Reads a wallet's standing straight from Solana in the visitor's browser: what it holds and which seats it has. Public
+// RPCs refuse indexed lookups (accounts by owner, accounts by program), so the addresses are derived here and read by
+// name, all of them in one request.
+import { b58decode, b58encode } from './b58';
+import { brand } from './brand';
+
+const RPC = 'https://solana-rpc.publicnode.com';
+const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+const ATA_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
+export const OPEN_MODEL = 2;
+
+const P = (1n << 255n) - 19n;
+const mod = (a: bigint) => ((a % P) + P) % P;
+function pow(base: bigint, exp: bigint): bigint {
+  let r = 1n, b = mod(base);
+  for (let e = exp; e > 0n; e >>= 1n) {
+    if (e & 1n) r = (r * b) % P;
+    b = (b * b) % P;
+  }
+  return r;
+}
+const D = mod(-121665n * pow(121666n, P - 2n));
+
+/** Whether 32 bytes decode to a point on ed25519. A program address must not. */
+export function onCurve(key: Uint8Array): boolean {
+  let y = 0n;
+  for (let i = 31; i >= 0; i--) y = (y << 8n) | BigInt(i === 31 ? key[i] & 0x7f : key[i]);
+  const y2 = mod(y * y);
+  const square = mod((y2 - 1n) * (D * y2 + 1n));
+  return square === 0n || pow(square, (P - 1n) / 2n) === 1n;
+}
+
+const text = (s: string) => new TextEncoder().encode(s);
+
+export async function programAddress(seeds: Uint8Array[], program: Uint8Array): Promise<Uint8Array> {
+  const parts = [...seeds, new Uint8Array(1), program, text('ProgramDerivedAddress')];
+  const buf = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0, bumpAt = 0;
+  parts.forEach((p, i) => {
+    if (i === seeds.length) bumpAt = at;
+    buf.set(p, at);
+    at += p.length;
+  });
+  for (let bump = 255; bump >= 0; bump--) {
+    buf[bumpAt] = bump;
+    const h = new Uint8Array(await crypto.subtle.digest('SHA-256', buf));
+    if (!onCurve(h)) return h;
+  }
+  throw new Error('no program address for these seeds');
+}
+
+export function walletKey(input: string): Uint8Array | null {
+  try {
+    const k = b58decode(input.trim());
+    return k.length === 32 ? k : null;
+  } catch {
+    return null;
+  }
+}
+
+export type Standing = {
+  /** Whole tokens held in the wallet's own token account. */
+  held: number;
+  /** Tokens the program asks for each seat, and for any seat on the front bench. */
+  perSeat: number;
+  frontMin: number;
+  /** Seats this wallet holds on the open model, or null if it has never claimed. */
+  seated: number | null;
+};
+
+const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+const view = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength);
+const whole = (v: bigint) => Number(v / 1_000_000n);
+
+/** Seat count of a node account: discriminator, three keys, endpoint, region, seat bitmap, count. */
+export function seatCountOfNode(b: Uint8Array): number {
+  const d = view(b);
+  let at = 8 + 3 * 32;
+  at += 4 + d.getUint32(at, true) + 1;
+  at += 4 + d.getUint32(at, true);
+  return d.getUint32(at, true);
+}
+
+export async function standing(wallet: Uint8Array, mint: string, signal?: AbortSignal): Promise<Standing> {
+  const pid = b58decode(brand.programId);
+  const model = await programAddress([text('model'), Uint8Array.of(OPEN_MODEL & 0xff, OPEN_MODEL >> 8)], pid);
+  const keys = await Promise.all([
+    programAddress([text('config')], pid),
+    programAddress([wallet, b58decode(TOKEN_PROGRAM), b58decode(mint)], b58decode(ATA_PROGRAM)),
+    programAddress([text('node'), model, wallet], pid),
+  ]);
+  const res = await fetch(RPC, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getMultipleAccounts', params: [keys.map(b58encode), { encoding: 'base64' }] }),
+    signal,
+  });
+  const body = await res.json();
+  if (!res.ok || body.error || !Array.isArray(body.result?.value)) throw new Error('the public RPC did not answer');
+  const [config, token, node] = body.result.value.map((a: { data: [string, string] } | null) => (a ? bytes(a.data[0]) : null)) as (Uint8Array | null)[];
+  if (!config) throw new Error('the public RPC did not answer');
+  const c = view(config);
+  return {
+    held: token && token.length >= 72 ? whole(view(token).getBigUint64(64, true)) : 0,
+    perSeat: whole(c.getBigUint64(152, true)),
+    frontMin: whole(c.getBigUint64(160, true)),
+    seated: node ? seatCountOfNode(node) : null,
+  };
+}

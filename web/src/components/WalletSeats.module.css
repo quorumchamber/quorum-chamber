@@ -1,0 +1,44 @@
+.box { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--s7); padding: var(--s6); align-items: stretch; }
+.left { display: flex; flex-direction: column; min-width: 0; }
+.form label { display: block; font-size: 14px; color: var(--text-2); margin-bottom: var(--s3); }
+.row { display: flex; gap: var(--s3); }
+.row input {
+  flex: 1; min-width: 0; height: 46px; padding: 0 var(--s4);
+  background: var(--void); color: var(--text); border: 1px solid var(--line-2); border-radius: var(--r);
+  font-family: var(--mono); font-size: 14px; text-overflow: ellipsis;
+  transition: border-color 160ms var(--ease);
+}
+.row input::placeholder { color: var(--text-3); font-family: var(--sans); font-size: 15px; }
+.row input:hover { border-color: var(--line-3); }
+.row input:focus-visible { outline: 2px solid var(--air); outline-offset: 1px; border-radius: var(--r); }
+.row :global(.btn) { min-width: 104px; }
+
+.facts { margin: var(--s6) 0 var(--s5); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--line); }
+.facts div { padding: var(--s4) var(--s4) var(--s4) 0; border-bottom: 1px solid var(--line); min-width: 0; }
+.facts div:nth-child(even) { padding-left: var(--s4); border-left: 1px solid var(--line); }
+.facts dt { font-size: 13px; color: var(--text-3); }
+.facts dd { margin: var(--s2) 0 0; font-weight: 500; letter-spacing: -0.03em; font-size: clamp(24px, 1.9vw, 30px); line-height: 1.15; font-variant-numeric: tabular-nums; }
+.facts .word { font-size: 18px; letter-spacing: -0.01em; line-height: 1.5; }
+.none { color: var(--text-3); }
+.note { margin: auto 0 0; max-width: 52ch; }
+.bad { color: var(--amber); }
+
+.fig { position: relative; margin: 0; min-width: 0; display: flex; align-items: flex-end; }
+.fig canvas { width: 100%; aspect-ratio: 2 / 1.03; }
+.fig figcaption { position: absolute; left: 0; right: 0; bottom: 4px; display: flex; flex-direction: column; align-items: center; text-align: center; pointer-events: none; }
+.fig b { font-weight: 500; letter-spacing: -0.04em; font-size: clamp(26px, 3vw, 46px); line-height: 1.05; }
+.fig span { font-size: 13px; color: var(--text-2); }
+.fig i { font-style: normal; }
+
+@media (max-width: 960px) {
+  .box { grid-template-columns: minmax(0, 1fr); gap: var(--s5); padding: var(--s5); }
+  .fig { order: -1; }
+  .facts { margin-top: var(--s5); }
+  .facts .word { font-size: 16px; }
+}
+@media (max-width: 420px) {
+  .fig b { font-size: 28px; }
+  .fig span { font-size: 12px; }
+  .fig i { display: none; }
+  .row :global(.btn) { min-width: 84px; padding: 0 var(--s4); }
+}

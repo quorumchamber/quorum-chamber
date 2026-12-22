@@ -170,7 +170,7 @@ function Holders() {
     { label: '1% of supply', v: 65, val: '35% off', cls: 'fillHot' },
   ];
   return (
-    <Fig n={4} title="What holding does" note="Seat unit, front-bench minimum and holder rates are proposed launch parameters, set in the program's config account and readable on chain.">
+    <Fig n={4} title="What holding does" note="Seat unit, front-bench minimum and holder rates are set in the program's config account and readable on chain.">
       <div className={s.cols}>
         <div>
           <p className={s.sub}>What a holder pays to ask</p>

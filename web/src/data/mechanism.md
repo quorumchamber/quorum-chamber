@@ -49,16 +49,16 @@ The words, the token ids, the attention cache and the conversation never leave t
 
 Anyone can list a machine (a **node**) for a model. A node claims seats by writing a bitmap of the seats it holds.
 
-Once the network token exists, the program reads the node wallet's token balance:
+The program reads the node wallet's token balance:
 
-- **when seats are claimed**: the wallet must hold `seat_unit` tokens per seat (proposed: 1,000),
+- **when seats are claimed**: the wallet must hold `seat_unit` tokens per seat (1,000),
 - **every time money moves to the node**: the same check, again.
 
 Nothing is locked and nothing is slashed. The program reads the wallet. A wallet that sells below its seat count is refused payment for those seats until it holds enough again or gives seats back. Holding is how you get paid, and it is enforced by the chain, not by a promise.
 
 **Reaching a seat.** A node registers the HTTPS address floors use to call it. A machine with no public address, such as a laptop behind a home router, opens one connection out to a **relay** instead and is called at `<relay>/k/<node key>`. To take that path the node signs a fresh challenge with its node key, so no one else can answer for it. The relay passes the call and the reply and nothing else. Vouchers name the node and the program pays the node's own wallet, so a relay cannot take what a seat earns. Anyone can run a relay, and a node can move to another one or to its own address at any time.
 
-**Front bench.** Routing is not uniform: some experts are called far more often than others. Quorum measures routing over a public prompt set and marks the most-called 5% of seats (960 for GLM-5.2) as the **front bench**. A node may sit on the front bench only if its wallet holds `front_min` (proposed: 0.1% of supply). When several nodes hold the same seat, the floor splits that seat's calls between them in proportion to their holdings. Bigger holders get the busiest seats and the biggest share of the work on them.
+**Front bench.** Routing is not uniform: some experts are called far more often than others. Quorum measures routing over a public prompt set and marks the most-called 5% of seats (960 for GLM-5.2) as the **front bench**. A node may sit on the front bench only if its wallet holds `front_min` (0.1% of supply). When several nodes hold the same seat, the floor splits that seat's calls between them in proportion to their holdings. Bigger holders get the busiest seats and the biggest share of the work on them.
 
 **Holder rate.** A wallet that asks the chamber pays less when it holds the token: 0.1% of supply takes 20% off, 1% takes 35% off. The seat reads the payer's balance from chain and applies the rate itself.
 
@@ -80,7 +80,7 @@ A node keeps the highest tally from each tab and redeems it when it likes. The p
 
 Seats run on short credit: a node answers up to a credit limit beyond the last tally it holds, then asks for the next one. The floor signs tallies only for calls it has already received, never ahead.
 
-To leave, the user requests a close. Nodes keep a grace period (proposed: 1 hour) to redeem their last tallies; after it, everything left in the vault goes back to the user. The program keeps no share of anything.
+To leave, the user requests a close. Nodes keep a grace period (1 hour) to redeem their last tallies; after it, everything left in the vault goes back to the user. The program keeps no share of anything.
 
 ## 5. Keeping seats honest
 

@@ -5,6 +5,7 @@ import { Nav } from '@/components/Nav';
 import { Photo } from '@/components/Photo';
 import { SeatCalc } from '@/components/SeatCalc';
 import { SeatLive } from '@/components/SeatLive';
+import { WalletSeats } from '@/components/WalletSeats';
 import { Words } from '@/components/Words';
 import { brand, launched } from '@/lib/brand';
 import s from './seat.module.css';
@@ -14,9 +15,11 @@ export const metadata: Metadata = {
   description: 'How to hold a seat in Quorum: what you need, how many seats your machine can hold, the commands, and how seats are paid in USDC on Solana.',
 };
 
+const token = brand.ticker ? `$${brand.ticker}` : 'Tokens';
+
 const NEED: [string, string][] = [
   ['Spare memory', 'About 20 MB a seat, kept in RAM. 16 GB free holds around 800 seats.'],
-  ['Tokens', '1,000 a seat, proposed. Nothing is locked: the program reads your balance when you claim and each time you are paid.'],
+  [token, '1,000 a seat, set in the program. Nothing is locked: the program reads your balance when you claim and each time you are paid.'],
   ['A machine that stays up', 'Seats earn only while they answer. The node connects out to a relay, so a laptop behind a home router needs no public address and no open port.'],
   ['A Solana wallet', 'It holds the tokens and receives the USDC. A separate node key signs on the machine and pays the small network fee on each payout, so the wallet can stay offline.'],
 ];
@@ -26,7 +29,7 @@ type Step = { title: string; body: string; code?: string };
 const STEPS: Step[] = [
   {
     title: 'Hold the token',
-    body: 'Keep 1,000 tokens for every seat you want (proposed) in the wallet you will claim with. They stay in your wallet. Nothing is staked.',
+    body: `Keep 1,000 ${brand.ticker ? token : 'tokens'} for every seat you want in the wallet you will claim with. They stay in your wallet. Nothing is staked.`,
   },
   {
     title: 'Install the node',
@@ -42,21 +45,21 @@ const STEPS: Step[] = [
   },
   {
     title: 'Claim your seats',
-    body: 'Pick the seats your memory can hold. The claim is written on chain as a bitmap and checked against your balance. Your seats get an address on the relay. If the machine has its own public HTTPS address, add --endpoint with it.',
+    body: 'The model open on mainnet today is number 2, toy-moe-80: 80 small seats that run the whole path, from claim to payout. The claim is written on chain as a bitmap and checked against your balance, and your seats get an address on the relay. GLM-5.2 takes the same command with its own number once it is listed.',
     code: [
-      '$ quorum claim --model 1 --seats 0-799 --wallet id.json \\',
+      '$ quorum claim --model 2 --seats 0-79 --wallet id.json \\',
       '    --node-key node.json',
       'registered <node address> at relay.quorumchamber.com/k/<node key>',
-      'holding 800 seats of GLM-5.2',
+      'holding 80 seats of toy-moe-80',
     ].join('\n'),
   },
   {
     title: 'Serve them',
     body: 'Your machine loads its seats into memory, connects out to the relay and answers the floors that call them. Each call carries the asker’s signed tally.',
     code: [
-      '$ quorum seat --model 1 --authority <your wallet address> \\',
+      '$ quorum seat --model 2 --authority <your wallet address> \\',
       '    --node-key node.json',
-      'serving 800 seats through relay.quorumchamber.com',
+      'serving 80 seats through relay.quorumchamber.com',
       'attached: floors reach this seat at relay.quorumchamber.com/k/<node key>',
     ].join('\n'),
   },
@@ -67,14 +70,14 @@ const STEPS: Step[] = [
   },
   {
     title: 'See where you sit',
-    body: 'Every seat, how often it is called and who holds it is public on chain.',
-    code: '$ quorum atlas --model 1',
+    body: 'Which seats a model has, who holds them and whether each holder still has enough behind them, read from the program.',
+    code: '$ quorum atlas --model 2',
   },
 ];
 
 const RULES: [string, string][] = [
   ['Hold to get paid', 'The program checks your balance when you claim and every time money moves to you. Sell below your seat count and those seats are refused payment until you hold enough again or give seats back.'],
-  ['The front bench', 'The most-called 5% of seats, 960 for GLM-5.2, need a wallet holding 0.1% of supply (proposed). Where several nodes hold one seat, its calls split by holdings.'],
+  ['The front bench', 'The most-called 5% of seats, 960 for GLM-5.2, need a wallet holding 0.1% of supply. Where several nodes hold one seat, its calls split by holdings.'],
   ['Wrong answers are dropped', 'Floors check seats against a second copy, byte for byte. A seat that answers wrong is dropped on its first checked answer and never paid again.'],
   ['Nothing is slashed', 'Nothing is locked, staked or taken. Your tokens never leave your wallet.'],
 ];
@@ -139,7 +142,7 @@ export default function SeatPage() {
             <p className={s.status}>
               <span className={s.dot} aria-hidden="true" />
               {launched
-                ? 'The token is live: 1,000 tokens back each seat. The chamber below runs on six team machines.'
+                ? `${brand.ticker ? token : 'The token'} is live, and 1,000 back each seat. The chamber below runs on six team machines.`
                 : 'Seats open with the token. Until then the chamber below runs on six team machines.'}
             </p>
           </div>
@@ -178,6 +181,17 @@ export default function SeatPage() {
           </div>
           <SeatCalc />
         </section>
+
+        {brand.mint && brand.ticker && (
+          <section id="wallet" className={`wrap ${s.block}`}>
+            <div className={s.intro}>
+              <p className="kicker">Your wallet</p>
+              <h2 className="display"><Words>See the seats</Words> <span className="lit"><Words>your wallet can back.</Words></span></h2>
+              <p className="lede">Every lit dot is a GLM-5.2 seat the balance covers, filled from the outer layer in. You pick the actual seats when you claim.</p>
+            </div>
+            <WalletSeats mint={brand.mint} ticker={token} />
+          </section>
+        )}
 
         <section id="steps" className={`wrap ${s.block}`}>
           <div className={s.intro}>
