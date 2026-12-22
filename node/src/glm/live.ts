@@ -8,22 +8,30 @@ import { SeatPool, type PoolOptions } from '../floor/pool.ts';
 import { FloorLayer, GLM_FLOOR, HEAD_STEP, asPublished, chances, embed, nextToken, type FloorShape, type Mats, type Past, type Source } from './floor.ts';
 import { GlmRuntime, decodeOutput, encodeInput, vectorBytes } from './runtime.ts';
 
+/** Answers in one request: 197 KB of them, which the relay carries. */
+const ANSWERS = 16;
+/** How much of a prompt goes through the model at once. A layer waits for its seats once, not once a token. */
+const READ = 64;
+
 /** A vector goes out as 12-bit integers and each answer comes back as 16-bit ones, both with their own scale. */
 export const glmWire = (hidden: number): Wire<GlmRuntime> => {
   const one = vectorBytes(hidden);
+  const join = (parts: Uint8Array[]) => { const out = new Uint8Array(parts.length * one); parts.forEach((p, i) => out.set(p, i * one)); return out; };
   const split = (b: Uint8Array) => {
     if (!b.length || b.length % one) throw new Error(`sent ${b.length} bytes, not a whole number of answers`);
     return Array.from({ length: b.length / one }, (_, i) => decodeOutput(b.slice(i * one, (i + 1) * one), hidden));
   };
   return {
-    ask: (seats, x) => ({ headers: { 'content-type': 'application/octet-stream', 'x-quorum-seats': seats.join(',') }, body: new Uint8Array(encodeInput(x)) }),
+    most: ANSWERS,
+    ask: (asks) => ({ headers: { 'content-type': 'application/octet-stream', 'x-quorum-seats': asks.map((a) => a.seats.join(',')).join(';') }, body: join(asks.map((a) => encodeInput(a.x))) }),
     read: async (res) => split(new Uint8Array(await res.arrayBuffer())),
     copy: (runtime, seat, x) => split(runtime.answer([seat], encodeInput(x))!)[0],
   };
 };
 
 export type SeatPick = { layer: number; seats: number[] };
-export type Said = { token: number; next: number; chance: number; calls: SeatPick[] };
+/** One pass through the model: the tokens it read, the seats each layer called for them, and the word it wants next. */
+export type Said = { read: number[]; next: number; chance: number; calls: SeatPick[] };
 
 /** Asks for each thing once and keeps it: the word table and the output head are read again for every token. */
 function once<A extends unknown[], T>(read: (...a: A) => Promise<T>) {
@@ -50,27 +58,28 @@ export class LiveGlm {
     return new SeatPool({ ...o, wire: glmWire(this.s.hidden) });
   }
 
-  /** Reads the prompt, then writes `n` tokens, calling the pool's seats for every expert the gates pick. */
+  /** Reads the prompt, many tokens at a time, then writes `n` tokens, calling the pool's seats for every expert the gates pick. */
   say(prompt: number[], n: number, pool: SeatPool<GlmRuntime>, onToken?: (t: Said, i: number, ms: number) => void) {
     if (!prompt.length || n < 1) throw new Error('nothing to say');
     if (prompt.length + n - 1 > this.s.window) throw new Error(`this floor reads ${this.s.window} tokens at most`);
     const pasts: Past[] = this.layers.map(() => ({ k: [], v: [] })), { dense, experts } = this.s;
     return pool.drive(prompt, n, {
+      most: READ,
       mark: () => pasts[0].k.length,
       back: (to: number) => pasts.forEach((p) => { p.k.length = to; p.v.length = to; }),
-      step: async (token, answers): Promise<Said> => {
-        let [x] = await embed(this.from, [token], this.s);
+      step: async (read, answers): Promise<Said> => {
+        let xs = await embed(this.from, read, this.s);
         const calls: SeatPick[] = [];
         for (const [i, layer] of this.layers.entries()) {
-          [x] = layer.attend([x], pasts[i]);
-          const { shown, picks } = layer.route(x), called = [...(picks?.keys() ?? [])], seats = called.map((e) => (i - dense) * experts + e);
-          const back = seats.length ? await pool.experts(i, seats, shown) : [];
-          if (seats.length) calls.push({ layer: i, seats });
-          x = layer.finish(x, shown, picks, new Map(called.map((e, k) => [e, back[k]])));
+          const at = layer.attend(xs, pasts[i]).map((x) => ({ x, ...layer.route(x) }));
+          const asks = at.map(({ shown, picks }) => ({ x: shown, seats: [...(picks?.keys() ?? [])].map((e) => (i - dense) * experts + e) }));
+          const back = layer.seated ? await pool.many(i, asks) : asks.map(() => []);
+          if (layer.seated) calls.push({ layer: i, seats: asks.flatMap((a) => a.seats) });
+          xs = at.map(({ x, shown, picks }, t) => layer.finish(x, shown, picks, new Map([...(picks?.keys() ?? [])].map((e, k) => [e, back[t][k]]))));
         }
-        if (!answers) return { token, next: -1, chance: 0, calls };
-        const [best] = chances((await nextToken(this.from, [x], this.s, HEAD_STEP, this.head))[0], 1);
-        return { token, next: best.token, chance: best.chance, calls };
+        if (!answers) return { read, next: -1, chance: 0, calls };
+        const [best] = chances((await nextToken(this.from, [xs.at(-1)!], this.s, HEAD_STEP, this.head))[0], 1);
+        return { read, next: best.token, chance: best.chance, calls };
       },
     }, onToken);
   }

@@ -24,6 +24,8 @@ const at = (f: string) => readFileSync(new URL(`fixtures/glm-tiny/${f}`, import.
 const { shape: s, tokens: PROMPT } = JSON.parse(at('expected.json').toString()) as { shape: FloorShape; tokens: number[] };
 const PRICE = 2_000_000_000n, CREDIT = 200_000n, N = 12, SEATS = (s.layers - s.dense) * s.experts, ALL = [...Array(SEATS).keys()], shape = { hidden: s.hidden, inter: s.inter };
 let site: Awaited<ReturnType<typeof serveFiles>>, live: LiveGlm, load: (seats: number[]) => Promise<GlmRuntime>, spare: (dir: string) => SpareSeats, alone: number[];
+/** What one machine holding everything says, reading the whole sentence again for every token. */
+let byItself: (prompt: number[], n: number) => Promise<number[]>;
 
 before(async () => {
   site = await serveFiles({ '/model.safetensors': at('model.safetensors'), '/model.safetensors.index.json': at('model.safetensors.index.json') });
@@ -37,21 +39,23 @@ before(async () => {
   load = (seats) => GlmRuntime.load({ name: 'GLM-5.2', root: tree.root, seats, fetch: async (i) => ({ bytes: blobs[i], proof: tree.proof(i) }), shape });
   live = await LiveGlm.open(from, { shape: s });
 
-  // What one machine holding everything says, reading the whole sentence again for every token.
   const all = await load(ALL), layers = await Promise.all(Array.from({ length: s.layers }, (_, i) => FloorLayer.read(from, i, s)));
-  const said = [...PROMPT];
-  for (let k = 0; k < N; k++) {
-    let xs = await embed(from, said, s);
-    layers.forEach((l, i) => { xs = l.attend(xs).map((x) => { const { shown, picks } = l.route(x); return l.finish(x, shown, picks, new Map([...(picks?.keys() ?? [])].map((e) => [e, decodeOutput(all.answer([(i - s.dense) * s.experts + e], encodeInput(shown))!, s.hidden)]))); }); });
-    said.push(chances((await nextToken(from, [xs.at(-1)!], s))[0], 1)[0].token);
-  }
-  alone = said.slice(PROMPT.length);
+  byItself = async (prompt, n) => {
+    const said = [...prompt];
+    for (let k = 0; k < n; k++) {
+      let xs = await embed(from, said, s);
+      layers.forEach((l, i) => { xs = l.attend(xs).map((x) => { const { shown, picks } = l.route(x); return l.finish(x, shown, picks, new Map([...(picks?.keys() ?? [])].map((e) => [e, decodeOutput(all.answer([(i - s.dense) * s.experts + e], encodeInput(shown))!, s.hidden)]))); }); });
+      said.push(chances((await nextToken(from, [xs.at(-1)!], s))[0], 1)[0].token);
+    }
+    return said.slice(prompt.length);
+  };
+  alone = await byItself(PROMPT, N);
 });
 after(() => site.close());
 
 const seeded = (seed: number) => { let v = seed >>> 0; return () => ((v = (Math.imul(v ^ (v >>> 15), 2246822507) + 0x9e3779b9) >>> 0) / 4294967296); };
 /** An honest runtime but for one thing: its answers are off in the last place, from its `after`th call on. */
-const liar = (r: Runtime, after: number): Runtime => { let n = 0; return { name: r.name, seats: r.seats, has: (i) => r.has(i), expects: r.expects, answer: (i, x) => { const y = r.answer(i, x); if (y && n++ >= after) y[4] ^= 1; return y; } }; };
+const liar = (r: Runtime, after: number): Runtime => { let n = 0; return { name: r.name, seats: r.seats, has: (i) => r.has(i), expects: r.expects, vector: r.vector, answer: (i, x) => { const y = r.answer(i, x); if (y && n++ >= after) y[4] ^= 1; return y; } }; };
 
 async function chamber(plan: [string, number[]][], more: { lie?: Record<string, number>; probation?: number; crossCheck?: number; spare?: SpareSeats } = {}) {
   const session = Keypair.generate(), tab = Keypair.generate().publicKey, dir = mkdtempSync(join(tmpdir(), 'quorum-live-')), seats: Seat[] = [], replicas: Replica[] = [], events: SwarmEvent[] = [];
@@ -74,7 +78,7 @@ test('machines that hold a few seats each say what one machine holding all of th
     assert.equal(said.rewinds, 0);
     assert.ok(new Set(alone).size > 2, 'the sentence must not be one token over and over, or this proves little');
     const steps = PROMPT.length + N - 1, asked = steps * (s.layers - s.dense) * s.called, checks = c.events.filter((e) => e.kind === 'call').reduce((a, e) => a + (e.kind === 'call' ? e.seats.length : 0), 0) - asked;
-    assert.ok(said.traces.every((t) => t.calls.length === s.layers - s.dense && t.calls.every((k) => k.seats.length === s.called)));
+    assert.ok(said.traces.every((t) => t.calls.length === s.layers - s.dense && t.calls.every((k) => k.seats.length === s.called * t.read.length)));
     assert.equal(c.replicas.reduce((a, r) => a + Number(r.calls), 0), asked + checks);
     assert.ok(checks > 0, 'some answers must have been asked of a second holder');
   } finally { await c.close(); }
@@ -128,4 +132,27 @@ test('with only some seats held, the floor answers for the rest and the sentence
     assert.equal(Number(c.replicas[0].calls), asked.length - own.length, 'a held seat is asked of its holder, and only its holder is owed');
     assert.deepEqual(c.events.flatMap((e) => (e.kind === 'local' ? [e.seat] : [])), own);
   } finally { await rest.close(); await c.close(); }
+});
+
+test('a long prompt goes through many tokens at a time, in requests a relay can carry, and nothing changes', async () => {
+  const c = await chamber([['all', ALL]], { probation: 0, crossCheck: 0 }), long = Array.from({ length: 70 }, (_, i) => (i * 37 + 5) % s.vocab);
+  try {
+    const said = await live.say(long, 2, c.pool), asked = c.events.flatMap((e) => (e.kind === 'call' ? [e.seats.length] : []));
+    assert.deepEqual(said.tokens, await byItself(long, 2));
+    assert.deepEqual(said.traces.map((t) => t.read.length), [64, 6, 1]);
+    assert.ok(Math.max(...asked) === 16 && asked.length < asked.reduce((a, b) => a + b, 0) / 8, `${asked.length} requests`);
+    assert.equal(Number(c.replicas[0].calls), 71 * (s.layers - s.dense) * s.called);
+  } finally { await c.close(); }
+});
+
+test('a request that names seats for more vectors than it brings is refused and not counted', async () => {
+  const c = await chamber([['all', ALL]]), { endpoint } = c.replicas[0], x = encodeInput(Float64Array.from({ length: s.hidden }, (_, i) => Math.cos(i)));
+  const ask = (seats: string, body: Uint8Array) => fetch(`${endpoint}/v1/call`, { method: 'POST', headers: { 'content-type': 'application/octet-stream', 'x-quorum-tab': c.tab.toBase58(), 'x-quorum-seats': seats }, body: new Uint8Array(body) });
+  try {
+    for (const [seats, body, status] of [['1,2;3', x, 400], ['1;', Buffer.concat([x, x]), 409], ['1', Buffer.concat([x, x]), 400], ['1;999', Buffer.concat([x, x]), 409]] as const) assert.equal((await ask(seats, body)).status, status, seats);
+    assert.equal(c.seats[0].served, 0);
+    const both = new Uint8Array(await (await ask('1,2;3', Buffer.concat([x, x]))).arrayBuffer()), alone = await Promise.all(['1,2', '3'].map(async (v) => Buffer.from(await (await ask(v, x)).arrayBuffer())));
+    assert.deepEqual(Buffer.from(both), Buffer.concat(alone));
+    assert.equal(c.seats[0].served, 6);
+  } finally { await c.close(); }
 });

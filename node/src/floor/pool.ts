@@ -41,11 +41,16 @@ export class Caught extends Error {
   }
 }
 
+/** One token's vector and the seats that should answer it. */
+export type Ask = { seats: number[]; x: Float64Array };
+
 /** How one model's vectors travel to a seat and back, and how this machine asks its own verified copy of a seat. */
 export type Wire<Copy> = {
-  ask: (seats: number[], x: Float64Array) => { headers: Record<string, string>; body: string | Uint8Array<ArrayBuffer> };
-  /** The answers in a good reply, one a seat asked. Throws when the reply is not that. */
-  read: (res: Response, seats: number) => Promise<Float64Array[]>;
+  /** The most answers one request may ask for. A model whose wire carries one vector at a time leaves this out. */
+  most?: number;
+  ask: (asks: Ask[]) => { headers: Record<string, string>; body: string | Uint8Array<ArrayBuffer> };
+  /** The answers in a good reply, one a seat asked, in the order asked. Throws when the reply is not that. */
+  read: (res: Response, answers: number) => Promise<Float64Array[]>;
   copy: (copy: Copy, seat: number, x: Float64Array) => Float64Array;
 };
 
@@ -68,8 +73,9 @@ export type PoolOptions<Copy> = {
   onEvent?: (e: SwarmEvent) => void;
 };
 
-/** A model that reads one token at a time and can be put back to where it was. */
-export type Machine<T, Mark> = { step: (token: number, answers: boolean) => Promise<T>; mark: () => Mark; back: (to: Mark) => void };
+/** A model that reads up to `most` tokens of a prompt in one step, one at a time after that, and can be put back to where it was. */
+export type Machine<T, Mark> = { most?: number; step: (tokens: number[], answers: boolean) => Promise<T>; mark: () => Mark; back: (to: Mark) => void };
+type Answer = { ask: number; seat: number; out: Float64Array; by: Replica | null };
 
 const raw = (v: Float64Array) => Buffer.from(v.buffer, v.byteOffset, v.byteLength);
 const same = (a: Float64Array, b: Float64Array) => raw(a).equals(raw(b));
@@ -112,8 +118,8 @@ export class SeatPool<Copy> {
     return encodeVoucher(v);
   }
 
-  private async call(r: Replica, layer: number, seats: number[], xn: Float64Array): Promise<Float64Array[]> {
-    const { headers: how, body } = this.o.wire.ask(seats, xn), headers: Record<string, string> = { ...how, 'x-quorum-tab': this.o.tab.toBase58() };
+  private async call(r: Replica, layer: number, asks: Ask[]): Promise<Float64Array[]> {
+    const seats = asks.flatMap((a) => a.seats), { headers: how, body } = this.o.wire.ask(asks), headers: Record<string, string> = { ...how, 'x-quorum-tab': this.o.tab.toBase58() };
     const unpaidAfter = this.owed(r, r.calls + BigInt(seats.length)) - r.paid;
     const trusted = (r.checked ?? 0) >= (this.o.probation ?? 0);
     if (trusted && unpaidAfter * 2n > this.o.creditMicro && this.owed(r) > r.paid) headers['x-quorum-voucher'] = this.voucher(r);
@@ -142,59 +148,73 @@ export class SeatPool<Copy> {
     throw new Caught(r, seat, how);
   }
 
-  /** One vector to the seats the gate picked, and their answers back in the order asked. Seats are numbered across the model. */
-  experts = async (layer: number, seats: number[], xn: Float64Array): Promise<Float64Array[]> => {
-    const plan = new Map<Replica, number[]>();
-    const local: number[] = [], empty: number[] = [];
-    for (const s of seats) {
-      const cands = this.eligible(s);
-      if (cands.length === 0) {
-        if (!this.audit.has(s) && !this.o.spare) throw new Error(`no seated holder for seat ${s}`);
-        (this.audit.has(s) ? local : empty).push(s);
-        this.o.onEvent?.({ kind: 'local', seat: s });
-        continue;
-      }
-      const r = this.pick(cands);
-      plan.set(r, [...(plan.get(r) ?? []), s]);
+  /** Splits what one machine is asked into requests the wire can carry and the machine's credit covers. */
+  private requests(asks: Ask[]): Ask[][] {
+    const { wire, creditMicro, pricePerMCalls } = this.o;
+    if (!wire.most) return asks.map((a) => [a]);
+    const most = Math.max(1, Math.min(wire.most, Number((creditMicro * 1_000_000n) / pricePerMCalls))), out: Ask[][] = [];
+    let room = 0;
+    for (const { seats, x } of asks) for (let at = 0; at < seats.length; ) {
+      if (!room) { out.push([]); room = most; }
+      const take = seats.slice(at, at + room);
+      out.at(-1)!.push({ seats: take, x });
+      at += take.length; room -= take.length;
     }
-    const answers = new Map<number, { out: Float64Array; by: Replica | null }>();
-    for (const s of local) answers.set(s, { out: this.local(s, xn), by: null });
+    return out;
+  }
+
+  /** One vector to the seats the gate picked, and their answers back in the order asked. Seats are numbered across the model. */
+  experts = async (layer: number, seats: number[], x: Float64Array): Promise<Float64Array[]> => (await this.many(layer, [{ seats, x }]))[0];
+
+  /** The same for several tokens at once. Every machine is asked at the same time, whatever number of them there are. */
+  many = async (layer: number, asks: Ask[]): Promise<Float64Array[][]> => {
+    const plan = new Map<Replica, { ask: number; seats: number[] }[]>(), empty: { ask: number; seats: number[] }[] = [], answers: Answer[] = [];
+    const put = (list: { ask: number; seats: number[] }[], ask: number, seat: number) => { if (list.at(-1)?.ask === ask) list.at(-1)!.seats.push(seat); else list.push({ ask, seats: [seat] }); };
+    asks.forEach(({ seats, x }, ask) => seats.forEach((seat) => {
+      const cands = this.eligible(seat);
+      if (cands.length > 0) {
+        const r = this.pick(cands);
+        if (!plan.has(r)) plan.set(r, []);
+        return put(plan.get(r)!, ask, seat);
+      }
+      if (this.audit.has(seat)) answers.push({ ask, seat, out: this.local(seat, x), by: null });
+      else if (this.o.spare) put(empty, ask, seat);
+      else throw new Error(`no seated holder for seat ${seat}`);
+      this.o.onEvent?.({ kind: 'local', seat });
+    }));
     await Promise.all([
-      ...[...plan].map(async ([r, ss]) => {
-        const outs = await this.call(r, layer, ss, xn);
-        ss.forEach((s, i) => answers.set(s, { out: outs[i], by: r }));
+      ...[...plan].map(async ([by, mine]) => {
+        const order = mine.flatMap((m) => m.seats.map((seat) => ({ ask: m.ask, seat }))), outs: Float64Array[] = [];
+        // One request after another, so each can carry the voucher for the ones before it.
+        for (const part of this.requests(mine.map((m) => ({ seats: m.seats, x: asks[m.ask].x })))) outs.push(...await this.call(by, layer, part));
+        order.forEach((o, i) => answers.push({ ...o, out: outs[i], by }));
       }),
-      ...(empty.length ? [this.o.spare!(empty, xn).then((outs) => empty.forEach((s, i) => answers.set(s, { out: outs[i], by: null })))] : []),
+      ...empty.map(async ({ ask, seats }) => { const outs = await this.o.spare!(seats, asks[ask].x); seats.forEach((seat, i) => answers.push({ ask, seat, out: outs[i], by: null })); }),
     ]);
 
-    for (const [s, a] of answers) if (a.by && this.audit.has(s) && !same(a.out, this.local(s, xn))) this.drop(a.by, s, 'audit');
+    for (const a of answers) if (a.by && this.audit.has(a.seat) && !same(a.out, this.local(a.seat, asks[a.ask].x))) this.drop(a.by, a.seat, 'audit');
 
-    const probation = this.o.probation ?? 0;
-    const checks = new Map<number, Replica>();
-    for (const [s, a] of answers) {
-      if (a.by && !this.audit.has(s) && (a.by.checked ?? 0) < probation && !checks.has(s) && ![...checks.values()].includes(a.by) && this.eligible(s, a.by).length > 0) checks.set(s, a.by);
+    const probation = this.o.probation ?? 0, checks = new Set<Answer>(), again = (a: Answer) => a.by !== null && this.eligible(a.seat, a.by).length > 0;
+    for (const a of answers) {
+      if (a.by && !this.audit.has(a.seat) && (a.by.checked ?? 0) < probation && ![...checks].some((c) => c.by === a.by) && again(a)) checks.add(a);
     }
     if (this.random() < (this.o.crossCheck ?? 0)) {
-      const shared = [...answers].filter(([s, a]) => a.by && !checks.has(s) && this.eligible(s, a.by).length > 0);
-      if (shared.length > 0) {
-        const [s, a] = shared[Math.floor(this.random() * shared.length)];
-        checks.set(s, a.by!);
-      }
+      const shared = answers.filter((a) => !checks.has(a) && again(a));
+      if (shared.length > 0) checks.add(shared[Math.floor(this.random() * shared.length)]);
     }
-    for (const [s, by] of checks) {
-      const a = answers.get(s)!;
-      const second = this.pick(this.eligible(s, by));
-      const [b] = await this.call(second, layer, [s], xn);
+    for (const a of checks) {
+      const by = a.by!, { x } = asks[a.ask], second = this.pick(this.eligible(a.seat, by)), [b] = await this.call(second, layer, [{ seats: [a.seat], x }]);
       by.checked = (by.checked ?? 0) + 1;
       if (!same(a.out, b)) {
-        const truth = this.audit.get(s) ?? (this.o.fetchExpert ? await this.o.fetchExpert(s) : undefined);
-        if (!truth) throw new Error(`seat ${s}: two holders disagree and there is no copy to settle it`);
-        this.audit.set(s, truth);
-        const right = this.local(s, xn);
-        this.drop(same(a.out, right) ? second : by, s, 'second-opinion');
+        const truth = this.audit.get(a.seat) ?? (this.o.fetchExpert ? await this.o.fetchExpert(a.seat) : undefined);
+        if (!truth) throw new Error(`seat ${a.seat}: two holders disagree and there is no copy to settle it`);
+        this.audit.set(a.seat, truth);
+        this.drop(same(a.out, this.local(a.seat, x)) ? second : by, a.seat, 'second-opinion');
       }
     }
-    return seats.map((s) => answers.get(s)!.out);
+    const back = asks.map(({ seats }) => new Map(seats.map((s) => [s, null as Float64Array | null])));
+    for (const a of answers) back[a.ask].set(a.seat, a.out);
+    return asks.map(({ seats }, i) => seats.map((s) => back[i].get(s)!));
   };
 
   /** Re-reads holdings and drops seats whose wallets no longer hold enough: their redeems would fail on chain. */
@@ -227,12 +247,12 @@ export class SeatPool<Copy> {
   }
 
   /**
-   * Feed a prompt and generate `n` tokens. If a seat is caught, this machine goes back to the first token that seat
-   * touched and computes from there without it.
+   * Feed a prompt and generate `n` tokens. If a seat is caught, this machine goes back to the first step that seat
+   * touched and computes from there without it. A step is one token, or as much of the prompt as the model reads at once.
    */
   async drive<T extends { next: number }, Mark>(prompt: number[], n: number, m: Machine<T, Mark>, onStep?: (t: T, i: number, ms: number) => void) {
-    const total = prompt.length + n - 1;
-    const inputs = [prompt[0] ?? 0];
+    const most = m.most ?? 1, inputs: number[][] = Array.from({ length: Math.ceil(prompt.length / most) }, (_, k) => prompt.slice(k * most, (k + 1) * most));
+    const reads = inputs.length, total = reads + n - 1;
     const before: Mark[] = [];
     const touched: Set<Replica>[] = [];
     const traces: T[] = [];
@@ -242,10 +262,10 @@ export class SeatPool<Copy> {
       this.touched = new Set();
       const t0 = performance.now();
       try {
-        const t = await m.step(inputs[i], i + 1 >= prompt.length);
+        const t = await m.step(inputs[i], i + 1 >= reads);
         traces[i] = t;
         touched[i] = this.touched;
-        inputs[i + 1] = i + 1 < prompt.length ? prompt[i + 1] : t.next;
+        if (i + 1 >= reads) inputs[i + 1] = [t.next];
         onStep?.(t, i, performance.now() - t0);
         i++;
       } catch (err) {
@@ -260,7 +280,7 @@ export class SeatPool<Copy> {
         if (++rewinds > 16) throw new Error('too many seats caught in one run');
       }
     }
-    return { tokens: traces.slice(prompt.length - 1).map((t) => t.next), traces, rewinds };
+    return { tokens: traces.slice(reads - 1).map((t) => t.next), traces, rewinds };
   }
 }
 

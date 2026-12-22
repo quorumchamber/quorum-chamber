@@ -51,12 +51,14 @@ export type SeatBlob = { bytes: Uint8Array; proof: Buffer[] };
 export class GlmRuntime implements Runtime {
   readonly name: string;
   readonly expects: string;
+  readonly vector: number;
   private readonly held = new Map<number, { mem: SeatMemory; e: Q4Expert }>();
   private readonly free: { mem: SeatMemory; e: Q4Expert }[] = [];
   private mem: { mem: SeatMemory; seats: number } | null = null;
 
   constructor(name: string, readonly shape: ExpertShape = GLM_EXPERT, private readonly perBlock = 100) {
     this.name = name;
+    this.vector = vectorBytes(shape.hidden);
     this.expects = `${vectorBytes(shape.hidden)} bytes: a float32 scale and ${shape.hidden} integers of 12 bits`;
   }
 

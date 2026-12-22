@@ -9,7 +9,7 @@ import { SeatPool, type PoolOptions, type Wire } from './pool.ts';
 export { Caught, discover, type Replica, type SwarmEvent } from './pool.ts';
 
 const wire = (s: ToyShape): Wire<ExpertWeights> => ({
-  ask: (seats, x) => ({ headers: { 'content-type': 'application/json' }, body: JSON.stringify({ seats, x: Buffer.from(toBytes(x)).toString('base64') }) }),
+  ask: ([{ seats, x }]) => ({ headers: { 'content-type': 'application/json' }, body: JSON.stringify({ seats, x: Buffer.from(toBytes(x)).toString('base64') }) }),
   read: async (res) => fromBytes(Buffer.from(((await res.json()) as { out?: string }).out ?? '', 'base64'), s.hidden),
   copy: (weights, _seat, x) => ffn(weights, x, s.hidden, s.inter),
 });
@@ -29,7 +29,7 @@ export class Swarm extends SeatPool<ExpertWeights> {
   generate(prompt: number[], n: number, onStep?: (t: StepTrace, i: number, ms: number) => void) {
     let state: State = freshState(this.shape);
     return this.drive(prompt, n, {
-      step: (token) => step(this.floor, state, token, this.experts),
+      step: ([token]) => step(this.floor, state, token, this.experts),
       mark: () => copyState(state),
       back: (to: State) => { state = copyState(to); },
     }, onStep);

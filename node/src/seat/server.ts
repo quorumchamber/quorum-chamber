@@ -30,6 +30,8 @@ export interface Runtime {
   answer(seats: number[], x: Uint8Array): Uint8Array | null;
   /** What a vector must look like, for the caller that sent a wrong one. */
   expects: string;
+  /** Bytes of one vector. A runtime that says so can be asked about several in one request. */
+  vector?: number;
 }
 
 /** The toy chamber: float64 vectors, weights made from a seed. */
@@ -70,7 +72,7 @@ export type SeatOptions = {
 export type TabLedger = { sessionKey: PublicKey; calls: bigint; best: Voucher | null; rateBp: number };
 type SavedLedger = { sessionKey?: string; calls: string; best: string | null; rateBp: number };
 
-const MAX_BODY = 64 * 1024;
+const MAX_BODY = 256 * 1024;
 
 function readBody(req: IncomingMessage): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -190,24 +192,28 @@ export class Seat {
     const paid = l.best?.cumulative ?? 0n;
     if (url.pathname === '/v1/pay') return send(res, 200, { calls: l.calls.toString(), owed: this.owed(l).toString(), paid: paid.toString() });
 
-    // Two ways to ask: JSON with the vector in base64, or the vector's own bytes with the seats in a header.
+    // Two ways to ask: JSON with the vector in base64, or the vector's own bytes with the seats in a header. The second can
+    // carry several vectors end to end, and the header then names each one's seats: 5,9;5,12;7
     const raw = req.headers['content-type'] === 'application/octet-stream';
-    let seats: number[], x: Uint8Array;
+    let groups: number[][], x: Uint8Array;
     try {
       const body = await readBody(req);
       if (raw) {
-        seats = String(req.headers['x-quorum-seats'] ?? '').split(',').filter(Boolean).map(Number);
+        groups = String(req.headers['x-quorum-seats'] ?? '').split(';').map((g) => g.split(',').filter(Boolean).map(Number));
         x = body;
       } else {
         const j = JSON.parse(body.toString('utf8')) as { seats?: unknown; x?: unknown };
-        seats = Array.isArray(j.seats) ? (j.seats as number[]) : [];
+        groups = [Array.isArray(j.seats) ? (j.seats as number[]) : []];
         x = Buffer.from(String(j.x ?? ''), 'base64');
       }
     } catch {
       return send(res, 400, { error: raw ? 'the vector did not arrive whole' : 'body must be JSON: {seats, x}' });
     }
-    const missing = seats.filter((s) => !this.o.runtime.has(s));
-    if (seats.length === 0 || missing.length > 0) return send(res, 409, { error: 'not seated here', missing });
+    const { runtime } = this.o, seats = groups.flat(), missing = seats.filter((s) => !runtime.has(s));
+    if (groups.some((g) => g.length === 0) || missing.length > 0) return send(res, 409, { error: 'not seated here', missing });
+    if (groups.length > 1 && runtime.vector === undefined) return send(res, 400, { error: 'one vector a request, please' });
+    const one = groups.length > 1 ? runtime.vector! : x.length;
+    if (x.length !== one * groups.length) return send(res, 400, { error: `${groups.length} vectors must be ${one * groups.length} bytes, not ${x.length}` });
 
     const after = { ...l, calls: l.calls + BigInt(seats.length) };
     if (this.owed(after) - paid > this.o.creditMicro) {
@@ -226,8 +232,9 @@ export class Seat {
       if (this.owed(after) - redeemed > left) return send(res, 402, { error: "the tab's deposit is used up: open another tab", calls: l.calls.toString(), owed: this.owed(l).toString(), paid: paid.toString() });
     }
 
-    const out = this.o.runtime.answer(seats, x);
-    if (!out) return send(res, 400, { error: `x must be ${this.o.runtime.expects}` });
+    const parts = groups.map((g, i) => runtime.answer(g, x.subarray(i * one, (i + 1) * one)));
+    if (parts.some((p) => !p)) return send(res, 400, { error: `x must be ${runtime.expects}` });
+    const out = parts.length === 1 ? parts[0]! : Buffer.concat(parts as Uint8Array[]);
     l.calls = after.calls;
     this.served += seats.length;
     if (this.o.latencyMs) await new Promise((r) => setTimeout(r, this.o.latencyMs));
