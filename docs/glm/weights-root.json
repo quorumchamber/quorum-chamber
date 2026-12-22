@@ -1,0 +1,43 @@
+{
+ "model": "GLM-5.2",
+ "layers": 78,
+ "dense": 3,
+ "experts": 256,
+ "topK": 8,
+ "hidden": 6144,
+ "expertBytes": 20094976,
+ "leaves": 19200,
+ "root": "47ea548c040d165256b2a8608205b34c2c5dc25743683d01fb6f57e6be33f51a",
+ "layout": [
+  {
+   "name": "gate",
+   "dtype": "Q4_B64",
+   "shape": [
+    2048,
+    6144
+   ],
+   "bytes": 6692864
+  },
+  {
+   "name": "up",
+   "dtype": "Q4_B64",
+   "shape": [
+    2048,
+    6144
+   ],
+   "bytes": 6692864
+  },
+  {
+   "name": "down",
+   "dtype": "Q4_B64",
+   "shape": [
+    6144,
+    2048
+   ],
+   "bytes": 6709248
+  }
+ ],
+ "files": 282,
+ "revision": "cf457fa734ab149ffef225f80893eb38c6ff5cdc",
+ "createdAt": "2026-12-22T18:33:58.578Z"
+}
