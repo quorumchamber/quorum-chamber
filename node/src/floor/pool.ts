@@ -74,7 +74,7 @@ export type PoolOptions<Copy> = {
 };
 
 /** A model that reads up to `most` tokens of a prompt in one step, one at a time after that, and can be put back to where it was. */
-export type Machine<T, Mark> = { most?: number; step: (tokens: number[], answers: boolean) => Promise<T>; mark: () => Mark; back: (to: Mark) => void };
+export type Machine<T, Mark> = { most?: number; stop?: (next: number) => boolean; step: (tokens: number[], answers: boolean) => Promise<T>; mark: () => Mark; back: (to: Mark) => void };
 type Answer = { ask: number; seat: number; out: Float64Array; by: Replica | null };
 
 const raw = (v: Float64Array) => Buffer.from(v.buffer, v.byteOffset, v.byteLength);
@@ -192,6 +192,7 @@ export class SeatPool<Copy> {
       ...empty.map(async ({ ask, seats }) => { const outs = await this.o.spare!(seats, asks[ask].x); seats.forEach((seat, i) => answers.push({ ask, seat, out: outs[i], by: null })); }),
     ]);
 
+    answers.sort((p, q) => p.ask - q.ask || p.seat - q.seat); // not the order they arrived in, so a run can be repeated
     for (const a of answers) if (a.by && this.audit.has(a.seat) && !same(a.out, this.local(a.seat, asks[a.ask].x))) this.drop(a.by, a.seat, 'audit');
 
     const probation = this.o.probation ?? 0, checks = new Set<Answer>(), again = (a: Answer) => a.by !== null && this.eligible(a.seat, a.by).length > 0;
@@ -252,7 +253,8 @@ export class SeatPool<Copy> {
    */
   async drive<T extends { next: number }, Mark>(prompt: number[], n: number, m: Machine<T, Mark>, onStep?: (t: T, i: number, ms: number) => void) {
     const most = m.most ?? 1, inputs: number[][] = Array.from({ length: Math.ceil(prompt.length / most) }, (_, k) => prompt.slice(k * most, (k + 1) * most));
-    const reads = inputs.length, total = reads + n - 1;
+    const reads = inputs.length;
+    let total = reads + n - 1;
     const before: Mark[] = [];
     const touched: Set<Replica>[] = [];
     const traces: T[] = [];
@@ -265,7 +267,7 @@ export class SeatPool<Copy> {
         const t = await m.step(inputs[i], i + 1 >= reads);
         traces[i] = t;
         touched[i] = this.touched;
-        if (i + 1 >= reads) inputs[i + 1] = [t.next];
+        if (i + 1 >= reads) { inputs[i + 1] = [t.next]; if (m.stop?.(t.next)) total = i + 1; }
         onStep?.(t, i, performance.now() - t0);
         i++;
       } catch (err) {

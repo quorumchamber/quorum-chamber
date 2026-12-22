@@ -11,7 +11,7 @@ import { GlmRuntime, decodeOutput, encodeInput, vectorBytes } from './runtime.ts
 /** Answers in one request: 197 KB of them, which the relay carries. */
 const ANSWERS = 16;
 /** How much of a prompt goes through the model at once. A layer waits for its seats once, not once a token. */
-const READ = 64;
+export const READ = 64;
 
 /** A vector goes out as 12-bit integers and each answer comes back as 16-bit ones, both with their own scale. */
 export const glmWire = (hidden: number): Wire<GlmRuntime> => {
@@ -59,12 +59,13 @@ export class LiveGlm {
   }
 
   /** Reads the prompt, many tokens at a time, then writes `n` tokens, calling the pool's seats for every expert the gates pick. */
-  say(prompt: number[], n: number, pool: SeatPool<GlmRuntime>, onToken?: (t: Said, i: number, ms: number) => void) {
+  say(prompt: number[], n: number, pool: SeatPool<GlmRuntime>, onToken?: (t: Said, i: number, ms: number) => void, stops: number[] = []) {
     if (!prompt.length || n < 1) throw new Error('nothing to say');
     if (prompt.length + n - 1 > this.s.window) throw new Error(`this floor reads ${this.s.window} tokens at most`);
     const pasts: Past[] = this.layers.map(() => ({ k: [], v: [] })), { dense, experts } = this.s;
     return pool.drive(prompt, n, {
       most: READ,
+      stop: (next) => stops.includes(next),
       mark: () => pasts[0].k.length,
       back: (to: number) => pasts.forEach((p) => { p.k.length = to; p.v.length = to; }),
       step: async (read, answers): Promise<Said> => {

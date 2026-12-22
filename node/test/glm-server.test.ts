@@ -1,0 +1,122 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { Keypair, PublicKey } from '@solana/web3.js';
+import { signer } from '../src/keys.ts';
+import type { Replica } from '../src/floor/pool.ts';
+import { Checkpoint } from '../src/glm/checkpoint.ts';
+import { chatTokens, type Words } from '../src/glm/chat.ts';
+import type { FloorShape } from '../src/glm/floor.ts';
+import { LiveGlm } from '../src/glm/live.ts';
+import { packed } from '../src/glm/packed.ts';
+import { packExpert, seatBytes } from '../src/glm/q4.ts';
+import { GlmRuntime } from '../src/glm/runtime.ts';
+import { GlmServer, type GlmServerOptions } from '../src/glm/server.ts';
+import { keepSeat } from '../src/glm/shelf.ts';
+import { SpareSeats } from '../src/glm/spare.ts';
+import { leafHash, merkleTree } from '../src/model/merkle.ts';
+import { Seat, type Runtime } from '../src/seat/server.ts';
+import { serveFiles } from './published.ts';
+
+// The small GlmMoeDsa model, with letters for its words: token 0-89 is a character, 90-95 are the marks of the template.
+const at = (f: string) => readFileSync(new URL(`fixtures/glm-tiny/${f}`, import.meta.url)), s = JSON.parse(at('expected.json').toString()).shape as FloorShape, shape = { hidden: s.hidden, inter: s.inter };
+const MARKS = ['[gMASK]', '<sop>', '<|system|>', '<|user|>', '<|assistant|>', '<think>'], letter = (i: number) => String.fromCharCode(33 + i);
+const words: Words = {
+  encode: (t) => [t === '</think>' ? 95 : 90 + MARKS.indexOf(t)], encodeText: (t) => [...t].map((c) => c.charCodeAt(0) % 90), stream: () => letter,
+};
+const SEATS = (s.layers - s.dense) * s.experts, ALL = Array.from({ length: SEATS }, (_, i) => i), PRICE = 2_000_000n, CREDIT = 1_000n, N = 9;
+let site: Awaited<ReturnType<typeof serveFiles>>, live: LiveGlm, blobs: Buffer[], tree: ReturnType<typeof merkleTree>, dir: string, spare: SpareSeats;
+const closing: (() => Promise<unknown>)[] = [];
+before(async () => {
+  site = await serveFiles({ '/model.safetensors': at('model.safetensors'), '/model.safetensors.index.json': at('model.safetensors.index.json') });
+  const from = new Checkpoint(site.base, 1);
+  blobs = await Promise.all(ALL.map(async (seat) => {
+    const n = (m: string) => `model.layers.${s.dense + Math.floor(seat / s.experts)}.mlp.experts.${seat % s.experts}.${m}_proj.weight`;
+    return packExpert(await from.matrix(n('gate'), s.inter, s.hidden), await from.matrix(n('up'), s.inter, s.hidden), await from.matrix(n('down'), s.hidden, s.inter), shape);
+  }));
+  const prints = blobs.map((b, i) => leafHash(i, b));
+  tree = merkleTree(prints); dir = mkdtempSync(join(tmpdir(), 'glm-server-'));
+  blobs.forEach((b, i) => keepSeat(dir, i, b));
+  spare = new SpareSeats({ dir, prints: Buffer.concat(prints), root: tree.root, room: SEATS * seatBytes(shape), shape });
+  live = await LiveGlm.open(from, { shape: s, mats: packed(from, { shape: s, dir: join(dir, 'floor') }) });
+});
+after(async () => { await Promise.all(closing.map((c) => c())); await spare.close(); site.close(); rmSync(dir, { recursive: true, force: true }); });
+
+/** A server whose seats are held by these machines, and by nobody where none of them does. */
+async function serve(plan: [string, number[]][] = [], lie: Record<string, number> = {}, more: Partial<GlmServerOptions> = {}, crossCheck = 1) {
+  const session = Keypair.generate(), tab = Keypair.generate().publicKey, replicas: Replica[] = [], seats: Seat[] = [];
+  const chain = { tab: async () => ({ payer: tab, sessionKey: session.publicKey, mint: PublicKey.default, id: 1n, deposit: 1_000_000_000_000n, paid: 0n, openedAt: 0n, closingAt: 0n }), rateBp: async () => 0, redeemed: async () => 0n };
+  for (const [label, held] of plan) {
+    const node = Keypair.generate().publicKey, r = await GlmRuntime.load({ name: 'GLM-5.2', root: tree.root, seats: held, fetch: async (i) => ({ bytes: blobs[i], proof: tree.proof(i) }), shape });
+    let n = 0;
+    const runtime: Runtime = label in lie ? { name: r.name, seats: r.seats, has: (i) => r.has(i), expects: r.expects, vector: r.vector, answer: (i, x) => { const y = r.answer(i, x); if (y && n++ >= lie[label]) y[5] ^= 0x40; return y; } } : r;
+    const seat = new Seat({ runtime, node, chain, pricePerMCalls: PRICE, creditMicro: CREDIT, store: join(dir, `${node}.json`) });
+    replicas.push({ address: node, authority: node, endpoint: await seat.listen(), seats: new Set(held), frontCount: 0, holdings: null, label, calls: 0n, paid: 0n }); seats.push(seat);
+  }
+  const server = new GlmServer({ live, words, stops: [], pool: { tab, sign: signer(session.secretKey), pricePerMCalls: PRICE, rateBp: 0, creditMicro: CREDIT, replicas, spare: spare.answer, crossCheck, random: seeded(2), fetchExpert: async (i) => GlmRuntime.load({ name: 'GLM-5.2', root: tree.root, seats: [i], fetch: async (k) => ({ bytes: blobs[k], proof: tree.proof(k) }), shape }) }, ...more });
+  const url = await server.listen();
+  closing.push(() => server.close(), ...seats.map((v) => () => v.close()));
+  return { server, url, replicas, seats };
+}
+const seeded = (seed: number) => { let v = seed >>> 0; return () => ((v = (Math.imul(v ^ (v >>> 15), 2246822507) + 0x9e3779b9) >>> 0) / 4294967296); };
+type Event = { event: string; data: Record<string, any> };
+const post = (url: string, body: unknown, signal?: AbortSignal) => fetch(`${url}/v1/chat`, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body), signal });
+const events = (text: string): Event[] => text.trim().split('\n\n').map((e) => { const [a, b] = e.split('\n'); return { event: a.slice(7), data: JSON.parse(b.slice(6)) }; });
+const chat = async (url: string, body: unknown) => events(await (await post(url, body)).text());
+/** The text on an asker's page once every event has been applied. */
+const page = (es: Event[]) => es.reduce((t, e) => (e.event === 'word' ? t + e.data.text : e.event === 'back' ? e.data.text : t), '');
+const ASK = { prompt: 'What is a quorum?', maxTokens: N };
+
+test('it streams the model\'s own words, and says who answered every call', async () => {
+  const none = await serve(), some = await serve([['north', ALL.filter((i) => i % 2 === 0)]]), a = await chat(none.url, ASK), b = await chat(some.url, ASK);
+  const want = await live.say(chatTokens(words, [{ role: 'user', content: ASK.prompt }]), N, none.server.pool);
+  assert.equal(page(a), want.tokens.map(letter).join(''));
+  assert.equal(page(b), page(a), 'the same words, whoever holds the seats');
+  assert.deepEqual(a.map((e) => e.event), ['queue', 'start', ...Array(N).fill('word'), 'done']);
+  for (const e of b.filter((v) => v.event === 'word')) {
+    const called = e.data.calls.flatMap((c: { seats: number[] }) => c.seats).sort((x: number, y: number) => x - y);
+    assert.deepEqual([...e.data.own, ...(e.data.by.north ?? [])].sort((x, y) => x - y), called);
+    assert.ok(e.data.own.every((i: number) => i % 2 === 1));
+  }
+  const { served, held, seats } = await (await fetch(`${some.url}/v1/status`)).json();
+  assert.deepEqual([held, seats, served.chats, served.tokens], [SEATS / 2, SEATS, 1, N]);
+  assert.equal(served.held, Number(some.replicas[0].calls));
+  assert.equal(some.seats[0].served, served.held);
+});
+
+test('when a machine is caught, the words already shown are put right', async () => {
+  const honest = await serve(), c = await serve([['a', ALL], ['b', ALL]], { b: 50 }, {}, 0.12), es = await chat(c.url, ASK), back = es.findIndex((e) => e.event === 'back');
+  assert.ok(es.some((e) => e.event === 'caught' && e.data.by === 'b'));
+  const shown = page(es.slice(0, back)), right = page(await chat(honest.url, ASK));
+  assert.ok(shown.length > es[back].data.words, `${shown.length} words were shown and ${es[back].data.words} stay`);
+  assert.equal(page(es), right);
+  assert.ok(right.startsWith(es[back].data.text));
+  assert.equal(es.at(-1)!.data.words, N);
+});
+
+test('it ends at the model\'s own stop, which is not shown', async () => {
+  const c = await serve(), whole = page(await chat(c.url, ASK)), stop = whole.charCodeAt(3) - 33, cut = await chat((await serve([], {}, { stops: [stop] })).url, ASK), first = whole.indexOf(letter(stop));
+  assert.equal(page(cut), whole.slice(0, first));
+  assert.equal(cut.at(-2)!.data.stop, true);
+});
+
+test('people asking at once wait their turn, and one who leaves holds nobody up', async () => {
+  const c = await serve(), leave = new AbortController(), alone = page(await chat(c.url, ASK));
+  const gone = post(c.url, { prompt: 'x', maxTokens: 150 }, leave.signal).then((r) => r.text()).catch(() => 'left'), two = Promise.all([chat(c.url, ASK), chat(c.url, ASK)]);
+  setTimeout(() => leave.abort(), 60);
+  for (const es of await two) assert.equal(page(es), alone);
+  assert.equal(await gone, 'left');
+  assert.equal(c.server.status().queue, 0);
+});
+
+test('it refuses what it cannot answer, in plain words', async () => {
+  const c = await serve([], {}, { longest: 40 });
+  for (const [body, why] of [['{', /must be JSON/], [{}, /need a role and some text/], [{ messages: [{ role: 'assistant', content: 'hi' }] }, /last one is the user's/], [{ messages: [{ role: 'boss', content: 'hi' }] }, /need a role/], [{ prompt: 'x'.repeat(60), maxTokens: 4 }, /66 tokens; this conversation can be 36/]] as const) {
+    const r = await post(c.url, body);
+    assert.equal(r.status, 400); assert.match((await r.json()).error, why);
+  }
+  assert.equal((await fetch(`${c.url}/nothing`)).status, 404);
+  assert.deepEqual(await (await fetch(`${c.url}/healthz`)).json(), { ok: true });
+});

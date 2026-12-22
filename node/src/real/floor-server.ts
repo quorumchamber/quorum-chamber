@@ -1,6 +1,7 @@
 // The public floor of a real chamber: it holds the words, attention and router of the model, calls seat machines for
 // every expert, and streams the answer to whoever asked, token by token, with the seats each token touched.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { json, readBody, sse } from '../http.ts';
 import { countSeatCalls, seatStats } from './seat-stats.ts';
 import { readFileSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
@@ -388,33 +389,6 @@ function heat(c: MoeConfig, routes: Route[][]): number[] {
   const h = new Array<number>(c.layers * c.experts).fill(0);
   for (const tok of routes) for (const r of tok) for (const s of r.seats) h[s]++;
   return h;
-}
-
-function sse(res: ServerResponse, event: string, data: unknown) {
-  if (res.writableEnded || res.destroyed) return;
-  res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-}
-
-function json(res: ServerResponse, status: number, v: unknown) {
-  const b = Buffer.from(JSON.stringify(v));
-  res.writeHead(status, { 'content-type': 'application/json', 'content-length': b.length });
-  res.end(b);
-}
-
-function readBody(req: IncomingMessage, max: number): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const parts: Buffer[] = [];
-    let n = 0;
-    req.on('data', (ch: Buffer) => {
-      n += ch.length;
-      if (n > max) {
-        reject(new Error('body too large'));
-        req.destroy();
-      } else parts.push(ch);
-    });
-    req.on('end', () => resolve(Buffer.concat(parts)));
-    req.on('error', reject);
-  });
 }
 
 export const shortHash = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 12);
