@@ -2,13 +2,13 @@
 //
 // The work splits by expert, so several processes share a layer and `merge` puts the pieces together:
 //   npx tsx devtools/glm-layer.ts part 3 0 64 out/a.json     (experts 0-63 of layer 3)
-//   npx tsx devtools/glm-layer.ts merge out/*.json
+//   npx tsx devtools/glm-layer.ts merge out/*.json       (OUT=layer-3.json also writes the record kept in docs/glm)
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Checkpoint, FIRST, PER } from '../src/glm/checkpoint.ts';
 import { cosine, expertWeights, original as answerOf, randomInputs, relative, times } from '../src/glm/trial.ts';
 import { leafHash, merkleRoot } from '../src/model/merkle.ts';
 import { quantBatch } from '../src/real/arena.ts';
-import { GLM_EXPERT, SeatMemory, answer, packExpert, seatExpert } from '../src/glm/q4.ts';
+import { GLM_EXPERT, SeatMemory, answer, packExpert, seatBytes, seatExpert } from '../src/glm/q4.ts';
 
 const INPUTS = 64, CALLED = 8, SCALE = 2.5; // num_experts_per_tok and routed_scaling_factor in the model's config
 const { hidden } = GLM_EXPERT, source = new Checkpoint(), [mode, ...rest] = process.argv.slice(2);
@@ -53,5 +53,10 @@ if (mode === 'part') {
   const add = (k: 'original' | 'packed') => parts.map((p) => f32(p[k])).reduce((a, b) => a.map((v, i) => v + b[i])), full = add('original'), ours = add('packed');
   const per = Array.from({ length: INPUTS }, (_, k) => [full, ours].map((v) => v.subarray(k * hidden, (k + 1) * hidden))), experts = parts.flatMap((p) => p.experts), cos = per.map(([a, b]) => cosine(a, b));
   const stat = (v: number[]) => ({ mean: +mean(v).toFixed(4), least: +Math.min(...v).toFixed(4), most: +Math.max(...v).toFixed(4) });
-  console.log(JSON.stringify({ layer, seats: experts.length, root: merkleRoot(parts.flatMap((p) => p.leaves.map((h) => Buffer.from(h, 'hex')))).toString('hex'), expertCosine: stat(experts.map((e) => e.cosine)), expertError: stat(experts.map((e) => e.error)), layerCosine: stat(cos), layerError: stat(per.map(([a, b]) => relative(a, b))), called: experts.filter((e) => e.calls).length, busiest: [...experts].sort((a, b) => b.calls - a.calls).slice(0, 5).map((e) => `${e.expert}:${e.calls}`) }, null, 1));
+  const leaves = parts.flatMap((p) => p.leaves), root = merkleRoot(leaves.map((h) => Buffer.from(h, 'hex'))).toString('hex'), first = (layer - FIRST) * PER, expertCosine = stat(experts.map((e) => e.cosine));
+  if (process.env.OUT) {
+    const head = { model: 'zai-org/GLM-5.2', layer, seats: `${first}-${first + PER - 1}`, seatBytes: seatBytes(), root, inputs: INPUTS, layerCosine: stat(cos), expertCosine, run: process.env.RUN };
+    writeFileSync(process.env.OUT, `${JSON.stringify(head).slice(0, -1)},\n"experts": ${JSON.stringify(experts.map((e) => [e.calls, +e.cosine.toFixed(5), +e.error.toFixed(4)]))},\n"leaves": ${JSON.stringify(leaves)}}\n`);
+  }
+  console.log(JSON.stringify({ layer, seats: experts.length, root, expertCosine, expertError: stat(experts.map((e) => e.error)), layerCosine: stat(cos), layerError: stat(per.map(([a, b]) => relative(a, b))), called: experts.filter((e) => e.calls).length, busiest: [...experts].sort((a, b) => b.calls - a.calls).slice(0, 5).map((e) => `${e.expert}:${e.calls}`) }, null, 1));
 } else throw new Error('part or merge');
