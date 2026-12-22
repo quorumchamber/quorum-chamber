@@ -72,6 +72,18 @@ toy-moe-80: 80 seats, 0 on the front bench, 1 node
 covered: 80/80 (100.0%)
 ```
 
+## Put a real piece of GLM-5.2 on your machine
+
+GLM-5.2 is an open model: its weights are public. One command reads a single expert out of the published files, about 75 MB of the whole model, and makes it into a seat on your machine:
+
+```bash
+quorum expert
+```
+
+It packs the expert to 20 MB, asks it and the original the same random questions, and prints how close the answers are and how long a call takes on your processor. For the first expert layer it also checks that your seat came out with the same fingerprint as everyone else's. No wallet, nothing signed, nothing sent. Pick another with `quorum expert 10964`; seats are numbered 0 to 19,199.
+
+GLM-5.2's seats are not open to claim yet. This shows what one weighs and what your machine does with it.
+
 ## What runs today
 
 - **toy-moe-80 · model 2 · 80 seats.** Listed on mainnet and open to claim. Seeded random weights: 6 layers, the first dense, 16 experts in each of the other five, top-2. Its words read as noise; it exists to run the payment and checking path end to end.
