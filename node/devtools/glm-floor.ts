@@ -8,7 +8,7 @@ import { Checkpoint, GLM_REPO } from '../src/glm/checkpoint.ts';
 import { FloorLayer, GLM_FLOOR, HEAD_STEP, asPublished, chances, embed, nextToken, type FloorShape, type Mats } from '../src/glm/floor.ts';
 import { FloorThreads } from '../src/glm/floor-threads.ts';
 import { packed, widest } from '../src/glm/packed.ts';
-import type { Passes } from '../src/glm/q4.ts';
+import { matrixBytes, packPasses, unpackMatrix, type Passes } from '../src/glm/q4.ts';
 import { cosine, relative } from '../src/glm/trial.ts';
 
 const s: FloorShape = process.env.SHAPE ? JSON.parse(readFileSync(process.env.SHAPE, 'utf8')).shape : GLM_FLOOR;
@@ -45,4 +45,12 @@ for (const st of read) {
   head = { published: await top(), once: await top(kinds[0].mats), twice: await top(kinds[1].mats) };
   console.log(JSON.stringify(head));
 }
-writeFileSync(outFile, `${JSON.stringify({ model: process.env.SHAPE ? 'small test model' : 'zai-org/GLM-5.2', run: process.env.RUN ?? null, rows, head }, null, 1)}\n`);
+/** A corner of one real matrix, and what each packing gets wrong there, to be drawn. */
+async function corner(name: string, all: number, cols: number) {
+  const R = Math.min(64, all), C = Math.min(128, cols), w = await from.rows(name, 0, R, all, cols), one = matrixBytes(R, cols), blob = packPasses(w, R, cols, 2), a = unpackMatrix(blob.subarray(0, one), R, cols), b = unpackMatrix(blob.subarray(one), R, cols);
+  const cut = (at: (i: number) => number) => Array.from({ length: R * C }, (_, k) => +at(Math.floor(k / C) * cols + (k % C)).toPrecision(4)), size = (at: (i: number) => number) => Math.sqrt(w.reduce((t, _, i) => t + at(i) ** 2, 0) / w.length);
+  return { name, rows: R, cols: C, weights: cut((i) => w[i]), once: cut((i) => a[i] - w[i]), twice: cut((i) => a[i] + b[i] - w[i]), rms: { weights: size((i) => w[i]), once: size((i) => a[i] - w[i]), twice: size((i) => a[i] + b[i] - w[i]) } };
+}
+const middle = Math.floor(s.layers / 2), sample = await corner(`model.layers.${middle}.self_attn.o_proj.weight`, s.hidden, s.heads * s.value);
+console.log(JSON.stringify(sample.rms));
+writeFileSync(outFile, `${JSON.stringify({ model: process.env.SHAPE ? 'small test model' : 'zai-org/GLM-5.2', run: process.env.RUN ?? null, rows, head, sample })}\n`);
