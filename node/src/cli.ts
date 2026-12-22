@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // quorum: take seats, serve them, see the chamber, open a tab, ask.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { Connection, Keypair, PublicKey } from '@solana/web3.js';
 import { CLI, HOME_DIR, NAME, VERSION } from './brand.ts';
@@ -16,6 +16,8 @@ import { redeemAll } from './seat/redeem.ts';
 import { seatsReport } from './seat/report.ts';
 import { Swarm, discover } from './floor/swarm.ts';
 import { callCounts, resumeCalls, type CallCounts } from './floor/carry.ts';
+import { Checkpoint, FIRST, PER } from './glm/checkpoint.ts';
+import { expertWeights, tryExpert } from './glm/trial.ts';
 import { attach, Relay, RELAY_URL, relayEndpoint, relayOf } from './relay/relay.ts';
 
 type Flags = Record<string, string | true>;
@@ -77,6 +79,7 @@ const HELP = `${NAME} ${VERSION}: one mixture-of-experts model, held seat by sea
   ${CLI} seat                    serve them, and redeem what they earn every 10 minutes
   ${CLI} seats                   your own seats: backed, reachable, and paid so far
   ${CLI} atlas                   who holds which seats, and the front bench
+  ${CLI} expert [seat]           make one real GLM-5.2 expert into a seat here, and time it
 
   ${CLI} claim  --seats 0-7 [--wallet <keypair.json>] [--node-key <keypair.json>] [--endpoint https://… | --relay https://…]
   ${CLI} seat   [--authority <wallet address>] [--node-key <keypair.json>] [--redeem-every 600] [--rpc-budget 60]
@@ -93,6 +96,9 @@ seat connects out to it, so a machine behind a home router can hold seats. With 
 
 Every command reads --rpc (or QUORUM_RPC), else the public mainnet endpoint, which is fine for a seat or two and slow
 for sending in bulk. The node key pays the fee for each redeem, so give it a little SOL.
+
+expert reads about 75 MB of GLM-5.2 from the model's own published files, packs it to 20 MB and compares its answers
+with the original's. It needs no wallet and signs nothing. Seats are 0-19199; without one it picks from layer 3.
 
 v${VERSION} serves the toy chamber, model 2 (${TOY.name}). GLM-5.2 (model 1) is not listed yet; its seats open
 when a version that serves it ships. More at https://quorumchamber.com/seat/`;
@@ -138,6 +144,26 @@ async function mySeats(f: Flags) {
   ]);
   const seats = [...Array(seatCount(model)).keys()].filter((s) => hasBit(node.seats, s));
   for (const l of seatsReport({ wallet: wallet.toBase58(), model: model.name, seats, node, cfg, held, decimals, keyLamports, reachable, now: Date.now() / 1000 })) console.log(l);
+}
+
+/** A real GLM-5.2 expert on this machine: read, packed, compared, timed and kept. */
+async function expert(given?: string) {
+  const seat = given === undefined ? Math.floor(Math.random() * PER) : Number(given), mb = (n: number) => `${(n / 1e6).toFixed(1)} MB`, s = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+  const t0 = performance.now(), reading = expertWeights(new Checkpoint(), seat);
+  if (Number.isInteger(seat)) console.log(`GLM-5.2 seat ${seat}: expert ${seat % PER} of layer ${FIRST + Math.floor(seat / PER)}\nreading it from the model's published files…`);
+  const w = await reading, count = w.g.length + w.u.length + w.d.length, readMs = performance.now() - t0, r = tryExpert(w, seat);
+  console.log(`read       ${mb(count * 2)} in ${s(readMs)}: ${(count / 1e6).toFixed(1)} million weights`);
+  console.log(`packed     ${mb(r.blob.length)} in ${s(r.packMs)}, 4 bits a weight`);
+  const same = r.known?.equals(r.leaf);
+  console.log(`print      ${r.leaf.toString('hex').slice(0, 16)}${same === undefined ? '' : same ? ', the same as every other copy of this seat' : `, but this seat should be ${r.known!.toString('hex').slice(0, 16)}`}`);
+  if (same === false) throw new Error('the packed seat is not the one that was checked, so it was not saved');
+  console.log(`match      ${r.cosine.toFixed(3)} of 1 with the original's answers, on 16 random inputs`);
+  console.log(`speed      ${r.callMs.toFixed(1)} ms a call on one core`);
+  console.log(`room       half of this machine's memory holds ${Math.floor(totalmem() / 2 / r.blob.length).toLocaleString('en-US')} seats like it`);
+  const dir = join(HOME_DIR, 'glm'), file = join(dir, `${seat}.q4`);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(file, r.blob);
+  console.log(`saved      ${file}\n\nGLM-5.2 seats are not open to claim yet. The ones that are: ${CLI} claim --seats 0-7`);
 }
 
 async function claim(f: Flags) {
@@ -304,6 +330,7 @@ async function main() {
     case 'tab': return tab(flags, cmd[1] ?? '');
     case 'ask': return ask(flags, cmd.slice(1).join(' '));
     case 'relay': return runRelay(flags);
+    case 'expert': return expert(cmd[1]);
     case 'version': return console.log(VERSION);
     default: console.log(HELP);
   }

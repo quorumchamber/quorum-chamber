@@ -4,13 +4,14 @@
 //   npx tsx devtools/glm-layer.ts part 3 0 64 out/a.json     (experts 0-63 of layer 3)
 //   npx tsx devtools/glm-layer.ts merge out/*.json
 import { readFileSync, writeFileSync } from 'node:fs';
-import { FIRST, PER, cosine, get, header, map, matrix, randomInputs, relative, silu, times } from './glm-checkpoint.ts';
+import { Checkpoint, FIRST, PER } from '../src/glm/checkpoint.ts';
+import { cosine, expertWeights, original as answerOf, randomInputs, relative, times } from '../src/glm/trial.ts';
 import { leafHash, merkleRoot } from '../src/model/merkle.ts';
 import { quantBatch } from '../src/real/arena.ts';
 import { GLM_EXPERT, SeatMemory, answer, packExpert, seatExpert } from '../src/glm/q4.ts';
 
 const INPUTS = 64, CALLED = 8, SCALE = 2.5; // num_experts_per_tok and routed_scaling_factor in the model's config
-const { hidden, inter } = GLM_EXPERT, [mode, ...rest] = process.argv.slice(2);
+const { hidden } = GLM_EXPERT, source = new Checkpoint(), [mode, ...rest] = process.argv.slice(2);
 type Part = { layer: number; from: number; to: number; seconds: number; leaves: string[]; experts: { expert: number; calls: number; cosine: number; error: number }[]; original: string; packed: string };
 const b64 = (v: Float64Array) => Buffer.from(Float32Array.from(v).buffer).toString('base64');
 const f32 = (s: string) => new Float32Array(Uint8Array.from(Buffer.from(s, 'base64')).buffer);
@@ -18,10 +19,7 @@ const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
 
 /** Which eight experts the model's gate picks for each input, and how much each one counts. */
 async function route(layer: number, xs: Float64Array[]) {
-  const name = `model.layers.${layer}.mlp.gate`, w = await matrix(`${name}.weight`, PER, hidden);
-  const { at, t } = await header(map[`${name}.e_score_correction_bias`]), e = t[`${name}.e_score_correction_bias`];
-  if (e.dtype !== 'F32' || e.shape[0] !== PER) throw new Error(`the gate's bias is ${e.dtype} ${e.shape}`);
-  const bias = new Float32Array((await get(map[`${name}.e_score_correction_bias`], at + e.data_offsets[0], at + e.data_offsets[1] - 1)).buffer);
+  const name = `model.layers.${layer}.mlp.gate`, w = await source.matrix(`${name}.weight`, PER, hidden), bias = await source.vector(`${name}.e_score_correction_bias`, PER);
   return xs.map((x) => {
     const score = times(w, PER, hidden, x).map((v) => 1 / (1 + Math.exp(-v)));
     const top = [...score.keys()].sort((a, b) => score[b] + bias[b] - score[a] - bias[a] || a - b).slice(0, CALLED), sum = top.reduce((a, i) => a + score[i], 0);
@@ -32,16 +30,16 @@ async function route(layer: number, xs: Float64Array[]) {
 if (mode === 'part') {
   const [layer, from, to] = rest.map(Number), t0 = performance.now(), xs = randomInputs(INPUTS, hidden), picks = await route(layer, xs);
   const original = new Float64Array(INPUTS * hidden), packed = new Float64Array(INPUTS * hidden), leaves: string[] = [], experts: Part['experts'] = [];
-  const load = (i: number) => Promise.all([matrix(`model.layers.${layer}.mlp.experts.${i}.gate_proj.weight`, inter, hidden), matrix(`model.layers.${layer}.mlp.experts.${i}.up_proj.weight`, inter, hidden), matrix(`model.layers.${layer}.mlp.experts.${i}.down_proj.weight`, hidden, inter)]);
+  const load = (i: number) => expertWeights(source, (layer - FIRST) * PER + i);
   for (let i = from, next = load(from); i < to; i++) {
-    const [g, u, d] = await next;
+    const w = await next;
     if (i + 1 < to) { next = load(i + 1); next.catch(() => {}); }
-    const seat = (layer - FIRST) * PER + i, blob = packExpert(g, u, d), mem = new SeatMemory(1), e = seatExpert(mem, blob), cos: number[] = [], err: number[] = [];
+    const seat = (layer - FIRST) * PER + i, blob = packExpert(w.g, w.u, w.d), mem = new SeatMemory(1), e = seatExpert(mem, blob), cos: number[] = [], err: number[] = [];
     leaves.push(leafHash(seat, blob).toString('hex'));
     xs.forEach((x, k) => {
       const share = picks[k].get(i);
       if (share === undefined && k > 1) return;
-      const a = times(g, inter, hidden, x), b = times(u, inter, hidden, x), full = times(d, hidden, inter, a.map((v, j) => silu(v) * b[j])), y = answer(mem, e, quantBatch([x], hidden));
+      const full = answerOf(w, x), y = answer(mem, e, quantBatch([x], hidden));
       cos.push(cosine(full, y)); err.push(relative(full, y));
       if (share !== undefined) for (let j = 0; j < hidden; j++) { original[k * hidden + j] += share * full[j]; packed[k * hidden + j] += share * y[j]; }
     });
