@@ -38,6 +38,18 @@ test('an app gets the words the page gets, whole or in pieces', async () => {
   assert.equal(new Set(all.map((c) => c.id)).size, 1);
 });
 
+test('an answer the model ended itself says so, and one that ran out of room says that', async () => {
+  let seed = 0, done: any;
+  do done = (await native({ prompt: 'hello chamber', maxTokens: 150, seed: String(++seed) })).at(-1)!.data; while (!done.stopped && seed < 40);
+  assert.ok(done.stopped && done.tokens < 150, 'some seed has to reach the model\'s own stop');
+  const whole = await (await ask({ ...ASK, max_tokens: 150, seed })).json();
+  assert.equal(whole.choices[0].finish_reason, 'stop');
+  assert.equal(whole.usage.completion_tokens, done.tokens - 1, 'the stop itself is not a word');
+  const { all } = chunks(await (await ask({ ...ASK, max_tokens: 150, seed, stream: true })).text());
+  assert.equal(all.at(-1).choices[0].finish_reason, 'stop');
+  assert.equal((await (await ask({ ...ASK, max_tokens: done.tokens - 1, seed })).json()).choices[0].finish_reason, 'length');
+});
+
 test('it lists the one model it has', async () => {
   const { data } = await (await fetch(`${room.url}/v1/models`)).json();
   assert.deepEqual(data.map((m: { id: string; object: string; owned_by: string }) => [m.id, m.object, m.owned_by]), [['random', 'model', 'none']]);

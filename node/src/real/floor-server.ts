@@ -299,7 +299,7 @@ export class FloorServer {
       const text = c.eos.includes(s.token) ? '' : dec(s.token);
       const route = s.routes[0];
       job.out.event('token', {
-        i: n, id: s.token, text, stop: c.eos.includes(s.token), ms: Math.round(s.ms),
+        i: n, id: s.token, text, ms: Math.round(s.ms),
         e: route.map((x) => x.seats.map((seat) => placeOf(c, seat).expert)),
         m: route.map((x) => x.seats.map((seat) => this.machineOf(seat))),
         c: ch.machines.map((m, i) => Number(m.calls - before[i])),
@@ -318,7 +318,7 @@ export class FloorServer {
     this.served.ms += ms;
     this.served.reusedTokens += r.reused;
     job.out.event('done', {
-      tokens: r.tokens.length, fingerprint: r.fingerprint, ms: Math.round(ms), firstMs: Math.round(firstMs), promptTokens: ids.length, reused: r.reused,
+      tokens: r.tokens.length, stopped: c.eos.includes(r.tokens.at(-1)!), fingerprint: r.fingerprint, ms: Math.round(ms), firstMs: Math.round(firstMs), promptTokens: ids.length, reused: r.reused,
       tokPerSec: r.tokens.length / ((ms - firstMs) / 1000 || 1),
       floorMs: Math.round(ms - waitMs), waitMs: Math.round(waitMs), threads: this.a.threads,
       checked: ch.checked - checked0, identical: ch.identical - identical0,

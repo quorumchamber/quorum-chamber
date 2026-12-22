@@ -88,7 +88,7 @@ export function chatOut(res: ServerResponse, id: string, { stream, usage }: { st
       if (name === 'start') read = d.promptTokens ?? d.read;
       if (name === 'back') { said = d.text; words = d.words; }
       if (name === 'token' || name === 'word') {
-        said += d.text; words++; stop = d.stop === true;
+        said += d.text; stop = d.stop === true; if (!stop) words++;
         for (const [who, seats] of Object.entries((d.by ?? {}) as Record<string, number[]>)) calls[who] = (calls[who] ?? 0) + seats.length;
         if (!stream) return;
         // After a rewind the same words usually come out again: say nothing until there is something new.
@@ -97,6 +97,7 @@ export function chatOut(res: ServerResponse, id: string, { stream, usage }: { st
       }
       if (name === 'error') fail(STOPPED);
       if (name !== 'done') return;
+      stop ||= d.stopped === true;
       for (const m of (d.machines ?? []) as { label: string; thisChat: string }[]) calls[m.label] = Number(m.thisChat);
       if (d.checked !== undefined) extra = { checked: d.checked, identical: d.identical, fingerprint: d.fingerprint };
       const quorum = { seat_calls: calls, ...extra }, finish = stop ? 'stop' : 'length';

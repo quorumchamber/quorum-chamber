@@ -162,6 +162,9 @@ test('an app that speaks OpenAI\'s format gets the same words, and right ones wh
   assert.ok(whole.quorum.seat_calls.north > 0);
   const pieces = (await ask(c.url, { stream: true })).split('\n\n').filter((l) => l.startsWith('data: {')).map((l) => JSON.parse(l.slice(6)));
   assert.equal(pieces.map((v) => v.choices[0].delta.content ?? '').join(''), right);
+  const ends = await serve([], {}, { stops: [right.charCodeAt(3) - 33] }), short = JSON.parse(await ask(ends.url, {})), shown = short.choices[0].message.content;
+  assert.equal(short.choices[0].finish_reason, 'stop');
+  assert.ok(right.startsWith(shown)); assert.equal(short.usage.completion_tokens, shown.length);
   const liar = await serve([['b', ALL]], { b: 48 }, {}, 0.3);
   assert.equal(JSON.parse(await ask(liar.url, {})).choices[0].message.content, right);
   assert.ok(liar.server.status().machines[0].bad);
