@@ -1,12 +1,18 @@
-// Byte-level BPE, read from a Hugging Face tokenizer.json (the GPT-NeoX family OLMoE uses). No dependencies.
+// Byte-level BPE, read from a Hugging Face tokenizer.json: the GPT-NeoX family OLMoE uses, and GLM-5.2's. No dependencies.
 
 type TokenizerJson = {
   added_tokens: { id: number; content: string; special: boolean }[];
   normalizer?: { type: string } | null;
-  model: { type: string; vocab: Record<string, number>; merges: (string | [string, string])[] };
+  pre_tokenizer?: { type: string; pretokenizers?: { type: string; pattern?: { Regex?: string } }[] } | null;
+  model: { type: string; vocab: Record<string, number>; merges: (string | [string, string])[]; ignore_merges?: boolean };
 };
 
 const PRETOKEN = /'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+/gu;
+/** Models that bring their own way of cutting text into words, by the pattern in their file. JavaScript's \s is not the file's. */
+const CUTS = new Map([[
+  String.raw`(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+`,
+  /'(?:[sStTmMdD\u017f]|[rRvV][eE]|[lL]{2})|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}{1,3}| ?[^\p{White_Space}\p{L}\p{N}]+[\r\n]*|\p{White_Space}*[\r\n]+|\p{White_Space}+(?!\P{White_Space})|\p{White_Space}+/gu,
+]]);
 
 function byteMaps() {
   const bs: number[] = [];
@@ -40,6 +46,9 @@ export class Tokenizer {
   private dec: Map<string, number>;
   private cache = new Map<string, number[]>();
   private nfc: boolean;
+  private cut = PRETOKEN;
+  /** Some models look a whole word up before merging it from its letters, and the two can differ. */
+  private wordFirst: boolean;
 
   constructor(j: TokenizerJson) {
     if (j.model.type !== 'BPE') throw new Error(`unsupported tokenizer model ${j.model.type}`);
@@ -52,6 +61,13 @@ export class Tokenizer {
     this.addedRe = this.added.length ? new RegExp(this.added.map((t) => t.content.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g') : null;
     ({ enc: this.enc, dec: this.dec } = byteMaps());
     this.nfc = j.normalizer?.type === 'NFC';
+    this.wordFirst = j.model.ignore_merges === true;
+    const own = j.pre_tokenizer?.pretokenizers?.find((p) => p.type === 'Split')?.pattern?.Regex;
+    if (own !== undefined) {
+      const cut = CUTS.get(own);
+      if (!cut) throw new Error(`this model cuts words by a pattern not known here: ${own}`);
+      this.cut = cut;
+    }
   }
 
   get size() {
@@ -61,6 +77,8 @@ export class Tokenizer {
   private bpe(word: string): number[] {
     const hit = this.cache.get(word);
     if (hit) return hit;
+    const known = this.wordFirst ? this.vocab.get(word) : undefined;
+    if (known !== undefined) return [known];
     let parts = [...word];
     while (parts.length > 1) {
       let best = -1;
@@ -93,7 +111,7 @@ export class Tokenizer {
   }
 
   private plain(text: string, out: number[]) {
-    for (const m of text.matchAll(PRETOKEN)) {
+    for (const m of text.matchAll(this.cut)) {
       const bytes = Buffer.from(m[0], 'utf8');
       let mapped = '';
       for (const b of bytes) mapped += this.enc[b];
@@ -115,6 +133,13 @@ export class Tokenizer {
       last = m.index! + m[0].length;
     }
     if (last < t.length) this.plain(t.slice(last), out);
+    return out;
+  }
+
+  /** Text somebody typed: words that look like the model's own marks stay words. */
+  encodeText(text: string): number[] {
+    const out: number[] = [];
+    this.plain(this.nfc ? text.normalize('NFC') : text, out);
     return out;
   }
 

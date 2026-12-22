@@ -1,0 +1,24 @@
+// A conversation as GLM-5.2 reads it: the published chat template, answering straight away instead of thinking first.
+import type { Tokenizer } from '../real/tokenizer.ts';
+
+export type Turn = { role: 'system' | 'user' | 'assistant'; content: string };
+
+/** The model ends its turn with any of these: end of text, the user's mark, the mark for something it observed. */
+export const GLM_STOPS = [154820, 154827, 154829];
+
+const mark = (tok: Tokenizer, text: string) => {
+  const ids = tok.encode(text);
+  if (ids.length !== 1) throw new Error(`this model has no mark ${text}`);
+  return ids[0];
+};
+
+/** Turns to tokens. What people typed stays text, so nobody can write the model's marks into a message. */
+export function chatTokens(tok: Tokenizer, turns: Turn[]): number[] {
+  const m = (text: string) => mark(tok, text), out = [m('[gMASK]'), m('<sop>')];
+  for (const { role, content } of turns) {
+    out.push(m(`<|${role}|>`));
+    if (role === 'assistant') out.push(m('<think>'), m('</think>'));
+    out.push(...tok.encodeText(role === 'assistant' ? content.trim() : content));
+  }
+  return [...out, m('<|assistant|>'), m('<think>'), m('</think>')];
+}
