@@ -153,3 +153,18 @@ test('it refuses what it cannot answer, in plain words', async () => {
   assert.equal((await fetch(`${c.url}/nothing`)).status, 404);
   assert.deepEqual(await (await fetch(`${c.url}/healthz`)).json(), { ok: true });
 });
+
+test('an app that speaks OpenAI\'s format gets the same words, and right ones when a machine is caught', async () => {
+  const c = await serve([['north', ALL.filter((i) => i % 2 === 0)]]), right = page(await chat(c.url, ASK));
+  const ask = async (url: string, body: object) => (await fetch(`${url}/v1/chat/completions`, { method: 'POST', body: JSON.stringify({ model: 'glm-5.2', messages: [{ role: 'user', content: ASK.prompt }], max_tokens: N, ...body }) })).text();
+  const whole = JSON.parse(await ask(c.url, {}));
+  assert.deepEqual(whole.choices[0], { index: 0, message: { role: 'assistant', content: right }, finish_reason: 'length' });
+  assert.ok(whole.quorum.seat_calls.north > 0);
+  const pieces = (await ask(c.url, { stream: true })).split('\n\n').filter((l) => l.startsWith('data: {')).map((l) => JSON.parse(l.slice(6)));
+  assert.equal(pieces.map((v) => v.choices[0].delta.content ?? '').join(''), right);
+  const liar = await serve([['b', ALL]], { b: 48 }, {}, 0.3);
+  assert.equal(JSON.parse(await ask(liar.url, {})).choices[0].message.content, right);
+  assert.ok(liar.server.status().machines[0].bad);
+  assert.match(JSON.parse(await ask(c.url, { max_tokens: 160, messages: [{ role: 'user', content: 'x'.repeat(5000) }] })).error.message, /at most/);
+  assert.deepEqual((await (await fetch(`${c.url}/v1/models`)).json()).data.map((m: { id: string }) => m.id), ['GLM-5.2']);
+});

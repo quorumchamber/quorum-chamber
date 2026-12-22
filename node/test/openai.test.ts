@@ -1,0 +1,150 @@
+import assert from 'node:assert/strict';
+import type { ServerResponse } from 'node:http';
+import { after, before, test } from 'node:test';
+import { chatOut, readAsk, Refused } from '../src/openai.ts';
+import { randomChamber } from './random-moe.ts';
+
+let room: Awaited<ReturnType<typeof randomChamber>>;
+before(async () => { room = await randomChamber(); });
+after(async () => { await room.close(); });
+
+const ASK = { model: 'random', messages: [{ role: 'user', content: 'hello chamber' }], max_tokens: 12, seed: 7 };
+const ask = (body: unknown, signal?: AbortSignal) => fetch(`${room.url}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer anything' }, body: typeof body === 'string' ? body : JSON.stringify(body), signal });
+/** The chunks of a stream, and whether it closed the way OpenAI's does. */
+const chunks = (text: string) => { const lines = text.split('\n\n').filter((l) => l.startsWith('data: ')).map((l) => l.slice(6)); return { ended: lines.at(-1) === '[DONE]', all: lines.filter((l) => l !== '[DONE]').map((l) => JSON.parse(l)) }; };
+const said = (all: any[]) => all.map((c) => c.choices?.[0]?.delta?.content ?? '').join('');
+const native = async (body: object) => (await (await fetch(`${room.url}/v1/chat`, { method: 'POST', body: JSON.stringify(body) })).text()).trim().split('\n\n').map((e) => { const [a, b] = e.split('\n'); return { event: a.slice(7), data: JSON.parse(b.slice(6)) }; });
+
+test('an app gets the words the page gets, whole or in pieces', async () => {
+  const page = await native({ prompt: 'hello chamber', maxTokens: 12, seed: '7' }), words = page.filter((e) => e.event === 'token').map((e) => e.data.text).join(''), done = page.at(-1)!.data;
+  const res = await ask(ASK), whole = await res.json();
+  assert.equal(res.status, 200);
+  assert.equal(whole.object, 'chat.completion'); assert.equal(whole.model, 'random'); assert.match(whole.id, /^chatcmpl-/);
+  assert.deepEqual(whole.choices, [{ index: 0, message: { role: 'assistant', content: words }, finish_reason: 'length' }]);
+  assert.deepEqual(whole.usage, { prompt_tokens: done.promptTokens, completion_tokens: 12, total_tokens: done.promptTokens + 12 });
+  assert.equal(whole.quorum.fingerprint, done.fingerprint);
+  assert.equal(whole.quorum.checked, whole.quorum.identical);
+  assert.deepEqual(Object.keys(whole.quorum.seat_calls), ['seat-1', 'seat-2', 'seat-3']);
+  assert.ok(Object.values(whole.quorum.seat_calls as Record<string, number>).every((n) => n > 0));
+
+  const streamed = await ask({ ...ASK, stream: true, stream_options: { include_usage: true } });
+  assert.match(streamed.headers.get('content-type')!, /^text\/event-stream/);
+  const { ended, all } = chunks(await streamed.text());
+  assert.ok(ended);
+  assert.deepEqual(all[0].choices[0].delta, { role: 'assistant', content: '' });
+  assert.equal(said(all), words);
+  assert.equal(all.at(-2).choices[0].finish_reason, 'length');
+  assert.deepEqual([all.at(-1).choices, all.at(-1).usage], [[], whole.usage]);
+  assert.equal(new Set(all.map((c) => c.id)).size, 1);
+});
+
+test('it lists the one model it has', async () => {
+  const { data } = await (await fetch(`${room.url}/v1/models`)).json();
+  assert.deepEqual(data.map((m: { id: string; object: string; owned_by: string }) => [m.id, m.object, m.owned_by]), [['random', 'model', 'none']]);
+  assert.equal((await (await fetch(`${room.url}/v1/models/random`)).json()).id, 'random');
+  assert.equal((await fetch(`${room.url}/v1/models/other`)).status, 404);
+});
+
+test('what it does not do is refused with the setting\'s name', async () => {
+  const cases: [unknown, number, string | null, RegExp][] = [
+    ['{', 400, null, /not JSON/], [{ ...ASK, model: 'gpt-5' }, 404, 'model', /the model here is random/], [{ model: 'random' }, 400, 'messages', /at least one/],
+    [{ ...ASK, n: 2 }, 400, 'n', /not something/], [{ ...ASK, stop: ['x'] }, 400, 'stop', /not something/], [{ ...ASK, tools: [{ type: 'function' }] }, 400, 'tools', /not something/], [{ ...ASK, response_format: { type: 'json_object' } }, 400, 'response_format', /not something/],
+    [{ ...ASK, temperature: 'hot' }, 400, 'temperature', /from 0 to 2/], [{ ...ASK, max_tokens: 0 }, 400, 'max_tokens', /from 1/],
+    [{ ...ASK, messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'x' } }] }] }, 400, 'messages', /text only/], [{ ...ASK, messages: [{ role: 'assistant', content: 'hi' }] }, 400, 'messages', /last message/],
+    [{ ...ASK, messages: [{ role: 'user', content: 'long '.repeat(400) }] }, 400, 'messages', /keep it under 800/],
+  ];
+  for (const [body, status, param, why] of cases) {
+    const r = await ask(body), { error } = await r.json();
+    assert.equal(r.status, status, error.message); assert.equal(error.param, param); assert.match(error.message, why);
+  }
+});
+
+test('settings an app sends out of habit are fine', () => {
+  const a = readAsk({ messages: [{ role: 'developer', content: 'Be brief.' }, { role: 'user', content: [{ type: 'text', text: 'a' }, { type: 'text', text: 'b' }] }], n: 1, stop: null, tools: [], tool_choice: 'auto', response_format: { type: 'text' }, frequency_penalty: 0, max_completion_tokens: 5, user: 'me' }, 'x');
+  assert.deepEqual(a.turns, [{ role: 'system', content: 'Be brief.' }, { role: 'user', content: 'ab' }]);
+  assert.deepEqual([a.most, a.stream, a.usage, a.seed], [5, false, false, undefined]);
+});
+
+test('people on the page go before apps, a third app is turned away, and one who leaves frees the line', async () => {
+  const { floor } = room, leave = new AbortController(), long = { ...ASK, max_tokens: 200, stream: true };
+  const one = ask(long, leave.signal).then((r) => r.text()).catch(() => 'left');
+  while (!floor.running) await new Promise((r) => setTimeout(r, 2));
+  const two = ask(ASK);
+  while (floor.queue.length < 1) await new Promise((r) => setTimeout(r, 2));
+  const three = await ask(ASK);
+  assert.equal(three.status, 429); assert.equal(three.headers.get('retry-after'), '20'); assert.equal((await three.json()).error.type, 'rate_limit_error');
+  const person = native({ prompt: 'hello', maxTokens: 2 });
+  while (floor.queue.length < 2) await new Promise((r) => setTimeout(r, 2));
+  assert.deepEqual(floor.queue.map((j) => j.app ?? false), [false, true]);
+  const first = floor.running!;
+  leave.abort();
+  assert.equal(await one, 'left');
+  assert.equal((await person).at(-1)!.event, 'done');
+  assert.equal((await two).status, 200);
+  assert.equal(first.gone, true);
+  assert.equal(floor.running, null); assert.equal(floor.queue.length, 0);
+});
+
+test('someone who closes the page stops their answer', async () => {
+  const { floor } = room, leave = new AbortController(), before = floor.served.chats;
+  const one = fetch(`${room.url}/v1/chat`, { method: 'POST', body: JSON.stringify({ prompt: 'hello', maxTokens: 200 }), signal: leave.signal }).then((r) => r.text()).catch(() => 'left');
+  while (!floor.running) await new Promise((r) => setTimeout(r, 2));
+  leave.abort();
+  assert.equal(await one, 'left');
+  while (floor.running) await new Promise((r) => setTimeout(r, 2));
+  assert.equal(floor.served.chats, before, 'the answer was not finished for nobody');
+});
+
+test('a page may call it from anywhere, with a key in the header', async () => {
+  const r = await fetch(`${room.url}/v1/chat/completions`, { method: 'OPTIONS', headers: { origin: 'https://example.org', 'access-control-request-method': 'POST', 'access-control-request-headers': 'authorization,content-type,x-stainless-os' } });
+  assert.equal(r.status, 204);
+  assert.equal(r.headers.get('access-control-allow-origin'), '*');
+  assert.equal(r.headers.get('access-control-allow-headers'), 'authorization,content-type,x-stainless-os');
+});
+
+/** A reply that keeps what was written to it. */
+function paper() {
+  const kept: string[] = [], res = { destroyed: false, writableEnded: false, on() {}, setHeader() {}, writeHead(s: number) { kept.push(`#${s}`); }, write(b: string) { kept.push(b); }, end(b?: Buffer) { if (b) kept.push(b.toString()); this.writableEnded = true; } };
+  return { res: res as unknown as ServerResponse, text: () => kept.join('') };
+}
+const word = (text: string) => ({ text, stop: false, by: { north: [1, 2] } });
+
+test('words worked out again without a caught machine are sent once', () => {
+  let quit = 0;
+  const p = paper(), out = chatOut(p.res, 'm', { stream: true, usage: false }, () => quit++);
+  out.event('start', { read: 3 });
+  for (const w of ['a', 'b', 'c']) out.event('word', word(w));
+  out.event('back', { words: 1, text: 'a' });
+  for (const w of ['b', 'c', 'd']) out.event('word', word(w));
+  out.event('done', { words: 4 }); out.end();
+  const { ended, all } = chunks(p.text().replace('#200', ''));
+  assert.ok(ended); assert.equal(said(all), 'abcd'); assert.equal(quit, 0);
+  assert.equal(all.at(-1).quorum.seat_calls.north, 12);
+});
+
+test('if they come out different, a streaming app is told and nothing more is sent', () => {
+  let quit = 0;
+  const p = paper(), out = chatOut(p.res, 'm', { stream: true, usage: false }, () => quit++);
+  for (const w of ['a', 'b']) out.event('word', word(w));
+  out.event('back', { words: 1, text: 'a' });
+  out.event('word', word('x')); out.event('word', word('y')); out.event('error', { message: 'the asker left' }); out.end();
+  const { ended, all } = chunks(p.text().replace('#200', ''));
+  assert.ok(!ended); assert.equal(said(all), 'ab'); assert.equal(quit, 1);
+  assert.equal(all.at(-1).error.code, 'words_changed');
+  // Whole answers have nothing to take back.
+  const q = paper(), whole = chatOut(q.res, 'm', { stream: false, usage: false }, () => quit++);
+  whole.event('start', { read: 3 }); for (const w of ['a', 'b']) whole.event('word', word(w));
+  whole.event('back', { words: 1, text: 'a' }); whole.event('word', word('x')); whole.event('done', {}); whole.end();
+  const v = JSON.parse(q.text().replace('#200', ''));
+  assert.equal(v.choices[0].message.content, 'ax'); assert.deepEqual(v.usage, { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 });
+});
+
+test('an answer that breaks off is an error, not a short answer', () => {
+  for (const stream of [true, false]) {
+    const p = paper(), out = chatOut(p.res, 'm', { stream, usage: false }, () => {});
+    out.event('word', word('a')); out.event('error', { message: 'seat-2: 500 http://10.0.0.4 said no' }); out.end();
+    assert.match(p.text(), /please ask again/); assert.doesNotMatch(p.text(), /10\.0\.0|DONE/);
+    if (!stream) assert.match(p.text(), /^#500/);
+  }
+  assert.throws(() => readAsk([], 'm'), Refused);
+});

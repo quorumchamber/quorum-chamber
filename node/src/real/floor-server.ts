@@ -1,7 +1,9 @@
 // The public floor of a real chamber: it holds the words, attention and router of the model, calls seat machines for
 // every expert, and streams the answer to whoever asked, token by token, with the seats each token touched.
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { json, readBody, sse } from '../http.ts';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { cors, json, readBody, sseOut, type Out } from '../http.ts';
+import { openAi, Refused, type Ask } from '../openai.ts';
 import { countSeatCalls, seatStats } from './seat-stats.ts';
 import { readFileSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
@@ -55,7 +57,8 @@ export class Contexts {
     if (this.items.length > this.max) this.items.shift();
   }
 }
-type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; res: ServerResponse; gone: boolean };
+/** One question in line. `app` marks one that came from somebody's program: it waits behind the people on the page. */
+type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; app?: boolean };
 
 export type FloorOptions = {
   c: MoeConfig;
@@ -71,10 +74,19 @@ export type FloorOptions = {
 };
 
 const MAX_QUEUE = 6;
+const MAX_APPS = 2;
 const MAX_PROMPT = 800;
 const MAX_MESSAGES = 40;
 const DROP_STEP = 4;
 const MAX_NEW = 200;
+const TOP_P = 0.9;
+
+/** What the asker set, kept inside what this floor allows, and the rest filled in. */
+const asked = (most: unknown, temperature: unknown, seed: unknown) => ({
+  maxNew: Math.max(1, Math.min(MAX_NEW, Math.floor(Number(most ?? 160)) || 160)),
+  temperature: Math.max(0, Math.min(1.2, Number(temperature ?? 0.7))),
+  seed: typeof seed === 'string' && seed.length <= 64 ? seed : randomBytes(6).toString('hex'),
+});
 
 export class FloorServer {
   phase: 'loading' | 'waiting' | 'proving' | 'ready' | 'error' = 'loading';
@@ -169,7 +181,7 @@ export class FloorServer {
    * The prompt for a chat: the intro, then the latest turns that fit. Old turns are dropped two exchanges at a time,
    * so the start of the window stays put for several turns and the floor keeps reusing what it has already read.
    */
-  promptFor(job: Job): number[] {
+  promptFor(job: Pick<Job, 'messages' | 'proof'>): number[] {
     const tok = this.tok!;
     const own = job.messages[0]?.role === 'system';
     const lead = own ? [job.messages[0]] : job.proof ? [] : [this.introMsg()];
@@ -232,15 +244,15 @@ export class FloorServer {
     const job = this.queue.shift();
     if (!job) return;
     this.running = job;
-    this.queue.forEach((j, i) => sse(j.res, 'queue', { position: i + 1 }));
+    this.queue.forEach((j, i) => j.out.event('queue', { position: i + 1 }));
     try {
       await this.chat(job);
     } catch (e) {
       const msg = e instanceof CaughtLying ? e.message : (e as Error).message;
-      if (!job.gone) sse(job.res, 'error', { message: msg });
+      if (!job.gone) job.out.event('error', { message: msg });
       if (!(e instanceof CaughtLying)) await this.rediscover();
     } finally {
-      if (!job.gone) job.res.end();
+      if (!job.gone) job.out.end();
       this.running = null;
       setImmediate(() => this.pump());
     }
@@ -268,8 +280,8 @@ export class FloorServer {
     const ch = this.chamber!;
     const before = ch.machines.map((m) => m.calls);
     const checked0 = ch.checked, identical0 = ch.identical;
-    sse(job.res, 'start', { promptTokens: ids.length, reused: from ? Math.min(shared(from.tokens, ids), ids.length - 1) : 0, seed: job.seed, temperature: job.temperature, topP: job.topP, maxNew: job.maxNew, proof: job.proof, tab: ch.tab.toBase58(), machines: ch.machines.map((m) => ({ index: m.index, label: m.label, node: m.node.toBase58(), seats: m.seats.size })) });
-    ch.onVoucher = (m, v) => sse(job.res, 'voucher', { m: m.index, node: m.node.toBase58(), tab: ch.tab.toBase58(), cumulative: v.cumulative.toString(), usage: v.usageHash.toString('hex'), sig: v.signature.toString('hex') });
+    job.out.event('start', { promptTokens: ids.length, reused: from ? Math.min(shared(from.tokens, ids), ids.length - 1) : 0, seed: job.seed, temperature: job.temperature, topP: job.topP, maxNew: job.maxNew, proof: job.proof, tab: ch.tab.toBase58(), machines: ch.machines.map((m) => ({ index: m.index, label: m.label, node: m.node.toBase58(), seats: m.seats.size })) });
+    ch.onVoucher = (m, v) => job.out.event('voucher', { m: m.index, node: m.node.toBase58(), tab: ch.tab.toBase58(), cumulative: v.cumulative.toString(), usage: v.usageHash.toString('hex'), sig: v.signature.toString('hex') });
     const dec = tok.stream();
     const wait0 = ch.waitMs;
     const t0 = performance.now();
@@ -279,15 +291,15 @@ export class FloorServer {
       if (job.gone) throw new Error('the asker left');
       countSeatCalls(this.seatCallsFor(), s.routes);
       if (s.prefill) {
-        sse(job.res, 'prefill', { tokens: s.routes.length, ms: Math.round(s.ms), heat: heat(c, s.routes) });
+        job.out.event('prefill', { tokens: s.routes.length, ms: Math.round(s.ms), heat: heat(c, s.routes) });
         return;
       }
       n++;
       if (n === 1) firstMs = performance.now() - t0;
       const text = c.eos.includes(s.token) ? '' : dec(s.token);
       const route = s.routes[0];
-      sse(job.res, 'token', {
-        i: n, id: s.token, text, ms: Math.round(s.ms),
+      job.out.event('token', {
+        i: n, id: s.token, text, stop: c.eos.includes(s.token), ms: Math.round(s.ms),
         e: route.map((x) => x.seats.map((seat) => placeOf(c, seat).expert)),
         m: route.map((x) => x.seats.map((seat) => this.machineOf(seat))),
         c: ch.machines.map((m, i) => Number(m.calls - before[i])),
@@ -305,7 +317,7 @@ export class FloorServer {
     this.served.tokens += r.tokens.length;
     this.served.ms += ms;
     this.served.reusedTokens += r.reused;
-    sse(job.res, 'done', {
+    job.out.event('done', {
       tokens: r.tokens.length, fingerprint: r.fingerprint, ms: Math.round(ms), firstMs: Math.round(firstMs), promptTokens: ids.length, reused: r.reused,
       tokPerSec: r.tokens.length / ((ms - firstMs) / 1000 || 1),
       floorMs: Math.round(ms - waitMs), waitMs: Math.round(waitMs), threads: this.a.threads,
@@ -323,21 +335,51 @@ export class FloorServer {
 
   async handle(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url ?? '/', 'http://floor');
-    res.setHeader('access-control-allow-origin', '*');
-    res.setHeader('access-control-allow-headers', 'content-type');
-    if (req.method === 'OPTIONS') {
-      res.writeHead(204, { 'access-control-allow-methods': 'GET, POST, OPTIONS' });
-      return res.end();
-    }
+    if (cors(req, res)) return;
     if (req.method === 'GET' && url.pathname === '/healthz') return json(res, 200, { ok: true, phase: this.phase });
     if (req.method === 'GET' && (url.pathname === '/v1/status' || url.pathname === '/')) return json(res, 200, this.status());
     if (req.method === 'POST' && url.pathname === '/v1/chat') return this.enqueue(req, res);
+    const [owner, id] = this.o.c.repo.split('/');
+    if (await openAi(req, res, url.pathname, { id, owner, since: this.started, take: (ask) => this.takeApp(ask) })) return;
     return json(res, 404, { error: 'not found' });
   }
 
+  private refusal(): Refused | null {
+    if (this.phase !== 'ready') return new Refused(`the chamber is ${this.phase}: ${this.step}`, 503, 'not_ready');
+    if (this.queue.length >= MAX_QUEUE) return new Refused('the chamber is busy; try again in a minute', 429, 'busy');
+    return null;
+  }
+
+  /** A question from an app that speaks OpenAI's format. At most two of them are in line at a time. */
+  private takeApp(ask: Ask) {
+    const no = this.refusal();
+    if (no) throw no;
+    if ([this.running, ...this.queue].filter((j) => j?.app).length >= MAX_APPS) throw new Refused('two apps are already in line; try again in a moment', 429, 'busy');
+    const job = { messages: ask.turns, proof: null, topP: ask.topP ?? TOP_P, ...asked(ask.most, ask.temperature, ask.seed) };
+    try {
+      this.promptFor(job);
+    } catch (e) {
+      throw new Refused((e as Error).message, 400, 'context_length_exceeded', 'messages');
+    }
+    return (out: Out) => this.join({ ...job, out, gone: false, app: true });
+  }
+
+  /** Puts a job in line, people on the page before apps, and gives back what takes it out again. */
+  private join(job: Job): () => void {
+    const app = this.queue.findIndex((j) => j.app);
+    const at = job.app || app < 0 ? this.queue.length : app;
+    this.queue.splice(at, 0, job);
+    job.out.event('queue', { position: at + (this.running ? 1 : 0) });
+    this.pump();
+    return () => {
+      job.gone = true;
+      this.queue = this.queue.filter((j) => j !== job);
+    };
+  }
+
   private async enqueue(req: IncomingMessage, res: ServerResponse) {
-    if (this.phase !== 'ready') return json(res, 503, { error: `the chamber is ${this.phase}: ${this.step}` });
-    if (this.queue.length >= MAX_QUEUE) return json(res, 429, { error: 'the chamber is busy; try again in a minute' });
+    const no = this.refusal();
+    if (no) return json(res, no.status, { error: no.message });
     let body: { messages?: Msg[]; prompt?: string; maxTokens?: number; temperature?: number; seed?: string; proof?: string };
     try {
       body = JSON.parse((await readBody(req, 256 * 1024)).toString('utf8'));
@@ -351,30 +393,28 @@ export class FloorServer {
       ? body.messages.filter((m) => m && ['system', 'user', 'assistant'].includes(m.role) && typeof m.content === 'string').map((m) => ({ role: m.role, content: m.content.slice(0, 4000) })).slice(-MAX_MESSAGES)
       : typeof body.prompt === 'string' ? [{ role: 'user', content: body.prompt.slice(0, 4000) }] : [];
     if (!messages.length || messages[messages.length - 1].role !== 'user') return json(res, 400, { error: 'the last message must be from the user' });
-    const maxNew = Math.max(1, Math.min(MAX_NEW, Math.floor(Number(body.maxTokens ?? 160)) || 160));
-    const temperature = Math.max(0, Math.min(1.2, Number(body.temperature ?? 0.7)));
-    const seed = typeof body.seed === 'string' && body.seed.length <= 64 ? body.seed : randomBytes(6).toString('hex');
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' });
-    const job: Job = { messages, maxNew, temperature, topP: proof?.topP ?? 0.9, seed, proof: proof?.seed ?? null, res, gone: false };
-    req.on('close', () => {
-      if (!res.writableEnded) job.gone = true;
-      this.queue = this.queue.filter((j) => j !== job);
-    });
-    this.queue.push(job);
-    sse(res, 'queue', { position: this.queue.length + (this.running ? 1 : 0) - 1 });
-    this.pump();
+    const leave = this.join({ messages, topP: proof?.topP ?? TOP_P, ...asked(body.maxTokens, body.temperature, body.seed), proof: proof?.seed ?? null, out: sseOut(res), gone: false });
+    res.on('close', () => { if (!res.writableFinished) leave(); });
   }
 
-  listen(): Promise<void> {
-    const server = createServer((req, res) => {
+  private server: Server | null = null;
+
+  listen(): Promise<string> {
+    const server = (this.server = createServer((req, res) => {
       this.handle(req, res).catch((e) => {
         if (!res.headersSent) json(res, 500, { error: (e as Error).message });
         else res.end();
       });
-    });
+    }));
     server.keepAliveTimeout = 65_000;
     server.requestTimeout = 0;
-    return new Promise((r) => server.listen(this.o.port, this.o.host, () => r()));
+    return new Promise((r) => server.listen(this.o.port, this.o.host, () => r(`http://${this.o.host}:${(server.address() as AddressInfo).port}`)));
+  }
+
+  close(): Promise<void> {
+    this.server?.closeAllConnections();
+    return new Promise((r) => (this.server ? this.server.close(() => r()) : r()));
   }
 }
 

@@ -2,7 +2,8 @@
 // One conversation at a time: a pass through the model uses all of the machine it runs on.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { PoolOptions, SeatPool, SwarmEvent } from '../floor/pool.ts';
-import { json, readBody, sse } from '../http.ts';
+import { cors, json, readBody, sseOut, type Out } from '../http.ts';
+import { openAi, Refused } from '../openai.ts';
 import { GLM_STOPS, chatTokens, introTokens, type Turn, type Words } from './chat.ts';
 import { READ, startsWith, type Begun, type LiveGlm } from './live.ts';
 import type { GlmRuntime } from './runtime.ts';
@@ -20,7 +21,7 @@ export type GlmServerOptions = {
   onAnswered?: () => void;
   queue?: number;
 };
-type Job = { ids: number[]; begun?: Begun; most: number; res: ServerResponse; gone: boolean; said: number[] };
+type Job = { ids: number[]; begun?: Begun; most: number; out: Out; gone: boolean; said: number[] };
 
 const ROLES = ['system', 'user', 'assistant'], NEW = 160;
 
@@ -29,6 +30,7 @@ export class GlmServer {
   readonly served = { chats: 0, tokens: 0, ms: 0, held: 0, spare: 0 };
   private readonly line: Job[] = [];
   private busy = false;
+  private readonly started = Date.now();
   private server: Server | null = null;
   /** The intro, read once by this machine's own seats and not again for every conversation. */
   private begun: Begun | undefined;
@@ -44,7 +46,7 @@ export class GlmServer {
   private hear(e: SwarmEvent) {
     if (e.kind === 'call') this.heard.push({ by: e.replica, seats: e.seats });
     if (e.kind === 'local') this.heard.push({ by: null, seats: [e.seat] });
-    if (e.kind === 'caught') sse(this.line[0].res, 'caught', { by: e.replica, seat: e.seat });
+    if (e.kind === 'caught') this.line[0].out.event('caught', { by: e.replica, seat: e.seat });
     if (e.kind === 'rewind') this.back(this.line[0], e.to);
   }
 
@@ -53,7 +55,7 @@ export class GlmServer {
     this.heard = [];
     job.said.length = Math.min(job.said.length, Math.max(0, to + 1 - Math.ceil((job.ids.length - (job.begun?.tokens.length ?? 0)) / READ)));
     this.text = this.o.words.stream();
-    sse(job.res, 'back', { words: job.said.length, text: job.said.map(this.text).join('') });
+    job.out.event('back', { words: job.said.length, text: job.said.map(this.text).join('') });
   }
 
   /** The seats of each holder, and this machine's own, in the answer to one word. */
@@ -76,60 +78,69 @@ export class GlmServer {
     if (this.busy) return;
     this.busy = true;
     for (let job = this.line[0]; job; job = this.line[0]) {
-      if (!job.gone) await this.answer(job).catch((e: Error) => { console.error('a conversation stopped:', e.message); sse(job.res, 'error', { message: 'this answer stopped before its end; please ask again' }); });
-      job.res.end();
+      if (!job.gone) await this.answer(job).catch((e: Error) => { console.error('a conversation stopped:', e.message); job.out.event('error', { message: 'this answer stopped before its end; please ask again' }); });
+      job.out.end();
       await this.pool.settle().catch((e: Error) => console.error('settling after a conversation:', e.message));
       this.o.onAnswered?.();
       this.line.shift();
-      this.line.forEach((j, i) => sse(j.res, 'queue', { position: i }));
+      this.line.forEach((j, i) => j.out.event('queue', { position: i }));
     }
     this.busy = false;
   }
 
   private async answer(job: Job) {
-    const { live, words, stops = GLM_STOPS } = this.o, { ids, begun, most, res, said } = job, began = performance.now();
+    const { live, words, stops = GLM_STOPS } = this.o, { ids, begun, most, out, said } = job, began = performance.now();
     let first = 0;
-    sse(res, 'start', { read: ids.length, known: begun?.tokens.length ?? 0, most });
+    out.event('start', { read: ids.length, known: begun?.tokens.length ?? 0, most });
     this.heard = [];
     this.text = words.stream();
     await live.say(ids, most, this.pool, (t, _, ms) => {
       if (job.gone) throw new Error('the asker left');
       const seats = this.who(), own = seats.own.length;
       this.served.spare += own; this.served.held += t.calls.reduce((n, c) => n + c.seats.length, 0) - own;
-      if (t.next < 0) return sse(res, 'read', { tokens: t.read.length, ms: Math.round(ms), ...seats });
+      if (t.next < 0) return out.event('read', { tokens: t.read.length, ms: Math.round(ms), ...seats });
       first ||= performance.now() - began;
       const stop = stops.includes(t.next);
       if (!stop) said.push(t.next);
-      sse(res, 'word', { i: said.length, id: t.next, stop, text: stop ? '' : this.text(t.next), chance: t.chance, ms: Math.round(ms), calls: t.calls, ...seats });
+      out.event('word', { i: said.length, id: t.next, stop, text: stop ? '' : this.text(t.next), chance: t.chance, ms: Math.round(ms), calls: t.calls, ...seats });
     }, stops, begun);
     const ms = performance.now() - began;
     this.served.chats++; this.served.tokens += said.length; this.served.ms += Math.round(ms);
-    sse(res, 'done', { words: said.length, ms: Math.round(ms), firstMs: Math.round(first) });
+    out.event('done', { words: said.length, ms: Math.round(ms), firstMs: Math.round(first) });
   }
 
   async handle(req: IncomingMessage, res: ServerResponse) {
     const { pathname } = new URL(req.url ?? '/', 'http://glm');
-    res.setHeader('access-control-allow-origin', '*');
-    res.setHeader('access-control-allow-headers', 'content-type');
-    if (req.method === 'OPTIONS') { res.writeHead(204, { 'access-control-allow-methods': 'GET, POST, OPTIONS' }); return res.end(); }
+    if (cors(req, res)) return;
     if (req.method === 'GET' && pathname === '/healthz') return json(res, 200, { ok: true });
     if (req.method === 'GET' && pathname === '/v1/status') return json(res, 200, this.status());
+    if (await openAi(req, res, pathname, { id: 'GLM-5.2', owner: 'zai-org', since: this.started, take: (ask) => this.take(ask.turns, ask.most) })) return;
     if (req.method !== 'POST' || pathname !== '/v1/chat') return json(res, 404, { error: 'not found' });
-    if (this.line.length > (this.o.queue ?? 6)) return json(res, 429, { error: 'many people are asking right now; try again in a minute' });
-    let turns: Turn[], most: number;
+    let turns: Turn[], most: unknown;
     try {
       const body = JSON.parse((await readBody(req, 256 * 1024)).toString('utf8')) as { messages?: unknown; prompt?: unknown; maxTokens?: unknown };
       turns = Array.isArray(body.messages) ? (body.messages as Turn[]) : [{ role: 'user', content: body.prompt as string }];
-      most = Math.max(1, Math.min(NEW, Math.floor(Number(body.maxTokens ?? NEW)) || NEW));
+      most = body.maxTokens;
     } catch { return json(res, 400, { error: 'body must be JSON: {messages:[{role,content}]} or {prompt}' }); }
     if (!turns.length || turns.at(-1)?.role !== 'user' || turns.some((t) => !ROLES.includes(t?.role) || typeof t.content !== 'string' || !t.content)) return json(res, 400, { error: 'messages need a role and some text, and the last one is the user\'s' });
-    const { intro, words, live, longest = live.s.window } = this.o, ids = chatTokens(words, [...(intro && turns[0].role !== 'system' ? [{ role: 'system' as const, content: intro }] : []), ...turns]);
-    if (ids.length + most > longest) return json(res, 400, { error: `that is ${ids.length} tokens; this conversation can be ${longest - most} at most` });
+    let start: ReturnType<GlmServer['take']>;
+    try { start = this.take(turns, most); } catch (e) { if (e instanceof Refused) return json(res, e.status, { error: e.message }); throw e; }
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' });
-    const job: Job = { ids, begun: this.begun && startsWith(ids, this.begun.tokens) ? this.begun : undefined, most, res, gone: false, said: [] };
-    res.on('close', () => { job.gone = true; });
-    sse(res, 'queue', { position: this.line.push(job) - 1 });
-    void this.run();
+    res.on('close', start(sseOut(res)));
+  }
+
+  /** Looks a conversation over, and gives back what puts it in line. That returns what stops its answer. */
+  private take(turns: Turn[], wanted: unknown): (out: Out) => () => void {
+    if (this.line.length > (this.o.queue ?? 6)) throw new Refused('many people are asking right now; try again in a minute', 429, 'busy');
+    const { intro, words, live, longest = live.s.window } = this.o, most = Math.max(1, Math.min(NEW, Math.floor(Number(wanted ?? NEW)) || NEW));
+    const ids = chatTokens(words, [...(intro && turns[0].role !== 'system' ? [{ role: 'system' as const, content: intro }] : []), ...turns]);
+    if (ids.length + most > longest) throw new Refused(`that is ${ids.length} tokens; this conversation can be ${longest - most} at most`, 400, 'context_length_exceeded', 'messages');
+    return (out) => {
+      const job: Job = { ids, begun: this.begun && startsWith(ids, this.begun.tokens) ? this.begun : undefined, most, out, gone: false, said: [] };
+      out.event('queue', { position: this.line.push(job) - 1 });
+      void this.run();
+      return () => { job.gone = true; };
+    };
   }
 
   async listen(port = 0, host = '127.0.0.1'): Promise<string> {
