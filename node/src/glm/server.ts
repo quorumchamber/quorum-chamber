@@ -3,8 +3,8 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { PoolOptions, SeatPool, SwarmEvent } from '../floor/pool.ts';
 import { json, readBody, sse } from '../http.ts';
-import { GLM_STOPS, chatTokens, type Turn, type Words } from './chat.ts';
-import { READ, type LiveGlm } from './live.ts';
+import { GLM_STOPS, chatTokens, introTokens, type Turn, type Words } from './chat.ts';
+import { READ, startsWith, type Begun, type LiveGlm } from './live.ts';
 import type { GlmRuntime } from './runtime.ts';
 
 export type GlmServerOptions = {
@@ -20,7 +20,7 @@ export type GlmServerOptions = {
   onAnswered?: () => void;
   queue?: number;
 };
-type Job = { ids: number[]; most: number; res: ServerResponse; gone: boolean; said: number[] };
+type Job = { ids: number[]; begun?: Begun; most: number; res: ServerResponse; gone: boolean; said: number[] };
 
 const ROLES = ['system', 'user', 'assistant'], NEW = 160;
 
@@ -30,6 +30,8 @@ export class GlmServer {
   private readonly line: Job[] = [];
   private busy = false;
   private server: Server | null = null;
+  /** The intro, read once by this machine's own seats and not again for every conversation. */
+  private begun: Begun | undefined;
   /** Who answered what since the last word: the holder's label and seats, or no label for this machine's own. */
   private heard: { by: string | null; seats: number[] }[] = [];
   /** Turns the words of the answer being given into text. */
@@ -49,7 +51,7 @@ export class GlmServer {
   /** A machine was caught, and the words from pass `to` on are worked out again without it: the asker's page drops them. */
   private back(job: Job, to: number) {
     this.heard = [];
-    job.said.length = Math.min(job.said.length, Math.max(0, to + 1 - Math.ceil(job.ids.length / READ)));
+    job.said.length = Math.min(job.said.length, Math.max(0, to + 1 - Math.ceil((job.ids.length - (job.begun?.tokens.length ?? 0)) / READ)));
     this.text = this.o.words.stream();
     sse(job.res, 'back', { words: job.said.length, text: job.said.map(this.text).join('') });
   }
@@ -85,9 +87,9 @@ export class GlmServer {
   }
 
   private async answer(job: Job) {
-    const { live, words, stops = GLM_STOPS } = this.o, { ids, most, res, said } = job, began = performance.now();
+    const { live, words, stops = GLM_STOPS } = this.o, { ids, begun, most, res, said } = job, began = performance.now();
     let first = 0;
-    sse(res, 'start', { read: ids.length, most });
+    sse(res, 'start', { read: ids.length, known: begun?.tokens.length ?? 0, most });
     this.heard = [];
     this.text = words.stream();
     await live.say(ids, most, this.pool, (t, _, ms) => {
@@ -99,7 +101,7 @@ export class GlmServer {
       const stop = stops.includes(t.next);
       if (!stop) said.push(t.next);
       sse(res, 'word', { i: said.length, id: t.next, stop, text: stop ? '' : this.text(t.next), chance: t.chance, ms: Math.round(ms), calls: t.calls, ...seats });
-    }, stops);
+    }, stops, begun);
     const ms = performance.now() - began;
     this.served.chats++; this.served.tokens += said.length; this.served.ms += Math.round(ms);
     sse(res, 'done', { words: said.length, ms: Math.round(ms), firstMs: Math.round(first) });
@@ -124,13 +126,15 @@ export class GlmServer {
     const { intro, words, live, longest = live.s.window } = this.o, ids = chatTokens(words, [...(intro && turns[0].role !== 'system' ? [{ role: 'system' as const, content: intro }] : []), ...turns]);
     if (ids.length + most > longest) return json(res, 400, { error: `that is ${ids.length} tokens; this conversation can be ${longest - most} at most` });
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' });
-    const job: Job = { ids, most, res, gone: false, said: [] };
+    const job: Job = { ids, begun: this.begun && startsWith(ids, this.begun.tokens) ? this.begun : undefined, most, res, gone: false, said: [] };
     res.on('close', () => { job.gone = true; });
     sse(res, 'queue', { position: this.line.push(job) - 1 });
     void this.run();
   }
 
-  listen(port = 0, host = '127.0.0.1'): Promise<string> {
+  async listen(port = 0, host = '127.0.0.1'): Promise<string> {
+    const { intro, words, live, pool } = this.o;
+    if (intro && pool.spare) this.begun = await live.begin(introTokens(words, intro), live.pool({ ...pool, replicas: [] }));
     this.server = createServer((req, res) => { this.handle(req, res).catch((e: Error) => { console.error(e); if (res.headersSent) res.end(); else json(res, 500, { error: 'this machine could not take that' }); }); });
     this.server.requestTimeout = 0;
     return new Promise((ok) => this.server!.listen(port, host, () => { const a = this.server!.address(); ok(`http://${host}:${typeof a === 'object' && a ? a.port : port}`); }));

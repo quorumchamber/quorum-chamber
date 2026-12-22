@@ -7,9 +7,9 @@ import { Keypair, PublicKey } from '@solana/web3.js';
 import { signer } from '../src/keys.ts';
 import type { Replica } from '../src/floor/pool.ts';
 import { Checkpoint } from '../src/glm/checkpoint.ts';
-import { chatTokens, type Words } from '../src/glm/chat.ts';
+import { chatTokens, introTokens, type Words } from '../src/glm/chat.ts';
 import type { FloorShape } from '../src/glm/floor.ts';
-import { LiveGlm } from '../src/glm/live.ts';
+import { LiveGlm, READ } from '../src/glm/live.ts';
 import { packed } from '../src/glm/packed.ts';
 import { packExpert, seatBytes } from '../src/glm/q4.ts';
 import { GlmRuntime } from '../src/glm/runtime.ts';
@@ -67,7 +67,7 @@ const events = (text: string): Event[] => text.trim().split('\n\n').map((e) => {
 const chat = async (url: string, body: unknown) => events(await (await post(url, body)).text());
 /** The text on an asker's page once every event has been applied. */
 const page = (es: Event[]) => es.reduce((t, e) => (e.event === 'word' ? t + e.data.text : e.event === 'back' ? e.data.text : t), '');
-const ASK = { prompt: 'What is a quorum?', maxTokens: N };
+const ASK = { prompt: 'What is a quorum?', maxTokens: N }, INTRO = 'A quorum is the minimum number of members. '.repeat(3);
 
 test('it streams the model\'s own words, and says who answered every call', async () => {
   const none = await serve(), some = await serve([['north', ALL.filter((i) => i % 2 === 0)]]), a = await chat(none.url, ASK), b = await chat(some.url, ASK);
@@ -93,15 +93,40 @@ test('when a machine is caught, the words already shown are put right', async ()
   assert.ok(all.some((e) => e.event === 'caught' && e.data.by === 'b'));
   assert.ok(page(all.slice(0, back)).length > 1 && all[back].data.words === 0);
   assert.equal(page(all), page(await chat(own.url, ASK)));
-  // It holds one seat that a later word is the first to call, and lies at once: the words before stay.
-  const short = { prompt: 'a', maxTokens: 14 }, honest = await chat(own.url, short), right = page(honest), called = honest.filter((e) => e.event === 'word').map((e) => new Set<number>(e.data.calls.flatMap((c: { seats: number[] }) => c.seats)));
-  const word = called.findIndex((c, k) => k >= 2 && [...c].some((i) => called.slice(0, k).every((b) => !b.has(i))))
+  await lateLiar({});
+});
+
+/** A machine holds one seat that a later word is the first to call, and lies at once: the words before that one stay. */
+async function lateLiar(more: Partial<GlmServerOptions>) {
+  const short = { prompt: 'a', maxTokens: 14 }, honest = await chat((await serve([], {}, more)).url, short), right = page(honest), called = honest.filter((e) => e.event === 'word').map((e) => new Set<number>(e.data.calls.flatMap((c: { seats: number[] }) => c.seats)));
+  const word = called.findIndex((c, k) => k >= 2 && [...c].some((i) => called.slice(0, k).every((b) => !b.has(i))));
   assert.ok(word >= 2, 'the sentence has to call a new seat late, or this proves nothing');
   const seat = [...called[word]].find((i) => called.slice(0, word).every((b) => !b.has(i)))!;
-  const one = await chat((await serve([['b', [seat]]], { b: 0 })).url, short), kept = one.find((e) => e.event === 'back')!;
+  const one = await chat((await serve([['b', [seat]]], { b: 0 }, more)).url, short), kept = one.find((e) => e.event === 'back')!;
   assert.deepEqual(kept.data, { words: word, text: right.slice(0, word) });
   assert.equal(page(one), right);
   assert.equal(one.at(-1)!.data.words, short.maxTokens);
+}
+
+test('the intro is read once, by this machine\'s own seats, and the words are those of reading it every time', async () => {
+  const intro = INTRO, plan: [string, number[]][] = [['north', ALL]], talk = { messages: [{ role: 'user', content: 'Who are you?' }, { role: 'assistant', content: 'Many.' }, { role: 'user', content: 'How many?' }], maxTokens: N };
+  const c = await serve(plan, {}, { intro }), whole = await serve(plan, {}, { intro });
+  Object.assign(whole.server, { begun: undefined });
+  assert.equal(c.replicas[0].calls, 0n);
+  const known = introTokens(words, intro).length;
+  assert.ok(known > READ);
+  for (const body of [ASK, talk, ASK]) {
+    const a = await chat(c.url, body), b = await chat(whole.url, body), at = (es: Event[]) => es.find((e) => e.event === 'start')!.data, read = (es: Event[]) => es.reduce((n, e) => n + (e.event === 'read' ? e.data.tokens : 0), 0);
+    assert.deepEqual([page(a), at(a)], [page(b), { ...at(b), known }]);
+    assert.deepEqual(a.filter((e) => e.event === 'word').map((e) => [e.data.id, e.data.chance]), b.filter((e) => e.event === 'word').map((e) => [e.data.id, e.data.chance]));
+    assert.ok(read(a) < read(b));
+  }
+  // Someone else's intro is read as it is.
+  assert.equal((await chat(c.url, { messages: [{ role: 'system', content: 'Be brief.' }, { role: 'user', content: 'Hi' }], maxTokens: 2 })).find((e) => e.event === 'start')!.data.known, 0);
+});
+
+test('a machine caught after the intro takes back its words and not the intro', async () => {
+  await lateLiar({ intro: INTRO });
 });
 
 test('it ends at the model\'s own stop, which is not shown', async () => {

@@ -33,6 +33,9 @@ export type SeatPick = { layer: number; seats: number[] };
 /** One pass through the model: the tokens it read, the seats each layer called for them, and the word it wants next. */
 export type Said = { read: number[]; next: number; chance: number; calls: SeatPick[] };
 
+/** Whether a prompt goes on after these tokens. */
+export const startsWith = (prompt: number[], tokens: number[]) => prompt.length > tokens.length && tokens.every((t, i) => prompt[i] === t);
+
 /** Asks for each thing once and keeps it: the word table and the output head are read again for every token. */
 function once<A extends unknown[], T>(read: (...a: A) => Promise<T>) {
   const have = new Map<string, Promise<T>>();
@@ -42,6 +45,9 @@ function once<A extends unknown[], T>(read: (...a: A) => Promise<T>) {
     return have.get(key)!;
   };
 }
+
+/** Tokens many conversations start with, already read. */
+export type Begun = { tokens: number[]; pasts: Past[] };
 
 export type LiveOptions = { shape?: FloorShape; mats?: Mats; onLayer?: (layer: number) => void };
 
@@ -58,30 +64,47 @@ export class LiveGlm {
     return new SeatPool({ ...o, wire: glmWire(this.s.hidden) });
   }
 
-  /** Reads the prompt, many tokens at a time, then writes `n` tokens, calling the pool's seats for every expert the gates pick. */
-  say(prompt: number[], n: number, pool: SeatPool<GlmRuntime>, onToken?: (t: Said, i: number, ms: number) => void, stops: number[] = []) {
+  /** Reads tokens every conversation starts with, once. What was read here can't be taken back later, so `pool` should ask only this machine's own seats. */
+  async begin(tokens: number[], pool: SeatPool<GlmRuntime>): Promise<Begun> {
+    const pasts: Past[] = this.layers.map(() => ({ k: [], v: [] }));
+    for (let i = 0; i < tokens.length; i += READ) await this.pass(tokens.slice(i, i + READ), pasts, pool);
+    return { tokens, pasts };
+  }
+
+  /**
+   * Reads the prompt, many tokens at a time, then writes `n` tokens, calling the pool's seats for every expert the gates pick.
+   * A prompt that starts with `begun` goes on from there.
+   */
+  say(prompt: number[], n: number, pool: SeatPool<GlmRuntime>, onToken?: (t: Said, i: number, ms: number) => void, stops: number[] = [], begun?: Begun) {
     if (!prompt.length || n < 1) throw new Error('nothing to say');
     if (prompt.length + n - 1 > this.s.window) throw new Error(`this floor reads ${this.s.window} tokens at most`);
-    const pasts: Past[] = this.layers.map(() => ({ k: [], v: [] })), { dense, experts } = this.s;
-    return pool.drive(prompt, n, {
+    if (begun && !startsWith(prompt, begun.tokens)) throw new Error('this prompt does not start with what was read before it');
+    const pasts: Past[] = this.layers.map((_, l) => ({ k: [...(begun?.pasts[l].k ?? [])], v: [...(begun?.pasts[l].v ?? [])] }));
+    return pool.drive(prompt.slice(begun?.tokens.length ?? 0), n, {
       most: READ,
       stop: (next) => stops.includes(next),
       mark: () => pasts[0].k.length,
       back: (to: number) => pasts.forEach((p) => { p.k.length = to; p.v.length = to; }),
       step: async (read, answers): Promise<Said> => {
-        let xs = await embed(this.from, read, this.s);
-        const calls: SeatPick[] = [];
-        for (const [i, layer] of this.layers.entries()) {
-          const at = layer.attend(xs, pasts[i]).map((x) => ({ x, ...layer.route(x) }));
-          const asks = at.map(({ shown, picks }) => ({ x: shown, seats: [...(picks?.keys() ?? [])].map((e) => (i - dense) * experts + e) }));
-          const back = layer.seated ? await pool.many(i, asks) : asks.map(() => []);
-          if (layer.seated) calls.push({ layer: i, seats: asks.flatMap((a) => a.seats) });
-          xs = at.map(({ x, shown, picks }, t) => layer.finish(x, shown, picks, new Map([...(picks?.keys() ?? [])].map((e, k) => [e, back[t][k]]))));
-        }
+        const { xs, calls } = await this.pass(read, pasts, pool);
         if (!answers) return { read, next: -1, chance: 0, calls };
         const [best] = chances((await nextToken(this.from, [xs.at(-1)!], this.s, HEAD_STEP, this.head))[0], 1);
         return { read, next: best.token, chance: best.chance, calls };
       },
     }, onToken);
+  }
+
+  /** These tokens through every layer, after the ones in `pasts`. */
+  private async pass(read: number[], pasts: Past[], pool: SeatPool<GlmRuntime>) {
+    const { dense, experts } = this.s, calls: SeatPick[] = [];
+    let xs = await embed(this.from, read, this.s);
+    for (const [i, layer] of this.layers.entries()) {
+      const at = layer.attend(xs, pasts[i]).map((x) => ({ x, ...layer.route(x) }));
+      const asks = at.map(({ shown, picks }) => ({ x: shown, seats: [...(picks?.keys() ?? [])].map((e) => (i - dense) * experts + e) }));
+      const back = layer.seated ? await pool.many(i, asks) : asks.map(() => []);
+      if (layer.seated) calls.push({ layer: i, seats: asks.flatMap((a) => a.seats) });
+      xs = at.map(({ x, shown, picks }, t) => layer.finish(x, shown, picks, new Map([...(picks?.keys() ?? [])].map((e, k) => [e, back[t][k]]))));
+    }
+    return { xs, calls };
   }
 }

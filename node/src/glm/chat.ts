@@ -13,6 +13,9 @@ const mark = (tok: Words, text: string) => {
   return ids[0];
 };
 
+/** The tokens of every conversation that starts with this intro. */
+export const introTokens = (tok: Words, intro: string) => chatTokens(tok, [{ role: 'system', content: intro }]).slice(0, -3);
+
 /** Turns to tokens. What people typed stays text, so nobody can write the model's marks into a message. */
 export function chatTokens(tok: Words, turns: Turn[]): number[] {
   const m = (text: string) => mark(tok, text), out = [m('[gMASK]'), m('<sop>')];
