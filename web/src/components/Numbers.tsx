@@ -1,4 +1,4 @@
-import { GLM } from '@/lib/glm';
+import { GLM, secsPerToken } from '@/lib/glm';
 import { Roll } from './Roll';
 import { Words } from './Words';
 import s from './Numbers.module.css';
@@ -13,13 +13,13 @@ const SPEC: Array<[string, React.ReactNode]> = [
   ['Hidden size', '6,144'],
   ['One expert', bit('37.7M parameters, about 20 MB at ')],
   ['All routed experts', bit('19,200 seats, about 385 GB at ')],
-  ['Kept on the floor', bit('about 10 GB at ')],
+  ['Kept on the floor', bit(`${GLM.floorGB} GB, packed twice at `)],
 ];
 
 const BARS = [
   { label: 'One 25 GB laptop alone, streaming experts from disk', lo: 10, hi: 20, kind: 'Colibri README', tone: 'dim' },
-  { label: 'The same laptop as a floor, 50 ms per round trip', lo: 3.75, hi: 3.75, kind: 'calculated', tone: 'mid' },
-  { label: 'The same laptop as a floor, 20 ms per round trip', lo: 1.5, hi: 1.5, kind: 'calculated', tone: 'hot' },
+  { label: 'The same laptop as a floor, 50 ms per round trip', lo: secsPerToken(50), hi: secsPerToken(50), kind: 'calculated', tone: 'mid' },
+  { label: 'The same laptop as a floor, 20 ms per round trip', lo: secsPerToken(20), hi: secsPerToken(20), kind: 'calculated', tone: 'hot' },
 ];
 const MAX = 20;
 
@@ -29,7 +29,7 @@ export function Numbers() {
       <div className="wrap">
         <p className="kicker">The arithmetic</p>
         <div className={s.top}>
-          <h2 className="display"><Words>A 385 GB model.</Words><br /><span className="lit"><Words>A 10 GB floor.</Words></span></h2>
+          <h2 className="display"><Words>A 385 GB model.</Words><br /><span className="lit"><Words>An 18.5 GB floor.</Words></span></h2>
           <p className="lede">GLM-5.2 is already built in pieces. Quorum cuts it where the model cuts itself, so each piece is small, each call is tiny, and no single machine has to hold the whole thing.</p>
         </div>
         <div className={s.grid}>
@@ -41,7 +41,7 @@ export function Numbers() {
           </div>
           <div className="panel">
             <h3>Seconds per token</h3>
-            <div className={s.chart} data-bars="" role="img" aria-label="Seconds per generated token: one laptop alone 10 to 20 seconds; as a floor at 50 ms per round trip about 3.8 seconds; at 20 ms about 1.5 seconds.">
+            <div className={s.chart} data-bars="" role="img" aria-label="Seconds per generated token: one laptop alone 10 to 20 seconds; as a floor at 50 ms per round trip about 4.2 seconds; at 20 ms about 1.9 seconds.">
               {BARS.map((b) => (
                 <div key={b.label} className={s.bar}>
                   <p className={s.barLabel}>{b.label}</p>
@@ -55,8 +55,8 @@ export function Numbers() {
                 </div>
               ))}
             </div>
-            <p className={s.call}>On paper, up to <em><Roll value={13} delay={500} />×</em> faster than the same laptop on its own. No 429 GB download.</p>
-            <p className="note">Calculated as 75 round trips per token; the floor&rsquo;s own 10 GB adds a fraction of a second. Each layer moves at most 192 KB, about 14 MB per token. Live timings are published from the first seated chamber, measured, not estimated.</p>
+            <p className={s.call}>On paper, up to <em><Roll value={10} delay={500} />×</em> faster than the same laptop on its own. No 429 GB download.</p>
+            <p className="note">Calculated as 75 round trips per token plus the floor&rsquo;s own work, which we measured at {GLM.floorSecs} s on a MacBook Pro M4. Each layer moves at most 192 KB, about 14 MB per token. Live timings are published from the first seated chamber, measured, not estimated.</p>
           </div>
         </div>
       </div>

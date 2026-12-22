@@ -30,7 +30,7 @@ A seat process loads only its claimed experts into RAM (about 20 MB each at 4-bi
 
 ## 3. Weight distribution
 
-Seat holders download only the experts they claim, from any mirror. Every blob is checked against the Merkle root on chain before it is served. The floor downloads nothing but its own 10 GB.
+Seat holders download only the experts they claim, from any mirror. Every blob is checked against the Merkle root on chain before it is served. The floor downloads nothing but its own part, 18.5 GB once packed.
 
 ## 4. Routing statistics and the front bench
 

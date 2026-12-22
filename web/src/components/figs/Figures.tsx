@@ -43,7 +43,7 @@ function Cut() {
         <span className={s.seatSeg} />
       </div>
       <div className={s.splitLabels}>
-        <p style={{ margin: 0 }}><b>Your floor · 10&nbsp;GB</b>embeddings, attention, gates, the output head</p>
+        <p style={{ margin: 0 }}><b>Your floor · 18.5&nbsp;GB</b>embeddings, attention, gates, the output head</p>
         <p style={{ margin: 0 }}><b>19,200&nbsp;seats · 385&nbsp;GB</b>about 20 MB each, held by token holders</p>
       </div>
       <div className={s.axis}><span>expert 0</span><span>expert 255</span></div>
@@ -138,12 +138,12 @@ function Token() {
 
 const SPEED = [
   { label: 'One 25 GB laptop alone, streaming experts from disk', src: 'Colibri README: 10 to 20 s a token', lo: 3, hi: 6, cls: 'fillDim', val: '3 to 6' },
-  { label: 'The same laptop as a floor, 50 ms a round trip', src: 'calculated: 75 round trips a token', lo: 16, hi: 16, cls: 'fillMid', val: '16' },
-  { label: 'The same laptop as a floor, 20 ms a round trip', src: 'calculated: 75 round trips a token', lo: 40, hi: 40, cls: 'fillHot', val: '40' },
+  { label: 'The same laptop as a floor, 50 ms a round trip', src: 'calculated: 75 round trips and the floor’s 0.44 s', lo: 14, hi: 14, cls: 'fillMid', val: '14' },
+  { label: 'The same laptop as a floor, 20 ms a round trip', src: 'calculated: 75 round trips and the floor’s 0.44 s', lo: 31, hi: 31, cls: 'fillHot', val: '31' },
 ];
 
 function Speed() {
-  const max = 40;
+  const max = 31;
   return (
     <Fig n={3} title="Tokens a minute on one 25 GB laptop" note={<>Calculated from published figures and round-trip time; GLM-5.2 network numbers are published once the first seats are live. Measured today on the live chamber (OLMoE 7B, six machines): about 11 tokens a second.</>}>
       <div className={s.bars} data-bars="">
@@ -158,7 +158,7 @@ function Speed() {
           </div>
         ))}
       </div>
-      <p className={s.callout}>Up to <em><Roll value={13} delay={300} />×</em> the tokens of the laptop alone, with no 429 GB download.</p>
+      <p className={s.callout}>Up to <em><Roll value={10} delay={300} />×</em> the tokens of the laptop alone, with no 429 GB download.</p>
     </Fig>
   );
 }

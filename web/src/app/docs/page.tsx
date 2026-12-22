@@ -18,8 +18,8 @@ export const metadata: Metadata = {
 
 export default function Docs() {
   const md = readFileSync(join(process.cwd(), 'src/data/mechanism.md'), 'utf8');
-  const { nodes, headings } = render(md.replace(/^# .*\n+/, ''), figures);
-  const keys: [string, string, string][] = [['19,200', '', 'seats in GLM-5.2'], ['20', ' MB', 'in one seat, at 4-bit'], ['10', ' GB', 'stays on your floor'], ['12', ' KB', 'each way, per call'], ['120', ' bytes', 'in a tally that pays a seat']];
+  const { nodes, headings } = render(md.replace(/^# .*\n+/, '').split('\n## Changelog')[0], figures);
+  const keys: [string, string, string][] = [['19,200', '', 'seats in GLM-5.2'], ['20', ' MB', 'in one seat, at 4-bit'], ['18.5', ' GB', 'stays on your floor'], ['12', ' KB', 'each way, per call'], ['120', ' bytes', 'in a tally that pays a seat']];
   return (
     <>
       <Nav solid />

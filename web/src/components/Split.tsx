@@ -24,7 +24,7 @@ const STEPS: Step[] = [
   {
     at: 0.2,
     title: 'Your machine is the floor',
-    body: 'The floor keeps the 10 GB every token needs: embeddings, attention, the gates, the shared experts, the context. Your words, your tokens and your conversation stay on it.',
+    body: 'The floor keeps the 18.5 GB every token needs: embeddings, attention, the gates, the shared experts, the context. Your words, your tokens and your conversation stay on it.',
   },
   {
     at: 0.4,
@@ -210,7 +210,7 @@ export function Split() {
         ctx.fillStyle = '#eef1f5';
         ctx.fillText(label, g.cx, g.cy - fs * 0.7);
         ctx.fillStyle = '#7d848f';
-        ctx.fillText('10 GB', g.cx, g.cy + fs * 0.8);
+        ctx.fillText(`${GLM.floorGB} GB`, g.cx, g.cy + fs * 0.8);
       }
       ctx.globalAlpha = 1;
 

@@ -53,7 +53,7 @@ export function Hero() {
       <div className={s.stage}>
         {layout && <Planet layout={layout} onTelemetry={onTelemetry} floorTag={tag} />}
         <div ref={tag} className={s.floorTag} aria-hidden="true">
-          <span className={s.tagHead}>Your floor <b>10 GB</b></span>
+          <span className={s.tagHead}>Your floor <b>{GLM.floorGB} GB</b></span>
           <span className={s.tagWhere}>{t.lat || t.lon ? <Roll live value={where(t.lat, t.lon)} /> : ' '}</span>
           <span className={s.tagPhase}>{t.phase === 'out' ? `${GLM.topK} × ${GLM.vectorKB} KB out` : `${GLM.topK} answers back`}</span>
         </div>
@@ -94,7 +94,7 @@ export function Hero() {
             <span className={s.val}><Roll live value={mb(moved)} /><span className={s.of}> of {mb(TOKEN_BYTES)} MB</span></span>
           </div>
           <div className={s.cell}>
-            <span className={s.label}>At a {RTT_MS} ms round trip</span>
+            <span className={s.label}>Waiting, at {RTT_MS} ms a trip</span>
             <span className={s.val}><Roll live value={((done * RTT_MS) / 1000).toFixed(2)} /><span className={s.of}> of {((GLM.sparse * RTT_MS) / 1000).toFixed(2)} s</span></span>
           </div>
           <div className={`${s.cell} ${s.route}`}>

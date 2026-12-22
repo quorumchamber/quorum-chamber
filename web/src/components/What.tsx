@@ -5,7 +5,7 @@ import s from './What.module.css';
 
 const STEPS = [
   {
-    fig: '10 GB',
+    fig: '18.5 GB',
     title: 'You ask from your laptop',
     body: 'Your laptop keeps the core of the model: the part that reads your words and picks each next word. Your words stay on it.',
   },

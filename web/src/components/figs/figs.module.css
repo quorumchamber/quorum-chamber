@@ -15,7 +15,7 @@
 
 /* Fig 1: where the parameters go */
 .split { position: relative; display: flex; height: 56px; border-radius: var(--r); overflow: hidden; background: var(--deck-3); }
-.floorSeg { flex: none; width: 2.53%; min-width: 6px; background: var(--text); }
+.floorSeg { flex: none; width: 4.58%; min-width: 6px; background: var(--text); }
 .seatSeg { flex: 1; background: var(--spectrum); transform-origin: left; }
 :global(.fx) .fig:not(:global(.in)) .seatSeg { transform: scaleX(0); }
 :global(.fx) .fig .seatSeg { transition: transform 1600ms var(--ease) 200ms; }

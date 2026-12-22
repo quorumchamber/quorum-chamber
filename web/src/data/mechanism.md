@@ -20,7 +20,7 @@ GLM-5.2 (from its published config):
 | Routed experts in total | 75 × 256 = **19,200** |
 | All routed experts at 4-bit | about 385 GB |
 
-Quorum gives each routed expert a **seat**: seat `s` is layer `3 + ⌊s / 256⌋`, expert `s mod 256`. Everything that is not a routed expert (embeddings, attention, the shared experts, the gates, the output head: about 10 GB at 4-bit) stays on the asking machine. We call that machine **the floor**.
+Quorum gives each routed expert a **seat**: seat `s` is layer `3 + ⌊s / 256⌋`, expert `s mod 256`. Everything that is not a routed expert (embeddings, attention, the shared experts, the gates, the output head: 17.3B weights, 18.5 GB with the 4-bit packing done twice so the gates pick the same experts) stays on the asking machine. We call that machine **the floor**.
 
 <!-- fig:cut -->
 
@@ -39,7 +39,7 @@ The words, the token ids, the attention cache and the conversation never leave t
 
 **Same answer.** The weights are the same wherever they sit and the floor adds expert outputs in a fixed order, so the split model gives the same output as one machine holding everything. The rehearsal checks this bit for bit (§7).
 
-**Speed, calculated.** A token makes 75 round trips. At 20 ms per round trip that is about 1.5 s per token; at 50 ms, about 3.8 s. For comparison, Colibri on a 25 GB laptop streams the experts from disk at 10 to 20 s per token (its README: 0.05 to 0.1 tok/s cold). Big machines are still faster on their own (Colibri reports 1.83 tok/s on a 128 GB Ryzen AI Max+ 395), which is why big machines belong in the chamber as seat holders. These are calculations from published figures; network numbers are published after the first seats are live.
+**Speed, calculated.** A token makes 75 round trips, and the floor's own part takes 0.44 s on a MacBook Pro M4 (measured). At 20 ms per round trip that is about 1.9 s per token; at 50 ms, about 4.2 s. For comparison, Colibri on a 25 GB laptop streams the experts from disk at 10 to 20 s per token (its README: 0.05 to 0.1 tok/s cold). Big machines are still faster on their own (Colibri reports 1.83 tok/s on a 128 GB Ryzen AI Max+ 395), which is why big machines belong in the chamber as seat holders. These are calculations from published figures; network numbers are published after the first seats are live.
 
 <!-- fig:speed -->
 
@@ -134,4 +134,10 @@ Program tests (LiteSVM, 17 + 2 unit) and node tests (14) cover the rest.
 - Not encrypted: seats see the hidden vectors sent to them. The text, the tokens and the conversation stay on the floor.
 - Not faster than a hosted API. Faster than one laptop streaming from disk, with no 429 GB download and no account.
 - Live speed and routing statistics for GLM-5.2 are published from measured runs, never estimated as if measured.
+
+## Changelog
+
+| Date | Author | Description |
+|---|---|---|
 | 2026-12-10 | Quorum | §3 Reaching a seat: relay path for machines without a public address |
+| 2026-12-23 | Quorum | §1 floor 10 GB → 18.5 GB (measured on the real weights), §2 speed now includes the floor's own 0.44 s |
