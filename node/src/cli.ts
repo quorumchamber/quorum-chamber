@@ -12,6 +12,7 @@ import { programError, sendIxs } from './chain/send.ts';
 import { holderRateBp, seated } from './pricing.ts';
 import { TOY, encode, floorWeights, show } from './model/toy.ts';
 import { Seat } from './seat/server.ts';
+import { claimLink, holderFor, keepHolder, keptHolder } from './seat/join.ts';
 import { openSeats } from './seat/open.ts';
 import { redeemAll } from './seat/redeem.ts';
 import { seatsReport } from './seat/report.ts';
@@ -77,7 +78,8 @@ const usd = (micro: bigint) => `$${(Number(micro) / 1e6).toFixed(6).replace(/0+$
 
 const HELP = `${NAME} ${VERSION}: one mixture-of-experts model, held seat by seat by many machines.
 
-  ${CLI} claim  --seats 0-7      take seats: 1,000 tokens held for each
+  ${CLI} join                    hold seats from this machine, claimed with a browser wallet such as Phantom
+  ${CLI} claim  --seats 0-7      or claim with a wallet file: 1,000 tokens held for each
   ${CLI} seat                    serve them, and redeem what they earn every 10 minutes
   ${CLI} seats                   your own seats: backed, reachable, and paid so far
   ${CLI} atlas                   who holds which seats, and the front bench
@@ -88,6 +90,9 @@ const HELP = `${NAME} ${VERSION}: one mixture-of-experts model, held seat by sea
   ${CLI} tab    open --deposit 1 --wallet <keypair.json> | close --id <n> --wallet <keypair.json>
   ${CLI} ask    "prompt" --model 2 --tab <n> --wallet <keypair.json> [--tokens 32]
   ${CLI} relay  [--host 127.0.0.1] [--port 7400]  pass calls to seats that have no public address
+
+join prints a link. The wallet opens it anywhere, picks seats and signs once; this machine never sees the wallet's key.
+Run join again after a restart and it goes straight back to serving.
 
 claim and seat use the Solana command line's wallet (~/.config/solana/id.json) unless --wallet or --authority names
 another, and a node key that claim makes in ~/.quorum/node.json unless --node-key does. --model is 2 unless given.
@@ -196,6 +201,40 @@ async function claim(f: Flags) {
     await sendIxs(conn, [ins.setSeats(wallet.publicKey, id, off, bits.subarray(off, off + 800), holder)], [wallet]);
   }
   console.log(`holding ${seats.length} seats of ${model.name}`);
+}
+
+/** Seats claimed from a browser wallet: this machine shows its key, waits for a wallet to name it, then serves. */
+async function join_(f: Flags) {
+  const id = Number(str(f, 'model', OPEN_MODEL)), kept = join(HOME_DIR, 'joined.json');
+  const own = str(f, 'node-key') ? { key: loadKeypair(need(f, 'node-key')), made: false } : ownKeypair(NODE_KEY);
+  const key = own.key.publicKey, reader = new ChainReader(rpc(f));
+  if (own.made) console.log(`made this machine's key in ${NODE_KEY}`);
+  let shown = false, said = '';
+  for (;;) {
+    let nodes: Awaited<ReturnType<ChainReader['nodes']>> | null = null;
+    try {
+      reader.forget('nodes');
+      nodes = await reader.nodes(id);
+      said = '';
+    } catch (e) {
+      const why = maskRpc((e as Error).message);
+      if (why !== said) console.log(`Solana did not answer, trying again: ${(said = why)}`);
+    }
+    const mine = nodes && holderFor(nodes, key, { only: str(f, 'authority'), kept: keptHolder(kept, key, id) });
+    if (mine) {
+      const wallet = mine.node.authority;
+      mkdirSync(HOME_DIR, { recursive: true, mode: 0o700 });
+      keepHolder(kept, key, id, wallet);
+      console.log(`${shown ? 'claimed: ' : ''}${mine.node.seatCount} ${mine.node.seatCount === 1 ? 'seat' : 'seats'} held by ${wallet.toBase58()}`);
+      return serve({ ...f, authority: wallet.toBase58() });
+    }
+    if (nodes && !shown) {
+      shown = true;
+      await endpointFor({}, key);
+      console.log(`\nthis machine  ${key.toBase58()}\n\nopen this where your wallet is, and claim its seats there:\n${claimLink(key)}\n\nwaiting for the claim. Leave this running: it starts serving by itself.`);
+    }
+    await new Promise((done) => setTimeout(done, Number(str(f, 'every', '10')) * 1000));
+  }
 }
 
 async function serve(f: Flags) {
@@ -325,6 +364,7 @@ async function main() {
   switch (cmd[0]) {
     case 'atlas': return atlas(flags);
     case 'claim': return claim(flags);
+    case 'join': return join_(flags);
     case 'seats': return mySeats(flags);
     case 'seat': return serve(flags);
     case 'tab': return tab(flags, cmd[1] ?? '');

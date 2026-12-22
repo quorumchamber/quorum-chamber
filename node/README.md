@@ -37,7 +37,26 @@ quorum --help
 
 The toy chamber is listed on Solana mainnet and open to anyone. It runs every part of the path with real USDC: tabs, signed tallies, payouts and wrong-answer checks.
 
-Hold 1,000 $QRM for each seat in the wallet you claim with, then:
+Hold 1,000 $QRM for each seat in your wallet, then run one command on the machine that will stay on:
+
+```bash
+quorum join
+```
+
+```
+this machine  <machine key>
+
+open this where your wallet is, and claim its seats there:
+https://quorumchamber.com/seat/?node=<machine key>#claim
+
+waiting for the claim. Leave this running: it starts serving by itself.
+claimed: 8 seats held by <your wallet>
+serving 8 seats through https://relay.quorumchamber.com
+```
+
+Open the link in the browser that has Phantom, Solflare or Backpack, or on your phone. The wallet signs once: that registers the machine, writes the seats and leaves the machine's key 0.01 SOL for payout fees. The wallet's own key is never on the serving machine. After a restart, `quorum join` goes straight back to serving.
+
+### With a wallet file
 
 ```bash
 quorum claim --seats 0-7
@@ -146,6 +165,7 @@ It prints the tokens, then each node that answered, how many calls it served, wh
 | Command | Does |
 |---|---|
 | `quorum atlas` | every node, the seats it holds, the front bench and how much of the model is covered |
+| `quorum join` | wait for a browser wallet to claim seats for this machine, then serve them (`--authority` names the wallet) |
 | `quorum claim` | register a node and claim seats (`--seats 0-7`, `--model`, `--wallet`, `--node-key`, `--endpoint` or `--relay`) |
 | `quorum seat` | serve your seats, check tallies and redeem (`--authority`, `--node-key`, `--redeem-every 600`, `--rpc-budget 60`) |
 | `quorum seats` | your node at a glance: seats held, seated or not, reachable or not, what it has been paid (`--authority`, `--model`) |
