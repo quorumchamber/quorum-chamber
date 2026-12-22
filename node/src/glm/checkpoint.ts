@@ -42,18 +42,28 @@ export class Checkpoint {
     return { file, dtype: e.dtype, shape: e.shape, from: at + e.data_offsets[0], to: at + e.data_offsets[1] - 1 };
   }
 
-  /** A BF16 matrix as float32, exactly. */
-  async matrix(name: string, rows: number, cols: number): Promise<Float32Array> {
+  /** Rows `from` to `to` of a matrix as float32, exactly. */
+  async rows(name: string, from: number, to: number, rows: number, cols: number): Promise<Float32Array> {
     const e = await this.find(name);
     if (e.dtype !== 'BF16' || e.shape[0] !== rows || e.shape[1] !== cols) throw new Error(`${name} is ${e.dtype} ${e.shape}, expected BF16 ${rows},${cols}`);
-    const b = await this.get(e.file, e.from, e.to), v = new DataView(b.buffer), up = new Uint32Array(rows * cols);
-    for (let i = 0; i < up.length; i++) up[i] = v.getUint16(i * 2, true) << 16;
-    return new Float32Array(up.buffer);
+    return widen(await this.get(e.file, e.from + from * cols * 2, e.from + to * cols * 2 - 1));
+  }
+
+  matrix(name: string, rows: number, cols: number): Promise<Float32Array> {
+    return this.rows(name, 0, rows, rows, cols);
   }
 
   async vector(name: string, size: number): Promise<Float32Array> {
     const e = await this.find(name);
-    if (e.dtype !== 'F32' || e.shape.length !== 1 || e.shape[0] !== size) throw new Error(`${name} is ${e.dtype} ${e.shape}, expected F32 ${size}`);
-    return new Float32Array((await this.get(e.file, e.from, e.to)).buffer);
+    if (!['F32', 'BF16'].includes(e.dtype) || e.shape.length !== 1 || e.shape[0] !== size) throw new Error(`${name} is ${e.dtype} ${e.shape}, expected ${size} floats`);
+    const b = await this.get(e.file, e.from, e.to);
+    return e.dtype === 'F32' ? new Float32Array(b.buffer) : widen(b);
   }
+}
+
+/** BF16 is the top half of a float32. */
+function widen(b: Uint8Array<ArrayBuffer>): Float32Array {
+  const v = new DataView(b.buffer), up = new Uint32Array(b.length / 2);
+  for (let i = 0; i < up.length; i++) up[i] = v.getUint16(i * 2, true) << 16;
+  return new Float32Array(up.buffer);
 }
