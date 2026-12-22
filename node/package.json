@@ -30,6 +30,7 @@
     "typecheck": "tsc --noEmit",
     "rehearse": "tsx devtools/rehearse.ts",
     "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/cli.js",
+    "ledger": "tsx devtools/ledger.ts",
     "mainnet": "tsx devtools/mainnet.ts",
     "weights-root": "tsx devtools/weights-root.ts",
     "prepublishOnly": "npm run typecheck && npm test && npm run build"
