@@ -39,27 +39,25 @@ const STEPS: Step[] = [
     code: brand.npmLive ? ['$ npm install -g quorumchamber', '$ quorum --help'].join('\n') : '$ quorum --help',
   },
   {
-    title: 'Make a node key',
-    body: 'The node key signs on the machine that serves your seats. Send it a little SOL for the network fee on each payout. Your wallet signs once, to claim, and can stay offline after that.',
-    code: '$ solana-keygen new -o node.json',
+    title: 'Claim your seats',
+    body: 'The model open on mainnet today is number 2, toy-moe-80: 80 small seats that run the whole path, from claim to payout. The claim is written on chain as a bitmap and checked against your balance, and your seats get an address on the relay. The command uses the wallet the Solana command line keeps, or the one you name with --wallet. GLM-5.2 takes the same command with its own number once it is listed.',
+    code: [
+      '$ quorum claim --seats 0-7',
+      'registered <node address> at relay.quorumchamber.com/k/<node key>',
+      'holding 8 seats of toy-moe-80',
+    ].join('\n'),
   },
   {
-    title: 'Claim your seats',
-    body: 'The model open on mainnet today is number 2, toy-moe-80: 80 small seats that run the whole path, from claim to payout. The claim is written on chain as a bitmap and checked against your balance, and your seats get an address on the relay. GLM-5.2 takes the same command with its own number once it is listed.',
-    code: [
-      '$ quorum claim --model 2 --seats 0-79 --wallet id.json \\',
-      '    --node-key node.json',
-      'registered <node address> at relay.quorumchamber.com/k/<node key>',
-      'holding 80 seats of toy-moe-80',
-    ].join('\n'),
+    title: 'Send the node key a little SOL',
+    body: 'Your first claim makes a node key on this machine and prints its address. That key signs while you serve and pays the network fee on each payout. Your wallet signs once, to claim, and can stay offline after that.',
+    code: ['made a node key in ~/.quorum/node.json', 'send <node key> a little SOL: it pays the fee on each payout'].join('\n'),
   },
   {
     title: 'Serve them',
     body: 'Your machine loads its seats into memory, connects out to the relay and answers the floors that call them. Each call carries the asker’s signed tally.',
     code: [
-      '$ quorum seat --model 2 --authority <your wallet address> \\',
-      '    --node-key node.json',
-      'serving 80 seats through relay.quorumchamber.com',
+      '$ quorum seat',
+      'serving 8 seats through relay.quorumchamber.com',
       'attached: floors reach this seat at relay.quorumchamber.com/k/<node key>',
     ].join('\n'),
   },
@@ -71,7 +69,7 @@ const STEPS: Step[] = [
   {
     title: 'See where you sit',
     body: 'Which seats a model has, who holds them and whether each holder still has enough behind them, read from the program.',
-    code: '$ quorum atlas --model 2',
+    code: '$ quorum atlas',
   },
 ];
 
