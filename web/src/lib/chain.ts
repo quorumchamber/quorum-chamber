@@ -5,8 +5,8 @@ import { b58decode, b58encode } from './b58';
 import { brand } from './brand';
 
 const RPC = 'https://solana-rpc.publicnode.com';
-const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
-const ATA_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
+export const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+export const ATA_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
 export const OPEN_MODEL = 2;
 
 const P = (1n << 255n) - 19n;
@@ -30,7 +30,7 @@ export function onCurve(key: Uint8Array): boolean {
   return square === 0n || pow(square, (P - 1n) / 2n) === 1n;
 }
 
-const text = (s: string) => new TextEncoder().encode(s);
+export const text = (s: string) => new TextEncoder().encode(s);
 
 export async function programAddress(seeds: Uint8Array[], program: Uint8Array): Promise<Uint8Array> {
   const parts = [...seeds, new Uint8Array(1), program, text('ProgramDerivedAddress')];
@@ -68,9 +68,24 @@ export type Standing = {
   seated: number | null;
 };
 
-const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-const view = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength);
-const whole = (v: bigint) => Number(v / 1_000_000n);
+export const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+export const view = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength);
+export const whole = (v: bigint) => Number(v / 1_000_000n);
+
+/** One call to the public RPC. */
+export async function rpc<T>(method: string, params: unknown[], signal?: AbortSignal): Promise<T> {
+  const res = await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal });
+  const body = await res.json().catch(() => null);
+  if (!res.ok || !body || body.error) throw new Error('the public RPC did not answer');
+  return body.result as T;
+}
+
+export type Raw = { lamports: number; data: Uint8Array };
+
+export async function accounts(keys: Uint8Array[], signal?: AbortSignal): Promise<(Raw | null)[]> {
+  const { value } = await rpc<{ value: ({ lamports: number; data: [string, string] } | null)[] }>('getMultipleAccounts', [keys.map(b58encode), { encoding: 'base64', commitment: 'confirmed' }], signal);
+  return value.map((a) => (a ? { lamports: a.lamports, data: bytes(a.data[0]) } : null));
+}
 
 /** Seat count of a node account: discriminator, three keys, endpoint, region, seat bitmap, count. */
 export function seatCountOfNode(b: Uint8Array): number {
@@ -89,15 +104,7 @@ export async function standing(wallet: Uint8Array, mint: string, signal?: AbortS
     programAddress([wallet, b58decode(TOKEN_PROGRAM), b58decode(mint)], b58decode(ATA_PROGRAM)),
     programAddress([text('node'), model, wallet], pid),
   ]);
-  const res = await fetch(RPC, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getMultipleAccounts', params: [keys.map(b58encode), { encoding: 'base64' }] }),
-    signal,
-  });
-  const body = await res.json();
-  if (!res.ok || body.error || !Array.isArray(body.result?.value)) throw new Error('the public RPC did not answer');
-  const [config, token, node] = body.result.value.map((a: { data: [string, string] } | null) => (a ? bytes(a.data[0]) : null)) as (Uint8Array | null)[];
+  const [config, token, node] = (await accounts(keys, signal)).map((a) => a?.data ?? null);
   if (!config) throw new Error('the public RPC did not answer');
   const c = view(config);
   return {

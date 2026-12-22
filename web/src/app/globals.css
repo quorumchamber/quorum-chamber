@@ -73,6 +73,7 @@ code, pre, kbd, samp { font-family: var(--mono); }
   background-image: var(--spectrum); background-repeat: no-repeat;
   background-size: var(--lw, 100%) 100%; background-position: calc(var(--lx, 0px) * -1) 0;
   -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
+  padding-bottom: 0.2em; margin-bottom: -0.2em; /* the color is painted on the box, which ends above the tail of a g */
 }
 h2.display { font-size: clamp(34px, 4.2vw, 60px); }
 h3 { font-family: var(--sans); font-weight: 500; font-size: 18px; line-height: 1.35; margin: 0 0 var(--s2); letter-spacing: -0.01em; }
@@ -227,7 +228,7 @@ pre.code .p { color: var(--air); user-select: none; }
 .dec[data-busy] > .dec-s { display: block; color: var(--text-2); }
 
 /* reveals: only after the head script sets .fx, so nothing is hidden without JS or with reduced motion */
-.w { display: inline-block; overflow: hidden; vertical-align: top; padding: 0 0.04em 0.12em 0; margin: 0 -0.04em -0.12em 0; }
+.w { display: inline-block; overflow: hidden; vertical-align: top; padding: 0 0.04em 0.22em 0; margin: 0 -0.04em -0.22em 0; }
 .w > span { display: inline-block; }
 .fx .display[data-r] .w > span { transition: transform 1050ms var(--ease); transition-delay: calc(var(--wi, 0) * 34ms + var(--rd, 0ms)); }
 .fx .display[data-r]:not(.in) .w > span { transform: translateY(112%); }

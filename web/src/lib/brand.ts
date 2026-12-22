@@ -7,6 +7,8 @@ export const brand = {
   site: process.env.NEXT_PUBLIC_SITE ?? 'https://quorumchamber.com',
   npm: 'quorumchamber',
   npmLive: true,
+  /** True once the published package has `quorum join`. Until then the claim panel shows only to a link that names a machine. */
+  joinLive: false,
   npmUrl: 'https://www.npmjs.com/package/quorumchamber',
   x: 'https://x.com/quorumchamber' as string | null,
   explorer: 'https://explorer.solana.com/address/GhCsXjfVD7nZdTnwYTYBMG2LpvATy7i6Ht1e5NVWr5jK',

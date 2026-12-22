@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { ClaimSeats } from '@/components/ClaimSeats';
 import { Footer } from '@/components/Footer';
 import { Nav } from '@/components/Nav';
 import { Photo } from '@/components/Photo';
@@ -26,18 +27,22 @@ const NEED: [string, string][] = [
 
 type Step = { title: string; body: string; code?: string };
 
-const STEPS: Step[] = [
+/** Seats claimed with a browser wallet: `quorum join` waits, the wallet signs once, the machine serves. */
+const BY_WALLET: Step[] = [
   {
-    title: 'Hold the token',
-    body: `Keep 1,000 ${brand.ticker ? token : 'tokens'} for every seat you want in the wallet you will claim with. They stay in your wallet. Nothing is staked.`,
+    title: 'Start your machine',
+    body: 'Run one command on the machine that will stay on. It makes its own key, prints a link and waits. It is never given your wallet’s key, so nothing it runs can spend from your wallet.',
+    code: ['$ quorum join', 'this machine  <machine key>', 'open this where your wallet is:', 'quorumchamber.com/seat/?node=<machine key>'].join('\n'),
   },
   {
-    title: 'Install the node',
-    body: brand.npmLive
-      ? 'One command-line tool, quorum, on npm as quorumchamber. Node 22 or newer. It claims seats, serves them and redeems what they earn.'
-      : 'One command-line tool, quorum, published with the launch. It claims seats, serves them and redeems what they earn.',
-    code: brand.npmLive ? ['$ npm install -g quorumchamber', '$ quorum --help'].join('\n') : '$ quorum --help',
+    title: 'Claim from your wallet',
+    body: 'Open the link where your wallet lives, on this computer or on your phone. Choose how many seats, sign once, and the program writes them on chain against your balance. The model open today is toy-moe-80: 80 small seats that run the whole path, from claim to payout.',
+    code: ['# back in the terminal, by itself', 'claimed: 8 seats held by <your wallet>', 'serving 8 seats through relay.quorumchamber.com'].join('\n'),
   },
+];
+
+/** The same with a wallet kept in a file. */
+const BY_FILE: Step[] = [
   {
     title: 'Claim your seats',
     body: 'The model open on mainnet today is number 2, toy-moe-80: 80 small seats that run the whole path, from claim to payout. The claim is written on chain as a bitmap and checked against your balance, and your seats get an address on the relay. The command uses the wallet the Solana command line keeps, or the one you name with --wallet. GLM-5.2 takes the same command with its own number once it is listed.',
@@ -61,6 +66,21 @@ const STEPS: Step[] = [
       'attached: floors reach this seat at relay.quorumchamber.com/k/<node key>',
     ].join('\n'),
   },
+];
+
+const STEPS: Step[] = [
+  {
+    title: 'Hold the token',
+    body: `Keep 1,000 ${brand.ticker ? token : 'tokens'} for every seat you want in the wallet you will claim with. They stay in your wallet. Nothing is staked.`,
+  },
+  {
+    title: 'Install the node',
+    body: brand.npmLive
+      ? 'One command-line tool, quorum, on npm as quorumchamber. Node 22 or newer. It claims seats, serves them and redeems what they earn.'
+      : 'One command-line tool, quorum, published with the launch. It claims seats, serves them and redeems what they earn.',
+    code: brand.npmLive ? ['$ npm install -g quorumchamber', '$ quorum --help'].join('\n') : '$ quorum --help',
+  },
+  ...(brand.joinLive ? BY_WALLET : BY_FILE),
   {
     title: 'Get paid',
     body: 'Every 10 minutes the node redeems the highest tally from each tab. The program checks the signature and your balance, then pays your wallet’s own USDC account.',
@@ -88,6 +108,7 @@ const FAQ: [string, string][] = [
   ['Is GLM-5.2 running today?', 'Not yet. The live chamber runs OLMoE 7B, a smaller model built the same way, on six team machines. The GLM-5.2 seat runtime is the top of the roadmap.'],
   ['What if my machine goes offline?', 'Floors stop calling it, and call another holder of the same seat where there is one. Nothing is taken from you; seats that are away are simply not paid.'],
   ['Do I need a public address or an open port?', 'No. The node opens one connection out to a relay and keeps it open, so a laptop behind a home router can hold seats. The relay only passes bytes: tallies name your node and the program pays your wallet, so the relay cannot take what your seats earn. If your machine has its own public HTTPS address, claim with --endpoint and floors call it directly. Anyone can run another relay with quorum relay.'],
+  ...(brand.joinLive ? [['Can I claim with a wallet file instead?', 'Yes. quorum claim --seats 0-7 signs with the wallet the Solana command line keeps, or the one you name with --wallet, and quorum seat serves what it claimed.'] as [string, string]] : []),
   ['Is my wallet at risk?', 'The node signs with its own key. Your wallet signs once to claim, and the program pays into your wallet’s own token account.'],
 ];
 
@@ -190,6 +211,8 @@ export default function SeatPage() {
             <WalletSeats mint={brand.mint} ticker={token} />
           </section>
         )}
+
+        {brand.mint && brand.ticker && <ClaimSeats mint={brand.mint} ticker={token} />}
 
         <section id="steps" className={`wrap ${s.block}`}>
           <div className={s.intro}>
