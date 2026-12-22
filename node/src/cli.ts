@@ -51,6 +51,7 @@ const need = (f: Flags, k: string) => {
 const OPEN_MODEL = '2';
 const SOLANA_WALLET = join(homedir(), '.config', 'solana', 'id.json');
 const NODE_KEY = join(HOME_DIR, 'node.json');
+const JOINED = join(HOME_DIR, 'joined.json');
 
 /** --wallet, else the wallet the Solana command line already uses. */
 function walletFile(f: Flags): string {
@@ -137,11 +138,23 @@ async function atlas(f: Flags) {
   console.log(`covered: ${covered.size}/${total} (${((covered.size / total) * 100).toFixed(1)}%)`);
 }
 
+/** The wallet asked about: the one named, else the one this machine serves for, else the Solana command line's. */
+function whose(f: Flags, model: number, nodes: Awaited<ReturnType<ChainReader['nodes']>>): PublicKey | null {
+  const named = str(f, 'authority');
+  if (named) return new PublicKey(named);
+  if (!str(f, 'wallet') && existsSync(NODE_KEY)) {
+    const key = loadKeypair(NODE_KEY).publicKey, mine = holderFor(nodes, key, { kept: keptHolder(JOINED, key, model) });
+    if (mine) return mine.node.authority;
+  }
+  return str(f, 'wallet') || existsSync(SOLANA_WALLET) ? loadKeypair(walletFile(f)).publicKey : null;
+}
+
 async function mySeats(f: Flags) {
   const conn = rpc(f), reader = new ChainReader(conn);
   const id = Number(str(f, 'model', OPEN_MODEL));
-  const wallet = new PublicKey(str(f, 'authority') ?? loadKeypair(walletFile(f)).publicKey);
   const [cfg, model, nodes] = await Promise.all([reader.config(), reader.model(id), reader.nodes(id)]);
+  const wallet = whose(f, id, nodes);
+  if (!wallet) return console.log(`this machine holds no seats of ${model.name} yet: ${CLI} join`);
   const node = nodes.find((n) => n.node.authority.equals(wallet))?.node;
   if (!node) return console.log(`${wallet.toBase58()} holds no seats of ${model.name} yet: ${CLI} claim --seats 0-7`);
   const [held, keyLamports, reachable, decimals] = await Promise.all([
@@ -205,7 +218,7 @@ async function claim(f: Flags) {
 
 /** Seats claimed from a browser wallet: this machine shows its key, waits for a wallet to name it, then serves. */
 async function join_(f: Flags) {
-  const id = Number(str(f, 'model', OPEN_MODEL)), kept = join(HOME_DIR, 'joined.json');
+  const id = Number(str(f, 'model', OPEN_MODEL)), kept = JOINED;
   const own = str(f, 'node-key') ? { key: loadKeypair(need(f, 'node-key')), made: false } : ownKeypair(NODE_KEY);
   const key = own.key.publicKey, reader = new ChainReader(rpc(f));
   if (own.made) console.log(`made this machine's key in ${NODE_KEY}`);

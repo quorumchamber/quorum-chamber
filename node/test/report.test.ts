@@ -37,7 +37,7 @@ test('payouts are only claimed once there are some', () => {
 });
 
 test('an unreachable machine and an empty node key both say what to do', () => {
-  assert.match(get(base({ reachable: false }), 'reachable'), /no: is quorum seat running/);
+  assert.match(get(base({ reachable: false }), 'reachable'), /no: is the node running on it/);
   assert.match(get(base({ keyLamports: 0 }), 'node key'), /0\.0000 SOL for payout fees: send it a little/);
 });
 

@@ -49,7 +49,7 @@ export function seatsReport(r: SeatsReport): string[] {
     out.push(line('wallet', `${r.wallet} holds ${tokens(held, r.decimals)} tokens, room for ${(held / cfg.seatUnit).toLocaleString('en-US')} seats`));
     out.push(line('seated', seated(cfg, node.seatCount, node.frontCount, held) ? 'yes' : `no: these seats need ${tokens(need, r.decimals)} tokens in the wallet, and payouts wait until it has them`));
   }
-  out.push(line('reachable', r.reachable ? 'yes, floors can call this machine' : 'no: is quorum seat running on it?'));
+  out.push(line('reachable', r.reachable ? 'yes, floors can call this machine' : 'no: is the node running on it? quorum join, or quorum seat, starts it'));
   out.push(line('paid', node.redeems === 0n ? '$0 so far' : `${usd(node.settled)} in ${node.redeems} ${node.redeems === 1n ? 'payout' : 'payouts'}, the last one ${ago(node.lastSettledAt, r.now)}`));
   out.push(line('node key', `${node.nodeKey.toBase58()} has ${(r.keyLamports / 1e9).toFixed(4)} SOL for payout fees${r.keyLamports < 100_000 ? ': send it a little' : ''}`));
   return out;

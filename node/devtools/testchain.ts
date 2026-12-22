@@ -1,6 +1,7 @@
 // A Quorum of its own on a local validator (127.0.0.1 only), and a browser wallet to go with it: what `devtools/join.ts`
 // tests with and what the film of it is recorded on. The stand-in wallet speaks the Wallet Standard, as Phantom does.
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { promisify } from 'node:util';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -61,6 +62,10 @@ export function joinTerminal(home: string, relay: string) {
   process.on('exit', () => p.kill('SIGTERM'));
   return { p, said: () => out };
 }
+
+/** One command typed in that same home, and what it printed. */
+export const typed = (home: string, ...args: string[]) =>
+  promisify(execFile)(join(here, '../node_modules/.bin/tsx'), [join(here, '../src/cli.ts'), ...args], { env: { ...process.env, HOME: home, QUORUM_RPC: RPC, QUORUM_HOME: join(home, '.quorum') } }).then((r) => r.stdout.trim());
 
 type Page = {
   route(url: string, f: (r: { request(): { postData(): string | null }; fulfill(o: object): Promise<void> }) => Promise<void>): Promise<void>;

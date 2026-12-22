@@ -14,7 +14,7 @@ import { LAMPORTS_PER_SOL } from '@solana/web3.js';
 import { hasBit } from '../src/chain/program.ts';
 import { ChainReader } from '../src/chain/reader.ts';
 import { Relay } from '../src/relay/relay.ts';
-import { joinTerminal, localRpc, standIn, testChain, until } from './testchain.ts';
+import { joinTerminal, localRpc, standIn, testChain, typed, until } from './testchain.ts';
 
 const SITE = process.env.SITE ?? 'http://127.0.0.1:3941';
 const shots = process.argv[2] ?? mkdtempSync(join(tmpdir(), 'quorum-shots-'));
@@ -56,6 +56,7 @@ async function main() {
   await page.getByText('You declined it, so nothing was sent.').waitFor();
   assert.equal(await conn.getBalance(holder.publicKey), before, 'a refusal costs nothing');
   await shot(page, 'desk-3-declined');
+  assert.equal(await typed(home, 'seats'), 'this machine holds no seats of toy-moe-80 yet: quorum join');
   refuse = false;
   await page.locator('#claim-count').fill('24');
   await page.getByText(/^Costs /).waitFor();
@@ -71,6 +72,11 @@ async function main() {
   const node = (await new ChainReader(conn).nodes(2)).find((x) => x.node.authority.equals(holder.publicKey))!.node;
   assert.equal([...Array(80).keys()].filter((i) => hasBit(node.seats, i)).length, 24);
   assert.equal(await conn.getBalance(node.nodeKey), 0.01 * LAMPORTS_PER_SOL, 'the machine has its fee money');
+  // Its seats are found by the machine's own key: this home has no wallet file at all.
+  const seats = await typed(home, 'seats');
+  assert.match(seats, new RegExp(holder.publicKey.toBase58()));
+  assert.match(seats, /24/);
+  console.log(`$ quorum seats\n${seats}\n`);
   console.log(`$ quorum join\n${first.said().trim()}\n\n${said}\nthe wallet paid ${spent} SOL`);
 
   // A restart goes straight back to serving, and a second visit offers the seats it already has.
