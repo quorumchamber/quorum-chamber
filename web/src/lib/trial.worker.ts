@@ -2,7 +2,7 @@
 // answers calls for as long as it is told to and reports how many.
 import { madeUpInput, madeUpSeat, print, runnable, TrialSeat, type Held, type Kernel } from './trial.ts';
 
-export type Ask = { do: 'load'; copies: number; kernel?: Kernel } | { do: 'run'; ms: number };
+export type Ask = { do: 'load'; copies: number; kernel?: Kernel; blob?: Uint8Array<ArrayBuffer> } | { do: 'run'; ms: number };
 export type Tell = { at: 'ready'; kernel: Kernel; print: string } | { at: 'running'; calls: number; ms: number } | { at: 'ran'; calls: number; ms: number };
 
 const page = self as unknown as { postMessage(m: Tell): void; onmessage: ((e: MessageEvent<Ask>) => void) | null };
@@ -30,7 +30,7 @@ function quickest(blob: Uint8Array): Kernel {
 
 page.onmessage = async ({ data }) => {
   if (data.do === 'load') {
-    const blob = madeUpSeat(), kernel = data.kernel ?? quickest(blob);
+    const blob = data.blob ?? madeUpSeat(), kernel = data.kernel ?? quickest(blob);
     seat = new TrialSeat(kernel);
     // Several copies at different addresses, so a call reads memory the way a machine full of seats does.
     held = Array.from({ length: data.copies }, () => seat!.hold(blob));

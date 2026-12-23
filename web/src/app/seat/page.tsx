@@ -4,6 +4,7 @@ import { ClaimSeats } from '@/components/ClaimSeats';
 import { Footer } from '@/components/Footer';
 import { Nav } from '@/components/Nav';
 import { Photo } from '@/components/Photo';
+import { RealSeat } from '@/components/RealSeat';
 import { SeatCalc } from '@/components/SeatCalc';
 import { SeatLive } from '@/components/SeatLive';
 import { SeatTrial } from '@/components/SeatTrial';
@@ -214,6 +215,7 @@ export default function SeatPage() {
             <p className="lede">Press the button and the computer you are reading this on does the work of a GLM-5.2 seat for a few seconds. Nothing to install, no wallet, and nothing leaves this page.</p>
           </div>
         </section>
+        <div className="wrap"><RealSeat /></div>
 
         {brand.mint && brand.ticker && (
           <section id="wallet" className={`wrap ${s.block}`}>

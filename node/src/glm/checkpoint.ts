@@ -12,7 +12,12 @@ export class Checkpoint {
   private readonly headers = new Map<string, Promise<{ at: number; t: Record<string, Entry> }>>();
   private files: Promise<Record<string, string>> | null = null;
 
-  constructor(readonly base = GLM_REPO, private readonly wait = 2000) {}
+  readonly base: string;
+  private readonly wait: number;
+  /** Told of every piece as it arrives, in bytes. */
+  heard: (bytes: number) => void = () => {};
+
+  constructor(base = GLM_REPO, wait = 2000) { this.base = base; this.wait = wait; }
 
   async get(file: string, from?: number, to?: number): Promise<Uint8Array<ArrayBuffer>> {
     for (let go = 1; ; go++) {
@@ -26,19 +31,27 @@ export class Checkpoint {
   private async once(file: string, from?: number, to?: number): Promise<Uint8Array<ArrayBuffer>> {
     const r = await fetch(`${this.base}/${file}`, { headers: from === undefined ? {} : { range: `bytes=${from}-${to}` }, signal: AbortSignal.timeout(300_000) });
     if (r.status !== (from === undefined ? 200 : 206)) { await r.body?.cancel(); throw new Error(`the server said ${r.status}`); }
-    const b = new Uint8Array(await r.arrayBuffer());
-    if (from !== undefined && b.length !== to! - from + 1) throw new Error(`asked for ${to! - from + 1} bytes, got ${b.length}`);
+    if (from === undefined) return new Uint8Array(await r.arrayBuffer());
+    const b = new Uint8Array(to! - from + 1), reader = r.body!.getReader();
+    let at = 0;
+    for (let piece = await reader.read(); !piece.done; piece = await reader.read()) {
+      if (at + piece.value.length > b.length) { await reader.cancel(); throw new Error(`asked for ${b.length} bytes, got more`); }
+      b.set(piece.value, at);
+      at += piece.value.length;
+      this.heard(piece.value.length);
+    }
+    if (at !== b.length) throw new Error(`asked for ${b.length} bytes, got ${at}`);
     return b;
   }
 
   /** Which file a tensor is in, and where in that file. */
-  private async find(name: string) {
-    this.files ??= this.get('model.safetensors.index.json').then((b) => JSON.parse(Buffer.from(b).toString()).weight_map);
+  async find(name: string) {
+    this.files ??= this.get('model.safetensors.index.json').then((b) => JSON.parse(new TextDecoder().decode(b)).weight_map);
     const file = (await this.files)[name];
     if (!file) throw new Error(`the model has no ${name}`);
     if (!this.headers.has(file)) this.headers.set(file, (async () => {
       const n = Number(new DataView((await this.get(file, 0, 7)).buffer).getBigUint64(0, true));
-      return { at: 8 + n, t: JSON.parse(Buffer.from(await this.get(file, 8, 7 + n)).toString()) };
+      return { at: 8 + n, t: JSON.parse(new TextDecoder().decode(await this.get(file, 8, 7 + n))) };
     })());
     const { at, t } = await this.headers.get(file)!, e = t[name];
     return { file, dtype: e.dtype, shape: e.shape, from: at + e.data_offsets[0], to: at + e.data_offsets[1] - 1 };
@@ -64,7 +77,7 @@ export class Checkpoint {
 }
 
 /** BF16 is the top half of a float32. */
-function widen(b: Uint8Array<ArrayBuffer>): Float32Array {
+export function widen(b: Uint8Array<ArrayBuffer>): Float32Array {
   const v = new DataView(b.buffer), up = new Uint32Array(b.length / 2);
   for (let i = 0; i < up.length; i++) up[i] = v.getUint16(i * 2, true) << 16;
   return new Float32Array(up.buffer);

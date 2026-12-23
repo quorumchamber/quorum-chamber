@@ -5,21 +5,21 @@ import { FIRST, PER } from '../src/glm/checkpoint.ts';
 import { randomInputs } from '../src/glm/trial.ts';
 
 export const SHAPE = { hidden: 128, inter: 64 };
-const n = SHAPE.hidden * SHAPE.inter;
-const bf16 = (seed: number) => {
+const bf16 = (seed: number, n: number) => {
   const f = Float32Array.from(randomInputs(1, n, seed)[0], (v) => v * 0.02), u = new Uint32Array(f.buffer), out = Buffer.alloc(n * 2);
   for (let i = 0; i < n; i++) out.writeUInt16LE(u[i] >>> 16, i * 2);
   return out;
 };
 export const floats = (b: Buffer) => { const v = new DataView(new ArrayBuffer(4)); return Float32Array.from({ length: b.length / 2 }, (_, i) => { v.setUint32(0, b.readUInt16LE(i * 2) << 16); return v.getFloat32(0); }); };
 
-export async function published(seats: number[]) {
-  const raw = new Map(seats.map((s) => [s, { gate: bf16(s * 3 + 1), up: bf16(s * 3 + 2), down: bf16(s * 3 + 3) }]));
+export async function published(seats: number[], shape = SHAPE) {
+  const n = shape.hidden * shape.inter;
+  const raw = new Map(seats.map((s) => [s, { gate: bf16(s * 3 + 1, n), up: bf16(s * 3 + 2, n), down: bf16(s * 3 + 3, n) }]));
   const table: Record<string, unknown> = {}, parts: Buffer[] = [], where: Record<string, string> = {};
   let at = 0;
   for (const [s, m] of raw) for (const [k, b] of Object.entries(m)) {
     const name = `model.layers.${FIRST + Math.floor(s / PER)}.mlp.experts.${s % PER}.${k}_proj.weight`;
-    table[name] = { dtype: 'BF16', shape: k === 'down' ? [SHAPE.hidden, SHAPE.inter] : [SHAPE.inter, SHAPE.hidden], data_offsets: [at, at + b.length] };
+    table[name] = { dtype: 'BF16', shape: k === 'down' ? [shape.hidden, shape.inter] : [shape.inter, shape.hidden], data_offsets: [at, at + b.length] };
     where[name] = 'a.safetensors'; at += b.length; parts.push(b);
   }
   const head = Buffer.from(JSON.stringify(table)), size = Buffer.alloc(8);

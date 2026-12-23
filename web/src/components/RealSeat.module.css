@@ -1,0 +1,44 @@
+.real { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: var(--s7); padding: var(--s6); margin-top: var(--s7); align-items: stretch; scroll-margin-top: 96px; }
+.face { margin: 0; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+.frame { position: relative; aspect-ratio: 512 / 300; border-radius: var(--r); overflow: hidden; background: var(--void); border: 1px solid var(--line-2); }
+.frame canvas { display: block; width: 100%; height: 100%; }
+.frame canvas[data-in] { animation: come 1100ms var(--ease) both; }
+@keyframes come { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@media (prefers-reduced-motion: reduce) { .frame canvas[data-in] { animation: none; } }
+.empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; padding: var(--s5); font-size: 15px; line-height: 1.5; text-align: center; color: var(--text-3); text-wrap: balance; }
+.load { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--spectrum); transform-origin: 0 50%; transition: transform 160ms linear; }
+.face figcaption { margin-top: var(--s3); font-size: 13px; line-height: 1.6; color: var(--text-3); text-wrap: pretty; }
+
+.side { min-width: 0; display: flex; flex-direction: column; }
+.side h3 { margin: 0 0 var(--s2); font-size: 28px; font-weight: 500; letter-spacing: -0.03em; line-height: 1.15; }
+.side > p { margin: 0; font-size: 15px; line-height: 1.6; color: var(--text-2); text-wrap: pretty; }
+.pick { display: flex; align-items: center; gap: var(--s3); margin: var(--s5) 0 var(--s2); }
+.pick label { font-size: 14px; color: var(--text-2); }
+.pick input {
+  width: 104px; height: 44px; padding: 0 var(--s3); background: var(--void); color: var(--text);
+  border: 1px solid var(--line-2); border-radius: var(--r); font: inherit; font-size: 16px; font-variant-numeric: tabular-nums;
+}
+.pick input:focus-visible { outline: 2px solid var(--air); outline-offset: 2px; }
+.pick button { height: 44px; padding: 0 var(--s2); background: none; border: 0; color: var(--text-2); font: inherit; font-size: 14px; cursor: pointer; }
+.pick button:hover { color: var(--text); }
+.pick button:disabled { color: var(--text-3); cursor: default; }
+.where { min-height: 20px; font-size: 13px; color: var(--text-3); }
+
+.steps { list-style: none; margin: var(--s4) 0 var(--s5); padding: 0; border-top: 1px solid var(--line); }
+.steps li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s4); padding: var(--s3) 0; border-bottom: 1px solid var(--line); font-size: 15px; color: var(--text-3); }
+.steps li[data-at='now'], .steps li[data-at='done'] { color: var(--text); }
+.steps span { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.steps .print { font-family: var(--mono); font-size: 13px; }
+.steps .same { color: var(--ok); }
+.steps .off { color: var(--amber); }
+.acts { display: flex; flex-wrap: wrap; gap: var(--s3); margin-top: auto; }
+.side .note { margin-top: var(--s4); font-size: 13px; color: var(--text-3); }
+.side .bad { margin-top: var(--s4); font-size: 14px; color: var(--amber); }
+
+@media (max-width: 960px) {
+  .real { grid-template-columns: minmax(0, 1fr); gap: var(--s5); padding: var(--s5); }
+  /* The button comes before the picture, so that the portrait appears right under the thumb that asked for it. */
+  .face { order: 2; }
+  .side h3 { font-size: 24px; }
+  .acts :global(.btn) { flex: 1 1 100%; }
+}
