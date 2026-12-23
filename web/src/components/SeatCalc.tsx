@@ -18,7 +18,7 @@ export function SeatCalc({ className }: { className?: string }) {
     <div className={`panel ${s.calc} ${className ?? ''}`}>
       <label htmlFor="ram" className={s.label}>Free memory on your machine</label>
       <div className={s.slider}>
-        <input id="ram" type="range" min={0} max={STOPS.length - 1} step={1} value={i} onChange={(e) => setI(Number(e.target.value))} aria-valuetext={`${gb} GB`} />
+        <input id="ram" className="range" style={{ '--at': i / (STOPS.length - 1) } as React.CSSProperties} type="range" min={0} max={STOPS.length - 1} step={1} value={i} onChange={(e) => setI(Number(e.target.value))} aria-valuetext={`${gb} GB`} />
         <output className="mono num"><Roll live value={gb} /> GB</output>
       </div>
       <dl className={s.out}>

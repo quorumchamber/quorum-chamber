@@ -62,7 +62,7 @@
 .none { margin: 0; font-size: 15px; line-height: 1.6; color: var(--text-2); }
 
 .slider { display: flex; align-items: center; gap: var(--s4); }
-.slider input { flex: 1; min-width: 0; height: 28px; accent-color: var(--air); }
+.slider input { flex: 1; min-width: 0; }
 .slider output { min-width: 40px; text-align: right; font-size: 24px; font-weight: 500; letter-spacing: -0.03em; }
 
 .end { display: flex; align-items: center; gap: var(--s4); min-height: 56px; }

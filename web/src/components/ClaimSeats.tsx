@@ -276,7 +276,7 @@ phone ? (
           <div className={s.part}>
             <label htmlFor="claim-count">Seats</label>
             <div className={s.slider}>
-              <input id="claim-count" type="range" autoComplete="off" min={1} max={Math.max(2, can)} value={Math.min(count, Math.max(1, can))} onChange={(e) => { failed.current = false; setCount(Number(e.target.value)); setPhase({ at: 'idle' }); }} disabled={can < 2 || busy} />
+              <input id="claim-count" className="range" style={{ '--at': can < 2 ? 0 : (Math.min(count, can) - 1) / (can - 1) } as React.CSSProperties} type="range" autoComplete="off" min={1} max={Math.max(2, can)} value={Math.min(count, Math.max(1, can))} onChange={(e) => { failed.current = false; setCount(Number(e.target.value)); setPhase({ at: 'idle' }); }} disabled={can < 2 || busy} />
               <output className="num">{seats.length || '0'}</output>
             </div>
             <p className="note">

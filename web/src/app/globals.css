@@ -116,6 +116,20 @@ p { margin: 0 0 var(--s4); }
   background: linear-gradient(90deg, transparent, rgba(154, 107, 255, 0.8) 18%, rgba(34, 181, 236, 0.7) 55%, rgba(63, 224, 164, 0.6) 82%, transparent);
 }
 
+/* A slider: the part behind the knob in the spectrum, --at from 0 to 1. */
+.range { appearance: none; -webkit-appearance: none; height: 28px; margin: 0; background: none; cursor: pointer; --track: linear-gradient(90deg, transparent calc(12px + (100% - 24px) * var(--at, 0)), #263140 0), var(--spectrum); }
+.range::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--track); }
+.range::-moz-range-track { height: 6px; border-radius: 3px; background: var(--track); }
+.range::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; margin-top: -9px; border: 0; border-radius: 50%; background: var(--text); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); transition: transform 160ms var(--ease); }
+.range::-moz-range-thumb { width: 24px; height: 24px; border: 0; border-radius: 50%; background: var(--text); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); }
+.range:active::-webkit-slider-thumb { transform: scale(1.12); }
+.range:focus-visible { outline: none; }
+.range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--deck-2), 0 0 0 5px var(--air); }
+.range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px var(--deck-2), 0 0 0 5px var(--air); }
+.range:disabled { cursor: default; --track: linear-gradient(#263140, #263140); }
+.range:disabled::-webkit-slider-thumb { background: var(--text-3); }
+.range:disabled::-moz-range-thumb { background: var(--text-3); }
+
 /* buttons */
 .btn {
   position: relative; isolation: isolate;

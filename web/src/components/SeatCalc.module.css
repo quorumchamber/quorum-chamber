@@ -1,7 +1,7 @@
 .calc { padding: var(--s6); display: flex; flex-direction: column; }
 .label { font-size: 14px; color: var(--text-2); }
 .slider { display: flex; align-items: center; gap: var(--s4); margin: var(--s3) 0 var(--s6); }
-.slider input { flex: 1; accent-color: var(--air); height: 28px; }
+.slider input { flex: 1; min-width: 0; }
 .slider output { font-size: 18px; min-width: 80px; text-align: right; }
 .out { margin: 0 0 var(--s4); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--line); }
 .out div { padding-top: var(--s4); }
