@@ -4,14 +4,14 @@
 // It runs on credit: each tab may owe up to `creditMicro` beyond the best voucher it has sent. Past that the seat asks
 // to be paid (402) before it answers again. A voucher is only worth what the tab can still pay, so a seat also stops
 // (402) at the end of the tab's deposit. Vouchers are kept on disk, so a restart never loses money already earned.
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { PublicKey } from '@solana/web3.js';
 import { decodeVoucher, encodeVoucher, verifyVoucher, type Voucher } from '../chain/voucher.ts';
 import type { TabAccount } from '../chain/program.ts';
 import { owedMicro } from '../pricing.ts';
-import { acceptLines, type Reply } from '../line.ts';
+import { acceptLines, type Headed, type Reply } from '../line.ts';
 import { expertWeights, ffn, fromBytes, toBytes, type ExpertWeights, type ToyShape } from '../model/toy.ts';
 import { unpackAsk, type Ask } from './ask.ts';
 
@@ -94,15 +94,9 @@ function readBody(req: IncomingMessage): Promise<Buffer> {
 
 const json = (body: unknown) => Buffer.from(JSON.stringify(body));
 
-function reply(res: ServerResponse, status: number, b: Buffer) {
-  res.writeHead(status, { 'content-type': 'application/json', 'content-length': b.length });
-  res.end(b);
-}
-
-const send = (res: ServerResponse, status: number, body: unknown) => reply(res, status, json(body));
-
 type Tally = { calls: string; owed: string; paid: string };
-const refuse = (status: number, body: unknown): Reply => ({ status, body: json(body) });
+const said = (status: number, body: unknown): Reply => ({ status, body: json(body) });
+const FAILED = { error: 'the seat failed on this call' };
 
 export class Seat {
   readonly ledgers = new Map<string, TabLedger>();
@@ -190,9 +184,9 @@ export class Seat {
   /** The tab a floor named and what it owes, once any voucher it sent is taken. */
   private async open(tabKey: string, voucher: string | undefined): Promise<{ tab: TabAccount; l: TabLedger; tally: () => Tally } | Reply> {
     const found = await this.ledger(tabKey);
-    if ('error' in found) return refuse(found.status ?? 402, { error: found.error });
+    if ('error' in found) return said(found.status ?? 402, { error: found.error });
     const { tab, l } = found, bad = this.accept(tabKey, tab, l, voucher);
-    if (bad) return refuse(400, { error: bad });
+    if (bad) return said(400, { error: bad });
     return { tab, l, tally: () => ({ calls: l.calls.toString(), owed: this.owed(l).toString(), paid: (l.best?.cumulative ?? 0n).toString() }) };
   }
 
@@ -218,16 +212,16 @@ export class Seat {
         x = Buffer.from(String(j.x ?? ''), 'base64');
       }
     } catch {
-      return refuse(400, { error: raw ? 'the vector did not arrive whole' : 'body must be JSON: {seats, x}' });
+      return said(400, { error: raw ? 'the vector did not arrive whole' : 'body must be JSON: {seats, x}' });
     }
     const { runtime } = this.o, seats = groups.flat(), missing = seats.filter((s) => !runtime.has(s));
-    if (groups.some((g) => g.length === 0) || missing.length > 0) return refuse(409, { error: 'not seated here', missing });
-    if (groups.length > 1 && runtime.vector === undefined) return refuse(400, { error: 'one vector a request, please' });
+    if (groups.some((g) => g.length === 0) || missing.length > 0) return said(409, { error: 'not seated here', missing });
+    if (groups.length > 1 && runtime.vector === undefined) return said(400, { error: 'one vector a request, please' });
     const one = groups.length > 1 ? runtime.vector! : x.length;
-    if (x.length !== one * groups.length) return refuse(400, { error: `${groups.length} vectors must be ${one * groups.length} bytes, not ${x.length}` });
+    if (x.length !== one * groups.length) return said(400, { error: `${groups.length} vectors must be ${one * groups.length} bytes, not ${x.length}` });
 
     const n = BigInt(seats.length), after = () => this.owed({ ...l, calls: l.calls + n }), paid = () => l.best?.cumulative ?? 0n;
-    if (after() - paid() > this.o.creditMicro) return refuse(402, { error: 'pay', ...tally() });
+    if (after() - paid() > this.o.creditMicro) return said(402, { error: 'pay', ...tally() });
 
     // Vouchers past the deposit are never paid. The slip is only read once the total outgrows what is left in the tab.
     const left = tab.deposit - tab.paid;
@@ -236,13 +230,13 @@ export class Seat {
       try {
         redeemed = await this.o.chain.redeemed(new PublicKey(tabKey), this.o.node, tab.sessionKey);
       } catch {
-        return refuse(503, { error: 'the seat could not read what that tab has paid right now; try again shortly' });
+        return said(503, { error: 'the seat could not read what that tab has paid right now; try again shortly' });
       }
-      if (after() - redeemed > left) return refuse(402, { error: "the tab's deposit is used up: open another tab", ...tally() });
+      if (after() - redeemed > left) return said(402, { error: "the tab's deposit is used up: open another tab", ...tally() });
     }
 
     const parts = groups.map((g, i) => runtime.answer(g, x.subarray(i * one, (i + 1) * one)));
-    if (parts.some((p) => !p)) return refuse(400, { error: `x must be ${runtime.expects}` });
+    if (parts.some((p) => !p)) return said(400, { error: `x must be ${runtime.expects}` });
     const out = parts.length === 1 ? parts[0]! : Buffer.concat(parts as Uint8Array[]);
     l.calls += n;
     this.served += seats.length;
@@ -251,32 +245,43 @@ export class Seat {
     return { status: 200, raw, tally: now, body: raw ? bytes : json({ out: bytes.toString('base64'), ...now }) };
   }
 
-  async handle(req: IncomingMessage, res: ServerResponse) {
-    const url = new URL(req.url ?? '/', 'http://seat');
-    if (req.method === 'GET' && url.pathname === '/v1/seat') {
-      return send(res, 200, { node: this.o.node.toBase58(), model: this.o.runtime.name, seats: this.o.runtime.seats, pricePerMCalls: this.o.pricePerMCalls.toString(), creditMicro: this.o.creditMicro.toString(), rpc: this.o.rpc?.() ?? null });
+  /** One request, whether the seat's own server heard it or a relay handed it over. */
+  async hear(method: string, path: string, headers: IncomingMessage['headers'], body: () => Promise<Buffer> | Buffer): Promise<Headed> {
+    const typed = ({ status, body }: Reply): Headed => ({ status, headers: { 'content-type': 'application/json' }, body });
+    try {
+      return await this.route(method, path, headers, body, typed);
+    } catch {
+      return typed(said(500, FAILED));
     }
-    if (req.method !== 'POST' || (url.pathname !== '/v1/call' && url.pathname !== '/v1/pay')) return send(res, 404, { error: 'not found' });
+  }
 
-    const tabKey = String(req.headers['x-quorum-tab'] ?? ''), voucher = req.headers['x-quorum-voucher'] as string | undefined;
-    if (url.pathname === '/v1/pay') {
-      const opened = await this.open(tabKey, voucher);
-      return 'status' in opened ? reply(res, opened.status, opened.body) : send(res, 200, opened.tally());
+  private async route(method: string, path: string, headers: IncomingMessage['headers'], body: () => Promise<Buffer> | Buffer, typed: (r: Reply) => Headed): Promise<Headed> {
+    const { pathname } = new URL(path, 'http://seat');
+    if (method === 'GET' && pathname === '/v1/seat') {
+      return typed(said(200, { node: this.o.node.toBase58(), model: this.o.runtime.name, seats: this.o.runtime.seats, pricePerMCalls: this.o.pricePerMCalls.toString(), creditMicro: this.o.creditMicro.toString(), rpc: this.o.rpc?.() ?? null }));
     }
-    const seats = req.headers['content-type'] === 'application/octet-stream' ? String(req.headers['x-quorum-seats'] ?? '') : undefined;
-    const a = await this.answer(tabKey, voucher, async () => ({ seats, body: await readBody(req) }));
-    if (!('raw' in a) || !a.raw) return reply(res, a.status, a.body);
-    res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': a.body.length, 'x-quorum-calls': a.tally.calls, 'x-quorum-owed': a.tally.owed, 'x-quorum-paid': a.tally.paid });
-    res.end(a.body);
+    if (method !== 'POST' || (pathname !== '/v1/call' && pathname !== '/v1/pay')) return typed(said(404, { error: 'not found' }));
+
+    const tabKey = String(headers['x-quorum-tab'] ?? ''), voucher = headers['x-quorum-voucher'] as string | undefined;
+    if (pathname === '/v1/pay') {
+      const opened = await this.open(tabKey, voucher);
+      return typed('status' in opened ? opened : said(200, opened.tally()));
+    }
+    const seats = headers['content-type'] === 'application/octet-stream' ? String(headers['x-quorum-seats'] ?? '') : undefined;
+    const a = await this.answer(tabKey, voucher, async () => ({ seats, body: await body() }));
+    if (!('raw' in a) || !a.raw) return typed(a);
+    return { status: 200, headers: { 'content-type': 'application/octet-stream', 'x-quorum-calls': a.tally.calls, 'x-quorum-owed': a.tally.owed, 'x-quorum-paid': a.tally.paid }, body: a.body };
   }
 
   listen(): Promise<string> {
     const host = this.o.host ?? '127.0.0.1';
-    this.server = createServer((req, res) => {
-      this.handle(req, res).catch(() => send(res, 500, { error: 'the seat failed on this call' }));
+    this.server = createServer(async (req, res) => {
+      const r = await this.hear(req.method ?? 'GET', req.url ?? '/', req.headers, () => readBody(req));
+      res.writeHead(r.status, { ...r.headers, 'content-length': r.body.length });
+      res.end(r.body);
     });
     this.server.keepAliveTimeout = 30_000;
-    this.lines = acceptLines(this.server, (tab, voucher, b) => this.answer(tab, voucher, () => unpackAsk(b)).catch(() => refuse(500, { error: 'the seat failed on this call' })));
+    this.lines = acceptLines(this.server, (tab, voucher, b) => this.answer(tab, voucher, () => unpackAsk(b)).catch(() => said(500, FAILED)));
     return new Promise((resolve) => {
       this.server!.listen(this.o.port ?? 0, host, () => {
         const a = this.server!.address();

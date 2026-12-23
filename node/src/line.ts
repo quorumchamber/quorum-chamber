@@ -11,6 +11,8 @@ import type { Server } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 
 export type Reply = { status: number; body: Buffer };
+/** An answer with the protocol's headers beside it, as plain requests and relays carry it. */
+export type Headed = Reply & { headers: Record<string, string> };
 type Waiting = { ok: (r: Reply) => void; no: (e: Error) => void; at: number };
 /** One connection and the calls waiting on it. */
 type Open = { ws: WebSocket; waiting: Map<number, Waiting>; closed: boolean };

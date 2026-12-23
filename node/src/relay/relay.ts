@@ -1,13 +1,13 @@
 // A relay lets a seat answer from behind a home router. The seat opens one connection out to the relay and proves it
 // holds a node key; floors then call <relay>/k/<node key>/v1/call, or open a line there, as if the seat had its own
 // address. The relay only passes bytes. It cannot take what the seat earns: vouchers name the node, and the program pays the node's own wallet.
-import { createServer, request as httpRequest, Agent, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import type { Duplex } from 'node:stream';
 import { PublicKey } from '@solana/web3.js';
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
 import { ed25519Verify, type Sign } from '../keys.ts';
-import { serveLine, type Reply } from '../line.ts';
+import { serveLine, type Headed } from '../line.ts';
 import { askHeaders, unpackAsk } from '../seat/ask.ts';
 
 /** The team's relay. Anyone can run another with `quorum relay`. */
@@ -16,6 +16,8 @@ export const RELAY_URL = 'https://relay.quorumchamber.com';
 const MAX_BODY = 256 * 1024;
 const MAX_PENDING = 256;
 const PING_MS = 25_000;
+/** A seat that has not heard its relay for this long, pings included, has lost it. */
+const LOST_MS = 60_000;
 
 /** What a seat signs with its node key to take the path for that key. The nonce is fresh for every connection. */
 export const attachMessage = (nonce: string) => Buffer.from(`quorum relay attach ${nonce}`);
@@ -95,15 +97,14 @@ function send(res: ServerResponse, status: number, body: unknown) {
   res.end(b);
 }
 
-type Passed = Reply & { headers: Head };
-type Pending = { done: (r: Passed) => void; timer: NodeJS.Timeout };
+type Pending = { done: (r: Headed) => void; timer: NodeJS.Timeout };
 type Attached = { ws: WebSocket; raw: boolean; pending: Map<number, Pending>; next: number; since: number; served: number };
 
 const SEAT_PATH = /^\/k\/([1-9A-HJ-NP-Za-km-z]{32,44})(\/.*)$/;
 const NOT_HERE = 'that seat is not connected to this relay';
-const failed = (status: number, error: string): Passed => ({ status, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify({ error })) });
+const failed = (status: number, error: string): Headed => ({ status, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify({ error })) });
 
-export type RelayOptions = { host?: string; port?: number; timeoutMs?: number };
+export type RelayOptions = { host?: string; port?: number; timeoutMs?: number; pingMs?: number };
 
 export class Relay {
   readonly seats = new Map<string, Attached>();
@@ -136,7 +137,7 @@ export class Relay {
   }
 
   /** One call to a seat and what came back, or why nothing did. */
-  private pass(seat: Attached | undefined, method: string, path: string, headers: Head, body: Uint8Array): Promise<Passed> {
+  private pass(seat: Attached | undefined, method: string, path: string, headers: Head, body: Uint8Array): Promise<Headed> {
     if (!seat) return Promise.resolve(failed(503, NOT_HERE));
     if (seat.pending.size >= MAX_PENDING) return Promise.resolve(failed(503, 'that seat is busy'));
     return new Promise((done) => {
@@ -173,7 +174,7 @@ export class Relay {
       if (!alive) return ws.terminate();
       alive = false;
       ws.ping();
-    }, PING_MS);
+    }, this.o.pingMs ?? PING_MS);
     ws.on('pong', () => (alive = true));
     ws.on('message', (data: RawData, binary: boolean) => {
       let f: Frame, body: Buffer;
@@ -251,17 +252,19 @@ export class Relay {
 
 export type AttachOptions = {
   relay: string;
-  /** The seat's own server, reachable only from this machine. */
-  local: string;
+  /** The seat's answer to one call. */
+  hear: (method: string, path: string, headers: Head, body: () => Buffer) => Promise<Headed>;
   key: PublicKey;
   sign: Sign;
   onState?: (state: string) => void;
+  lostMs?: number;
 };
 
-/** Keep a seat connected to a relay, passing each call to the seat's local server. Reconnects until stopped. */
+/**
+ * Keep a seat connected to a relay and answer the calls that come through it. Reconnects until stopped. A laptop that
+ * slept, or changed networks, is never told that its connection died: only the relay's pings going missing says so.
+ */
 export function attach(o: AttachOptions) {
-  const agent = new Agent({ keepAlive: true, maxSockets: 32 });
-  const base = new URL(o.local);
   const wsUrl = `${o.relay.replace(/\/$/, '').replace(/^http/, 'ws')}/v1/attach`;
   let stopped = false;
   let ws: WebSocket | null = null;
@@ -269,27 +272,16 @@ export function attach(o: AttachOptions) {
   let resolveReady: (url: string) => void;
   const ready = new Promise<string>((r) => (resolveReady = r));
 
-  const forward = (f: Extract<Frame, { t: 'req' }>, body: Buffer) =>
-    new Promise<{ f: Call; body: Buffer }>((resolve) => {
-      const req = httpRequest(
-        { agent, host: base.hostname, port: base.port, method: f.method, path: f.path, headers: { ...f.headers, 'content-length': body.length } },
-        (res) => {
-          const parts: Buffer[] = [];
-          res.on('data', (c: Buffer) => parts.push(c));
-          res.on('end', () => resolve({ f: { t: 'res', id: f.id, status: res.statusCode ?? 502, headers: passHeaders(res.headers) }, body: Buffer.concat(parts) }));
-        },
-      );
-      req.on('error', (e) => resolve({ f: { t: 'res', id: f.id, status: 502, headers: { 'content-type': 'application/json' } }, body: Buffer.from(JSON.stringify({ error: e.message })) }));
-      req.end(body);
-    });
-
   const connect = () => {
     if (stopped) return;
     o.onState?.(`connecting to ${o.relay}`);
-    const sock = new WebSocket(wsUrl, { maxPayload: 2 * MAX_BODY });
+    const sock = new WebSocket(wsUrl, { maxPayload: 2 * MAX_BODY, handshakeTimeout: 10_000 });
     ws = sock;
     let raw = false;
+    const lost = setTimeout(() => sock.terminate(), o.lostMs ?? LOST_MS);
+    sock.on('ping', () => lost.refresh());
     sock.on('message', async (data: RawData, binary: boolean) => {
+      lost.refresh();
       let f: Frame, body: Buffer;
       try {
         ({ f, body } = unpack(data, binary));
@@ -306,11 +298,12 @@ export function attach(o: AttachOptions) {
         o.onState?.(`attached: floors reach this seat at ${url}`);
         resolveReady(url);
       } else if (f.t === 'req') {
-        const out = await forward(f, body);
-        if (sock.readyState === WebSocket.OPEN) sock.send(pack(out.f, out.body, raw));
+        const a = await o.hear(f.method, f.path, f.headers, () => body);
+        if (sock.readyState === WebSocket.OPEN) sock.send(pack({ t: 'res', id: f.id, status: a.status, headers: a.headers }, a.body, raw));
       }
     });
     sock.on('close', (code, reason) => {
+      clearTimeout(lost);
       if (stopped) return;
       o.onState?.(`relay connection closed (${code}${reason.length ? ` ${reason}` : ''}); retrying in ${Math.round(wait / 1000)} s`);
       setTimeout(connect, wait);
@@ -325,7 +318,6 @@ export function attach(o: AttachOptions) {
     stop() {
       stopped = true;
       ws?.close();
-      agent.destroy();
     },
   };
 }

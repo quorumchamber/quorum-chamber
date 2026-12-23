@@ -82,11 +82,11 @@ test('a sentence takes one line a machine and no request, and the bill is the sa
 });
 
 test('through the relay a floor keeps one line, and the seat behind it hears plain calls', async () => {
-  const p = payer(), relay = new Relay(), ru = await relay.listen(), s = seat(p.chain, toyRuntime(TOY, ALL)), local = await s.listen(), key = Keypair.generate();
-  const link = attach({ relay: ru, local, key: key.publicKey, sign: signer(key.secretKey) }), url = await link.ready, [out, home] = [watch(inside(relay)), watch(inside(s))];
+  const p = payer(), relay = new Relay(), ru = await relay.listen(), s = seat(p.chain, toyRuntime(TOY, ALL)), key = Keypair.generate(), home: string[] = [];
+  const link = attach({ relay: ru, hear: (...call) => (home.push(call[1]), s.hear(...call)), key: key.publicKey, sign: signer(key.secretKey) }), url = await link.ready, out = watch(inside(relay));
   const { swarm, replicas } = await talk([{ node: s.o.node, url, held: ALL }], p);
   assert.deepEqual(out, { requests: [], lines: 1 });
-  assert.ok(home.requests.length > 0 && home.requests.every((u) => u === '/v1/call') && home.lines === 0);
+  assert.ok(home.length > 0 && home.every((u) => u === '/v1/call'));
   assert.equal(s.ledgers.get(p.tab.toBase58())!.calls, replicas[0].calls);
   link.stop();
   await new Promise((r) => setTimeout(r, 100));

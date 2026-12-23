@@ -273,13 +273,12 @@ async function serve(f: Flags) {
   const seat = new Seat({
     runtime, node: address, chain, rpc: () => ({ calls: reader.rpcCalls, refused: reader.refused }), pricePerMCalls: cfg.pricePerMCalls, creditMicro: BigInt(str(f, 'credit', '20000')!),
     store: join(HOME_DIR, 'seats', `${address.toBase58()}.json`),
-    host: relay ? '127.0.0.1' : str(f, 'host', '127.0.0.1'), port: relay ? 0 : Number(str(f, 'port', '7401')),
+    host: str(f, 'host', '127.0.0.1'), port: Number(str(f, 'port', '7401')),
   });
-  const local = await seat.listen();
   if (relay) {
-    attach({ relay, local, key: nodeKey.publicKey, sign: signer(nodeKey.secretKey), onState: (m) => console.log(m) });
+    attach({ relay, hear: (...call) => seat.hear(...call), key: nodeKey.publicKey, sign: signer(nodeKey.secretKey), onState: (m) => console.log(m) });
     console.log(`serving ${seats.length} seats through ${relay}`);
-  } else console.log(`serving ${seats.length} seats at ${local}`);
+  } else console.log(`serving ${seats.length} seats at ${await seat.listen()}`);
   const every = Number(str(f, 'redeem-every', '600')) * 1000;
   setInterval(async () => {
     try {
