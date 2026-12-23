@@ -259,8 +259,8 @@ export class FloorServer {
     try {
       await this.chat(job);
     } catch (e) {
-      const msg = e instanceof CaughtLying ? e.message : (e as Error).message;
-      if (!job.gone) job.out.event('error', { message: msg });
+      if (!(e instanceof CaughtLying) && !job.gone) console.error('an answer stopped:', (e as Error).message);
+      if (!job.gone) job.out.event('error', { message: e instanceof CaughtLying ? e.message : 'this answer stopped before its end; please ask again' });
       if (!(e instanceof CaughtLying)) await this.rediscover();
     } finally {
       if (!job.gone) job.out.end();

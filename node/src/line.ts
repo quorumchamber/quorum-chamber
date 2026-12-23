@@ -12,102 +12,139 @@ import { WebSocket, WebSocketServer } from 'ws';
 
 export type Reply = { status: number; body: Buffer };
 type Waiting = { ok: (r: Reply) => void; no: (e: Error) => void; at: number };
+/** One connection and the calls waiting on it. */
+type Open = { ws: WebSocket; waiting: Map<number, Waiting>; closed: boolean };
+/** The connection went away under a call. The same call can be sent again on a new one: an answer depends on nothing before it. */
+class Broke extends Error {}
 
-const MAX = 32 << 20, PLAIN_FOR_MS = 60_000;
+const MAX = 32 << 20, PLAIN_FOR_MS = 60_000, PING_MS = 25_000, FORGOTTEN_MS = 5 * 60_000;
 
 export class Line {
-  private ws: Promise<WebSocket | null> | null = null;
-  private open: WebSocket | null = null;
+  private now: Promise<Open | null> | null = null;
+  private open: Open | null = null;
   private plainUntil = 0;
   private next = 0;
-  private readonly waiting = new Map<number, Waiting>();
-  private watch: NodeJS.Timeout | null = null;
 
-  /** `plain` sends the same call without a line. */
-  constructor(private readonly url: string, private readonly tab: string, private readonly idleMs: number, private readonly plain: (voucher: string | undefined, body: Uint8Array) => Promise<Reply>) {}
+  /**
+   * `plain` sends the same call without a line. An idle line is pinged, because networks forget a connection that is quiet
+   * for long and say nothing about it.
+   */
+  constructor(private readonly url: string, private readonly tab: string, private readonly idleMs: number, private readonly plain: (voucher: string | undefined, body: Uint8Array) => Promise<Reply>, private readonly pingMs = PING_MS) {}
 
   async send(voucher: string | undefined, body: Uint8Array): Promise<Reply> {
+    try {
+      return await this.once(voucher, body);
+    } catch (e) {
+      if (!(e instanceof Broke)) throw e;
+      return this.once(voucher, body).catch(() => { throw e; });
+    }
+  }
+
+  private async once(voucher: string | undefined, body: Uint8Array): Promise<Reply> {
     if (Date.now() < this.plainUntil) return this.plain(voucher, body);
-    const ws = await (this.ws ??= this.dial());
-    if (!ws) return this.plain(voucher, body);
-    if (ws.readyState !== WebSocket.OPEN) throw new Error(`${this.url} hung up`);
+    const dialled = (this.now ??= this.dial()), on = await dialled;
+    if (!on) return this.plain(voucher, body);
+    if (on.ws.readyState !== WebSocket.OPEN) {
+      if (this.now === dialled) this.now = null;
+      throw new Broke(`${this.url} hung up`);
+    }
     const id = (this.next = (this.next + 1) >>> 0), v = voucher ? Buffer.byteLength(voucher) : 0, f = Buffer.allocUnsafe(6 + v + body.length);
     f.writeUInt32LE(id, 0);
     f.writeUInt16LE(v, 4);
     if (voucher) f.write(voucher, 6, 'utf8');
     f.set(body, 6 + v);
     return new Promise<Reply>((ok, no) => {
-      this.waiting.set(id, { ok, no, at: Date.now() });
-      this.hold(ws);
-      ws.send(f);
+      on.waiting.set(id, { ok, no, at: Date.now() });
+      this.hold(on);
+      on.ws.send(f);
     });
   }
 
   /** An idle line keeps neither side's process running; one with a call on it does. */
-  private hold(ws: WebSocket) {
+  private hold({ ws, waiting }: Open) {
     const s = (ws as unknown as { _socket?: { ref(): void; unref(): void } })._socket;
-    if (this.waiting.size) s?.ref();
+    if (waiting.size) s?.ref();
     else s?.unref();
   }
 
-  private dial(): Promise<WebSocket | null> {
-    return new Promise((resolve, reject) => {
+  private dial(): Promise<Open | null> {
+    const mine: Promise<Open | null> = new Promise((resolve, reject) => {
       const ws = new WebSocket(`${this.url.replace(/^http/, 'ws')}/v1/line?tab=${this.tab}`, { perMessageDeflate: false, maxPayload: MAX, handshakeTimeout: 10_000 });
-      let why = 'hung up';
+      const on: Open = { ws, waiting: new Map(), closed: false }, timers: NodeJS.Timeout[] = [];
+      let why = 'hung up', quiet = false, heard = true, opened = false;
+      const every = (ms: number, f: () => void) => timers.push(setInterval(f, ms).unref());
+      const forget = () => { if (this.now === mine) this.now = null; };
       const goPlain = () => {
         this.plainUntil = Date.now() + PLAIN_FOR_MS;
-        this.ws = null;
+        forget();
         resolve(null);
       };
       ws.on('open', () => {
-        this.open = ws;
-        this.watch = setInterval(() => {
-          const [first] = this.waiting.values();
-          if (first && Date.now() - first.at > this.idleMs) {
-            why = `sent nothing for ${this.idleMs / 1000} s`;
-            ws.terminate();
-          }
-        }, 1000);
-        this.watch.unref();
-        this.hold(ws);
-        resolve(ws);
+        opened = true;
+        this.open = on;
+        every(1000, () => {
+          const [first] = on.waiting.values();
+          if (!first || Date.now() - first.at <= this.idleMs) return;
+          why = `sent nothing for ${this.idleMs / 1000} s`;
+          quiet = true;
+          ws.terminate();
+        });
+        every(this.pingMs, () => {
+          if (!heard) return ws.terminate();
+          heard = false;
+          ws.ping();
+        });
+        this.hold(on);
+        resolve(on);
       });
+      ws.on('pong', () => (heard = true));
       ws.on('unexpected-response', (_q, res) => {
         res.resume();
         ws.terminate();
         goPlain();
       });
       ws.on('message', (d: Buffer) => {
-        const w = d.length >= 6 ? this.waiting.get(d.readUInt32LE(0)) : undefined;
+        heard = true;
+        const w = d.length >= 6 ? on.waiting.get(d.readUInt32LE(0)) : undefined;
         if (!w) return;
-        this.waiting.delete(d.readUInt32LE(0));
-        this.hold(ws);
+        on.waiting.delete(d.readUInt32LE(0));
+        this.hold(on);
         w.ok({ status: d.readUInt16LE(4), body: d.subarray(6) });
       });
       ws.on('error', (e: Error & { code?: string }) => {
         why = e.message;
-        if (e.code === 'ECONNRESET' && !this.open) goPlain();
+        if (e.code === 'ECONNRESET' && !opened) goPlain();
       });
       ws.on('close', () => {
-        if (this.watch) clearInterval(this.watch);
-        const e = new Error(`${this.url} ${why}`), all = [...this.waiting.values()];
-        this.waiting.clear();
-        this.ws = this.open = null;
+        timers.forEach(clearInterval);
+        const e = new (quiet || on.closed ? Error : Broke)(`${this.url} ${why}`), all = [...on.waiting.values()];
+        on.waiting.clear();
+        forget();
+        if (this.open === on) this.open = null;
         all.forEach((w) => w.no(e));
-        reject(e);
+        reject(new Error(e.message));
       });
     });
+    return mine;
   }
 
   close() {
-    this.open?.terminate();
+    if (!this.open) return;
+    this.open.closed = true;
+    this.open.ws.terminate();
   }
 }
 
 /** Answers what comes in on one line. */
 export function serveLine(ws: WebSocket, answer: (voucher: string | undefined, body: Buffer) => Reply | Promise<Reply>) {
+  // A floor pings its lines. One that has said nothing for minutes is gone, whether or not the network said so.
+  let heard = Date.now();
+  const watch = setInterval(() => { if (Date.now() - heard > FORGOTTEN_MS) ws.terminate(); }, 60_000).unref();
+  ws.on('close', () => clearInterval(watch));
+  ws.on('ping', () => (heard = Date.now()));
   ws.on('error', () => ws.terminate());
   ws.on('message', async (d: Buffer) => {
+    heard = Date.now();
     const v = d.length >= 6 ? d.readUInt16LE(4) : 0;
     if (d.length < 6 + v) return ws.terminate();
     let r: Reply;

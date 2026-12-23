@@ -2,7 +2,7 @@
 // lines still work, and a line that breaks fails its calls at once and comes back.
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { connect, createServer as listener, type AddressInfo, type Socket } from 'node:net';
 import { test } from 'node:test';
 import { Keypair } from '@solana/web3.js';
 import { WebSocket } from 'ws';
@@ -87,4 +87,41 @@ test('a seat that goes quiet is given up on, and junk or a wrong address ends th
   const lost = new WebSocket(`${url.replace('http', 'ws')}/elsewhere`);
   assert.match(await new Promise<string>((r) => lost.on('error', (e) => r(e.message))), /404/);
   l.close(); s.close();
+});
+
+/** A network between a floor and a seat that can forget every connection it carries: nobody is told, and what is sent later is refused. */
+async function network(to: string) {
+  const live = new Set<{ near: Socket; far: Socket }>(), port = Number(new URL(to).port);
+  let lines = 0;
+  const s = listener((near) => {
+    const far = connect(port, '127.0.0.1'), pair = { near, far };
+    lines++; live.add(pair);
+    for (const [a, b] of [[near, far], [far, near]]) { a.on('error', () => {}); a.on('data', (d) => (live.has(pair) ? b.write(d) : near.resetAndDestroy())); a.on('close', () => { if (live.delete(pair)) b.destroy(); }); }
+  });
+  const url = await new Promise<string>((r) => s.listen(0, '127.0.0.1', () => r(`http://127.0.0.1:${(s.address() as AddressInfo).port}`)));
+  return { url, lines: () => lines, forget: () => { for (const p of [...live]) { live.delete(p); p.far.destroy(); } }, close: () => { live.forEach((p) => { p.near.destroy(); p.far.destroy(); }); s.close(); } };
+}
+
+test('a line the network forgot costs nobody an answer', async () => {
+  const s = createServer(), l = acceptLines(s, (_t, _v, b) => ({ status: 200, body: Buffer.from(b) })), net = await network(await open(s)), line = new Line(net.url, 'T', 5000, never);
+  const ask = async (i: number) => [...(await line.send(undefined, Uint8Array.of(i))).body];
+  assert.deepEqual(await ask(1), [1]);
+  net.forget();
+  assert.deepEqual(await Promise.all([ask(2), ask(3)]), [[2], [3]]);
+  assert.equal(net.lines(), 2);
+  net.close(); l.close(); s.close();
+});
+
+test('an idle line is pinged, and one that is gone is noticed before the next call', async () => {
+  const s = createServer(), l = acceptLines(s, (_t, _v, b) => ({ status: 200, body: Buffer.from(b) })), net = await network(await open(s)), line = new Line(net.url, 'T', 5000, never, 20);
+  const now = () => (line as unknown as { open: unknown }).open, wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  await line.send(undefined, Uint8Array.of(1));
+  await wait(150);
+  assert.ok(now(), 'pings are answered, so the line stays');
+  assert.equal(net.lines(), 1);
+  net.forget();
+  await wait(150);
+  assert.equal(now(), null);
+  assert.deepEqual([...(await line.send(undefined, Uint8Array.of(2))).body], [2]);
+  line.close(); net.close(); l.close(); s.close();
 });
