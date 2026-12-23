@@ -1,13 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { PORTRAIT, READ_BYTES, REAL_SEATS, makeSeat, placeOf, portrait, type Made } from '@/lib/real';
+import { READ_BYTES, REAL_SEATS, drawPortrait, makeSeat, placeOf, type Made } from '@/lib/real';
 import type { Ask, Tell } from '@/lib/trial.worker';
 import s from './RealSeat.module.css';
 
 type State = { at: 'idle' } | { at: 'find' | 'pack' | 'check' | 'answer' } | { at: 'read'; bytes: number } | { at: 'done'; speed: number } | { at: 'error'; why: string };
 
-const RUN_MS = 1500, ORDER = ['find', 'read', 'pack', 'check', 'answer', 'done'] as const;
+const RUN_MS = 1500, WIDE = 1280, TALL = 750, ORDER = ['find', 'read', 'pack', 'check', 'answer', 'done'] as const;
 const n = (v: number) => Math.round(v).toLocaleString('en-US'), mb = (b: number) => `${(b / 1e6).toFixed(1)} MB`, secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 const anySeat = () => Math.floor(Math.random() * REAL_SEATS);
 
@@ -22,12 +22,11 @@ async function speedOf(blob: Uint8Array<ArrayBuffer>, crew: Worker[]): Promise<n
 }
 
 /** The portrait with its name under it, as a picture to keep. */
-function card(from: HTMLCanvasElement, seat: number, print: string): Promise<Blob | null> {
+function card(blob: Uint8Array, seat: number, print: string): Promise<Blob | null> {
   const c = document.createElement('canvas'), g = c.getContext('2d')!, { layer, expert } = placeOf(seat), face = getComputedStyle(document.body).fontFamily;
   c.width = 1600; c.height = 900;
   g.fillStyle = '#05070d'; g.fillRect(0, 0, 1600, 900);
-  g.imageSmoothingEnabled = false;
-  g.drawImage(from, 60, 60, 1480, 640);
+  drawPortrait(g, blob, 800, 700, 1240);
   g.fillStyle = '#edf1f7'; g.textBaseline = 'alphabetic'; g.font = `500 54px ${face}`; g.fillText(`GLM-5.2, layer ${layer}, expert ${expert}`, 60, 790);
   g.fillStyle = '#a7b1c0'; g.font = `400 28px ${face}`; g.fillText(`Seat ${n(seat)} of 19,200, made in a browser tab. Print ${print.slice(0, 12)}`, 60, 840);
   g.textAlign = 'right'; g.fillStyle = '#edf1f7'; g.font = `500 34px ${face}`; g.fillText('Quorum', 1540, 840);
@@ -49,7 +48,9 @@ export function RealSeat() {
     try {
       const got = await makeSeat(seat, (p) => { if (live()) setSt(p); }, crew.current);
       if (!live()) return;
-      canvas.current!.getContext('2d')!.putImageData(new ImageData(portrait(got.blob), PORTRAIT.w, PORTRAIT.h), 0, 0);
+      const g = canvas.current!.getContext('2d')!;
+      g.clearRect(0, 0, WIDE, TALL);
+      drawPortrait(g, got.blob, WIDE / 2, TALL - 72, WIDE - 128);
       setMade({ ...got, seat });
       if (!got.same) return setSt({ at: 'error', why: 'What arrived isn’t the published expert, so it can’t be a seat. Try again.' });
       setSt({ at: 'answer' });
@@ -62,7 +63,7 @@ export function RealSeat() {
     }
   }, [seat]);
   const keep = async () => {
-    const png = made && await card(canvas.current!, made.seat, made.print);
+    const png = made && await card(made.blob, made.seat, made.print);
     if (!png) return;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(png); a.download = `glm-5.2-seat-${made.seat}.png`; a.click();
@@ -78,11 +79,11 @@ export function RealSeat() {
     <div id="real" className={`panel ${s.real}`} aria-busy={busy}>
       <figure className={s.face}>
         <div className={s.frame}>
-          <canvas ref={canvas} width={PORTRAIT.w} height={PORTRAIT.h} data-in={made ? '' : undefined} role="img" aria-label={made && at ? `Portrait of expert ${at.expert} of layer ${at.layer}` : 'No expert made yet'} />
+          <canvas ref={canvas} width={WIDE} height={TALL} data-in={made ? '' : undefined} role="img" aria-label={made && at ? `Portrait of expert ${at.expert} of layer ${at.layer}` : 'No expert made yet'} />
           {!made && <p className={s.empty}>{busy ? 'Its portrait is on the way' : 'Every expert has its own portrait. Yours appears here.'}</p>}
           {busy && !made && <i className={s.load} aria-hidden="true" style={{ transform: `scaleX(${st.at === 'read' ? st.bytes / READ_BYTES : st.at === 'find' ? 0 : 1})` }} />}
         </div>
-        <figcaption>{made && at ? `Expert ${at.expert} of layer ${at.layer}. Brighter dots are larger weights, read from the seat you just made: two matrices on top, the third below.` : 'Drawn from the size of its 37.7 million weights.'}</figcaption>
+        <figcaption>{made && at ? `Expert ${at.expert} of layer ${at.layer}, its 2,048 neurons in their seats. Colour is how large a neuron’s gate weights are, and size is its up weights.` : 'Drawn from the weights of its 2,048 neurons.'}</figcaption>
       </figure>
       <div className={s.side}>
         <h3>Make a real one</h3>

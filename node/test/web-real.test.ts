@@ -15,20 +15,23 @@ test('the site packs and reads with the very files the node uses', () => {
 });
 
 test('a seat made in the page has the fingerprint the node gives it, and a portrait', async () => {
-  const { PORTRAIT, READ_BYTES, REAL_SEATS, leaf, placeOf, portrait } = await import(new URL('real.ts', web).href);
+  const { READ_BYTES, REAL_SEATS, chairs, leaf, neurons, placeOf } = await import(new URL('real.ts', web).href);
   assert.equal(READ_BYTES, 75_497_472);
   assert.equal(REAL_SEATS, 19_200);
   assert.deepEqual([placeOf(0), placeOf(7231), placeOf(19_199)], [{ layer: 3, expert: 0 }, { layer: 31, expert: 63 }, { layer: 77, expert: 255 }]);
   const { hidden, inter } = GLM_EXPERT, some = (seed: number) => Float32Array.from(randomInputs(1, hidden * inter, seed)[0], (v) => v * 0.02);
   const gate = some(1);
-  // One loud input column: it has to show as one bright line across the first matrix.
-  for (let r = 0; r < inter; r++) for (let c = 640; c < 704; c++) gate[r * hidden + c] *= 8;
+  // One loud neuron: it has to be the brightest light, and only for what opens it.
+  for (let c = 0; c < hidden; c++) gate[640 * hidden + c] *= 8;
   const blob = packExpert(gate, some(2), some(3));
   assert.equal(Buffer.from(await leaf(7231, blob)).toString('hex'), leafHash(7231, blob).toString('hex'));
-  const p = portrait(blob), light = (x: number, y: number) => p[(y * PORTRAIT.w + x) * 4 + 1];
-  assert.equal(p.length, PORTRAIT.w * PORTRAIT.h * 4);
-  const row = (y: number) => Array.from({ length: PORTRAIT.w }, (_, x) => light(x, y)).reduce((a, b) => a + b, 0) / PORTRAIT.w;
-  assert.ok(row(10) > row(9) * 2 && row(10) > row(11) * 2, `the loud column shows: ${[row(9), row(10), row(11)]}`);
+  const lit = neurons(blob);
+  assert.equal(lit.gate[640], 1);
+  assert.ok(lit.gate.filter((v: number) => v === 1).length < 20 && lit.up[640] < 1);
+  const at = chairs();
+  assert.equal(at.length, inter);
+  assert.equal(new Set(at.map((c: { x: number; y: number }) => `${c.x.toFixed(4)} ${c.y.toFixed(4)}`)).size, inter);
+  assert.ok(at.every((c: { x: number; y: number }) => c.y > -1e-9 && Math.hypot(c.x, c.y) <= 1 + 1e-9));
 });
 
 test('reading reports every byte as it arrives, and refuses a short or a long answer', async () => {
