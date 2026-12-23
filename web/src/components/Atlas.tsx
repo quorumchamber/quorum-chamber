@@ -102,6 +102,8 @@ function Glm({ seat, choose, clear }: Side & { clear: () => void }) {
             </dl>
             <p className={s.label}>Fingerprint of its weights</p>
             <p className={s.print}>{mine ? mine.is?.fingerprint ?? 'Could not load it. Point at the seat again.' : ' '}</p>
+            <p className={`${s.label} ${s.make}`}>Make it on your own computer</p>
+            <p className={s.command}>quorum expert {seat}</p>
             <p className={s.quiet}>Match is cosine similarity on 64 random inputs, where 1 is identical. Anyone who packs this expert gets the same fingerprint.</p>
             <div className={s.acts}><button type="button" className="btn btn-ghost" onClick={() => { clear(); setPlay((k) => k + 1); }}>Back to the sentence</button></div>
           </>
