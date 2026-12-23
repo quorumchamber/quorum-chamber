@@ -29,7 +29,7 @@ model, info = Qwen3MoeForCausalLM.from_pretrained(out, dtype=torch.float32, attn
 bad = {k: [str(x) for x in v] for k, v in info.items() if v}
 if bad: raise SystemExit(f'the weights did not load cleanly: {bad}')
 tokens = [5, 71, 13, 13, 90, 42, 7, 64, 28, 3, 81]
-with torch.no_grad(): r = model.double().eval()(torch.tensor([tokens]), output_hidden_states=True, use_cache=False)
+with torch.no_grad(): r = model.eval()(torch.tensor([tokens]), output_hidden_states=True, use_cache=False)
 (out / 'model.safetensors.index.json').write_text(json.dumps({'weight_map': {k: 'model.safetensors' for k in t}}))
 (out / 'expected.json').write_text(json.dumps({'made_by': f'transformers {transformers.__version__}, torch {torch.__version__}', 'shape': s, 'tokens': tokens,
     'logits': [[round(v, 6) for v in row] for row in r.logits[0].tolist()]}))
