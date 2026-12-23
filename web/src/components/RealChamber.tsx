@@ -7,6 +7,7 @@ import { chat, FLOOR, getStatus, short, usd, verifyVoucher, type DoneEv, type St
 import { spectrumRgba } from '@/lib/spectrum';
 import { Decode } from './Decode';
 import { Roll } from './Roll';
+import { fenced, together } from '@/lib/answer';
 import { SecondLook } from './SecondLook';
 import s from './RealChamber.module.css';
 
@@ -17,6 +18,16 @@ const SUGGEST = [
   'Write a short poem about six computers finishing one sentence together.',
   'What is Solana, in two sentences?',
 ];
+/** An answer that mostly repeats the question, so most of its words can come back together. */
+const EDIT = `Add one comment above the loop in this code. Show the full code.
+
+function total(items) {
+  let sum = 0;
+  for (let i = 0; i < items.length; i++) {
+    sum += items[i].price * items[i].count;
+  }
+  return sum;
+}`;
 
 type Tok = { text: string; e: number[][]; m: number[][]; ms: number; pass?: [number, number] };
 /** How long a word took, or that it came with others. */
@@ -43,6 +54,21 @@ function boldParts(texts: string[]): { text: string; bold: boolean }[][] {
       return part ? [{ text: part, bold: on }] : [];
     }),
   );
+}
+/** An answer's tokens, each a thing to point at. Words that came back from one trip to the seats share a tint. */
+function Answer({ toks, pinned, onPin }: { toks: Tok[]; pinned: number | null; onPin: ((tok: number | null) => void) | null }) {
+  const texts = toks.map((k) => k.text), bold = boldParts(texts), kind = fenced(texts), trip = together(toks);
+  return toks.map((_, i) => (
+    <span
+      key={i}
+      className={[pinned === i ? s.tokPin : s.tok, trip[i] === null ? '' : trip[i]! % 2 ? s.withB : s.withA, kind[i] === 'code' ? s.code : kind[i] === 'fence' ? s.fence : ''].join(' ')}
+      onMouseEnter={() => onPin?.(i)}
+      onMouseLeave={() => onPin?.(null)}
+      onClick={() => onPin?.(i)}
+    >
+      <Parts parts={kind[i] === 'code' ? [{ text: texts[i], bold: false }] : bold[i]} />
+    </span>
+  ));
 }
 const Parts = ({ parts }: { parts: { text: string; bold: boolean }[] }) => (
   <>{parts.map((p, i) => (p.bold ? <b key={i}>{p.text}</b> : <span key={i}>{p.text}</span>))}</>
@@ -187,9 +213,12 @@ export function RealChamber() {
     return () => ro.disconnect();
   }, [paint]);
 
+  // Down to the newest word while it is written, and once more for the line of numbers that comes after the last one.
+  const wrote = useRef(false);
   useEffect(() => {
     const el = scroller.current;
-    if (el && running) el.scrollTop = el.scrollHeight;
+    if (el && (running || wrote.current)) el.scrollTop = el.scrollHeight;
+    wrote.current = running;
   }, [turns, running]);
 
   const pinned = pin && turns[pin.turn]?.role === 'assistant' ? (turns[pin.turn] as BotTurn).toks[pin.tok] ?? null : null;
@@ -262,7 +291,7 @@ export function RealChamber() {
     [paint],
   );
 
-  const ask = (text: string) => {
+  const ask = (text: string, temperature?: number) => {
     const q = text.trim();
     if (!q || running) return;
     const history = turns
@@ -274,7 +303,7 @@ export function RealChamber() {
     setDraft('');
     const patch = (p: Partial<BotTurn>) => setTurns((ts) => ts.map((t, i) => (i === at && t.role === 'assistant' ? { ...t, ...p } : t)));
     run(
-      { messages: [...history, { role: 'user', content: q }], maxTokens: 160 },
+      { messages: [...history, { role: 'user', content: q }], maxTokens: 160, temperature },
       {
         tok: (t) => setTurns((ts) => ts.map((x, i) => (i === at && x.role === 'assistant' ? { ...x, toks: [...x.toks, t] } : x))),
         meta: patch,
@@ -362,6 +391,7 @@ export function RealChamber() {
                       {q}
                     </button>
                   ))}
+                  <button className={s.chip} onClick={() => ask(EDIT, 0)} disabled={!ready || running}>Add a comment to a short piece of code, and see which words come back together</button>
                 </div>
               </div>
             )}
@@ -375,17 +405,7 @@ export function RealChamber() {
                 <div key={ti} className={s.bot}>
                   <span className={s.who}>Chamber</span>
                   <p className={s.answer}>
-                    {boldParts(t.toks.map((k) => k.text)).map((parts, i) => (
-                      <span
-                        key={i}
-                        className={pin?.turn === ti && pin.tok === i ? s.tokPin : s.tok}
-                        onMouseEnter={() => !running && setPin({ turn: ti, tok: i })}
-                        onMouseLeave={() => !running && setPin(null)}
-                        onClick={() => !running && setPin({ turn: ti, tok: i })}
-                      >
-                        <Parts parts={parts} />
-                      </span>
-                    ))}
+                    <Answer toks={t.toks} pinned={pin?.turn === ti ? pin.tok : null} onPin={running ? null : (tok) => setPin(tok === null ? null : { turn: ti, tok })} />
                     {!t.done && !t.error && <span className={s.caret} />}
                   </p>
                   {t.queue !== null && t.queue > 0 && <p className="note">{t.queue === 1 ? 'One answer ahead of yours' : `${t.queue} answers ahead of yours`}</p>}
@@ -393,10 +413,10 @@ export function RealChamber() {
                   {t.error && <p className={s.err}>{t.error}</p>}
                   {t.done && (
                     <p className={s.meta}>
-                      <span>{t.done.tokens} tokens</span>
+                      <span>{t.toks.filter((k) => k.text).length} tokens</span>
                       <span>{t.done.tokPerSec.toFixed(1)} tok/s</span>
                       <span>first word {(t.done.firstMs / 1000).toFixed(1)} s</span>
-                      {t.done.right && t.done.passes ? <span title="When an answer repeats something already on the page, the floor tries several words in one trip and keeps the ones the model agrees with">{t.done.passes} trips to the seats</span> : null}
+                      {t.done.right && t.done.passes ? <span title="When an answer repeats something already on the page, the floor tries several words in one trip and keeps the ones the model agrees with"><i className={s.key} />{t.done.passes} trips to the seats, tinted words came together</span> : null}
                       {t.done.promptTokens ? <span title="Prompt tokens the floor had already read, from the intro or the turns before, and did not read again">read {t.done.promptTokens - (t.done.reused ?? 0)} new of {t.done.promptTokens} prompt tokens</span> : null}
                       <span className={t.done.identical === t.done.checked ? s.good : s.bad}>
                         {t.done.identical}/{t.done.checked} checked answers identical

@@ -39,6 +39,12 @@
 .tok { border-radius: 3px; cursor: pointer; transition: background-color 120ms var(--ease); }
 .tok:hover { background: var(--air-dim); }
 .tokPin { border-radius: 3px; background: rgba(108, 155, 255, 0.28); box-shadow: 0 0 0 1px rgba(108, 155, 255, 0.5); }
+.withA, .withB { border-radius: 0; }
+.withA { background: rgba(154, 107, 255, 0.34); }
+.withB { background: rgba(34, 181, 236, 0.3); }
+.code { font-family: var(--mono); font-size: 14px; }
+.fence { font-family: var(--mono); font-size: 13px; color: var(--text-3); }
+.key { display: inline-block; width: 18px; height: 10px; margin-right: var(--s2); border-radius: 2px; background: linear-gradient(90deg, rgba(154, 107, 255, 0.6) 50%, rgba(34, 181, 236, 0.55) 50%); }
 .caret { display: inline-block; width: 8px; height: 1.1em; vertical-align: -0.18em; margin-left: 2px; background: var(--air); animation: blink 1s steps(2) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .caret { animation: none; } }
