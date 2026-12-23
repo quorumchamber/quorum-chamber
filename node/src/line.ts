@@ -5,8 +5,8 @@
 //   call:   u32 id | u16 voucher bytes | voucher | the call
 //   answer: u32 id | u16 status | the answer, or a JSON error
 //
-// The tab is named once, when the line opens. A seat that knows nothing of lines answers 404 to the upgrade, and its
-// calls go out as plain requests.
+// The tab is named once, when the line opens. A seat that knows nothing of lines answers 404 to the upgrade, or hangs up
+// on it, and its calls go out as plain requests.
 import type { Server } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 
@@ -54,6 +54,11 @@ export class Line {
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(`${this.url.replace(/^http/, 'ws')}/v1/line?tab=${this.tab}`, { perMessageDeflate: false, maxPayload: MAX, handshakeTimeout: 10_000 });
       let why = 'hung up';
+      const goPlain = () => {
+        this.plainUntil = Date.now() + PLAIN_FOR_MS;
+        this.ws = null;
+        resolve(null);
+      };
       ws.on('open', () => {
         this.open = ws;
         this.watch = setInterval(() => {
@@ -69,10 +74,8 @@ export class Line {
       });
       ws.on('unexpected-response', (_q, res) => {
         res.resume();
-        this.plainUntil = Date.now() + PLAIN_FOR_MS;
-        this.ws = null;
         ws.terminate();
-        resolve(null);
+        goPlain();
       });
       ws.on('message', (d: Buffer) => {
         const w = d.length >= 6 ? this.waiting.get(d.readUInt32LE(0)) : undefined;
@@ -81,7 +84,10 @@ export class Line {
         this.hold(ws);
         w.ok({ status: d.readUInt16LE(4), body: d.subarray(6) });
       });
-      ws.on('error', (e) => (why = e.message));
+      ws.on('error', (e: Error & { code?: string }) => {
+        why = e.message;
+        if (e.code === 'ECONNRESET' && !this.open) goPlain();
+      });
       ws.on('close', () => {
         if (this.watch) clearInterval(this.watch);
         const e = new Error(`${this.url} ${why}`), all = [...this.waiting.values()];
@@ -98,31 +104,34 @@ export class Line {
   }
 }
 
+/** Answers what comes in on one line. */
+export function serveLine(ws: WebSocket, answer: (voucher: string | undefined, body: Buffer) => Reply | Promise<Reply>) {
+  ws.on('error', () => ws.terminate());
+  ws.on('message', async (d: Buffer) => {
+    const v = d.length >= 6 ? d.readUInt16LE(4) : 0;
+    if (d.length < 6 + v) return ws.terminate();
+    let r: Reply;
+    try {
+      r = await answer(v ? d.toString('utf8', 6, 6 + v) : undefined, d.subarray(6 + v));
+    } catch (e) {
+      r = { status: 500, body: Buffer.from(JSON.stringify({ error: (e as Error).message })) };
+    }
+    const f = Buffer.allocUnsafe(6 + r.body.length);
+    d.copy(f, 0, 0, 4);
+    f.writeUInt16LE(r.status, 4);
+    r.body.copy(f, 6);
+    if (ws.readyState === WebSocket.OPEN) ws.send(f);
+  });
+}
+
 /** Lets floors open lines to a seat's own server. `answer` gets what a plain request would carry. */
 export function acceptLines(server: Server, answer: (tab: string, voucher: string | undefined, body: Buffer) => Reply | Promise<Reply>) {
   const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: MAX });
   server.on('upgrade', (req, socket, head) => {
     const u = new URL(req.url ?? '/', 'http://seat');
     if (u.pathname !== '/v1/line') return void socket.end('HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n');
-    wss.handleUpgrade(req, socket, head, (ws) => {
-      const tab = u.searchParams.get('tab') ?? '';
-      ws.on('error', () => ws.terminate());
-      ws.on('message', async (d: Buffer) => {
-        const v = d.length >= 6 ? d.readUInt16LE(4) : 0;
-        if (d.length < 6 + v) return ws.terminate();
-        let r: Reply;
-        try {
-          r = await answer(tab, v ? d.toString('utf8', 6, 6 + v) : undefined, d.subarray(6 + v));
-        } catch (e) {
-          r = { status: 500, body: Buffer.from(JSON.stringify({ error: (e as Error).message })) };
-        }
-        const f = Buffer.allocUnsafe(6 + r.body.length);
-        d.copy(f, 0, 0, 4);
-        f.writeUInt16LE(r.status, 4);
-        r.body.copy(f, 6);
-        if (ws.readyState === WebSocket.OPEN) ws.send(f);
-      });
-    });
+    const tab = u.searchParams.get('tab') ?? '';
+    wss.handleUpgrade(req, socket, head, (ws) => serveLine(ws, (voucher, body) => answer(tab, voucher, body)));
   });
   return { close: () => wss.clients.forEach((c) => c.terminate()) };
 }

@@ -9,8 +9,8 @@ import { SeatPool, type PoolOptions, type Wire } from './pool.ts';
 export { Caught, discover, type Replica, type SwarmEvent } from './pool.ts';
 
 const wire = (s: ToyShape): Wire<ExpertWeights> => ({
-  ask: ([{ seats, x }]) => ({ headers: { 'content-type': 'application/json' }, body: JSON.stringify({ seats, x: Buffer.from(toBytes(x)).toString('base64') }) }),
-  read: async (res) => fromBytes(Buffer.from(((await res.json()) as { out?: string }).out ?? '', 'base64'), s.hidden),
+  ask: ([{ seats, x }]) => ({ body: Buffer.from(JSON.stringify({ seats, x: Buffer.from(toBytes(x)).toString('base64') })) }),
+  read: (b) => fromBytes(Buffer.from((JSON.parse(b.toString('utf8')) as { out?: string }).out ?? '', 'base64'), s.hidden),
   copy: (weights, _seat, x) => ffn(weights, x, s.hidden, s.inter),
 });
 

@@ -118,7 +118,7 @@ test('a missing seat, a cut reply and a conversation too long are errors, not gu
     await assert.rejects(live.say(PROMPT, 1, c.pool), /no seated holder for seat/);
     assert.throws(() => live.say(PROMPT, s.window, c.pool), /2048 tokens at most/);
     assert.throws(() => live.say([], 1, c.pool), /nothing to say/);
-    await assert.rejects(c.pool.o.wire.read(new Response(new Uint8Array(100)), 1), /not a whole number of answers/);
+    assert.throws(() => c.pool.o.wire.read(Buffer.alloc(100), 1), /not a whole number of answers/);
   } finally { await c.close(); }
 });
 

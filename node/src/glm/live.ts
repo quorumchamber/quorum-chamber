@@ -19,12 +19,12 @@ export const glmWire = (hidden: number): Wire<GlmRuntime> => {
   const join = (parts: Uint8Array[]) => { const out = new Uint8Array(parts.length * one); parts.forEach((p, i) => out.set(p, i * one)); return out; };
   const split = (b: Uint8Array) => {
     if (!b.length || b.length % one) throw new Error(`sent ${b.length} bytes, not a whole number of answers`);
-    return Array.from({ length: b.length / one }, (_, i) => decodeOutput(b.slice(i * one, (i + 1) * one), hidden));
+    return Array.from({ length: b.length / one }, (_, i) => decodeOutput(b.subarray(i * one, (i + 1) * one), hidden));
   };
   return {
     most: ANSWERS,
-    ask: (asks) => ({ headers: { 'content-type': 'application/octet-stream', 'x-quorum-seats': asks.map((a) => a.seats.join(',')).join(';') }, body: join(asks.map((a) => encodeInput(a.x))) }),
-    read: async (res) => split(new Uint8Array(await res.arrayBuffer())),
+    ask: (asks) => ({ seats: asks.map((a) => a.seats.join(',')).join(';'), body: join(asks.map((a) => encodeInput(a.x))) }),
+    read: split,
     copy: (runtime, seat, x) => split(runtime.answer([seat], encodeInput(x))!)[0],
   };
 };

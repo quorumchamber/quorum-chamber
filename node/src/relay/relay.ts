@@ -1,12 +1,14 @@
 // A relay lets a seat answer from behind a home router. The seat opens one connection out to the relay and proves it
-// holds a node key; floors then call <relay>/k/<node key>/v1/call as if the seat had its own address. The relay only
-// passes bytes. It cannot take what the seat earns: vouchers name the node, and the program pays the node's own wallet.
+// holds a node key; floors then call <relay>/k/<node key>/v1/call, or open a line there, as if the seat had its own
+// address. The relay only passes bytes. It cannot take what the seat earns: vouchers name the node, and the program pays the node's own wallet.
 import { createServer, request as httpRequest, Agent, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import type { Duplex } from 'node:stream';
 import { PublicKey } from '@solana/web3.js';
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
 import { ed25519Verify, type Sign } from '../keys.ts';
+import { serveLine, type Reply } from '../line.ts';
+import { askHeaders, unpackAsk } from '../seat/ask.ts';
 
 /** The team's relay. Anyone can run another with `quorum relay`. */
 export const RELAY_URL = 'https://relay.quorumchamber.com';
@@ -93,8 +95,13 @@ function send(res: ServerResponse, status: number, body: unknown) {
   res.end(b);
 }
 
-type Pending = { res: ServerResponse; timer: NodeJS.Timeout };
+type Passed = Reply & { headers: Head };
+type Pending = { done: (r: Passed) => void; timer: NodeJS.Timeout };
 type Attached = { ws: WebSocket; raw: boolean; pending: Map<number, Pending>; next: number; since: number; served: number };
+
+const SEAT_PATH = /^\/k\/([1-9A-HJ-NP-Za-km-z]{32,44})(\/.*)$/;
+const NOT_HERE = 'that seat is not connected to this relay';
+const failed = (status: number, error: string): Passed => ({ status, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify({ error })) });
 
 export type RelayOptions = { host?: string; port?: number; timeoutMs?: number };
 
@@ -112,30 +119,48 @@ export class Relay {
     if (req.method === 'GET' && (url.pathname === '/healthz' || url.pathname === '/')) {
       return send(res, 200, { ok: true, seats: this.seats.size, forwarded: this.forwarded, upSecs: Math.round((Date.now() - this.started) / 1000) });
     }
-    const m = /^\/k\/([1-9A-HJ-NP-Za-km-z]{32,44})(\/.*)$/.exec(url.pathname);
+    const m = SEAT_PATH.exec(url.pathname);
     if (!m) return send(res, 404, { error: 'not found' });
     const seat = this.seats.get(m[1]);
-    if (!seat) return send(res, 503, { error: 'that seat is not connected to this relay' });
-    if (seat.pending.size >= MAX_PENDING) return send(res, 503, { error: 'that seat is busy' });
+    if (!seat) return send(res, 503, { error: NOT_HERE });
     let body: Buffer;
     try {
       body = await readBody(req, MAX_BODY);
     } catch {
       return send(res, 413, { error: 'body too large' });
     }
-    const id = seat.next++;
-    const timer = setTimeout(() => {
-      seat.pending.delete(id);
-      send(res, 504, { error: 'the seat did not answer in time' });
-    }, this.o.timeoutMs ?? 15_000);
-    seat.pending.set(id, { res, timer });
-    const frame = { t: 'req', id, method: req.method ?? 'GET', path: m[2] + url.search, headers: passHeaders(req.headers) } as const;
-    seat.ws.send(pack(frame, body, seat.raw));
+    const r = await this.pass(seat, req.method ?? 'GET', m[2] + url.search, passHeaders(req.headers), body);
+    if (res.headersSent) return;
+    res.writeHead(r.status, { ...r.headers, 'content-length': r.body.length });
+    res.end(r.body);
+  }
+
+  /** One call to a seat and what came back, or why nothing did. */
+  private pass(seat: Attached | undefined, method: string, path: string, headers: Head, body: Uint8Array): Promise<Passed> {
+    if (!seat) return Promise.resolve(failed(503, NOT_HERE));
+    if (seat.pending.size >= MAX_PENDING) return Promise.resolve(failed(503, 'that seat is busy'));
+    return new Promise((done) => {
+      const id = seat.next++;
+      const timer = setTimeout(() => {
+        seat.pending.delete(id);
+        done(failed(504, 'the seat did not answer in time'));
+      }, this.o.timeoutMs ?? 15_000);
+      seat.pending.set(id, { done, timer });
+      seat.ws.send(pack({ t: 'req', id, method, path, headers }, body, seat.raw));
+    });
   }
 
   private upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
-    if (new URL(req.url ?? '/', 'http://relay').pathname !== '/v1/attach') return socket.destroy();
-    this.wss.handleUpgrade(req, socket, head, (ws) => this.attach(ws));
+    const url = new URL(req.url ?? '/', 'http://relay');
+    if (url.pathname === '/v1/attach') return this.wss.handleUpgrade(req, socket, head, (ws) => this.attach(ws));
+    const m = SEAT_PATH.exec(url.pathname);
+    if (m?.[2] !== '/v1/line') return void socket.end('HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n');
+    // The seat hears each call the way it always has, so one that knows nothing of lines can be on the other side.
+    const tab = url.searchParams.get('tab') ?? '';
+    this.wss.handleUpgrade(req, socket, head, (ws) => serveLine(ws, (voucher, b) => {
+      const { seats, body } = unpackAsk(b);
+      return this.pass(this.seats.get(m[1]), 'POST', '/v1/call', askHeaders(tab, voucher, seats), body);
+    }));
   }
 
   private attach(ws: WebSocket) {
@@ -184,9 +209,7 @@ export class Relay {
       this.forwarded++;
       const headers: Head = {};
       for (const [k, v] of Object.entries(f.headers ?? {})) if (k === 'content-type' || k.startsWith('x-quorum-')) headers[k] = v;
-      if (p.res.headersSent) return;
-      p.res.writeHead(f.status, { ...headers, 'content-length': body.length });
-      p.res.end(body);
+      p.done({ status: f.status, headers, body });
     });
     ws.on('close', () => {
       clearTimeout(hello);
@@ -195,7 +218,7 @@ export class Relay {
       if (this.seats.get(key) === me) this.seats.delete(key);
       for (const p of me.pending.values()) {
         clearTimeout(p.timer);
-        send(p.res, 502, { error: 'the seat disconnected' });
+        p.done(failed(502, 'the seat disconnected'));
       }
       me.pending.clear();
     });
@@ -220,7 +243,7 @@ export class Relay {
   }
 
   close(): Promise<void> {
-    for (const s of this.seats.values()) s.ws.terminate();
+    for (const c of this.wss.clients) c.terminate();
     this.wss.close();
     return new Promise((r) => (this.server ? this.server.close(() => r()) : r()));
   }

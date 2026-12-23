@@ -11,6 +11,8 @@ import { encodeVoucher, signVoucher, usageHash } from '../chain/voucher.ts';
 import type { ChainReader } from '../chain/reader.ts';
 import { owedMicro, seated } from '../pricing.ts';
 import { hasBit, seatsOf } from '../chain/program.ts';
+import { Line, type Reply } from '../line.ts';
+import { askHeaders, packAsk, unpackAsk, type Ask as Packed } from '../seat/ask.ts';
 
 export type Replica = {
   address: PublicKey;
@@ -48,9 +50,9 @@ export type Ask = { seats: number[]; x: Float64Array };
 export type Wire<Copy> = {
   /** The most answers one request may ask for. A model whose wire carries one vector at a time leaves this out. */
   most?: number;
-  ask: (asks: Ask[]) => { headers: Record<string, string>; body: string | Uint8Array<ArrayBuffer> };
+  ask: (asks: Ask[]) => Packed;
   /** The answers in a good reply, one a seat asked, in the order asked. Throws when the reply is not that. */
-  read: (res: Response, answers: number) => Promise<Float64Array[]>;
+  read: (body: Buffer, answers: number) => Float64Array[];
   copy: (copy: Copy, seat: number, x: Float64Array) => Float64Array;
 };
 
@@ -77,12 +79,17 @@ export type PoolOptions<Copy> = {
 export type Machine<T, Mark> = { most?: number; stop?: (next: number) => boolean; step: (tokens: number[], answers: boolean) => Promise<T>; mark: () => Mark; back: (to: Mark) => void };
 type Answer = { ask: number; seat: number; out: Float64Array; by: Replica | null };
 
+/** A machine that says nothing for this long is not waited for. */
+const IDLE_MS = 60_000;
+
 const raw = (v: Float64Array) => Buffer.from(v.buffer, v.byteOffset, v.byteLength);
 const same = (a: Float64Array, b: Float64Array) => raw(a).equals(raw(b));
+const refusal = (b: Buffer) => { try { return (JSON.parse(b.toString('utf8')) as { error?: string }).error ?? ''; } catch { return ''; } };
 
 export class SeatPool<Copy> {
   readonly audit: Map<number, Copy>;
   private touched = new Set<Replica>();
+  private readonly lines = new Map<Replica, { to: string; line: Line }>();
   private random: () => number;
 
   constructor(readonly o: PoolOptions<Copy>) {
@@ -118,19 +125,41 @@ export class SeatPool<Copy> {
     return encodeVoucher(v);
   }
 
+  /** The open line to a machine. One that has moved to another address gets a new one. */
+  private line(r: Replica): Line {
+    const had = this.lines.get(r);
+    if (had?.to === r.endpoint) return had.line;
+    had?.line.close();
+    const to = r.endpoint, tab = this.o.tab.toBase58();
+    const line = new Line(to, tab, IDLE_MS, async (voucher, ask): Promise<Reply> => {
+      const { seats, body } = unpackAsk(Buffer.from(ask.buffer, ask.byteOffset, ask.byteLength));
+      const res = await fetch(`${to}/v1/call`, { method: 'POST', headers: askHeaders(tab, voucher, seats), body: new Uint8Array(body) });
+      return { status: res.status, body: Buffer.from(await res.arrayBuffer()) };
+    });
+    this.lines.set(r, { to, line });
+    return line;
+  }
+
+  /** Hangs up on every machine. Another call opens the lines again. */
+  close() {
+    for (const { line } of this.lines.values()) line.close();
+  }
+
   private async call(r: Replica, layer: number, asks: Ask[]): Promise<Float64Array[]> {
-    const seats = asks.flatMap((a) => a.seats), { headers: how, body } = this.o.wire.ask(asks), headers: Record<string, string> = { ...how, 'x-quorum-tab': this.o.tab.toBase58() };
+    const seats = asks.flatMap((a) => a.seats), ask = packAsk(this.o.wire.ask(asks)), line = this.line(r);
     const unpaidAfter = this.owed(r, r.calls + BigInt(seats.length)) - r.paid;
     const trusted = (r.checked ?? 0) >= (this.o.probation ?? 0);
-    if (trusted && unpaidAfter * 2n > this.o.creditMicro && this.owed(r) > r.paid) headers['x-quorum-voucher'] = this.voucher(r);
+    const voucher = trusted && unpaidAfter * 2n > this.o.creditMicro && this.owed(r) > r.paid ? this.voucher(r) : undefined;
     const t0 = performance.now();
-    let res = await fetch(`${r.endpoint}/v1/call`, { method: 'POST', headers, body });
-    if (res.status === 402 && this.owed(r) > r.paid) {
-      headers['x-quorum-voucher'] = this.voucher(r);
-      res = await fetch(`${r.endpoint}/v1/call`, { method: 'POST', headers, body });
+    let res = await line.send(voucher, ask);
+    if (res.status === 402 && this.owed(r) > r.paid) res = await line.send(this.voucher(r), ask);
+    if (res.status !== 200) throw new Error(`${r.label}: ${res.status} ${refusal(res.body)}`.trim());
+    let outs: Float64Array[];
+    try {
+      outs = this.o.wire.read(res.body, seats.length);
+    } catch (e) {
+      throw new Error(`${r.label}: ${(e as Error).message}`);
     }
-    if (!res.ok) throw new Error(`${r.label}: ${res.status} ${((await res.json().catch(() => ({}))) as { error?: string }).error ?? ''}`.trim());
-    const outs = await this.o.wire.read(res, seats.length).catch((e: Error) => { throw new Error(`${r.label}: ${e.message}`); });
     if (outs.length !== seats.length) throw new Error(`${r.label}: expected ${seats.length} outputs, got ${outs.length}`);
     r.calls += BigInt(seats.length);
     this.touched.add(r);
