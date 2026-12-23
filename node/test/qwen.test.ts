@@ -56,8 +56,8 @@ test('one token at a time, or in two parts, the answer is the same bits', async 
 });
 
 test('with room for one expert a layer, read again and again, the answer is the same bits', async () => {
-  const make = moeSeats(new FolderSource(dir), c), packed = async (seat: number) => make.pack(await make.read(seat));
-  const all = await forward(a, f, new Session(c), want.tokens, experts.call, true), few = new OnDemandExperts(c, c.layers, packed), roomy = new OnDemandExperts(c, seatCount(c), packed);
+  const make = moeSeats(new FolderSource(dir), c), packed = async (seat: number) => make.pack(await make.read(seat)), asFile = async (seat: number) => Buffer.concat([Buffer.alloc(8), await packed(seat)]).subarray(8);
+  const all = await forward(a, f, new Session(c), want.tokens, experts.call, true), few = new OnDemandExperts(c, c.layers, asFile), roomy = new OnDemandExperts(c, seatCount(c), packed);
   for (const e of [few, roomy]) {
     const s = new Session(c), got: Float64Array[] = [];
     for (const t of want.tokens) got.push((await forward(a, f, s, [t], e.call)).logits);

@@ -45,6 +45,8 @@ const step = (s: GenStep) => {
   console.log(`${secs()} s: ${JSON.stringify(words.at(-1)!.text)} (${made.fromModel} experts read, ${made.fromDisk} from disk)`);
   if (performance.now() - began > limit) throw new Enough();
 };
+const asked = experts.call;
+experts.call = async (layer, x, jobs) => { const r = await asked(layer, x, jobs); if (!words.length && x.t > 1 && layer % 8 === 7) console.log(`${secs()} s: layer ${layer + 1} read, ${made.fromModel} experts so far`); return r; };
 let whole: { tokens: number[]; fingerprint: string } | null = null;
 try {
   whole = await generate(a, f, prompt, experts.call, { maxNew: env('WORDS', 60), temperature: 0, topP: 1, seed: 'first' }, step);

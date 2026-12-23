@@ -34,7 +34,8 @@ export class OnDemandExperts {
     return { a, e: { seat: -1, gate, up, down }, used: 0 };
   }
 
-  private fill(s: Slot, seat: number, bytes: Uint8Array) {
+  private fill(s: Slot, seat: number, from: Uint8Array) {
+    const bytes = new Uint8Array(from); // a copy of its own: what a file gives is a Buffer, whose slices still point into it
     let at = 0;
     for (const m of [s.e.gate, s.e.up, s.e.down]) {
       const n = m.rows * m.cols;
