@@ -104,6 +104,7 @@ async function main() {
   await run(asker.dir, ['ask', 'who holds the experts?', '--tab', tab, '--wallet', asker.wallet]);
   for (let i = 0; !served.includes('redeem') && i < 60; i++) await new Promise((r) => setTimeout(r, 500));
   console.log(`$ quorum seat\n${served.trim()}\n`);
+  assert.match(served, /answered [0-9,]+ calls, worth/);
   const got = await conn.getTokenAccountBalance(getAssociatedTokenAddressSync(usdc, holder.key.publicKey));
   assert.ok(BigInt(got.value.amount) > 0n, 'the wallet was not paid');
   const printed = [...served.matchAll(/redeemed \$([\d.]+)/g)].reduce((n, m) => n + Number(m[1]), 0);

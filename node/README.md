@@ -76,6 +76,8 @@ serving 8 seats through https://relay.quorumchamber.com
 attached: floors reach this seat at https://relay.quorumchamber.com/k/<node key>
 ```
 
+The seat then says when it is called, the first time at once and after that at most once a minute: `answered 1,204 calls; 5,310 calls in all`, with what they are worth once it comes to a millionth of a dollar.
+
 `claim` uses the wallet the Solana command line already has, `~/.config/solana/id.json`, and makes a node key on first use. To name them yourself, or to serve on a machine that never sees the wallet:
 
 ```bash

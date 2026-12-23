@@ -13,6 +13,7 @@ import { holderRateBp, seated } from './pricing.ts';
 import { TOY, encode, floorWeights, show } from './model/toy.ts';
 import { Seat } from './seat/server.ts';
 import { claimLink, holderFor, keepHolder, keptHolder } from './seat/join.ts';
+import { narrate } from './seat/narrate.ts';
 import { openSeats } from './seat/open.ts';
 import { redeemAll } from './seat/redeem.ts';
 import { seatsReport } from './seat/report.ts';
@@ -279,6 +280,7 @@ async function serve(f: Flags) {
     attach({ relay, hear: (...call) => seat.hear(...call), key: nodeKey.publicKey, sign: signer(nodeKey.secretKey), onState: (m) => console.log(m) });
     console.log(`serving ${seats.length} seats through ${relay}`);
   } else console.log(`serving ${seats.length} seats at ${await seat.listen()}`);
+  narrate(seat, (line) => console.log(line), usd);
   const every = Number(str(f, 'redeem-every', '600')) * 1000;
   setInterval(async () => {
     try {
