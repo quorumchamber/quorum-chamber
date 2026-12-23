@@ -14,6 +14,9 @@ import { ACCOUNT, decodeConfig, decodeModel, decodeNode, decodeTab, pda, program
 import { maskRpc } from '../src/chain/reader.ts';
 import { diff, summarize, type Look } from './ledger-core.ts';
 
+/** Who pays for the second look at the live demo: ours, though not the admin. */
+const HOUSE = '2YgpMk93wHXpBtfB1dudq1iQ8DcUkfqMCTkQ88vqfWGc';
+
 const argv = process.argv.slice(2);
 const flag = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
 const here = dirname(fileURLToPath(import.meta.url));
@@ -49,7 +52,7 @@ async function look(): Promise<Look> {
         active: d.active, ours: d.authority.equals(cfg.admin), settled: d.settled.toString(), redeems: d.redeems.toString(), joined: Number(d.registeredAt) * 1000,
       };
     }),
-    tabs: tabs.map((t) => { const d = decodeTab(t.account.data); return { address: t.pubkey.toBase58(), payer: d.payer.toBase58(), ours: d.payer.equals(cfg.admin), deposit: d.deposit.toString(), paid: d.paid.toString() }; }),
+    tabs: tabs.map((t) => { const d = decodeTab(t.account.data); return { address: t.pubkey.toBase58(), payer: d.payer.toBase58(), ours: d.payer.equals(cfg.admin) || d.payer.toBase58() === HOUSE, deposit: d.deposit.toString(), paid: d.paid.toString() }; }),
   };
 }
 
