@@ -83,6 +83,8 @@ export class Chamber {
   checked = 0;
   identical = 0;
   onLayer?: (e: LayerEvent) => void;
+  /** Every answer the floor went on with, after it was checked here. */
+  onAnswers?: (x: QBatch, jobs: ExpertJob[], outs: Float32Array[]) => void;
   /** Seat calls sent to a machine and not answered yet, over all conversations, and who waits for one to land. */
   private readonly flying = new Map<Machine, bigint>();
   private readonly waiting = new Map<Machine, (() => void)[]>();
@@ -232,6 +234,7 @@ export class Chamber {
     });
     this.trusted(t);
     this.onLayer?.({ layer, jobs, by, ms: performance.now() - t0 });
+    this.onAnswers?.(x, jobs, out);
     return out;
   }
 }

@@ -270,7 +270,8 @@ export class Seat {
     const tabKey = String(headers['x-quorum-tab'] ?? ''), voucher = headers['x-quorum-voucher'] as string | undefined;
     if (pathname === '/v1/pay') {
       const opened = await this.open(tabKey, voucher);
-      return typed('status' in opened ? opened : said(200, opened.tally()));
+      // The payer's own last voucher goes back to it: a floor that lost its notes goes on from what it signed.
+      return typed('status' in opened ? opened : said(200, { ...opened.tally(), voucher: opened.l.best ? encodeVoucher(opened.l.best) : null }));
     }
     const seats = headers['content-type'] === 'application/octet-stream' ? String(headers['x-quorum-seats'] ?? '') : undefined;
     const a = await this.answer(tabKey, voucher, async () => ({ seats, body: await body() }));

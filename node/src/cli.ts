@@ -14,7 +14,7 @@ import { TOY, encode, floorWeights, show } from './model/toy.ts';
 import { Seat } from './seat/server.ts';
 import { claimLink, holderFor, keepHolder, keptHolder } from './seat/join.ts';
 import { narrate } from './seat/narrate.ts';
-import { openSeats } from './seat/open.ts';
+import { openSeats, seatFolder } from './seat/open.ts';
 import { redeemAll } from './seat/redeem.ts';
 import { seatsReport } from './seat/report.ts';
 import { Swarm, discover } from './floor/swarm.ts';
@@ -264,7 +264,7 @@ async function serve(f: Flags) {
   const nodeKey = str(f, 'node-key') ? loadKeypair(need(f, 'node-key')) : keypairFor(node.nodeKey, [NODE_KEY, ...(str(f, 'authority') ? [] : [walletFile(f)])]);
   if (!nodeKey) throw new Error(`this node signs with ${node.nodeKey.toBase58()}: pass --node-key with its keypair file`);
   const seats = [...Array(seatCount(model)).keys()].filter((s) => hasBit(node.seats, s));
-  const runtime = await openSeats({ model, seats, dir: join(HOME_DIR, 'glm'), memory: totalmem(), log: (m) => console.log(m) });
+  const runtime = await openSeats({ model, seats, dir: join(HOME_DIR, seatFolder(model.name)), memory: totalmem(), log: (m) => console.log(m) });
   const chain = {
     tab: (t: PublicKey) => reader.tab(t),
     rateBp: async (payer: PublicKey) => holderRateBp(cfg, (await reader.holding(payer)) ?? 0n),

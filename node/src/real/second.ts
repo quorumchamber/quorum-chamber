@@ -1,0 +1,131 @@
+// A second look at the live demo's answers. The demo's own machines answer first and nobody waits for anything here: when a
+// layer is done, a share of its calls goes out again to holders of the same seats, who are paid for each one. Their answer
+// has to be the same bytes. The words never go along, only the vector a seat works on.
+import { Keypair, type PublicKey } from '@solana/web3.js';
+import type { ChainReader } from '../chain/reader.ts';
+import { recallCalls } from '../floor/carry.ts';
+import { SeatPool, type Replica } from '../floor/pool.ts';
+import { signer } from '../keys.ts';
+import { holderRateBp, owedMicro } from '../pricing.ts';
+import { Arena, type QBatch } from './arena.ts';
+import { moeVector, moeWire, type MoeRuntime } from './holder.ts';
+import { LocalExperts, type ExpertJob, type MoeConfig } from './moe.ts';
+import type { TensorSource } from './source.ts';
+
+export type SecondOptions = {
+  pool: SeatPool<MoeRuntime>;
+  /** The part of the calls that may go out again, 0 to 1. */
+  share: number;
+  /** Computes one answer from a copy of the seat's published weights, when a holder and the demo disagree. */
+  truth: (seat: number, x: Float64Array) => Promise<Float64Array>;
+  /** The most the holders may be paid in a day, in millionths of a dollar. */
+  dailyMicro: bigint;
+  /** Calls kept waiting at most, 12 KB each. What doesn't fit is let go. */
+  most?: number;
+  random?: () => number;
+  now?: () => number;
+  onTrouble?: (line: string) => void;
+};
+
+const DAY = 86_400_000;
+/** Calls sent together. */
+const AT_ONCE = 64;
+/** How long a machine that didn't answer is left alone. */
+const REST_MS = 60_000;
+
+type Waiting = { seat: number; x: QBatch; out: Float32Array };
+
+export class SecondLook {
+  asked = 0;
+  same = 0;
+  caught = 0;
+  private readonly line: Waiting[] = [];
+  private readonly resting = new Map<Replica, number>();
+  private running: Promise<void> | null = null;
+  private day = -1;
+  private askedToday = 0n;
+
+  constructor(private readonly o: SecondOptions) {}
+
+  private now = () => (this.o.now ?? Date.now)();
+  private away = (r: Replica) => (this.resting.get(r) ?? 0) > this.now();
+
+  /** What the holders earned since midnight UTC. */
+  get today(): bigint {
+    const day = Math.floor(this.now() / DAY);
+    if (day !== this.day) { this.day = day; this.askedToday = 0n; }
+    const { pricePerMCalls, rateBp } = this.o.pool.o;
+    return owedMicro(this.askedToday, pricePerMCalls, rateBp);
+  }
+
+  /** Takes note of a finished layer. Costs the conversation a copy of the vectors it picks and nothing else. */
+  note = (x: QBatch, jobs: ExpertJob[], outs: Float32Array[]) => {
+    const { pool, share, random = Math.random, most = 2_000 } = this.o;
+    jobs.forEach(({ seat, tok }, i) => {
+      if (this.line.length >= most || random() >= share || !pool.holds(seat, this.away)) return;
+      this.line.push({ seat, x: { q: x.q.slice(tok * x.n, (tok + 1) * x.n), scale: Float64Array.of(x.scale[tok]), t: 1, n: x.n }, out: outs[i].slice() });
+    });
+    if (this.line.length && !this.running) this.running = this.run().finally(() => { this.running = null; });
+  };
+
+  /** Resolves when nothing is waiting. */
+  async done() {
+    while (this.running) await this.running;
+  }
+
+  private async run() {
+    await new Promise((go) => setImmediate(go));
+    while (this.line.length) {
+      if (this.today >= this.o.dailyMicro) { this.line.length = 0; break; }
+      const some = this.line.splice(0, AT_ONCE).map((w) => ({ seat: w.seat, x: moeVector(w.x, 0), known: Float64Array.from(w.out) }));
+      const r = await this.o.pool.recheck(some, this.o.truth, this.away);
+      this.asked += r.asked;
+      this.askedToday += BigInt(r.asked);
+      this.same += r.same;
+      this.caught += r.caught.length;
+      for (const { by, why } of r.silent) { this.resting.set(by, this.now() + REST_MS); this.o.onTrouble?.(`${by.label}: ${why}`); }
+      for (const { by, seat } of r.caught) this.o.onTrouble?.(`${by.label} answered seat ${seat} wrong`);
+      for (const seat of r.ours) this.o.onTrouble?.(`a holder was right about seat ${seat} and the demo's own machine was not`);
+    }
+    // Nothing stays owed between conversations, so a restart loses nobody a call.
+    await this.o.pool.settle().catch((e: Error) => this.o.onTrouble?.(e.message));
+  }
+}
+
+export type HouseOptions = Pick<SecondOptions, 'share' | 'dailyMicro' | 'onTrouble'> & {
+  c: MoeConfig;
+  source: TensorSource;
+  reader: ChainReader;
+  /** The demo's model on chain. */
+  model: number;
+  /** The tab holders are paid from, and the key that signs for it. */
+  tab: PublicKey;
+  session: Uint8Array;
+  creditMicro?: bigint;
+};
+
+/** The second look on a real tab: finds the holders of the demo's model on chain, and goes on from what it signed before. */
+export async function openSecond(o: HouseOptions) {
+  const { c, source, reader, model, tab } = o, key = Keypair.fromSecretKey(o.session), [cfg, account] = await Promise.all([reader.config(), reader.tab(tab)]);
+  if (!account || account.closingAt !== 0n) throw new Error('the house tab is not open');
+  if (!account.sessionKey.equals(key.publicKey)) throw new Error('that key does not sign for the house tab');
+  const rateBp = holderRateBp(cfg, (await reader.holding(account.payer)) ?? 0n);
+  const pool = new SeatPool<MoeRuntime>({ wire: moeWire(c), tab, sign: signer(o.session), pricePerMCalls: cfg.pricePerMCalls, rateBp, creditMicro: o.creditMicro ?? 20_000n, replicas: [] });
+  const truth = async (seat: number, x: Float64Array) => {
+    const own = new LocalExperts(new Arena({ scratchInBytes: 1 << 16, scratchOutBytes: 1 << 16 }), c);
+    await own.load(source, [seat]);
+    return Float64Array.from(own.answer({ q: Int16Array.from(x.subarray(1)), scale: Float64Array.of(x[0]), t: 1, n: c.hidden }, [{ seat, tok: 0 }])[0]);
+  };
+  const look = new SecondLook({ pool, truth, share: o.share, dailyMicro: o.dailyMicro, onTrouble: o.onTrouble });
+  const meet = () => pool.meet(reader, model, (fresh) => recallCalls(fresh, tab, key.publicKey, (r, calls) => pool.owed(r, calls)));
+  await meet();
+  /** What the demo's page shows: who looks again, how often, and what they earned on this tab so far. */
+  const view = () => {
+    const holders = pool.replicas.filter((r) => !r.bad && !r.unseated && r.seats.size);
+    return {
+      model, tab: tab.toBase58(), share: o.share, dailyMicro: o.dailyMicro.toString(), todayMicro: look.today.toString(), asked: look.asked, same: look.same, caught: look.caught,
+      holders: holders.length, seats: new Set(holders.flatMap((r) => [...r.seats])).size, paidMicro: pool.replicas.reduce((n, r) => n + r.paid, 0n).toString(),
+    };
+  };
+  return { look, pool, meet, view, close: () => pool.close() };
+}

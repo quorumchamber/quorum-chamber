@@ -2,11 +2,11 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { Checkpoint } from './checkpoint.ts';
 import { GlmRuntime } from './runtime.ts';
-import { SeatShelf } from './shelf.ts';
+import { SeatShelf, glmSeats } from './shelf.ts';
 import type { SpareDone, SpareJob, SpareSetup } from './spare.ts';
 
 const { dir, prints, root, base, shape, most } = workerData as SpareSetup;
-const shelf = new SeatShelf({ dir, prints, root, shape, source: new Checkpoint(base) }), rt = new GlmRuntime('GLM-5.2', shape);
+const shelf = new SeatShelf({ dir, prints, root, make: glmSeats(new Checkpoint(base), shape) }), rt = new GlmRuntime('GLM-5.2', shape);
 /** Seats in memory, the one used longest ago first. */
 const lately = new Set<number>();
 

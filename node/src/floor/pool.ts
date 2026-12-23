@@ -299,12 +299,49 @@ export class SeatPool<Copy> {
     return asks.map(({ seats }, i) => seats.map((s) => back[i].get(s)!));
   };
 
+  /** Whether somebody who may answer holds this seat. */
+  holds(seat: number, but?: (r: Replica) => boolean) {
+    return this.eligible(seat).some((r) => !but?.(r));
+  }
+
+  /**
+   * Asks holders for answers this machine already has, and pays for them like any other. Seats of any layer go together. A
+   * holder that says something else is settled by `truth`: whoever was wrong, the holder is only let go if it was the holder.
+   * Machines `but` names are left alone, and one that doesn't answer is handed back instead of stopping the others.
+   */
+  async recheck(asks: { seat: number; x: Float64Array; known: Float64Array }[], truth: (seat: number, x: Float64Array) => Promise<Float64Array>, but?: (r: Replica) => boolean) {
+    const plan = new Map<Replica, typeof asks>(), out = { asked: 0, same: 0, caught: [] as { by: Replica; seat: number }[], ours: [] as number[], silent: [] as { by: Replica; why: string }[] };
+    for (const a of asks) {
+      const cands = this.eligible(a.seat).filter((r) => !but?.(r));
+      if (!cands.length) continue;
+      const r = this.pick(cands);
+      plan.set(r, [...(plan.get(r) ?? []), a]);
+    }
+    await Promise.all([...plan].map(async ([by, mine]) => {
+      let at = 0;
+      try {
+        for (const part of this.requests(mine.map((a) => ({ seats: [a.seat], x: a.x })))) for (const said of await this.call(by, -1, part)) {
+          const { seat, x, known } = mine[at++];
+          out.asked++;
+          by.checked = (by.checked ?? 0) + 1;
+          if (same(said, known)) { out.same++; continue; }
+          if (same(said, await truth(seat, x))) { out.ours.push(seat); continue; }
+          this.drop(by, seat, 'audit');
+        }
+      } catch (e) {
+        if (e instanceof Caught) out.caught.push({ by, seat: e.seat });
+        else out.silent.push({ by, why: (e as Error).message });
+      }
+    }));
+    return out;
+  }
+
   /** Finds machines that sat down since the last look, and what each one holds now. New ones start where `resume` leaves them. */
-  async meet(reader: ChainReader, modelId: number, resume?: (fresh: Replica[]) => void) {
+  async meet(reader: ChainReader, modelId: number, resume?: (fresh: Replica[]) => void | Promise<void>) {
     reader.forget(`nodes:${modelId}`);
     const now = await discover(reader, modelId), fresh = now.filter((r) => !this.o.replicas.some((had) => had.address.equals(r.address)));
     for (const had of this.o.replicas) { const r = now.find((n) => n.address.equals(had.address)); had.seats = r?.seats ?? new Set(); if (r) had.endpoint = r.endpoint; }
-    resume?.(fresh);
+    await resume?.(fresh);
     this.o.replicas.push(...fresh);
     await this.refresh(reader, modelId);
   }
@@ -332,7 +369,7 @@ export class SeatPool<Copy> {
         .filter((r) => !r.bad && this.owed(r) > r.paid)
         .map(async (r) => {
           const headers = { 'x-quorum-tab': this.o.tab.toBase58(), 'x-quorum-voucher': this.voucher(r) };
-          const res = await fetch(`${r.endpoint}/v1/pay`, { method: 'POST', headers });
+          const res = await fetch(`${r.endpoint}/v1/pay`, { method: 'POST', headers, signal: AbortSignal.timeout(IDLE_MS) });
           if (!res.ok) throw new Error(`${r.label}: payment refused (${res.status})`);
         }),
     );

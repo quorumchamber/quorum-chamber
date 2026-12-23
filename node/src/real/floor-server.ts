@@ -9,6 +9,8 @@ import { countSeatCalls, seatStats } from './seat-stats.ts';
 import { readFileSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { Arena } from './arena.ts';
+import { maskRpc } from '../chain/reader.ts';
+import type { openSecond } from './second.ts';
 import { Chamber, CaughtLying, discoverMachines, type Machine } from './chamber.ts';
 import { chatPrompt, generate, LocalExperts, loadFloor, placeOf, prefill, seatOf, Session, shared, type FloorW, type MoeConfig, type Route } from './moe.ts';
 import type { TensorSource } from './source.ts';
@@ -76,7 +78,12 @@ export type FloorOptions = {
   atOnce?: number;
   /** Words tried in one pass when the conversation repeats itself; 0 tries none. */
   ahead?: number;
+  /** Holders of the same seats who look at a share of the answers again, paid from a tab on chain. */
+  second?: () => Promise<House>;
 };
+export type House = Awaited<ReturnType<typeof openSecond>>;
+/** How often the chain is asked who holds seats now. */
+const MEET_MS = 600_000;
 
 const AT_ONCE = 4;
 const MAX_QUEUE = 6;
@@ -114,6 +121,8 @@ export class FloorServer {
   /** The intro already read, copied into each new conversation. */
   intro: Session | null = null;
   readonly contexts = new Contexts();
+  house: House | null = null;
+  private meeting: ReturnType<typeof setTimeout> | null = null;
 
   constructor(readonly o: FloorOptions) {
     this.a = new Arena({ threads: o.threads });
@@ -159,11 +168,27 @@ export class FloorServer {
       this.step = 'ready';
       console.log(`floor ready: ${machines.length} machines, proof ${this.proof.map((r) => r.fingerprint.slice(0, 12)).join(' ')}`);
       this.pump();
+      if (this.o.second) void this.meet();
     } catch (e) {
       this.phase = 'error';
       this.error = (e as Error).message;
       console.error('floor failed:', e);
     }
+  }
+
+  /** Opens the second look, or finds who sat down since. The demo answers either way, so trouble here only waits for the next round. */
+  private async meet() {
+    try {
+      if (this.house) await this.house.meet();
+      else {
+        this.house = await this.o.second!();
+        this.chamber!.onAnswers = this.house.look.note;
+      }
+    } catch (e) {
+      console.error('second look:', maskRpc((e as Error).message));
+    }
+    this.meeting = setTimeout(() => void this.meet(), MEET_MS);
+    this.meeting.unref();
   }
 
   async runProof(p: ProofPrompt): Promise<ProofRun> {
@@ -245,6 +270,7 @@ export class FloorServer {
       served: this.served,
       seatCalls: seatStats(this.seatCallsFor()),
       tab: ch?.tab.toBase58() ?? null,
+      second: this.house?.view() ?? null,
     };
   }
 
@@ -426,6 +452,8 @@ export class FloorServer {
   }
 
   close(): Promise<void> {
+    if (this.meeting) clearTimeout(this.meeting);
+    this.house?.close();
     this.chamber?.close();
     this.server?.closeAllConnections();
     return new Promise((r) => (this.server ? this.server.close(() => r()) : r()));

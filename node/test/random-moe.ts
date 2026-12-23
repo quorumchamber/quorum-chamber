@@ -1,6 +1,6 @@
 // A chamber of three seat machines and a floor on this machine, with seeded random weights: the numbers are noise, the
 // plumbing is real, and nothing is downloaded.
-import { FloorServer } from '../src/real/floor-server.ts';
+import { FloorServer, type FloorOptions } from '../src/real/floor-server.ts';
 import { RealSeat, bandSeats } from '../src/real/seat.ts';
 import type { MoeConfig } from '../src/real/moe.ts';
 import type { TensorInfo, TensorSource } from '../src/real/source.ts';
@@ -58,12 +58,12 @@ export class Random implements TensorSource {
 }
 
 /** Starts it and waits until it has proved itself. */
-export async function randomChamber() {
+export async function randomChamber(more: Partial<FloorOptions> = {}) {
   const source = new Random(), price = { pricePerMCalls: 2_000_000n, creditMicro: 3_000n };
   const seats = [0, 1, 2].map((i) => new RealSeat({ c: C, seats: bandSeats(C, i, 3), source, label: `seat-${i + 1}`, ...price }));
   const seatUrls = await Promise.all(seats.map((s) => s.listen()));
   await Promise.all(seats.map((s) => s.load()));
-  const floor = new FloorServer({ c: C, source, seatUrls, ...price, host: '127.0.0.1', port: 0 }), url = await floor.listen();
+  const floor = new FloorServer({ c: C, source, seatUrls, ...price, host: '127.0.0.1', port: 0, ...more }), url = await floor.listen();
   await floor.boot();
   if (floor.error) throw new Error(floor.error);
   return { floor, url, close: () => Promise.all([floor.close(), ...seats.map((s) => s.close())]) };

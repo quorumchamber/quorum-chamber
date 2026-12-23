@@ -1,49 +1,70 @@
-// What a machine computes with for the seats it holds. The toy chamber is made from a seed. A GLM-5.2 seat is read out of
-// the model's own published files, packed here, and only served if its print adds up to the root in the model's account.
+// What a machine computes with for the seats it holds. The toy chamber is made from a seed. A real model's seat is read out
+// of the model's own published files, packed here, and only served if its print adds up to the root in the model's account.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { seatCount, type ModelAccount } from '../chain/program.ts';
 import { Checkpoint } from '../glm/checkpoint.ts';
 import { GLM_EXPERT, seatBytes, type ExpertShape } from '../glm/q4.ts';
-import { GlmRuntime } from '../glm/runtime.ts';
-import { SeatShelf } from '../glm/shelf.ts';
+import { GlmRuntime, type SeatBlob } from '../glm/runtime.ts';
+import { SeatShelf, glmSeats, type Make } from '../glm/shelf.ts';
 import { GLM_5_2 } from '../model/glm.ts';
 import { TOY, seatCountOf } from '../model/toy.ts';
+import { MoeRuntime, moeSeatBytes, moeSeats } from '../real/holder.ts';
+import { OLMOE, type MoeConfig } from '../real/moe.ts';
+import { HubSource, type TensorSource } from '../real/source.ts';
 import { toyRuntime, type Runtime } from './server.ts';
 
-/** Every GLM-5.2 seat's print, 32 bytes each. Where it comes from doesn't matter: a wrong list doesn't fold to the root on chain. */
-export const PRINTS_URL = 'https://quorumchamber.com/glm-5.2.prints';
+/** The list of every seat's print, 32 bytes each. Where it comes from doesn't matter: a wrong list doesn't fold to the root on chain. */
+export const listOf = (file: string) => `https://quorumchamber.com/${file}.prints`;
+/** The folder a model's seats are kept in on a holder's machine. */
+export const seatFolder = (model: string) => (model === OLMOE.name ? 'olmoe' : 'glm');
 /** How much of a machine's memory its seats may fill. */
 const ROOM = 0.7;
 
 export type OpenOptions = {
   model: Pick<ModelAccount, 'name' | 'weightsRoot' | 'layers' | 'denseLayers' | 'experts' | 'expertBytes'>;
   seats: number[];
+  /** Where this model's seats are kept. */
   dir: string;
   memory: number;
   log?: (line: string) => void;
   source?: Checkpoint;
   printsUrl?: string;
   shape?: ExpertShape;
+  /** The live demo's model, and where its files are. */
+  demo?: { c: MoeConfig; source: TensorSource };
 };
 
-const gb = (n: number) => `${(n / 1e9).toFixed(1)} GB`;
+const gb = (n: number) => (n < 1e9 ? `${Math.ceil(n / 1e6)} MB` : `${(n / 1e9).toFixed(1)} GB`);
+
+type Fetch = (seat: number) => Promise<SeatBlob>;
+/** What this version knows how to serve besides the toy chamber. */
+function known<W>(o: OpenOptions): { list: string; make: Make<W>; sit: (fetch: Fetch) => Promise<Runtime> } | null {
+  const { model, seats } = o, root = model.weightsRoot, demo = o.demo?.c ?? OLMOE;
+  if (model.name === GLM_5_2.name) {
+    const shape = o.shape ?? GLM_EXPERT;
+    return { list: 'glm-5.2', make: glmSeats(o.source ?? new Checkpoint(), shape) as unknown as Make<W>, sit: (fetch) => GlmRuntime.load({ name: model.name, root, seats, fetch, shape }) };
+  }
+  if (model.name !== demo.name) return null;
+  return { list: 'olmoe', make: moeSeats(o.demo?.source ?? new HubSource(demo.repo, demo.revision), demo) as unknown as Make<W>, sit: (fetch) => MoeRuntime.load({ c: demo, root, seats, fetch }) };
+}
 
 export async function openSeats(o: OpenOptions): Promise<Runtime> {
-  const { model, seats } = o, total = seatCount(model), shape = o.shape ?? GLM_EXPERT, log = o.log ?? (() => {}), one = seatBytes(shape);
+  const { model, seats } = o, total = seatCount(model), log = o.log ?? (() => {});
   if (model.name === TOY.name && total === seatCountOf(TOY)) return toyRuntime(TOY, seats);
-  if (model.name !== GLM_5_2.name || model.expertBytes !== one) throw new Error(`this version can't serve ${model.name}: a later one will`);
+  const it = known(o), one = it?.make.bytes ?? 0;
+  if (!it || model.expertBytes !== one) throw new Error(`this version can't serve ${model.name}: a later one will`);
   if (seats.length * one > o.memory * ROOM) throw new Error(`${seats.length.toLocaleString('en-US')} seats take ${gb(seats.length * one)} of memory and this machine has ${gb(o.memory)}: ${Math.floor((o.memory * ROOM) / one).toLocaleString('en-US')} fit`);
-  const source = o.source ?? new Checkpoint(), open = (prints: Uint8Array) => {
+  const open = (prints: Uint8Array) => {
     if (prints.length !== total * 32) throw new Error(`the list of seat prints is ${prints.length} bytes, not ${total * 32}`);
     let n = 0;
-    return new SeatShelf({ dir: o.dir, source, prints, root: model.weightsRoot, seats, shape, onSeat: (seat, from) => log(`seat ${seat}: ${from === 'disk' ? 'already here' : 'read and packed'}, matches the chain (${++n} of ${seats.length})`) });
+    return new SeatShelf({ dir: o.dir, make: it.make, prints, root: model.weightsRoot, seats, onSeat: (seat, from) => log(`seat ${seat}: ${from === 'disk' ? 'already here' : 'read and packed'}, matches the chain (${++n} of ${seats.length})`) });
   };
   const file = join(o.dir, 'prints');
-  let shelf: SeatShelf | null = null;
+  let shelf: SeatShelf<unknown> | null = null;
   try { shelf = open(readFileSync(file)); } catch { /* not here yet, or not the list for this root: fetched below */ }
   if (!shelf) {
-    const r = await fetch(o.printsUrl ?? PRINTS_URL, { signal: AbortSignal.timeout(60_000) });
+    const r = await fetch(o.printsUrl ?? listOf(it.list), { signal: AbortSignal.timeout(60_000) });
     if (!r.ok) throw new Error(`could not read the list of seat prints: the server said ${r.status}`);
     const prints = new Uint8Array(await r.arrayBuffer());
     shelf = open(prints);
@@ -51,5 +72,5 @@ export async function openSeats(o: OpenOptions): Promise<Runtime> {
     writeFileSync(`${file}.part`, prints);
     renameSync(`${file}.part`, file);
   }
-  return GlmRuntime.load({ name: model.name, root: model.weightsRoot, seats, fetch: shelf.seat, shape });
+  return it.sit(shelf.seat);
 }

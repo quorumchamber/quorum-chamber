@@ -7,8 +7,8 @@ import { leafHash, merkleRoot } from '../src/model/merkle.ts';
 import { Checkpoint } from '../src/glm/checkpoint.ts';
 import { packExpert } from '../src/glm/q4.ts';
 import { GlmRuntime, encodeInput } from '../src/glm/runtime.ts';
-import { SeatShelf, keepSeat, seatFile } from '../src/glm/shelf.ts';
-import { randomInputs } from '../src/glm/trial.ts';
+import { SeatShelf, glmSeats, keepSeat, seatFile, type ShelfOptions } from '../src/glm/shelf.ts';
+import { randomInputs, type Weights } from '../src/glm/trial.ts';
 import { SHAPE, floats, published } from './published.ts';
 
 const ALL = [0, 1, 2, 3, 4];
@@ -21,8 +21,8 @@ before(async () => {
 });
 after(() => model.close());
 
-const open = (seats: number[], dir = mkdtempSync(join(tmpdir(), 'quorum-shelf-')), more: Partial<ConstructorParameters<typeof SeatShelf>[0]> = {}) => {
-  const log: string[] = [], shelf = new SeatShelf({ dir, source: new Checkpoint(model.base, 1), prints, root, seats, shape: SHAPE, onSeat: (s, from) => log.push(`${s} ${from}`), ...more });
+const open = (seats: number[], dir = mkdtempSync(join(tmpdir(), 'quorum-shelf-')), more: Partial<ShelfOptions<Weights>> = {}) => {
+  const log: string[] = [], shelf = new SeatShelf({ dir, make: glmSeats(new Checkpoint(model.base, 1), SHAPE), prints, root, seats, onSeat: (s, from) => log.push(`${s} ${from}`), ...more });
   return { dir, log, sit: () => GlmRuntime.load({ name: 'GLM-5.2', root, seats, fetch: shelf.seat, shape: SHAPE }), shelf };
 };
 
@@ -62,7 +62,7 @@ test('a list of prints that is not the one on chain is refused before any seat i
 });
 
 test('a published file that does not pack to the seat on chain is not kept', async () => {
-  const wrong = await published([10]), { dir, sit } = open([2], undefined, { source: new Checkpoint(wrong.base, 1) });
+  const wrong = await published([10]), { dir, sit } = open([2], undefined, { make: glmSeats(new Checkpoint(wrong.base, 1), SHAPE) });
   await assert.rejects(sit(), /the model has no/);
   const swapped = packed.map((_, s) => leafHash(s, packed[(s + 1) % 5])), list = Buffer.concat(swapped), top = merkleRoot(swapped);
   const lied = open([2], dir, { prints: list, root: top });

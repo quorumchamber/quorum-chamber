@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { Connection, PublicKey } from '@solana/web3.js';
 import { ChainReader } from '../chain/reader.ts';
 import { Tokenizer } from '../real/tokenizer.ts';
-import { PRINTS_URL } from '../seat/open.ts';
+import { listOf } from '../seat/open.ts';
 import { GLM_REPO } from './checkpoint.ts';
 import { floorRoom, openGlm, prepare, talkRoom, type MachineOptions } from './machine.ts';
 
@@ -32,7 +32,7 @@ async function kept(file: string, url: string): Promise<Buffer> {
 }
 const o: MachineOptions = {
   dir, threads, room, passes, atOnce, together, log, intro: process.env.INTRO ?? INTRO,
-  prints: await kept('prints', process.env.PRINTS ?? PRINTS_URL), words: new Tokenizer(JSON.parse((await kept('tokenizer.json', `${GLM_REPO}/tokenizer.json`)).toString())),
+  prints: await kept('prints', process.env.PRINTS ?? listOf('glm-5.2')), words: new Tokenizer(JSON.parse((await kept('tokenizer.json', `${GLM_REPO}/tokenizer.json`)).toString())),
   chain: process.env.MODEL ? { model: Number(process.env.MODEL), reader: new ChainReader(new Connection(env('RPC'), 'confirmed')), tab: new PublicKey(env('TAB')), session: Uint8Array.from(JSON.parse(env('SESSION'))), creditMicro: BigInt(env('CREDIT_MICRO', '20000')) } : undefined,
 };
 log(`${threads} threads, ${gb(room)} of memory for seats, ${gb(floorRoom(passes))} for the floor, ${gb(talkRoom(together))} for ${atOnce} conversations at once; checking the disk`);

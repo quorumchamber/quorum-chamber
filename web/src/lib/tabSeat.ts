@@ -137,7 +137,7 @@ export class TabSeat {
     const { tab, l } = found, bad = await this.accept(tabKey, tab, l, headers['x-quorum-voucher']);
     if (bad) return said(400, { error: bad });
     const paid = () => l.best?.cumulative ?? 0n, tally = () => ({ calls: l.calls.toString(), owed: this.owed(l).toString(), paid: paid().toString() });
-    if (path === '/v1/pay') return said(200, tally());
+    if (path === '/v1/pay') return said(200, { ...tally(), voucher: l.best ? encodeVoucher(l.best) : null });
 
     const raw = headers['content-type'] === 'application/octet-stream';
     let seats: number[], x = body;
