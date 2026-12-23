@@ -7,7 +7,7 @@ import { Keypair, PublicKey } from '@solana/web3.js';
 import { signer } from '../src/keys.ts';
 import type { Replica } from '../src/floor/pool.ts';
 import { Checkpoint } from '../src/glm/checkpoint.ts';
-import { chatTokens, introTokens, type Words } from '../src/glm/chat.ts';
+import { GLM54, chatTokens, introTokens, type Words } from '../src/glm/chat.ts';
 import type { FloorShape } from '../src/glm/floor.ts';
 import { LiveGlm, READ } from '../src/glm/live.ts';
 import { packed } from '../src/glm/packed.ts';
@@ -196,6 +196,28 @@ test('it refuses what it cannot answer, in plain words', async () => {
   }
   assert.equal((await fetch(`${c.url}/nothing`)).status, 404);
   assert.deepEqual(await (await fetch(`${c.url}/healthz`)).json(), { ok: true });
+});
+
+test('a model that thinks first has its thoughts told apart from its answer, also after a machine is caught', async () => {
+  const ids = chatTokens(words, [{ role: 'user', content: ASK.prompt }], GLM54), plain = await live.say(ids, 14, (await serve()).server.pool), said = plain.tokens;
+  // The small model has no idea of thinking: the mark that ends it is a letter it says anyway, some words in.
+  const at = said.findIndex((t, i) => i >= 3 && said.indexOf(t) === i), shut: Words = { ...words, encode: (t) => (t === '</think>' ? [said[at]] : words.encode(t)) };
+  assert.ok(at >= 3 && at < 10);
+  const thought = said.slice(0, at).map(letter).join(''), answer = said.slice(at + 1).map(letter).join(''), more = { speech: GLM54, words: shut }, body = { ...ASK, maxTokens: 14 };
+  const honest = await serve([['north', ALL]], {}, more), liar = await serve([['b', ALL]], { b: 48 }, more, 0.3), told = (es: Event[], thinking: boolean) => es.reduce((t, e) => {
+    if (e.event === 'back') return thinking ? e.data.thought : e.data.text;
+    return e.event === 'word' && !!e.data.thinking === thinking ? t + e.data.text : t;
+  }, '');
+  for (const c of [honest, liar]) {
+    const es = await chat(c.url, body);
+    assert.deepEqual([told(es, true), told(es, false)], [thought, answer]);
+    assert.equal(es.some((e) => e.event === 'back'), c === liar);
+  }
+  const ask = async (url: string, more: object) => (await fetch(`${url}/v1/chat/completions`, { method: 'POST', body: JSON.stringify({ model: 'glm-5.4', messages: [{ role: 'user', content: ASK.prompt }], max_tokens: 14, ...more }) })).text();
+  const whole = JSON.parse(await ask(honest.url, {})), pieces = (await ask(honest.url, { stream: true })).split('\n\n').filter((l) => l.startsWith('data: {')).map((l) => JSON.parse(l.slice(6)).choices[0].delta);
+  assert.deepEqual(whole.choices[0].message, { role: 'assistant', content: answer, reasoning_content: thought });
+  assert.deepEqual(['reasoning_content', 'content'].map((k) => pieces.map((d) => d[k] ?? '').join('')), [thought, answer]);
+  assert.equal(honest.server.status().model, 'GLM-5.4');
 });
 
 test('an app that speaks OpenAI\'s format gets the same words, and right ones when a machine is caught', async () => {

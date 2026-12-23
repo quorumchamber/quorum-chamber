@@ -64,7 +64,8 @@ export function readAsk(body: unknown, id: string): Ask & { stream: boolean; usa
 export function chatOut(res: ServerResponse, id: string, { stream, usage }: { stream: boolean; usage: boolean }, quit: () => void): Out {
   const head = { id: `chatcmpl-${randomBytes(12).toString('hex')}`, created: Math.floor(Date.now() / 1000), model: id };
   const calls: Record<string, number> = {};
-  let said = '', sent = '', read = 0, words = 0, stop = false, over = false, extra: Record<string, unknown> = {};
+  // What a model thinks before it answers goes out beside the answer, under the name the makers of such models use.
+  let said = '', sent = '', thought = '', sentThought = '', read = 0, words = 0, stop = false, over = false, extra: Record<string, unknown> = {};
   const write = (v: unknown) => { if (!res.destroyed && !res.writableEnded) res.write(`data: ${typeof v === 'string' ? v : JSON.stringify(v)}\n\n`); };
   const chunk = (delta: object, finish: string | null = null, more: object = {}) => write({ ...head, object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finish }], ...more });
   const spent = () => ({ prompt_tokens: read, completion_tokens: words, total_tokens: read + words });
@@ -86,12 +87,15 @@ export function chatOut(res: ServerResponse, id: string, { stream, usage }: { st
       if (over) return;
       const d = data as Record<string, any>;
       if (name === 'start') read = d.promptTokens ?? d.read;
-      if (name === 'back') { said = d.text; words = d.words; }
+      if (name === 'back') { said = d.text; thought = d.thought ?? ''; words = d.words; }
       if (name === 'token' || name === 'word') {
-        said += d.text; stop = d.stop === true; if (!stop) words++;
+        if (d.thinking) thought += d.text; else said += d.text;
+        stop = d.stop === true; if (!stop) words++;
         for (const [who, seats] of Object.entries((d.by ?? {}) as Record<string, number[]>)) calls[who] = (calls[who] ?? 0) + seats.length;
         if (!stream) return;
         // After a rewind the same words usually come out again: say nothing until there is something new.
+        if (thought.startsWith(sentThought)) { if (thought.length > sentThought.length) { chunk({ reasoning_content: thought.slice(sentThought.length) }); sentThought = thought; } }
+        else if (said || !sentThought.startsWith(thought)) { fail(CHANGED); return quit(); }
         if (said.startsWith(sent)) { if (said.length > sent.length) { chunk({ content: said.slice(sent.length) }); sent = said; } }
         else if (!sent.startsWith(said)) { fail(CHANGED); quit(); }
       }
@@ -102,7 +106,7 @@ export function chatOut(res: ServerResponse, id: string, { stream, usage }: { st
       if (d.checked !== undefined) extra = { checked: d.checked, identical: d.identical, fingerprint: d.fingerprint };
       const quorum = { seat_calls: calls, ...extra }, finish = stop ? 'stop' : 'length';
       over = true;
-      if (!stream) return json(res, 200, { ...head, object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: said }, finish_reason: finish }], usage: spent(), quorum });
+      if (!stream) return json(res, 200, { ...head, object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: said, ...(thought && { reasoning_content: thought }) }, finish_reason: finish }], usage: spent(), quorum });
       chunk({}, finish, { quorum });
       if (usage) write({ ...head, object: 'chat.completion.chunk', choices: [], usage: spent() });
       write('[DONE]');

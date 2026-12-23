@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { GLM_STOPS, chatTokens, type Turn } from '../src/glm/chat.ts';
+import { GLM52, GLM54, GLM_STOPS, chatTokens, introTokens, type Turn } from '../src/glm/chat.ts';
 import { Tokenizer } from '../src/real/tokenizer.ts';
 
 // GLM-5.2's own tokenizer cut down to the words used here, and what the published library and chat template make of them.
-const fx = JSON.parse(readFileSync(new URL('fixtures/glm-tokenizer.json', import.meta.url), 'utf8')) as { tokenizer: ConstructorParameters<typeof Tokenizer>[0]; texts: { text: string; ids: number[] }[]; chats: { turns: Turn[]; ids: number[] }[] };
+const fx = JSON.parse(readFileSync(new URL('fixtures/glm-tokenizer.json', import.meta.url), 'utf8')) as { tokenizer: ConstructorParameters<typeof Tokenizer>[0]; texts: { text: string; ids: number[] }[]; chats: { turns: Turn[]; ids: number[] }[]; chats54: { turns: Turn[]; ids: number[] }[] };
 const tok = new Tokenizer(fx.tokenizer);
 
 test('text becomes the published library\'s tokens, and comes back as it was', () => {
@@ -14,6 +14,20 @@ test('text becomes the published library\'s tokens, and comes back as it was', (
 
 test('a conversation becomes what the published chat template makes of it', () => {
   for (const { turns, ids } of fx.chats) assert.deepEqual(chatTokens(tok, turns), ids);
+});
+
+test('GLM-5.4 is asked the way its own template asks, with room to think and as little of it as it allows', () => {
+  for (const { turns, ids } of fx.chats54) assert.deepEqual(chatTokens(tok, turns, GLM54), ids);
+  assert.equal(tok.decode(fx.chats54[1].ids.slice(3, 9)), 'Reasoning Effort: Low');
+});
+
+test('what is read of an intro is how every conversation with it begins', () => {
+  const intro = 'Answer briefly.';
+  for (const speech of [GLM52, GLM54]) {
+    const known = introTokens(tok, intro, speech), whole = chatTokens(tok, [{ role: 'system', content: intro }, { role: 'user', content: 'What is a quorum?' }], speech);
+    assert.deepEqual(whole.slice(0, known.length), known);
+    assert.equal(tok.decode([whole[known.length]]), '<|user|>');
+  }
 });
 
 test('a message cannot carry the model\'s own marks', () => {
