@@ -8,7 +8,7 @@ import s from './Roadmap.module.css';
 
 const STAGES = [
   { model: 'OLMoE 7B', shape: '16 layers × 64 experts', seats: 1024, params: '7B', state: 'Live now on six machines', live: true },
-  { model: 'Qwen3 30B', shape: '48 layers × 128 experts', seats: 6144, params: '30B', state: 'Next' },
+  { model: 'Qwen3 30B', shape: '48 layers × 128 experts', seats: 6144, params: '30B', state: 'Next. First sentence said' },
   { model: 'GLM-5.2', shape: '75 layers × 256 experts', seats: 19200, params: '744B', state: 'The model Quorum is built for' },
 ];
 
@@ -39,6 +39,11 @@ export function Roadmap() {
             </div>
           ))}
         </div>
+        <figure className={s.said}>
+          <figcaption>We asked Qwen3 30B: in one sentence, why do open models matter?</figcaption>
+          <blockquote>Open models matter because they promote transparency, collaboration, and accessibility, enabling broader innovation and responsible AI development.</blockquote>
+          <p>Its first answer through seats. Every expert it called was cut and packed the way a holder&rsquo;s machine would keep it, 3,472 different ones, on a rented server that read them a few at a time. Its 6,144 seats open once it lives on machines big enough to answer everyone.</p>
+        </figure>
         <p className={s.foot}>Seats are each model&rsquo;s routed experts, from its published config. <Link className="link" href="/live/">Talk to the live one</Link>.</p>
         <Layers />
         {(!run.draft || process.env.NODE_ENV !== 'production') && <FirstWord />}

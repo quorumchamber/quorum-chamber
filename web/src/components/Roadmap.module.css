@@ -1,7 +1,7 @@
 .road { background: radial-gradient(70% 60% at 80% 100%, rgba(91, 124, 255, 0.1), transparent 70%), var(--void); }
 .top { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: var(--s8); align-items: end; margin-bottom: var(--s8); }
 .top .lede { margin: 0; }
-.chart { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5); align-items: end; }
+.chart { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5); align-items: start; }
 .col { display: flex; flex-direction: column; min-width: 0; }
 .barBox { position: relative; height: 420px; padding-top: 72px; display: flex; flex-direction: column; justify-content: flex-end; border-bottom: 1px solid var(--line-3); background: repeating-linear-gradient(0deg, transparent 0 69px, rgba(206, 224, 255, 0.05) 69px 70px); }
 .track { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; }
@@ -29,3 +29,9 @@
   .model { font-size: 16px; }
   .shape { font-size: 12px; }
 }
+
+.said { margin: var(--s7) 0 0; padding: var(--s6) 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); column-gap: var(--s7); row-gap: var(--s3); align-items: start; }
+.said figcaption { grid-column: 1; font-size: 15px; color: var(--text-2); }
+.said blockquote { grid-column: 1; margin: 0; font-size: clamp(22px, 2.3vw, 30px); line-height: 1.32; letter-spacing: -0.015em; color: var(--text); text-wrap: pretty; }
+.said p { grid-column: 2; grid-row: 1 / span 2; margin: 0; font-size: 15px; line-height: 1.6; color: var(--text-2); align-self: end; }
+@media (max-width: 860px) { .said { grid-template-columns: minmax(0, 1fr); margin-top: var(--s6); } .said p { grid-column: 1; grid-row: auto; } }
