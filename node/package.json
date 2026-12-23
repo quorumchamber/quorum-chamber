@@ -1,6 +1,6 @@
 {
   "name": "quorumchamber",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "The quorum command line: claim seats in a mixture-of-experts model on Solana, serve them from your machine and get paid in USDC for every expert call.",
   "license": "Apache-2.0",
   "homepage": "https://quorumchamber.com",
