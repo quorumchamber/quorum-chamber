@@ -1,0 +1,13 @@
+.scan { display: grid; grid-template-columns: 184px minmax(0, 1fr); gap: var(--s5); align-items: center; }
+.code { display: block; width: 184px; height: 184px; background: #f4f7fc; border-radius: var(--r); }
+.code path { fill: #05080e; }
+.how ol { margin: 0; padding: 0 0 0 1.25em; font-size: 15px; line-height: 1.5; color: var(--text-2); }
+.how li { padding-left: 2px; text-wrap: pretty; }
+.how li + li { margin-top: var(--s2); }
+.how li::marker { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.key { white-space: nowrap; color: var(--text-2); }
+.acts { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); margin: var(--s2) 0 0; }
+.acts button { min-height: 32px; padding: 0; background: none; border: 0; font: inherit; font-size: 14px; color: var(--text); text-decoration: underline; text-decoration-color: var(--line-3); text-underline-offset: 3px; cursor: pointer; }
+.acts button:hover { text-decoration-color: currentColor; }
+.acts button:focus-visible { outline: 2px solid var(--air); outline-offset: 2px; border-radius: var(--r-sm); }
+@media (max-width: 560px) { .scan { grid-template-columns: minmax(0, 1fr); justify-items: start; } }

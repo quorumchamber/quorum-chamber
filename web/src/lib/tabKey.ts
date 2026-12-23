@@ -2,8 +2,11 @@
 // read it. The notes a seat has collected are kept beside it, so a restart never loses money already earned.
 import { b58encode } from './b58';
 
-/** `model`: which model this browser's seats are of. A key kept before there was a choice has none, and means the first. */
-export type Kept = { key: CryptoKey; address: string; raw: Uint8Array; wallet: string | null; model?: number };
+/**
+ * `model`: which model this browser's seats are of. A key kept before there was a choice has none, and means the first.
+ * `left`: the wallet whose seats were stopped here on purpose, until this browser serves again.
+ */
+export type Kept = { key: CryptoKey; address: string; raw: Uint8Array; wallet: string | null; model?: number; left?: string | null };
 type Saved = Omit<Kept, 'address'>;
 
 const asked = <T>(r: IDBRequest<T>) => new Promise<T>((done, fail) => { r.onsuccess = () => done(r.result); r.onerror = () => fail(r.error); });
@@ -42,7 +45,7 @@ export async function ownKey(): Promise<Kept> {
 /** Notes which wallet and model this browser serves, or that it serves none. */
 export async function serveFor(wallet: string | null, model?: number): Promise<void> {
   const k = await keptKey();
-  if (k) await shelf('readwrite', (s) => s.put({ key: k.key, raw: k.raw, wallet, model } satisfies Saved, 'key'));
+  if (k) await shelf('readwrite', (s) => s.put({ key: k.key, raw: k.raw, wallet, model, left: wallet ? null : (k.wallet ?? k.left) } satisfies Saved, 'key'));
 }
 
 export const signWith = (k: Pick<Kept, 'key'>) => async (message: Uint8Array) => new Uint8Array(await crypto.subtle.sign('Ed25519', k.key, message as BufferSource));

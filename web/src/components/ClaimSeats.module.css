@@ -7,6 +7,7 @@
 .box { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: var(--s7); padding: var(--s6); align-items: center; }
 .left { min-width: 0; }
 .part { padding-bottom: var(--s5); margin-bottom: var(--s5); border-bottom: 1px solid var(--line); }
+.left > .part:last-child { padding-bottom: 0; margin-bottom: 0; border-bottom: 0; }
 .part label, .label { display: block; margin: 0 0 var(--s3); font-size: 14px; color: var(--text-2); }
 .part :global(.note) { margin: var(--s3) 0 0; text-wrap: pretty; }
 .where { display: grid; grid-template-columns: 1fr 1fr; margin: 0; padding: 0; border: 0; min-width: 0; }
@@ -45,6 +46,14 @@
 .held { margin-left: auto; font-variant-numeric: tabular-nums; }
 .who button { height: 32px; padding: 0 var(--s2); background: none; border: 0; color: var(--text-3); font: inherit; font-size: 14px; cursor: pointer; }
 .who button:hover { color: var(--text); }
+.run { margin: 0; font-size: 17px; letter-spacing: -0.01em; color: var(--text); }
+.other { min-height: 46px; padding: 0 var(--s2); background: none; border: 0; font: inherit; font-size: 15px; color: var(--text); text-decoration: underline; text-decoration-color: var(--line-3); text-underline-offset: 3px; cursor: pointer; }
+.other:hover { text-decoration-color: currentColor; }
+.other:focus-visible { outline: 2px solid var(--air); outline-offset: 2px; border-radius: var(--r); }
+.apps { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
+.apps :global(.note) { grid-column: 1 / -1; margin: 0; }
+.apps :global(.btn) { padding: 0 var(--s3); text-decoration: none; }
+.left .apps :global(.btn-primary) { color: var(--void); }
 .none { margin: 0; font-size: 15px; line-height: 1.6; color: var(--text-2); }
 
 .slider { display: flex; align-items: center; gap: var(--s4); }

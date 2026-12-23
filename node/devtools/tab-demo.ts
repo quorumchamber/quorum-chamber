@@ -1,12 +1,14 @@
 // Seats of the live demo's model in a browser tab, end to end on a local validator (127.0.0.1 only): experts of the real size
 // with made-up weights, a wallet that signs once, a page that reads and checks them, and the house that asks it again about
-// answers it already has and pays its own price. Nothing is downloaded: Hugging Face's name answers from this process.
+// answers it already has and pays its own price. Then a computer without a wallet shows its code, and a phone signs for it.
+// Nothing is downloaded: Hugging Face's name answers from this process. The code is read by macOS, so this runs on a Mac.
 //
 //   (cd ../web && npx next dev -p 3941)      then      npx tsx devtools/tab-demo.ts [shots dir]      (ENGINE=webkit for Safari's)
 //
 // Playwright is read from ~/git/still/devtools.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -68,6 +70,19 @@ class Near extends ChainReader {
   override async nodes(id: number) { return (await super.nodes(id)).map((n) => ({ ...n, node: { ...n.node, endpoint: n.node.endpoint.replace(RELAY_URL, this.url) } })); }
 }
 
+/** What a phone's camera would read off the page: the code's own squares, sampled from the picture and decoded by macOS. */
+async function readCode(page: any): Promise<string> {
+  const png = join(shots, 'code.png');
+  await page.locator('svg[aria-label^="A code"]').screenshot({ path: png });
+  const swift = `import AppKit; import CoreImage
+let i = CIImage(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))!
+let d = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])!
+print((d.features(in: i).first as? CIQRCodeFeature)?.messageString ?? "")`;
+  const file = join(shots, 'code.swift');
+  writeFileSync(file, swift);
+  return execFileSync('swift', [file, png], { encoding: 'utf8' }).trim();
+}
+
 async function main() {
   const { conn, admin, holder: fund, pay, usdc, stop } = await testChain(CHAIN_PRICE), holder = await fund(1, 80_500n), house = await fund(1, 0n);
   await pay(house.publicKey, 5n);
@@ -80,24 +95,29 @@ async function main() {
   const relay = new Relay(), relayUrl = await relay.listen(), errors: string[] = [];
   // A profile on disk, as people have: Safari's private windows forget what a page kept as soon as it is left.
   const browser = await engine.launchPersistentContext(mkdtempSync(join(tmpdir(), 'quorum-profile-')), { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, reducedMotion: 'reduce' }), page = await browser.newPage();
-  page.on('pageerror', (e: Error) => errors.push(e.message));
-  page.on('console', (m: { type(): string; text(): string }) => { if (m.type() === 'error') errors.push(m.text()); });
-  await localRpc(page);
-  await localRelay(page, relayUrl);
-  let refuse = true;
-  await standIn(page, conn, holder, 'Test wallet', () => { if (refuse) { refuse = false; throw new Error('User rejected the request.'); } });
-  let pieces = 0;
+  let refuse = true, pieces = 0;
   const open = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'range', 'access-control-expose-headers': 'content-range, content-length' };
-  await page.route('**/olmoe.prints', (r: any) => r.fulfill({ status: 200, body: Buffer.concat(leaves) }));
-  await page.route('https://huggingface.co/**', async (r: any) => {
-    const range = /bytes=(\d+)-(\d+)/.exec(r.request().headers().range ?? '');
-    if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: open });
-    if (r.request().url().endsWith('.json')) return r.fulfill({ status: 200, headers: open, contentType: 'application/json', body: files.index });
-    pieces++;
-    await new Promise((go) => setTimeout(go, 300));
-    const a = Number(range?.[1] ?? 0), b = Math.min(Number(range?.[2] ?? files.file.length - 1), files.file.length - 1);
-    await r.fulfill({ status: 206, headers: { ...open, 'content-range': `bytes ${a}-${b}/${files.file.length}` }, body: files.file.subarray(a, b + 1) });
-  });
+  /** A page whose chain, relay, model files and list of holders are all in this process. */
+  const dress = async (page: any) => {
+    page.on('pageerror', (e: Error) => errors.push(e.message));
+    page.on('console', (m: { type(): string; text(): string }) => { if (m.type() === 'error') errors.push(m.text()); });
+    await localRpc(page);
+    await localRelay(page, relayUrl);
+    await page.route('**/olmoe.prints', (r: any) => r.fulfill({ status: 200, body: Buffer.concat(leaves) }));
+    await page.route('**/v1/holders**', async (r: any) => { await second?.meet(); await r.fulfill({ status: 200, headers: open, contentType: 'application/json', body: JSON.stringify(second ? { ...second.who(), ageMs: 0 } : null) }); });
+    await page.route('https://huggingface.co/**', async (r: any) => {
+      const range = /bytes=(\d+)-(\d+)/.exec(r.request().headers().range ?? '');
+      if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: open });
+      if (r.request().url().endsWith('.json')) return r.fulfill({ status: 200, headers: open, contentType: 'application/json', body: files.index });
+      pieces++;
+      await new Promise((go) => setTimeout(go, 300));
+      const a = Number(range?.[1] ?? 0), b = Math.min(Number(range?.[2] ?? files.file.length - 1), files.file.length - 1);
+      await r.fulfill({ status: 206, headers: { ...open, 'content-range': `bytes ${a}-${b}/${files.file.length}` }, body: files.file.subarray(a, b + 1) });
+    });
+  };
+  let second: Awaited<ReturnType<typeof openSecond>> | null = null;
+  await dress(page);
+  await standIn(page, conn, holder, 'Test wallet', () => { if (refuse) { refuse = false; throw new Error('User rejected the request.'); } });
   const shot = async (name: string) => { await page.waitForTimeout(400); await page.locator('#claim').screenshot({ path: join(shots, `${name}.png`) }); };
   const figure = (i: number) => page.locator('#claim dl dd').nth(i).textContent() as Promise<string>;
   const purse = async () => BigInt((await conn.getTokenAccountBalance(getAssociatedTokenAddressSync(usdc, holder.publicKey)).catch(() => null))?.value.amount ?? 0);
@@ -125,13 +145,13 @@ async function main() {
   // The house: its own tab, its own price, and a conversation it has already answered.
   const session = Keypair.generate(), tab = pda.tab(house.publicKey, 1n), trouble: string[] = [];
   await sendIxs(conn, [ins.openTab(house.publicKey, usdc, 1n, 5n * U, session.publicKey)], [house]);
-  const second = await openSecond({ c: C, source, reader: new Near(conn, relayUrl), model: MODEL, tab, session: session.secretKey, share: 1, pricePerMCalls: HOUSE_PRICE, dailyMicro: 5n * U, onTrouble: (l) => trouble.push(l) });
+  second = await openSecond({ c: C, source, reader: new Near(conn, relayUrl), model: MODEL, tab, session: session.secretKey, share: 1, pricePerMCalls: HOUSE_PRICE, dailyMicro: 5n * U, onTrouble: (l) => trouble.push(l) });
   const talk = async (words: number, seed: number) => {
     for (let w = 0; w < words; w++) {
       const x = quantBatch([Float64Array.from({ length: C.hidden }, (_, i) => Math.sin((i + 1) * (w + seed)))], C.hidden), jobs = mine.map((seat) => ({ seat, tok: 0 }));
-      second.look.note(x, jobs, own.answer(x, jobs));
+      second!.look.note(x, jobs, own.answer(x, jobs));
     }
-    await second.look.done();
+    await second!.look.done();
   };
   assert.deepEqual([second.view().holders, second.view().seats], [1, 2]);
   await talk(100, 1);
@@ -166,8 +186,51 @@ async function main() {
   await page.getByRole('button', { name: 'Claim 8 seats' }).click();
   await page.getByText('Your 8 seats are open in this tab').waitFor({ timeout: 20_000 });
   assert.equal(await purse(), 40_000n, 'the last calls were paid before it left');
+
+  // A computer with no wallet, and a phone that has one: the phone signs for the key on the computer's screen, and the
+  // wallet's seats move from the first browser to that one.
+  const people = (o: object) => engine.launchPersistentContext(mkdtempSync(join(tmpdir(), 'quorum-profile-')), { deviceScaleFactor: 2, reducedMotion: 'reduce', ...o });
+  const desk = await people({ viewport: { width: 1440, height: 900 } }), hand = await people({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }), screen = await desk.newPage(), phone = await hand.newPage();
+  await dress(screen);
+  await dress(phone);
+  await standIn(phone, conn, holder, 'Test wallet', () => {});
+  await screen.goto(`${SITE}/seat/#claim`);
+  await screen.getByText('Point your phone’s camera at this.').waitFor();
+  await screen.waitForTimeout(400);
+  await screen.locator('#claim').screenshot({ path: join(shots, 'demo-5-code.png') });
+  const link = await readCode(screen);
+  assert.match(link, /\/seat\/\?node=[1-9A-HJ-NP-Za-km-z]{32,44}&tab=1#claim$/);
+  await phone.goto(link);
+  await phone.getByRole('button', { name: 'Test wallet' }).click();
+  await phone.getByRole('button', { name: 'Claim 2 seats' }).waitFor();
+  await phone.getByText(/^Costs /).waitFor();
+  assert.equal(await phone.locator('#claim-count').getAttribute('max'), '64', 'the other tab has the same limit');
+  await phone.locator('#claim').screenshot({ path: join(shots, 'demo-6-phone.png') });
+  await phone.getByRole('button', { name: 'Claim 2 seats' }).click();
+  await phone.getByText('2 seats are yours.').waitFor({ timeout: 20_000 });
+  const signed = Date.now();
+  await phone.locator('#claim').screenshot({ path: join(shots, 'demo-7-signed.png') });
+  await screen.getByText('Your 2 seats are open in this tab').waitFor({ timeout: 40_000 });
+  console.log(`the computer was answering ${((Date.now() - signed) / 1000).toFixed(1)} s after the phone said the seats were its own`);
+  await screen.waitForTimeout(400);
+  await screen.locator('#claim').screenshot({ path: join(shots, 'demo-8-desk.png') });
+  await second.meet();
+  await talk(100, 3);
+  assert.equal(second.view().asked, 600, 'and it is asked like any other');
+  await screen.waitForTimeout(1500);
+  assert.equal(await screen.locator('#claim dl dd').nth(0).textContent(), '200');
+
+  // Stopping there is not undone by the seats still being the wallet's.
+  await screen.getByRole('button', { name: 'Stop here' }).click();
+  await screen.getByRole('button', { name: /^Start again for / }).waitFor({ timeout: 20_000 });
+  await screen.waitForTimeout(6000);
+  assert.equal(await screen.getByText('Your 2 seats are open in this tab').count(), 0);
+  await screen.getByRole('button', { name: /^Start again for / }).click();
+  await screen.getByText('Your 2 seats are open in this tab').waitFor({ timeout: 20_000 });
   assert.deepEqual(errors, []);
   second.close();
+  await desk.close();
+  await hand.close();
   console.log(`pictures in ${shots}`);
   await browser.close();
   await relay.close();

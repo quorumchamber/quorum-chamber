@@ -4,13 +4,16 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { b58encode } from '@/lib/b58';
 import { brand, tradeUrl } from '@/lib/brand';
+import { inWallet } from '@/lib/byPhone';
 import { DEMO_MODEL, OPEN_MODEL, walletKey } from '@/lib/chain';
 import { ENOUGH, landed, most, pick, places, prepare, standing, type Places, type Standing } from '@/lib/claim';
+import { getHolders } from '@/lib/floor';
 import { seatXY, type Geometry } from '@/lib/hemi';
 import { OFF, collect, resume, serving } from '@/lib/serving';
 import { spectrumRgba } from '@/lib/spectrum';
 import { canServe, ownKey, serveFor } from '@/lib/tabKey';
 import { connect, signAndSend, watchWallets, type Connected, type Wallet } from '@/lib/wallets';
+import { ScanToSign } from './ScanToSign';
 import { TabServe } from './TabServe';
 import { Words } from './Words';
 import s from './ClaimSeats.module.css';
@@ -59,6 +62,11 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   const [model, setModel] = useState<number>(DEMO_MODEL);
   const [able, setAble] = useState<boolean | null>(null);
   const [phone, setPhone] = useState(false);
+  /** The machine this page claims for is a tab that showed its code. */
+  const [forTab, setForTab] = useState(false);
+  /** Wallets answer at once or a moment later. After that, a computer without one offers the phone. */
+  const [looked, setLooked] = useState(false);
+  const [scan, setScan] = useState(false);
   const [own, setOwn] = useState('');
   const [machine, setMachine] = useState('');
   const tab = useSyncExternalStore(serving.watch, serving.get, () => OFF);
@@ -76,23 +84,24 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   const box = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    const given = new URLSearchParams(window.location.search).get('node') ?? '';
+    const asked = new URLSearchParams(window.location.search), given = asked.get('node') ?? '', byTab = !!given && asked.has('tab');
     setLink(window.location.href);
     setPhone(window.matchMedia('(pointer: coarse)').matches);
     // A machine of its own holds the practice model until the next release of the node.
-    if (given) { setMachine(given); setWhere('other'); setModel(OPEN_MODEL); setOpen(true); }
-    void canServe().then((ok) => { setAble(ok); if (!ok) { setWhere('other'); setModel(OPEN_MODEL); } else if (serving.get().at === 'off') void resume(mint); });
-    return watchWallets(setWallets);
+    if (given) { setMachine(given); setWhere('other'); setForTab(byTab); if (!byTab) setModel(OPEN_MODEL); setOpen(true); }
+    void canServe().then((ok) => { setAble(ok); if (byTab) return; if (!ok) { setWhere('other'); setModel(OPEN_MODEL); } else if (serving.get().at === 'off') void resume(mint); });
+    const timer = setTimeout(() => setLooked(true), 700), stop = watchWallets(setWallets);
+    return () => { clearTimeout(timer); stop(); };
   }, [mint]);
   // The section is drawn after the page, so the browser's own jump to #claim finds nothing.
   useEffect(() => { if (open && window.location.hash === '#claim') box.current?.scrollIntoView(); }, [open]);
 
-  const here = where === 'here', address = here ? own : machine;
+  const here = where === 'here', byBrowser = here || forTab, address = here ? own : machine;
   const key = useMemo(() => walletKey(address), [address]);
   const nodeKey = key ? address.trim() : '';
-  const can = st ? Math.min(most(st), here && model === DEMO_MODEL ? TAB_MOST : Infinity) : 0;
+  const can = st ? Math.min(most(st), byBrowser && model === DEMO_MODEL ? TAB_MOST : Infinity) : 0;
   const seats = useMemo(() => (st && who && can > 0 ? pick(st, who.account.publicKey, Math.min(count, can)) : []), [st, who, can, count]);
-  const fee = !st ? 0n : here && st.fee > TAB_FEE ? TAB_FEE : st.fee;
+  const fee = !st ? 0n : byBrowser && st.fee > TAB_FEE ? TAB_FEE : st.fee;
   const same = !!st?.node && b58encode(st.node.nodeKey) === nodeKey && ranges(st.node.seats) === ranges(seats);
 
   const read = useCallback(async (c: Connected, k: Uint8Array) => {
@@ -150,6 +159,8 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
       setPhase({ at: 'wait' });
       const sig = await landed(sent);
       if (here) { await serveFor(who.account.address, model); void resume(mint, true); }
+      // The floor looks for the new holder now, so the computer that waits hears of it sooner.
+      if (forTab) void getHolders(who.account.address).catch(() => {});
       setPhase({ at: 'done', sig, seats: want });
     } catch (e) {
       failed.current = true;
@@ -160,18 +171,34 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
 
   if (!open) return null;
   const busy = phase.at === 'sign' || phase.at === 'wait', done = phase.at === 'done' ? phase : null;
-  const inPhantom = `https://phantom.app/ul/browse/${encodeURIComponent(link)}?ref=${encodeURIComponent(brand.site)}`;
+  const apps = inWallet(link, brand.site);
+  const canScan = here && able === true && !phone && model === DEMO_MODEL && !who, scanning = canScan && (scan || (looked && !wallets.length));
+  // Until there is a wallet here, choosing a number and claiming would be dead controls.
+  const quiet = scanning || (phone && !who && !wallets.length);
+  const lit = done ? done.seats : seats.length ? seats : tab.model === model ? tab.seats : [];
 
   return (
     <section id="claim" ref={box} className={`wrap ${s.block}`}>
       <div className={s.intro}>
         <p className="kicker">Claim from your wallet</p>
+        {forTab ? <>
+          <h2 className="display"><Words>Sign here,</Words> <span className="lit"><Words>it runs there.</Words></span></h2>
+          <p className="lede">The tab on your computer is waiting. Choose how many seats and sign once, and it starts answering for them.</p>
+        </> : <>
         <h2 className="display"><Words>Open a tab,</Words> <span className="lit"><Words>hold a seat.</Words></span></h2>
-        <p className="lede">Choose how many seats and sign once. This tab starts answering for them, with nothing to install. For a machine that stays on day and night, run <code>quorum join</code> there and claim for it here.</p>
+        <p className="lede">Choose how many seats and sign once, here or on your phone. This tab starts answering for them, with nothing to install. For a machine that stays on day and night, run <code>quorum join</code> there and claim for it here.</p>
+        </>}
       </div>
       <TabServe t={tab} ticker={ticker} />
       <div className={`panel ${s.box}`}>
         <div className={s.left}>
+          {forTab ? (
+            <div className={s.part}>
+              <p className={s.label}>Where the seats run</p>
+              <p className={s.run}>In the tab you scanned</p>
+              <p className="note">{key ? <>It should show the key <span className={s.key}>{short(nodeKey)}</span> too. Sign only for a computer that is yours.</> : 'This link is missing its key. Scan the code again.'}</p>
+            </div>
+          ) : (
           <div className={s.part}>
             <fieldset className={s.where} disabled={busy}>
               <legend className={s.label}>Where the seats run</legend>
@@ -180,7 +207,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
               ))}
             </fieldset>
             {here ? (
-              <p className="note">{phone ? 'On a phone, seats answer only while this page is on screen. A computer that stays on is better.' : 'Your seats answer while this tab stays open. It signs with a key of its own, made in this browser, and is never given your wallet’s.'}</p>
+              <p className="note">{phone ? 'On a phone, seats answer only while this page is on screen. For seats that stay on, open this page on a computer and scan its code with this phone.' : 'Your seats answer while this tab stays open. It signs with a key of its own, made in this browser, and is never given your wallet’s.'}</p>
             ) : (<>
             {able === false && <p className="note">This browser can’t keep a signing key, so it can’t hold seats itself. A current Chrome, Safari or Firefox can.</p>}
             <label htmlFor="claim-node" className={s.second}>Your machine’s key</label>
@@ -188,14 +215,15 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
             <p id="claim-node-note" className="note">{machine && !key ? 'That is not a key. It is 32 to 44 letters and digits.' : key ? <>Your terminal should show <span className={s.key}>{short(nodeKey)}</span> too. Claim only for a machine you run.</> : 'Run quorum join there. The link it prints fills this in.'}</p>
             </>)}
           </div>
+          )}
 
           <div className={s.part}>
-            <fieldset className={s.where} disabled={busy}>
+            {forTab ? <><p className={s.label}>Model</p><p className={s.run}>Live demo model</p></> : <fieldset className={s.where} disabled={busy}>
               <legend className={s.label}>Model</legend>
               {MODELS.map(([v, name]) => (
                 <label key={v}><input type="radio" name="claim-model" checked={model === v} disabled={v === DEMO_MODEL && !here} onChange={() => { setSt(null); setModel(v); setPhase({ at: 'idle' }); }} />{name}</label>
               ))}
-            </fieldset>
+            </fieldset>}
             <p className="note">
               {model === DEMO_MODEL
                 ? <>OLMoE 7B, the model that answers on <Link href="/live/">the live page</Link>. Our machines answer first, then a quarter of the work goes to holders of the same seats, who have to get the same bytes. We pay for that second look, up to $1 a day in all.</>
@@ -212,6 +240,8 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
                 <span className={s.held}>{st ? `${n(st.held)} ${ticker}` : 'Reading'}</span>
                 <button type="button" onClick={() => { setWho(null); setPhase({ at: 'idle' }); }} disabled={busy}>Change</button>
               </p>
+            ) : scanning ? (
+              <ScanToSign mint={mint} tab={tab} back={wallets.length ? () => setScan(false) : null} />
             ) : wallets.length ? (
               <div className={s.wallets}>
                 {wallets.map((w) => (
@@ -219,12 +249,20 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
                     <img src={w.icon} alt="" width={20} height={20} />{w.name}
                   </button>
                 ))}
+                {canScan && <button type="button" className={s.other} onClick={() => setScan(true)}>Sign on a phone</button>}
               </div>
             ) : (
-              <p className={s.none}>No Solana wallet in this browser. Open this page where yours is, or <a href={inPhantom}>open it in Phantom</a> on your phone.</p>
+phone ? (
+                <div className={s.apps}>
+                  <a className="btn btn-primary" href={apps.phantom}>Open in Phantom</a>
+                  <a className="btn btn-ghost" href={apps.solflare}>Open in Solflare</a>
+                  <p className="note">You choose the seats there and sign once. The tokens stay in your wallet.</p>
+                </div>
+              ) : <p className={s.none}>{looked ? 'No Solana wallet in this browser. Open this page where yours is.' : 'Looking for a wallet.'}</p>
             )}
           </div>
 
+          {!quiet && <>
           <div className={s.part}>
             <label htmlFor="claim-count">Seats</label>
             <div className={s.slider}>
@@ -234,7 +272,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
             <p className="note">
               {!st ? 'One seat for every 1,000 held. The tokens stay in your wallet.'
                 : can === 0 ? <>One seat needs {n(st.perSeat)} {ticker}, and this wallet holds {n(st.held)}. <a href={tradeUrl(mint)}>Get {ticker}</a></>
-                  : `Seats ${ranges(seats)}, backed by ${n(seats.length * st.perSeat)} ${ticker} that stay in your wallet.${here && model === DEMO_MODEL ? ` This browser reads ${n(Math.round(seats.length * 12.6))} MB once and keeps half of it.` : ''}`}
+                  : `Seats ${ranges(seats)}, backed by ${n(seats.length * st.perSeat)} ${ticker} that stay in your wallet.${byBrowser && model === DEMO_MODEL ? ` ${here ? 'This browser' : 'Your computer'} reads ${n(Math.round(seats.length * 12.6))} MB once and keeps half of it.` : ''}`}
             </p>
           </div>
 
@@ -242,7 +280,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
             {done ? (
               <p className={s.done}>
                 <b>{done.seats.length === 1 ? 'The seat is yours.' : `${n(done.seats.length)} seats are yours.`}</b>
-                {here ? (model === DEMO_MODEL ? 'This tab reads their weights and then answers for them. Keep it open. ' : 'This tab is answering for them now. Keep it open. ') : 'Your terminal starts serving them in about ten seconds. '}<a href={`https://explorer.solana.com/tx/${done.sig}`}>See the claim on Solana</a>
+                {here ? (model === DEMO_MODEL ? 'This tab reads their weights and then answers for them. Keep it open. ' : 'This tab is answering for them now. Keep it open. ') : forTab ? 'Your computer reads their weights and starts answering within a minute. You can put the phone away. ' : 'Your terminal starts serving them in about ten seconds. '}<a href={`https://explorer.solana.com/tx/${done.sig}`}>See the claim on Solana</a>
               </p>
             ) : (
               <>
@@ -251,17 +289,18 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
                 </button>
                 <p className={`note ${why ? s.bad : ''}`} role={why ? 'alert' : undefined}>
                   {why || (ready && st
-                    ? `Costs ${sol(ready.cost)} once${ready.fee > 0n ? `, ${+(Number(ready.fee) / 1e9).toFixed(4)} of it left with ${here ? 'this browser’s' : 'your machine’s'} key to pay for payouts` : ''}.${fee > 0n && ready.fee < ENOUGH ? ' Send that key about 0.005 SOL before its first payout.' : ''}`
+                    ? `Costs ${sol(ready.cost)} once${ready.fee > 0n ? `, ${+(Number(ready.fee) / 1e9).toFixed(4)} of it left with ${here ? 'this browser’s' : forTab ? 'your computer’s' : 'your machine’s'} key to pay for payouts` : ''}.${fee > 0n && ready.fee < ENOUGH ? ' Send that key about 0.005 SOL before its first payout.' : ''}`
                     : 'You sign once. Nothing is staked, locked or approved for later.')}
                 </p>
               </>
             )}
           </div>
+          </>}
         </div>
         <figure className={s.fig}>
-          <Map st={st} mine={done ? done.seats : seats} model={model} />
+          <Map st={st} mine={lit} model={model} />
           <figcaption>
-            <b className="num">{seats.length}</b>
+            <b className="num">{lit.length}</b>
             <span>of {n(st?.total ?? (model === DEMO_MODEL ? 1024 : 80))} seats</span>
           </figcaption>
         </figure>

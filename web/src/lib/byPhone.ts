@@ -1,0 +1,26 @@
+// A wallet on a phone can give its seats to a tab on a computer. The computer shows its own key as a code, the phone signs
+// for that key, and this finds the wallet that did: the floor lists who holds seats of the demo's model, and the chain
+// says which key each of them named.
+import { b58decode, b58encode } from './b58';
+import { accounts } from './chain';
+import { getHolders } from './floor';
+
+export const phoneLink = (key: string) => `${window.location.origin}/seat/?node=${key}&tab=1#claim`;
+
+/** Pages opened inside a wallet's own browser, where the wallet is. */
+export const inWallet = (url: string, site: string) => {
+  const rest = `${encodeURIComponent(url)}?ref=${encodeURIComponent(site)}`;
+  return { phantom: `https://phantom.com/ul/browse/${rest}`, solflare: `https://solflare.com/ul/v1/browse/${rest}` };
+};
+
+const AT_ONCE = 100;
+
+/** The wallets that gave this key their seats. A key is never in the list of wallets, so asking for it makes the floor look at the chain sooner. */
+export async function signedFor(key: string, signal?: AbortSignal): Promise<string[]> {
+  const holders = (await getHolders(key, signal))?.holders ?? [], out: string[] = [];
+  for (let i = 0; i < holders.length; i += AT_ONCE) {
+    const some = holders.slice(i, i + AT_ONCE), nodes = await accounts(some.map((h) => b58decode(h.node)), signal);
+    some.forEach((h, j) => { const d = nodes[j]?.data; if (d && b58encode(d.slice(40, 72)) === key) out.push(h.wallet); });
+  }
+  return out;
+}
