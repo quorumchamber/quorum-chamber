@@ -22,7 +22,7 @@ const token = brand.ticker ? `$${brand.ticker}` : 'Tokens';
 const NEED: [string, string][] = [
   ['Spare memory', 'About 20 MB a seat, kept in RAM. 16 GB free holds around 800 seats.'],
   [token, '1,000 a seat, set in the program. Nothing is locked: the program reads your balance when you claim and each time you are paid.'],
-  ['A machine that stays up', 'Seats earn only while they answer. The node connects out to a relay, so a laptop behind a home router needs no public address and no open port.'],
+  ['Something that stays on', 'Seats earn only while they answer. An open browser tab can hold them, and so can the node on a machine of its own. Both connect out to a relay, so nothing behind your home router has to be opened.'],
   ['A Solana wallet', 'It holds the tokens and receives the USDC. A separate node key signs on the machine and pays the small network fee on each payout, so the wallet can stay offline.'],
 ];
 
@@ -102,6 +102,10 @@ const RULES: [string, string][] = [
 ];
 
 const FAQ: [string, string][] = [
+  ...(brand.mint ? [
+    ['Do I have to install anything?', 'No. Claim with “This browser” chosen, and the tab itself answers for your seats while it is open. The quorum command does the same work in the background, for a machine that stays on day and night.'],
+    ['What if I clear my browser’s data?', 'The key this browser made goes with it, and so does the little SOL it kept for payout fees. Your tokens stay in your wallet and your seats stay on chain: claim again and a new key takes over. Stop here sends that SOL back to your wallet first.'],
+  ] as [string, string][] : []),
   ['Do more holders make answers faster?', 'Not a single answer. A word passes through the model’s layers one after another, and each layer’s calls already go out at once. More holders mean more seats covered, spare copies of the busy seats, and more people served at the same time.'],
   ['Can my laptop hold a seat?', 'Yes, while it stays on. A seat is about 20 MB of memory, so 8 GB to spare holds around 400. A machine that sleeps is not called, and is not paid while it sleeps.'],
   ['Do I need a GPU?', 'No. A seat is integer arithmetic on a CPU, and the live seats above reply in about 3 ms, network included. You can time a GLM-5.2 size seat on your own computer further up this page, without installing anything.'],
@@ -156,8 +160,8 @@ export default function SeatPage() {
               A seat is one expert of the model, about 20 MB, kept in your machine’s memory. When a question routes through it, your machine computes the answer and the asker’s tab pays your wallet in USDC. This page is the whole guide.
             </p>
             <div className={s.ctas}>
-              <a href="#try" className="btn btn-primary">Try a seat here</a>
-              <a href="#steps" className="btn btn-ghost">Follow the steps</a>
+              <a href={brand.mint ? '#claim' : '#try'} className="btn btn-primary">{brand.mint ? 'Hold a seat in this tab' : 'Try a seat here'}</a>
+              <a href={brand.mint ? '#try' : '#steps'} className="btn btn-ghost">{brand.mint ? 'Try one without a wallet' : 'Follow the steps'}</a>
             </div>
             <p className={s.status}>
               <span className={s.dot} aria-hidden="true" />
@@ -228,6 +232,7 @@ export default function SeatPage() {
           <div className={s.intro}>
             <p className="kicker">The steps</p>
             <h2 className="display"><Words>From wallet</Words> <span className="lit"><Words>to paid seat.</Words></span></h2>
+            {brand.mint && <p className="lede">This is the way for a machine that stays on day and night. To start now, with nothing to install, <a href="#claim">hold your seats in this tab</a>.</p>}
           </div>
           <ol className={s.steps}>
             {STEPS.map((st, i) => (

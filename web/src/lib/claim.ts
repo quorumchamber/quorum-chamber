@@ -84,7 +84,8 @@ export type Standing = {
   lamports: number;
   /** What the machine's key needs from the wallet to pay for its first payouts. */
   fee: bigint;
-  node: { nodeKey: Uint8Array; endpoint: string; seats: number[] } | null;
+  /** `settled`: what the program has paid this wallet for its seats so far, in micro USDC. */
+  node: { nodeKey: Uint8Array; endpoint: string; seats: number[]; settled: bigint } | null;
 };
 
 function readNode(b: Uint8Array): NonNullable<Standing['node']> {
@@ -92,8 +93,8 @@ function readNode(b: Uint8Array): NonNullable<Standing['node']> {
   let at = 104;
   const len = d.getUint32(at, true), endpoint = new TextDecoder().decode(b.slice(at + 4, at + 4 + len));
   at += 4 + len + 1;
-  const map = b.slice(at + 4, at + 4 + d.getUint32(at, true));
-  return { nodeKey, endpoint, seats: Array.from({ length: map.length * 8 }, (_, i) => i).filter((i) => hasSeat(map, i)) };
+  const size = d.getUint32(at, true), map = b.slice(at + 4, at + 4 + size);
+  return { nodeKey, endpoint, seats: Array.from({ length: map.length * 8 }, (_, i) => i).filter((i) => hasSeat(map, i)), settled: d.getBigUint64(at + 4 + size + 9, true) };
 }
 
 export async function standing(wallet: Uint8Array, nodeKey: Uint8Array, at: Places, signal?: AbortSignal): Promise<Standing> {

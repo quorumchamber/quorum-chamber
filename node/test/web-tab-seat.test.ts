@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Keypair, PublicKey, Transaction } from '@solana/web3.js';
 import { signer } from '../src/keys.ts';
-import { ACCOUNT, pda, programId, type TabAccount } from '../src/chain/program.ts';
+import { ACCOUNT, ins, pda, programId, type TabAccount } from '../src/chain/program.ts';
 import { encodeVoucher, redeemInstructions, signVoucher, usageHash } from '../src/chain/voucher.ts';
 import { Seat, toyRuntime, type SeatChain } from '../src/seat/server.ts';
 import { Swarm, type Replica, type SwarmEvent } from '../src/floor/swarm.ts';
@@ -14,7 +14,7 @@ import { Relay, relayEndpoint } from '../src/relay/relay.ts';
 import { TOY, encode, expertWeights, fingerprint, floorWeights, generate, localExperts, seatCountOf } from '../src/model/toy.ts';
 
 const site = (file: string) => import(new URL(`../../web/src/lib/${file}`, import.meta.url).href);
-const { TabSeat, link } = await site('tabSeat.ts'), { readTab, readSlip, readTerms, redeemIxs, chainReads } = await site('payout.ts'), { places } = await site('claim.ts'), { unsigned } = await site('tx.ts');
+const { TabSeat, link } = await site('tabSeat.ts'), { readTab, readSlip, readTerms, redeemIxs, closeSlipIx, chainReads } = await site('payout.ts'), { places } = await site('claim.ts'), { unsigned } = await site('tx.ts');
 
 const PRICE = 2_000_000_000n, key = () => Keypair.generate(), NONE = new Uint8Array(0);
 type Held = { account: TabAccount; redeemed: bigint };
@@ -154,6 +154,9 @@ test('the payout a tab sends is the one a node sends', async () => {
   assert.deepEqual(ixs.map((i: { program: Uint8Array; data: Uint8Array }) => [new PublicKey(i.program).toBase58(), Buffer.from(i.data).toString('hex')]), want.map((i) => [i.programId.toBase58(), i.data.toString('hex')]));
   type M = { key: Uint8Array; signer?: boolean; writable?: boolean };
   assert.deepEqual(ixs[1].metas.map((m: M) => [new PublicKey(m.key).toBase58(), !!m.signer, !!m.writable]), want[1].keys.map((k) => [k.pubkey.toBase58(), k.isSigner, k.isWritable]));
+  const flat = (p: Uint8Array, d: Uint8Array, m: M[]) => [new PublicKey(p).toBase58(), Buffer.from(d).toString('hex'), m.map((x) => [new PublicKey(x.key).toBase58(), !!x.signer, !!x.writable])];
+  const shut = await closeSlipIx(at, { caller: own.toBytes(), wallet: wallet.toBytes(), tab: tab.toBytes(), sessionKey: session.publicKey.toBytes() }), theirs = ins.closeSlip(own, 2, wallet, tab, session.publicKey);
+  assert.deepEqual(flat(shut.program, shut.data, shut.metas), [theirs.programId.toBase58(), theirs.data.toString('hex'), theirs.keys.map((k) => [k.pubkey.toBase58(), k.isSigner, k.isWritable])]);
   assert.ok(unsigned(own.toBytes(), ixs, blockhash).length <= 1232, 'and it fits in a packet');
   assert.ok(Transaction.from(Buffer.from(unsigned(own.toBytes(), ixs, blockhash))).instructions.length === 2);
 });

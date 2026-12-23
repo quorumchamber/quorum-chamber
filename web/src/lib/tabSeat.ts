@@ -80,6 +80,11 @@ export class TabSeat {
     await this.o.save?.(JSON.stringify(out));
   }
 
+  /** Drops a tab that is over and settled. */
+  async forget(tabKey: string) {
+    if (this.ledgers.delete(tabKey)) await this.keep();
+  }
+
   owed = (l: Pick<Ledger, 'calls' | 'rateBp'>) => owedMicro(l.calls, this.o.pricePerMCalls, l.rateBp);
 
   private async ledger(tabKey: string): Promise<{ tab: Tab; l: Ledger } | { status: number; error: string }> {

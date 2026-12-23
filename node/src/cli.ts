@@ -284,8 +284,9 @@ async function serve(f: Flags) {
   const every = Number(str(f, 'redeem-every', '600')) * 1000;
   setInterval(async () => {
     try {
-      for (const r of await redeemAll({ conn, reader, caller: nodeKey, modelId: id, authority: wallet, ledgers: seat.ledgers, minMicro: 10_000n })) {
-        console.log(r.ok ? `redeemed ${usd(r.paid)} from ${r.tab.slice(0, 8)}` : `redeem refused (${maskRpc(r.error ?? '')}) for ${r.tab.slice(0, 8)}`);
+      for (const r of await redeemAll({ conn, reader, caller: nodeKey, modelId: id, authority: wallet, ledgers: seat.ledgers, minMicro: 10_000n, over: (t) => seat.forget(t) })) {
+        if (r.closed) console.log(`${r.tab.slice(0, 8)} is closed: the SOL its slip held is back in the wallet`);
+        else console.log(r.ok ? `redeemed ${usd(r.paid)} from ${r.tab.slice(0, 8)}` : `redeem refused (${maskRpc(r.error ?? '')}) for ${r.tab.slice(0, 8)}`);
       }
     } catch (e) {
       console.log(`redeem skipped this round: ${maskRpc((e as Error).message)}`);

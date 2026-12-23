@@ -129,6 +129,11 @@ export class Seat {
     renameSync(tmp, this.o.store);
   }
 
+  /** Drops a tab that is over and settled. */
+  forget(tabKey: string) {
+    if (this.ledgers.delete(tabKey)) this.save();
+  }
+
   owed(l: TabLedger) {
     return owedMicro(l.calls, this.o.pricePerMCalls, l.rateBp);
   }

@@ -18,8 +18,8 @@ async function shelf<T>(mode: IDBTransactionMode, use: (s: IDBObjectStore) => ID
   }
 }
 
-export const readNotes = () => shelf<string | undefined>('readonly', (s) => s.get('notes'));
-export const saveNotes = (notes: string) => shelf('readwrite', (s) => s.put(notes, 'notes'));
+export const readNotes = (node: string) => shelf<string | undefined>('readonly', (s) => s.get(`notes:${node}`));
+export const saveNotes = (node: string, notes: string) => shelf('readwrite', (s) => s.put(notes, `notes:${node}`));
 
 export async function keptKey(): Promise<Kept | null> {
   const saved = await shelf<Saved | undefined>('readonly', (s) => s.get('key'));
@@ -46,12 +46,14 @@ export async function serveFor(wallet: string | null): Promise<void> {
 
 export const signWith = (k: Pick<Kept, 'key'>) => async (message: Uint8Array) => new Uint8Array(await crypto.subtle.sign('Ed25519', k.key, message as BufferSource));
 
-/** Whether this browser can hold a seat at all: it needs Ed25519 keys and a place to keep one. */
+/** Whether this browser can hold a seat at all: it has to make an Ed25519 key, keep it, and sign with what it kept. */
 export async function canServe(): Promise<boolean> {
   try {
     if (!indexedDB || !WebSocket || !navigator.locks) return false;
-    await crypto.subtle.generateKey('Ed25519', false, ['sign', 'verify']);
-    await readNotes();
+    const pair = (await crypto.subtle.generateKey('Ed25519', false, ['sign', 'verify'])) as CryptoKeyPair;
+    await shelf('readwrite', (s) => s.put(pair.privateKey, 'trial'));
+    const back = await shelf<CryptoKey>('readwrite', (s) => s.get('trial'));
+    await crypto.subtle.sign('Ed25519', back, new Uint8Array(1));
     return true;
   } catch {
     return false;

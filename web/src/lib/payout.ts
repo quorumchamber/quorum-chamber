@@ -88,6 +88,14 @@ export async function redeemIxs(at: Places, o: { caller: Uint8Array; wallet: Uin
   ];
 }
 
+/** Closes the slip of a tab that is gone. The SOL it held goes to the wallet. */
+export async function closeSlipIx(at: Places, o: { caller: Uint8Array; wallet: Uint8Array; tab: Uint8Array; sessionKey: Uint8Array }): Promise<Ix> {
+  return {
+    program: at.program, data: await disc('close_slip'),
+    metas: [{ key: o.caller, signer: true, writable: true }, { key: at.node }, { key: await slipOf(at, o.tab, o.sessionKey), writable: true }, { key: o.tab }, { key: o.wallet, writable: true }],
+  };
+}
+
 export type Signer = { raw: Uint8Array; sign: (m: Uint8Array) => Promise<Uint8Array> };
 
 /** Signs with this browser's key and waits until Solana has it. */
@@ -100,8 +108,12 @@ async function send(by: Signer, ixs: Ix[]): Promise<string> {
 
 export type Paid = { tab: string; micro: bigint; signature: string };
 
-/** Redeems the best voucher of every tab that owes more than it has paid. Whatever fails is left for the next round. */
-export async function payOut(at: Places, by: Signer, wallet: Uint8Array, ledgers: ReadonlyMap<string, Ledger>): Promise<{ paid: Paid[]; failed: number }> {
+/**
+ * Redeems the best voucher of every tab that owes more than it has paid. Whatever fails is left for the next round.
+ * `seen` is filled with what each tab has paid so far, as the chain has it. `over` is told of a tab that is gone, once its
+ * slip is closed.
+ */
+export async function payOut(at: Places, by: Signer, wallet: Uint8Array, ledgers: ReadonlyMap<string, Ledger>, seen = new Map<string, bigint>(), over?: (tab: string) => Promise<void>): Promise<{ paid: Paid[]; failed: number }> {
   const paid: Paid[] = [];
   let failed = 0;
   for (const [address, l] of ledgers) {
@@ -110,11 +122,18 @@ export async function payOut(at: Places, by: Signer, wallet: Uint8Array, ledgers
     const voucher = l.best, tab = b58decode(address), sessionKey = b58decode(l.sessionKey);
     try {
       const slip = await slipOf(at, tab, sessionKey), [a, b] = await accounts([tab, slip]), t = await readTab(a, at.program), before = await readSlip(b, at.program);
+      // A tab that is gone has nothing left to pay with.
+      seen.set(address, t && b58encode(t.sessionKey) === l.sessionKey ? before : voucher.cumulative);
+      if (!t && b && b.owner === b58encode(at.program)) {
+        await send(by, [await closeSlipIx(at, { caller: by.raw, wallet, tab, sessionKey })]);
+        await over?.(address);
+      }
       if (!t || b58encode(t.sessionKey) !== l.sessionKey) continue;
       const owed = voucher.cumulative - before, left = t.deposit - t.paid, due = owed < left ? owed : left;
       if (due <= (t.closingAt !== 0n ? 0n : WORTH)) continue;
       const signature = await send(by, await redeemIxs(at, { caller: by.raw, wallet, tab, mint: t.mint, sessionKey, voucher }));
       const after = await accounts([slip]).then(([s]) => readSlip(s, at.program), () => 0n);
+      seen.set(address, after > before ? after : voucher.cumulative);
       paid.push({ tab: address, micro: after > before ? after - before : due, signature });
     } catch {
       failed++;

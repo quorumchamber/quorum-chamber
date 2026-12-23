@@ -50,7 +50,9 @@ export async function testChain() {
     await mintTo(conn, admin, mint, (await getOrCreateAssociatedTokenAccount(conn, admin, mint, key.publicKey)).address, admin, tokens * U);
     return key;
   };
-  return { conn, holder, stop };
+  /** Gives a wallet whole USDC to ask with. */
+  const pay = async (to: PublicKey, dollars: bigint) => { await mintTo(conn, admin, usdc, (await getOrCreateAssociatedTokenAccount(conn, admin, usdc, to)).address, admin, dollars * U); };
+  return { conn, holder, pay, usdc, stop };
 }
 
 /** `quorum join` in a terminal of its own, with an empty home. */

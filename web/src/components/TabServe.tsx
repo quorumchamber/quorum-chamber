@@ -1,0 +1,85 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { WORTH } from '@/lib/payout';
+import { collect, leave, type Serving } from '@/lib/serving';
+import s from './TabServe.module.css';
+
+const n = (v: bigint | number) => v.toLocaleString('en-US');
+const short = (k: string) => `${k.slice(0, 4)}…${k.slice(-4)}`;
+/** Micro USDC. Small sums keep the digits that say something. */
+const usd = (micro: bigint) => (micro === 0n ? '$0' : `$${(Number(micro) / 1e6).toFixed(micro < 10_000n ? 6 : micro < 1_000_000n && micro % 10_000n ? 4 : 2)}`);
+
+type Lock = { release(): Promise<void> };
+
+/** Keeps the screen, and so the computer, from going to sleep. The browser lets go whenever the tab is hidden, so it is asked again. */
+function useAwake(on: boolean) {
+  const lock = useRef<Lock | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    let off = false;
+    const take = async () => {
+      if (document.visibilityState !== 'visible') return;
+      const got = await navigator.wakeLock.request('screen').catch(() => null);
+      if (off) void got?.release(); else lock.current = got;
+    };
+    void take();
+    document.addEventListener('visibilitychange', take);
+    return () => { off = true; document.removeEventListener('visibilitychange', take); void lock.current?.release(); lock.current = null; };
+  }, [on]);
+}
+
+export function TabServe({ t, ticker }: { t: Serving; ticker: string }) {
+  const [awake, setAwake] = useState(false), [can, setCan] = useState(false);
+  const on = t.at === 'open' || t.at === 'connecting', count = t.seats.length, seats = `${n(count)} ${count === 1 ? 'seat' : 'seats'}`;
+  useAwake(awake && on);
+  useEffect(() => setCan('wakeLock' in navigator), []);
+  // The tab says what it is doing, so that nobody closes it by mistake.
+  useEffect(() => {
+    if (t.at !== 'open') return;
+    const was = document.title;
+    document.title = `${seats} open | Quorum`;
+    return () => { document.title = was; };
+  }, [t.at, seats]);
+
+  if (t.at === 'off') return null;
+  const head: Record<Exclude<Serving['at'], 'off'>, [string, string]> = {
+    starting: ['Finding your seats', 'Reading what this browser holds from Solana.'],
+    unread: ['Finding your seats', 'Solana did not answer just now. This tab keeps asking.'],
+    waiting: ['Another tab has your seats', 'It is answering for them. Close it and this one takes over.'],
+    connecting: [`Connecting your ${seats}`, 'The tab is reaching the relay. It keeps trying by itself.'],
+    open: [`Your ${seats} ${count === 1 ? 'is' : 'are'} open in this tab`, 'Calls reach it through the relay. Keep the tab open, and pin it so the browser never puts it to sleep.'],
+    moved: ['This browser holds no seats now', `The wallet ${short(t.wallet)} runs its seats somewhere else, or gave them back. Claim below to bring them here.`],
+  };
+  const [title, line] = head[t.at];
+  return (
+    <div className={`panel ${s.serve}`} data-at={t.at} aria-live="polite">
+      <div className={s.head}>
+        <span className={s.dot} aria-hidden="true" />
+        <div>
+          <h3>{title}</h3>
+          <p>{line}</p>
+        </div>
+      </div>
+      {on && (
+        <>
+          <dl className={s.sums}>
+            <div><dt>Calls answered</dt><dd className="num">{n(t.calls)}</dd></div>
+            <div><dt>Earned</dt><dd className="num">{usd(t.earned)}</dd></div>
+            <div><dt>Paid to {short(t.wallet)}</dt><dd className="num">{usd(t.paid)}</dd></div>
+          </dl>
+          <div className={s.acts}>
+            {t.due > 0n && <button type="button" className="btn btn-primary" onClick={() => void collect()} disabled={t.busy || t.due <= WORTH}>{t.busy ? 'Collecting' : `Collect ${usd(t.due)}`}</button>}
+            {can && <button type="button" className="btn btn-ghost" aria-pressed={awake} onClick={() => setAwake(!awake)}>{awake ? 'Screen stays on' : 'Keep the screen on'}</button>}
+            <button type="button" className={s.stop} onClick={() => void leave(t.stay)} disabled={t.busy}>{t.stay ? `Stop and leave ${usd(t.due)}` : 'Stop here'}</button>
+          </div>
+          <p className="note" role={t.trouble ? 'alert' : undefined}>
+            {t.dry ? <>This browser’s key needs about 0.005 SOL to pay for the payout. Send it to <span className={s.key}>{t.address}</span></>
+              : t.trouble || (t.calls === 0n ? 'No calls yet. A seat is called when somebody asks the model and the answer passes through it. What it earns is paid out every ten minutes, once a cent is waiting.'
+                : `Paid out every ten minutes, once a cent is waiting. Hold on to your ${ticker}: the program checks the balance each time.`)}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
