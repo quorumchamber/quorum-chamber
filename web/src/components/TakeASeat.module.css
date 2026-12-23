@@ -11,4 +11,4 @@
 .steps li b { display: block; font-weight: 500; color: var(--text); }
 .idx { font-family: var(--mono); font-size: 13px; color: var(--text-3); padding-top: 3px; }
 .steps :global(.btn) { margin-top: auto; align-self: flex-start; }
-@media (max-width: 960px) { .photo { --photo-y: 400px; --photo-h: 640px; --photo-pos: 55% 40%; } .top { margin-bottom: 300px; } .top, .grid { grid-template-columns: minmax(0, 1fr); gap: var(--s5); } .steps { padding: var(--s5); } }
+@media (max-width: 960px) { .photo { --photo-y: 400px; --photo-h: 640px; --photo-pos: 55% 40%; } .top { margin-bottom: 300px; } .top, .grid { grid-template-columns: minmax(0, 1fr); gap: var(--s5); } .steps { padding: var(--s5); order: -1; } }

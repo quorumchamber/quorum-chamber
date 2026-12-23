@@ -1,0 +1,7 @@
+.box { min-height: 104px; margin-bottom: var(--s5); }
+.now { display: flex; align-items: center; gap: var(--s4); margin: 0; font-size: 15px; line-height: 1.45; color: var(--text); }
+.now b { font-family: var(--display); font-weight: 500; font-size: clamp(44px, 4.4vw, 64px); line-height: 1; letter-spacing: -0.04em; }
+.now small { display: block; font-size: 14px; color: var(--text-2); }
+.bar { height: 6px; margin-top: var(--s4); border-radius: 3px; background: rgba(206, 224, 255, 0.14); overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 3px; background: var(--spectrum); transition: width 600ms var(--ease); }
+@media (prefers-reduced-motion: reduce) { .bar i { transition: none; } }

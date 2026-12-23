@@ -2,16 +2,16 @@ import Link from 'next/link';
 import { Downloads } from './Downloads';
 import { Photo } from './Photo';
 import { SeatCalc } from './SeatCalc';
+import { SeatsOpen } from './SeatsOpen';
 import { Words } from './Words';
-import { brand } from '@/lib/brand';
 import s from './TakeASeat.module.css';
 
 const STEPS = [
-  ['Hold the token', '1,000 tokens back one seat. Nothing is locked.'],
-  ['Install the node', brand.npmLive ? 'npm install -g quorumchamber, one command-line tool.' : 'One command-line tool, published with the launch.'],
-  ['Claim your seats', 'Written on chain as a bitmap, checked against your balance.'],
-  ['Serve them', 'Your machine answers the floors that call its seats.'],
-  ['Get paid', 'Signed tallies redeem to USDC every 10 minutes.'],
+  ['Hold the token', '1,000 tokens back one seat. They stay in your wallet.'],
+  ['Open the seat page', 'Nothing to install. One browser tab holds up to 64 seats.'],
+  ['Sign once', 'Your wallet claims the seats on Solana.'],
+  ['Keep the tab open', 'It does the live model’s math a second time, on your processor.'],
+  ['Get paid', 'We pay in USDC for every call that matches, sent once they add up to a cent.'],
 ];
 
 export function TakeASeat() {
@@ -30,6 +30,7 @@ export function TakeASeat() {
             <Downloads />
           </div>
           <div className={`panel ${s.steps}`}>
+            <SeatsOpen />
             <h3>Five steps to a seat</h3>
             <ol data-kids="">
               {STEPS.map(([title, body], i) => (
@@ -39,7 +40,7 @@ export function TakeASeat() {
                 </li>
               ))}
             </ol>
-            <Link href="/seat/" className="btn btn-primary">Read the seat guide</Link>
+            <Link href="/seat/#claim" className="btn btn-primary">Take a seat</Link>
           </div>
         </div>
       </div>
