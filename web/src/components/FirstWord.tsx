@@ -1,30 +1,30 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { SAID, calledSeats } from '@/lib/firstWord';
+import { SAID, calledSeats, type SaidModel, type SaidWord } from '@/lib/firstWord';
 import s from './FirstWord.module.css';
 
-const LAYERS = 75, PER = 256, TOP = 8;
+const TOP = 8;
 const RAMP = [[154, 107, 255], [108, 140, 255], [34, 181, 236], [63, 224, 164]];
 const n = (v: number) => v.toLocaleString('en-US');
-const MODELS = ['GLM-5.4', 'GLM-5.2'] as const, EVERY = Array.from({ length: LAYERS }, (_, l) => l);
+const MODELS = Object.keys(SAID) as SaidModel[];
 
 function hue(i: number, of: number): number[] {
   const x = of < 2 ? 0 : (3 * i) / (of - 1), k = Math.min(2, Math.floor(x));
   return RAMP[k].map((v, q) => Math.round(v + (RAMP[k + 1][q] - v) * (x - k)));
 }
 
-/** The seats a GLM model called for each word of a real sentence, and the word it answered with. */
+/** The seats a model called for each word of a real sentence, and what it answered. */
 export function FirstWord() {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [word, setWord] = useState<number | null>(null), [model, setModel] = useState<(typeof MODELS)[number]>('GLM-5.4');
-  const run = SAID[model], stops = run.stops ?? EVERY, each = stops.length * TOP, looped = stops.length > LAYERS;
+  const [word, setWord] = useState<number | null>(null), [model, setModel] = useState<SaidModel>('GLM-5.4');
+  const run: SaidWord = SAID[model], { layers, per, next } = run, stops = useMemo(() => run.stops ?? Array.from({ length: run.layers }, (_, l) => l), [run]), each = stops.length * TOP, looped = stops.length > layers;
   const picks = useMemo(() => calledSeats(run), [run]);
   const shared = useMemo(() => {
     const seen = new Map<number, Set<number>>();
-    picks.forEach((e, i) => { const l = stops[Math.floor(i / TOP) % stops.length], w = Math.floor(i / each), id = l * PER + e; seen.set(id, (seen.get(id) ?? new Set()).add(w)); });
+    picks.forEach((e, i) => { const l = stops[Math.floor(i / TOP) % stops.length], w = Math.floor(i / each), id = l * per + e; seen.set(id, (seen.get(id) ?? new Set()).add(w)); });
     return run.words.map((_, w) => { const mine = [...seen.values()].filter((v) => v.has(w)); return { seats: mine.length, shared: mine.filter((v) => v.size > 1).length }; });
-  }, [picks, run, stops, each]);
+  }, [picks, run, stops, each, per]);
 
   useEffect(() => {
     const el = canvas.current!;
@@ -33,14 +33,14 @@ export function FirstWord() {
       if (!W || !H) return;
       el.width = W; el.height = H;
       const c = el.getContext('2d')!, tall = box.width < 640;
-      const across = tall ? PER : LAYERS, down = tall ? LAYERS : PER, gap = tall ? 0 : Math.max(1, W / across * 0.16);
+      const across = tall ? per : layers, down = tall ? layers : per, gap = tall ? 0 : Math.max(1, W / across * 0.16);
       const cell = (l: number, e: number, grow: number) => {
         const [x, y] = tall ? [e, l] : [l, e], w = W / across, h = H / down, len = tall ? w : w - gap, thick = tall ? h * 0.72 : h, extra = grow * dpr;
         c.fillRect(x * w - (tall ? extra : 0), y * h - (tall ? 0 : extra), len + (tall ? 2 * extra : 0), thick + (tall ? 0 : 2 * extra));
       };
       c.clearRect(0, 0, W, H);
       c.fillStyle = 'rgba(206, 224, 255, 0.045)';
-      for (let l = 0; l < LAYERS; l++) { const w = W / LAYERS, h = H / LAYERS; if (tall) c.fillRect(0, l * h, W, h * 0.72); else c.fillRect(l * w, 0, w - gap, H); }
+      for (let l = 0; l < layers; l++) { const w = W / layers, h = H / layers; if (tall) c.fillRect(0, l * h, W, h * 0.72); else c.fillRect(l * w, 0, w - gap, H); }
       const paint = (w: number, alpha: number, grow: number) => {
         c.fillStyle = `rgba(${hue(w, run.words.length)}, ${alpha})`;
         stops.forEach((l, at) => { for (let k = 0; k < TOP; k++) cell(l, picks[w * each + at * TOP + k], grow); });
@@ -52,9 +52,9 @@ export function FirstWord() {
     const watch = new ResizeObserver(draw);
     watch.observe(el);
     return () => watch.disconnect();
-  }, [picks, word, run, stops, each]);
+  }, [picks, word, run, stops, each, layers, per]);
 
-  const same = run.seats.word === run.original.word, close = Math.round(run.seats.chance * 100) === Math.round(run.original.chance * 100);
+  const same = next?.seats.word === next?.original.word, close = !!next && Math.round(next.seats.chance * 100) === Math.round(next.original.chance * 100);
   const pct = (v: number) => `${(v * 100).toFixed(close ? 1 : 0)}%`;
   return (
     <div className={s.box}>
@@ -63,31 +63,39 @@ export function FirstWord() {
           <div className={s.modes} role="group" aria-label="Model">
             {MODELS.map((m) => <button key={m} type="button" aria-pressed={model === m} onClick={() => { setModel(m); setWord(null); }}>{m}</button>)}
           </div>
-          <h3>{looped ? <><span className="nw">GLM-5.4</span> spoke through seats the day its weights opened</> : <>The first word <span className="nw">GLM-5.2</span> said through seats</>}</h3>
+          <h3>{!next ? <><span className="nw">Qwen3 30B</span> answered a whole question through seats</> : looped ? <><span className="nw">GLM-5.4</span> spoke through seats the day its weights opened</> : <>The first word <span className="nw">GLM-5.2</span> said through seats</>}</h3>
         </div>
-        <p>We gave the model the start of a sentence and answered every expert it called with a packed seat. {same ? 'The untouched original, run beside it, picked the same word.' : `The untouched original, run beside it, said “${run.original.word.trim()}”.`}</p>
+        {next
+          ? <p>We gave the model the start of a sentence and answered every expert it called with a packed seat. {same ? 'The untouched original, run beside it, picked the same word.' : `The untouched original, run beside it, said “${next.original.word.trim()}”.`}</p>
+          : <p>We asked it, “{run.question}” Every expert it called on the way was answered by a packed seat.</p>}
       </div>
-      <div className={s.line} onPointerLeave={() => setWord(null)}>
+      <div className={next ? s.line : `${s.line} ${s.whole}`} onPointerLeave={() => setWord(null)}>
         {run.words.map((w, i) => (
-          <button key={i} type="button" aria-pressed={word === i} className={i + 1 === run.words.length || run.words[i + 1].startsWith(' ') ? s.apart : undefined} style={{ color: `rgb(${hue(i, run.words.length)})`, opacity: word === null || word === i ? 1 : 0.42 }} onPointerEnter={(e) => { if (e.pointerType === 'mouse') setWord(i); }} onFocus={() => setWord(i)} onBlur={() => setWord(null)} onClick={() => setWord(i)}>{w.trim()}</button>
+          <button key={i} type="button" aria-pressed={word === i} className={(next && i + 1 === run.words.length) || run.words[i + 1]?.startsWith(' ') ? s.apart : undefined} style={{ color: `rgb(${hue(i, run.words.length)})`, opacity: word === null || word === i ? 1 : 0.42 }} onPointerEnter={(e) => { if (e.pointerType === 'mouse') setWord(i); }} onFocus={() => setWord(i)} onBlur={() => setWord(null)} onClick={() => setWord(i)}>{w.trim()}</button>
         ))}
-        <b>{run.seats.word.trim()}</b>
+        {next && <b>{next.seats.word.trim()}</b>}
       </div>
-      <canvas ref={canvas} className={s.map} role="img" aria-label={`The seats called for each word: 75 layers of 256 seats, ${n(run.calls)} calls in total.`} />
+      <canvas ref={canvas} className={s.map} role="img" aria-label={`The seats called for each word: ${layers} layers of ${per} seats, ${n(run.calls)} calls in total.`} />
       <div className={s.ends}>
-        <span>Layer 3</span>
-        {looped && <span className={s.twice} style={{ left: `${(23 / LAYERS) * 100}%`, width: `${(28 / LAYERS) * 100}%` }}>The middle 28, asked twice for every word</span>}
-        <span>Layer 77</span>
+        <span>Layer {run.first}</span>
+        {looped && <span className={s.twice} style={{ left: `${(23 / layers) * 100}%`, width: `${(28 / layers) * 100}%` }}>The middle 28, asked twice for every word</span>}
+        <span>Layer {run.first + layers - 1}</span>
       </div>
       <p className={s.note} aria-live="polite">
         {word === null
-          ? <><b>{n(run.calls)}</b> calls to <b>{n(run.distinct)}</b> different seats, out of 19,200. Pick a word to see its seats.</>
+          ? <>{!next && 'Writing this took '}<b>{n(run.calls)}</b> calls to <b>{n(run.distinct)}</b> different seats, out of {n(layers * per)}. Pick a word to see its seats.</>
           : <><b>{run.words[word].trim()}</b> {looped ? <>made <b>{n(each)}</b> calls to <b>{n(shared[word].seats)}</b> seats: 8 in each layer, and 8 more in the middle 28 on the way round again.</> : <>called <b>{n(each)}</b> seats, 8 in each layer.</>} <b>{n(shared[word].shared)}</b> of them also answered for another word.</>}
       </p>
       <dl className={s.facts}>
-        <div><dt>{pct(run.seats.chance)}</dt><dd>how sure the model was of “{run.seats.word.trim()}” with every expert answered by a seat</dd></div>
-        <div><dt>{pct(run.original.chance)}</dt><dd>how sure the original was {same ? 'of the same word' : 'of its own word'}, on its full-size weights</dd></div>
+        {next ? <>
+        <div><dt>{pct(next.seats.chance)}</dt><dd>how sure the model was of “{next.seats.word.trim()}” with every expert answered by a seat</dd></div>
+        <div><dt>{pct(next.original.chance)}</dt><dd>how sure the original was {same ? 'of the same word' : 'of its own word'}, on its full-size weights</dd></div>
         <div><dt>1 layer</dt><dd>held at a time by one rented server, so this word took {looped ? 'an hour and a half. GLM-5.4 doesn’t answer live yet' : 'over two hours'}</dd></div>
+        </> : <>
+        <div><dt>29 GB</dt><dd>all 6,144 of its seats together, packed the way a holder would keep them</dd></div>
+        <div><dt>8 GB</dt><dd>the memory of the one rented server that answered. It fetched each seat when a word called it</dd></div>
+        <div><dt>11 minutes</dt><dd>to read the question and write this. Qwen3 30B doesn’t answer live yet</dd></div>
+        </>}
       </dl>
     </div>
   );

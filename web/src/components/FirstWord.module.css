@@ -8,6 +8,7 @@
 .head p { margin: 0; font-size: 16px; line-height: 1.55; color: var(--text-2); }
 .line { display: flex; flex-wrap: wrap; align-items: baseline; margin-bottom: var(--s5); font-size: clamp(26px, 3.4vw, 48px); font-weight: 500; line-height: 1.24; letter-spacing: -0.03em; }
 .line button { margin: 0; padding: 0; border: 0; background: none; font: inherit; letter-spacing: inherit; cursor: pointer; transition: opacity 0.18s var(--ease); }
+.whole { font-size: clamp(24px, 2.7vw, 38px); }
 .line .apart { margin-right: 0.26em; }
 .line button[aria-pressed='true'] { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.16em; }
 .line b { padding: 0 0.2em 0.04em; border-radius: var(--r); background: var(--text); color: var(--void); font-weight: 500; }
