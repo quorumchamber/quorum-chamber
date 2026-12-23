@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SAID, calledSeats, type SaidModel, type SaidWord } from '@/lib/firstWord';
 import s from './FirstWord.module.css';
@@ -86,6 +87,7 @@ export function FirstWord() {
           ? <>{!next && 'Writing this took '}<b>{n(run.calls)}</b> calls to <b>{n(run.distinct)}</b> different seats, out of {n(layers * per)}. Pick a word to see its seats.</>
           : <><b>{run.words[word].trim()}</b> {looped ? <>made <b>{n(each)}</b> calls to <b>{n(shared[word].seats)}</b> seats: 8 in each layer, and 8 more in the middle 28 on the way round again.</> : <>called <b>{n(each)}</b> seats, 8 in each layer.</>} <b>{n(shared[word].shared)}</b> of them also answered for another word.</>}
       </p>
+      {looped && <p className={s.kin}>Its 19,200 experts match GLM-5.2’s one for one, each still in the same seat. <Link className="link" href="/atlas/#glm-5.4">See how far each one moved</Link></p>}
       <dl className={s.facts}>
         {next ? <>
         <div><dt>{pct(next.seats.chance)}</dt><dd>how sure the model was of “{next.seats.word.trim()}” with every expert answered by a seat</dd></div>

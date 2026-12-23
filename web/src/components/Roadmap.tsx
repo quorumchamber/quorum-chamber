@@ -44,7 +44,7 @@ export function Roadmap() {
           <blockquote>Open models matter because they promote transparency, collaboration, and accessibility, enabling broader innovation and responsible AI development.</blockquote>
           <p>Its first answer through seats. Every expert it called was cut and packed the way a holder&rsquo;s machine would keep it, 3,472 different ones, on a rented server that read them a few at a time. Its 6,144 seats open once it lives on machines big enough to answer everyone.</p>
         </figure>
-        <p className={s.foot}>Seats are each model&rsquo;s routed experts, from its published config. <Link className="link" href="/live/">Talk to the live one</Link>.</p>
+        <p className={s.foot}>Seats are each model&rsquo;s routed experts, from its published config. GLM-5.4 has the same 19,200, and <Link className="link" href="/atlas/#glm-5.4">the same expert sits in every one</Link>. <Link className="link" href="/live/">Talk to the live one</Link>.</p>
         <Layers />
         {(!run.draft || process.env.NODE_ENV !== 'production') && <FirstWord />}
       </div>
