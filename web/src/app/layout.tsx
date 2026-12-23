@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Geist_Mono, Instrument_Sans } from 'next/font/google';
 import { Motion } from '@/components/Motion';
+import { MySeats } from '@/components/MySeats';
 import { brand } from '@/lib/brand';
 import { HOME_CARD, preview } from '@/lib/preview';
 import './globals.css';
@@ -31,6 +32,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         {children}
         <Motion />
+        <MySeats />
       </body>
     </html>
   );

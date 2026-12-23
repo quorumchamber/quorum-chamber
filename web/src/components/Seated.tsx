@@ -100,7 +100,7 @@ export function Seated() {
             </tbody>
           </table>
           {holders.length > SHOWN && <p className={`note ${s.more}`}>And {n(holders.length - SHOWN)} more wallets.</p>}
-          {holders.some((h) => h.state === 'away') && <p className={`note ${s.more}`}>Not reachable means the tab or computer with those seats is off. Open this page on it again, or restart the node, and calls start coming by themselves.</p>}
+          {holders.some((h) => h.state === 'away') && <p className={`note ${s.more}`}>Not reachable means the tab or computer with those seats is off. Open this site on it again, or restart the node, and calls start coming by themselves.</p>}
         </div>
       ) : (
         <p className={s.empty}>{state === 'ok' ? 'All of them are free. Claim above, and yours light up here within a minute or so.' : state === 'down' ? 'The list can’t be read right now. Your seats are on Solana either way.' : 'Reading the list.'}</p>

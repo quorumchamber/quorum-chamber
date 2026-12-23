@@ -137,6 +137,7 @@ export async function resume(mint: string, fresh = false): Promise<void> {
   if (signal.aborted) return;
   if (!kept?.wallet) return set(OFF);
   set({ ...OFF, at: 'starting', model: kept.model ?? OPEN_MODEL, wallet: kept.wallet, address: kept.address });
+  window.dispatchEvent(new Event('quorum-seats'));
   const slow = setTimeout(() => { if (!signal.aborted) set({ at: 'waiting' }); }, 1500);
   await navigator.locks.request('quorum-seat', { signal }, () => { clearTimeout(slow); set({ at: 'starting' }); return hold(kept, mint, signal, fresh); }).catch(() => {});
   clearTimeout(slow);

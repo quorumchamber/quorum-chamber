@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { DEMO_MODEL } from '@/lib/chain';
 import { WORTH } from '@/lib/payout';
 import { collect, leave, type Serving } from '@/lib/serving';
+import { canTell, tell, telling } from '@/lib/tell';
 import s from './TabServe.module.css';
 
 const n = (v: bigint | number) => v.toLocaleString('en-US');
@@ -31,10 +32,10 @@ function useAwake(on: boolean) {
 }
 
 export function TabServe({ t, ticker }: { t: Serving; ticker: string }) {
-  const [awake, setAwake] = useState(false), [can, setCan] = useState(false);
+  const [awake, setAwake] = useState(false), [can, setCan] = useState(false), [hears, setHears] = useState<boolean | null>(null);
   const on = t.at === 'open' || t.at === 'connecting', count = t.seats.length, seats = `${n(count)} ${count === 1 ? 'seat' : 'seats'}`;
   useAwake(awake && on);
-  useEffect(() => setCan('wakeLock' in navigator), []);
+  useEffect(() => { setCan('wakeLock' in navigator); if (canTell()) setHears(telling()); }, []);
   // The tab says what it is doing, so that nobody closes it by mistake and the count shows from behind another tab.
   const open = t.at === 'open', doing = t.calls ? `${n(t.calls)} ${t.calls === 1n ? 'call' : 'calls'} answered` : `${seats} open`;
   useEffect(() => {
@@ -80,6 +81,7 @@ export function TabServe({ t, ticker }: { t: Serving; ticker: string }) {
           </dl>
           <div className={s.acts}>
             {t.due > 0n && <button type="button" className="btn btn-primary" onClick={() => void collect()} disabled={t.busy || t.due <= WORTH}>{t.busy ? 'Collecting' : `Collect ${usd(t.due)}`}</button>}
+            {hears !== null && <button type="button" className="btn btn-ghost" aria-pressed={hears} onClick={() => void tell(!hears).then((on) => setHears(canTell() ? on : null))}>{hears ? 'You’ll hear when it pays' : 'Tell me when it pays'}</button>}
             {can && <button type="button" className="btn btn-ghost" aria-pressed={awake} onClick={() => setAwake(!awake)}>{awake ? 'Screen stays on' : 'Keep the screen on'}</button>}
             <button type="button" className={s.stop} onClick={() => void leave(t.stay)} disabled={t.busy}>{t.stay ? `Stop and leave ${usd(t.due)}` : 'Stop here'}</button>
           </div>

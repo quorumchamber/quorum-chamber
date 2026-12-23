@@ -39,7 +39,14 @@ async function main() {
   const shot = async (page: any, name: string) => { await page.waitForTimeout(500); await page.locator('#claim').screenshot({ path: join(shots, `${name}.png`) }); };
   const figure = (page: any, i: number) => page.locator('#claim dl dd').nth(i).textContent() as Promise<string>;
 
-  const desk = await room(1440, 900), page = await open(desk);
+  const desk = await room(1440, 900);
+  // The browser's own notes, read instead of shown.
+  await desk.addInitScript(() => {
+    const w = window as any;
+    w.said = JSON.parse(sessionStorage.getItem('said') ?? '[]');
+    w.Notification = class { static permission = localStorage.getItem('ok') ?? 'default'; static async requestPermission() { localStorage.setItem('ok', 'granted'); return (this.permission = 'granted'); } constructor(title: string) { w.said.push(title); sessionStorage.setItem('said', JSON.stringify(w.said)); } close() {} };
+  });
+  const page = await open(desk), said = () => page.evaluate(() => (window as any).said) as Promise<string[]>;
   await page.getByRole('button', { name: 'Test wallet' }).waitFor();
   await shot(page, 'desk-1-start');
   await page.getByRole('button', { name: 'Test wallet' }).click();
@@ -55,6 +62,17 @@ async function main() {
   console.log(`${cost}\nfrom the click to open seats: ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   await shot(page, 'desk-3-open');
   assert.equal(relay.seats.size, 1);
+  await page.getByRole('button', { name: 'Tell me when it pays' }).click();
+  await page.getByRole('button', { name: 'You’ll hear when it pays' }).waitFor();
+
+  // Any other page of the site opens the same seats again, and says so in a corner.
+  await page.goto(`${SITE}/docs/`);
+  await page.getByText('Your 80 seats are open').waitFor({ timeout: 60_000 });
+  assert.equal(relay.seats.size, 1);
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: join(shots, 'desk-3b-elsewhere.png') });
+  await page.getByText('Your 80 seats are open').click();
+  await page.getByText('Your 80 seats are open in this tab').waitFor({ timeout: 60_000 });
 
   // Somebody else opens a tab and asks. Every expert call of the answer goes to the page.
   const reader = new ChainReader(conn), ask = await asking(conn, usdc, asker, relayUrl);
@@ -63,6 +81,7 @@ async function main() {
   assert.equal(await figure(page, 0), calls.toLocaleString('en-US'));
   assert.equal(await page.title(), `${calls} calls answered | Quorum`);
   await shot(page, 'desk-4-earned');
+  assert.deepEqual(await said(), ['Your seats just answered their first call']);
   const purse = async () => BigInt((await conn.getTokenAccountBalance(getAssociatedTokenAddressSync(usdc, holder.publicKey)).catch(() => null))?.value.amount ?? 0);
   assert.equal(await purse(), 0n);
   await page.getByRole('button', { name: /^Collect \$/ }).click();
@@ -73,6 +92,7 @@ async function main() {
   assert.equal(sum, await figure(page, 1), 'and the page says the same');
   assert.equal(Number(sum.slice(1)), Number(got) / 1e6);
   await shot(page, 'desk-5-paid');
+  assert.deepEqual((await said()).slice(1), [`${sum} landed in your wallet`]);
   console.log(`the wallet got ${Number(got) / 1e6} USDC (local prices are 1,000x)`);
 
   // A reload carries on: same key, same sums, nothing to sign.
