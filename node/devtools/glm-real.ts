@@ -3,6 +3,7 @@
 // Reads only the experts it is asked for, by byte range, straight from the published checkpoint: about 75 MB each, kept in
 // memory. Runs on a CI machine (.github/workflows/glm-real.yml), not on a laptop we work from.
 //   npx tsx devtools/glm-real.ts 0 9600 19199
+// MODEL=5.4 reads GLM-5.4 instead, whose experts have the same shape under other names.
 // PAIRS=9600 also prints that seat's first answer next to the original's, 6,144 numbers each, for a figure.
 import { createHash } from 'node:crypto';
 import { cpus } from 'node:os';
@@ -12,7 +13,14 @@ import { quantBatch } from '../src/real/arena.ts';
 import { GLM_EXPERT, SeatMemory, answer, packExpert, seatBytes, seatExpert } from '../src/glm/q4.ts';
 
 const INPUTS = 16;
-const { hidden } = GLM_EXPERT, from = new Checkpoint();
+/** GLM-5.4 keeps its text layers one name deeper, because it also has a part for pictures. */
+class Loop extends Checkpoint {
+  constructor() { super('https://huggingface.co/zai-org/GLM-5.4-BF16/resolve/a546af7b525aac32187222e5fcff6a67ed960a08'); }
+  override find(name: string) { return super.find(name.replace(/^model\./, 'model.language_model.')); }
+}
+const version = process.env.MODEL || '5.2';
+if (!['5.2', '5.4'].includes(version)) throw new Error(`MODEL is 5.2 or 5.4, not ${version}`);
+const { hidden } = GLM_EXPERT, from = version === '5.4' ? new Loop() : new Checkpoint();
 const seats = process.argv.slice(2).map(Number);
 if (!seats.length || seats.some((s) => !Number.isInteger(s) || s < 0 || s >= PER * LAYERS)) throw new Error(`name seats between 0 and ${PER * LAYERS - 1}`);
 
@@ -45,6 +53,6 @@ for (const { seat, layer, expert, g, u, d } of rows) {
   const t0 = performance.now(), blob = packExpert(g, u, d), packS = (performance.now() - t0) / 1000, s = score(blob, true), plain = score(packExpert(g, u, d, GLM_EXPERT, false));
   out.push({ seat, layer, expert, bytes: blob.length, sha256: createHash('sha256').update(blob).digest('hex').slice(0, 16), packS: +packS.toFixed(1), medianMs: +s.ms.toFixed(2), cosine: +s.cos.toFixed(5), worst: +s.worst.toFixed(5), error: +s.err.toFixed(4), plainError: +plain.err.toFixed(4), wasmEqualsJs: s.same });
 }
-console.log(JSON.stringify({ model: 'zai-org/GLM-5.2', cpu: cpus()[0].model, cores: cpus().length, node: process.version, inputs: `${INPUTS} random vectors`, seatBytes: seatBytes() }));
+console.log(JSON.stringify({ model: `zai-org/GLM-${version}`, cpu: cpus()[0].model, cores: cpus().length, node: process.version, inputs: `${INPUTS} random vectors`, seatBytes: seatBytes() }));
 console.table(out);
 if (out.some((o) => !o.wasmEqualsJs || o.bytes !== seatBytes() || !(o.cosine > 0.9))) process.exitCode = 1;
