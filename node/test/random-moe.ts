@@ -11,14 +11,19 @@ export const C: MoeConfig = {
   eps: 1e-5, theta: 10000, normTopK: false, bos: 256, eos: [257], maxCtx: 1024,
 };
 
+/** The same size with Qwen3's layout: shared keys and values, a norm per head, called seats' shares adding up to one, ChatML. */
+export const Q: MoeConfig = { ...C, name: 'random-qwen', heads: 4, kvHeads: 2, headDim: 24, normPerHead: true, normTopK: true, eps: 1e-6, theta: 1e6, chat: 'chatml', eos: [259] };
+
 export class Random implements TensorSource {
   readonly label = 'random';
+  constructor(readonly c = C) {}
   shape(name: string): number[] {
-    const c = C, hk = c.heads * c.headDim;
+    const c = this.c, hk = c.heads * c.headDim, kv = (c.kvHeads ?? c.heads) * c.headDim;
     if (name === 'model.embed_tokens.weight' || name === 'lm_head.weight') return [c.vocab, c.hidden];
     if (name.endsWith('layernorm.weight') || name === 'model.norm.weight') return [c.hidden];
-    if (/q_norm|k_norm/.test(name)) return [hk];
-    if (/q_proj|k_proj|v_proj/.test(name)) return [hk, c.hidden];
+    if (/q_norm|k_norm/.test(name)) return [c.normPerHead ? c.headDim : hk];
+    if (/q_proj/.test(name)) return [hk, c.hidden];
+    if (/k_proj|v_proj/.test(name)) return [kv, c.hidden];
     if (/o_proj/.test(name)) return [c.hidden, hk];
     if (/mlp\.gate\.weight/.test(name)) return [c.experts, c.hidden];
     if (/gate_proj|up_proj/.test(name)) return [c.inter, c.hidden];
@@ -53,17 +58,17 @@ export class Random implements TensorSource {
     for (let b = 0; b < 256; b++) if (!bs.includes(b)) { bs.push(b); cs.push(256 + k++); }
     const vocab: Record<string, number> = {};
     bs.forEach((b, i) => (vocab[String.fromCharCode(cs[i])] = b));
-    return { added_tokens: [{ id: 256, content: '|||IP_ADDRESS|||', special: true }], normalizer: { type: 'NFC' }, model: { type: 'BPE', vocab, merges: [] } } as T;
+    return { added_tokens: [{ id: 256, content: '|||IP_ADDRESS|||', special: true }, ...(this.c.chat ? ['<|im_start|>', '<|im_end|>', '<think>', '</think>'].map((content, i) => ({ id: 258 + i, content, special: i < 2 })) : [])], normalizer: { type: 'NFC' }, model: { type: 'BPE', vocab, merges: [] } } as T;
   }
 }
 
 /** Starts it and waits until it has proved itself. */
 export async function randomChamber(more: Partial<FloorOptions> = {}) {
-  const source = new Random(), price = { pricePerMCalls: 2_000_000n, creditMicro: 3_000n };
-  const seats = [0, 1, 2].map((i) => new RealSeat({ c: C, seats: bandSeats(C, i, 3), source, label: `seat-${i + 1}`, ...price }));
+  const c = more.c ?? C, source = new Random(c), price = { pricePerMCalls: 2_000_000n, creditMicro: 3_000n };
+  const seats = [0, 1, 2].map((i) => new RealSeat({ c, seats: bandSeats(c, i, 3), source, label: `seat-${i + 1}`, ...price }));
   const seatUrls = await Promise.all(seats.map((s) => s.listen()));
   await Promise.all(seats.map((s) => s.load()));
-  const floor = new FloorServer({ c: C, source, seatUrls, ...price, host: '127.0.0.1', port: 0, ...more }), url = await floor.listen();
+  const floor = new FloorServer({ c, source, seatUrls, ...price, host: '127.0.0.1', port: 0, ...more }), url = await floor.listen();
   await floor.boot();
   if (floor.error) throw new Error(floor.error);
   return { floor, url, close: () => Promise.all([floor.close(), ...seats.map((s) => s.close())]) };

@@ -1,5 +1,5 @@
-// A real mixture-of-experts transformer (the OLMoE layout: attention with q/k norms and rotary positions, a softmax
-// router picking 8 of 64 SwiGLU experts in every layer), split the Quorum way. The floor keeps the embeddings,
+// A real mixture-of-experts transformer (attention with q/k norms and rotary positions, a softmax router picking a few
+// SwiGLU experts in every layer: the layout of OLMoE and of Qwen3 MoE), split the Quorum way. The floor keeps the embeddings,
 // attention, router and output head; every routed expert is a seat that can live on another machine.
 //
 // The numbers follow arena.ts: integer dot products, fixed-order float64 everywhere else, so the floor gets the same
@@ -9,6 +9,7 @@ import { Ahead } from '../ahead.ts';
 import { Arena, matmul, quantBatch, quantMatrixBf16, type QBatch, type QMatrix } from './arena.ts';
 import { Past, Rows } from './past.ts';
 import { pool, type TensorSource } from './source.ts';
+import type { Tokenizer } from './tokenizer.ts';
 import { silu } from '../model/exp.ts';
 
 export type MoeConfig = {
@@ -22,7 +23,11 @@ export type MoeConfig = {
   experts: number;
   topK: number;
   heads: number;
+  /** Fewer than `heads` when neighbouring heads share their keys and values. */
+  kvHeads?: number;
   headDim: number;
+  /** The q and k norms cover one head at a time, not all of them at once. */
+  normPerHead?: boolean;
   vocab: number;
   eps: number;
   theta: number;
@@ -30,6 +35,8 @@ export type MoeConfig = {
   bos: number;
   eos: number[];
   maxCtx: number;
+  /** How this model marks who is speaking. */
+  chat?: 'olmoe' | 'chatml';
 };
 
 export const OLMOE: MoeConfig = {
@@ -53,10 +60,41 @@ export const OLMOE: MoeConfig = {
   maxCtx: 1024,
 };
 
+/** The next chamber on the road: 6,144 seats. Numbers from the model's own config.json and generation_config.json. */
+export const QWEN30: MoeConfig = {
+  name: 'Qwen3-30B-A3B',
+  repo: 'Qwen/Qwen3-30B-A3B',
+  revision: 'ad44e777bcd18fa416d9da3bd8f70d33ebb85d39',
+  license: 'Apache-2.0',
+  hidden: 2048,
+  inter: 768,
+  layers: 48,
+  experts: 128,
+  topK: 8,
+  heads: 32,
+  kvHeads: 4,
+  headDim: 128,
+  normPerHead: true,
+  vocab: 151936,
+  eps: 1e-6,
+  theta: 1_000_000,
+  normTopK: true,
+  bos: 151643,
+  eos: [151645, 151643],
+  maxCtx: 1024,
+  chat: 'chatml',
+};
+
 export const seatCount = (c: MoeConfig) => c.layers * c.experts;
 export const seatOf = (c: MoeConfig, layer: number, expert: number) => layer * c.experts + expert;
 export const placeOf = (c: MoeConfig, seat: number) => ({ layer: Math.floor(seat / c.experts), expert: seat % c.experts });
 export const expertBytes = (c: MoeConfig) => 3 * c.inter * c.hidden;
+const kvDim = (c: MoeConfig) => (c.kvHeads ?? c.heads) * c.headDim;
+/** What the floor keeps as int8 rows: both word tables and every layer's attention. */
+export const floorBytes = (c: MoeConfig) => 2 * c.hidden * (c.vocab + c.layers * (c.heads * c.headDim + kvDim(c)));
+
+/** The models this code runs, by the name `serve.ts` and the bench take. */
+export const MODELS: Record<string, MoeConfig> = { olmoe: OLMOE, qwen30: QWEN30 };
 
 const L = (l: number) => `model.layers.${l}`;
 export const expertTensors = (c: MoeConfig, seat: number) => {
@@ -213,7 +251,7 @@ export async function loadFloor(a: Arena, src: TensorSource, c: MoeConfig, onSte
   const head = quantMatrixBf16(a, await read('lm_head.weight'), c.vocab, c.hidden);
   const norm = f64(await read('model.norm.weight'));
   const layers: LayerW[] = [], routers: Float64Array[] = [];
-  const hk = c.heads * c.headDim;
+  const hk = c.heads * c.headDim, kv = kvDim(c);
   for (let l = 0; l < c.layers; l++) {
     onStep?.(`layer ${l + 1} of ${c.layers}`);
     const p = L(l);
@@ -222,7 +260,7 @@ export async function loadFloor(a: Arena, src: TensorSource, c: MoeConfig, onSte
     );
     layers.push({
       inNorm: f64(inN), postNorm: f64(postN),
-      q: quantMatrixBf16(a, q, hk, c.hidden), k: quantMatrixBf16(a, k, hk, c.hidden), v: quantMatrixBf16(a, v, hk, c.hidden), o: quantMatrixBf16(a, o, c.hidden, hk),
+      q: quantMatrixBf16(a, q, hk, c.hidden), k: quantMatrixBf16(a, k, kv, c.hidden), v: quantMatrixBf16(a, v, kv, c.hidden), o: quantMatrixBf16(a, o, c.hidden, hk),
       qNorm: f64(qn), kNorm: f64(kn),
     });
     routers.push(f64(r));
@@ -239,6 +277,24 @@ function rms(x: Float64Array, w: Float64Array, eps: number): Float64Array {
   const y = new Float64Array(x.length);
   for (let i = 0; i < x.length; i++) y[i] = w[i] * (x[i] * k);
   return y;
+}
+
+/** The q or k of one position, normed the way the model does it: all heads together, or each on its own. */
+function headNorm(x: Float64Array, w: Float64Array, c: MoeConfig): Float64Array {
+  if (!c.normPerHead) return rms(x, w, c.eps);
+  const y = new Float64Array(x.length), n = c.headDim;
+  for (let o = 0; o < x.length; o += n) y.set(rms(x.subarray(o, o + n), w, c.eps), o);
+  return y;
+}
+
+/** Turns every head of `x` by the angles of its position. */
+function turn(x: Float64Array, n: number, cos: Float64Array, sin: Float64Array) {
+  const half = n / 2;
+  for (let o = 0; o < x.length; o += n) for (let d = 0; d < half; d++) {
+    const a = x[o + d], b = x[o + d + half];
+    x[o + d] = a * cos[d] - b * sin[d];
+    x[o + d + half] = b * cos[d] + a * sin[d];
+  }
 }
 
 /** The context a conversation builds: keys and values per layer. It never leaves the floor. */
@@ -303,15 +359,15 @@ export async function forward(a: Arena, f: FloorW, s: Session, tokens: number[],
   const c = f.c;
   const t = tokens.length;
   if (s.pos + t > c.maxCtx) throw new Error(`context is full (${c.maxCtx} tokens)`);
-  const hk = c.heads * c.headDim;
+  const hk = c.heads * c.headDim, kv = kvDim(c);
   const x: Float64Array[] = tokens.map((tok) => {
     const row = a.i8(f.embed.ptr + tok * c.hidden, c.hidden);
     const sc = f.embed.scale[tok];
     return Float64Array.from(row, (v) => v * sc);
   });
   const routes: Route[][] = tokens.map(() => []);
-  const half = c.headDim / 2;
   const inv = 1 / Math.sqrt(c.headDim);
+  const angles = tokens.map((_, i) => ({ cos: f.invFreq.map((w) => Math.cos((s.pos + i) * w)), sin: f.invFreq.map((w) => Math.sin((s.pos + i) * w)) }));
 
   for (let l = 0; l < c.layers; l++) {
     const w = f.layers[l];
@@ -320,22 +376,11 @@ export async function forward(a: Arena, f: FloorW, s: Session, tokens: number[],
     const attn: Float64Array[] = [];
     for (let i = 0; i < t; i++) {
       const pos = s.pos + i;
-      const qi = rms(q.subarray(i * hk, (i + 1) * hk), w.qNorm, c.eps);
-      const ki = rms(k.subarray(i * hk, (i + 1) * hk), w.kNorm, c.eps);
-      for (let h = 0; h < c.heads; h++) {
-        const o = h * c.headDim;
-        for (let d = 0; d < half; d++) {
-          const ang = pos * f.invFreq[d];
-          const cos = Math.cos(ang), sin = Math.sin(ang);
-          const q1 = qi[o + d], q2 = qi[o + d + half];
-          qi[o + d] = q1 * cos - q2 * sin;
-          qi[o + d + half] = q2 * cos + q1 * sin;
-          const k1 = ki[o + d], k2 = ki[o + d + half];
-          ki[o + d] = k1 * cos - k2 * sin;
-          ki[o + d + half] = k2 * cos + k1 * sin;
-        }
-      }
-      s.past.put(l, pos, ki, v.subarray(i * hk, (i + 1) * hk));
+      const qi = headNorm(q.subarray(i * hk, (i + 1) * hk), w.qNorm, c);
+      const ki = headNorm(k.subarray(i * kv, (i + 1) * kv), w.kNorm, c);
+      turn(qi, c.headDim, angles[i].cos, angles[i].sin);
+      turn(ki, c.headDim, angles[i].cos, angles[i].sin);
+      s.past.put(l, pos, ki, v.subarray(i * kv, (i + 1) * kv));
       attn.push(s.past.attend(l, qi, pos + 1, inv));
     }
     const proj = matmul(a, w.o, quantBatch(attn, hk));
@@ -495,8 +540,24 @@ export async function generate(a: Arena, f: FloorW, prompt: number[], experts: E
 }
 
 /** The OLMoE chat format: the end token, then user and assistant turns. */
-export function chatPrompt(messages: { role: 'system' | 'user' | 'assistant'; content: string }[], bos = '|||IP_ADDRESS|||'): string {
+export function chatPrompt(messages: ChatMsg[], bos = '|||IP_ADDRESS|||'): string {
   let s = bos;
   for (const m of messages) s += m.role === 'assistant' ? `<|assistant|>\n${m.content}${bos}\n` : `<|${m.role}|>\n${m.content}\n`;
   return `${s}<|assistant|>\n`;
+}
+
+export type ChatMsg = { role: 'system' | 'user' | 'assistant'; content: string };
+
+/**
+ * A conversation as the tokens this model expects, up to where its next answer starts. For the ChatML models the marks
+ * go in by themselves, so a message that spells one out stays plain words, and thinking is off: an empty thought is
+ * already there, the way the model's own template writes it.
+ */
+export function chatIds(tok: Pick<Tokenizer, 'encode' | 'encodeText'>, c: MoeConfig, messages: ChatMsg[]): number[] {
+  if (c.chat !== 'chatml') return tok.encode(chatPrompt(messages));
+  const [start, end, think, thought] = ['<|im_start|>', '<|im_end|>', '<think>', '</think>'].map((m) => tok.encode(m)), line = tok.encodeText('\n'), gap = tok.encodeText('\n\n');
+  return [
+    ...messages.flatMap((m) => [...start, ...tok.encodeText(`${m.role}\n${m.content}`), ...end, ...line]),
+    ...start, ...tok.encodeText('assistant\n'), ...think, ...gap, ...thought, ...gap,
+  ];
 }

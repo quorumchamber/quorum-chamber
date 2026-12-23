@@ -1,4 +1,4 @@
-// Byte-level BPE, read from a Hugging Face tokenizer.json: the GPT-NeoX family OLMoE uses, and GLM-5.2's. No dependencies.
+// Byte-level BPE, read from a Hugging Face tokenizer.json: the GPT-NeoX family OLMoE uses, GLM-5.2's and Qwen3's. No dependencies.
 
 type TokenizerJson = {
   added_tokens: { id: number; content: string; special: boolean }[];
@@ -9,10 +9,11 @@ type TokenizerJson = {
 
 const PRETOKEN = /'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+/gu;
 /** Models that bring their own way of cutting text into words, by the pattern in their file. JavaScript's \s is not the file's. */
-const CUTS = new Map([[
-  String.raw`(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+`,
-  /'(?:[sStTmMdD\u017f]|[rRvV][eE]|[lL]{2})|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}{1,3}| ?[^\p{White_Space}\p{L}\p{N}]+[\r\n]*|\p{White_Space}*[\r\n]+|\p{White_Space}+(?!\P{White_Space})|\p{White_Space}+/gu,
-]]);
+/** GLM-5.2 reads numbers three digits at a time, Qwen3 one. */
+const CUTS = new Map(['{1,3}', ''].map((digits) => [
+  String.raw`(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}${digits}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+`,
+  new RegExp(String.raw`'(?:[sStTmMdD\u017f]|[rRvV][eE]|[lL]{2})|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}${digits}| ?[^\p{White_Space}\p{L}\p{N}]+[\r\n]*|\p{White_Space}*[\r\n]+|\p{White_Space}+(?!\P{White_Space})|\p{White_Space}+`, 'gu'),
+]));
 
 function byteMaps() {
   const bs: number[] = [];

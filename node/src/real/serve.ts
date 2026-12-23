@@ -19,15 +19,16 @@ import { ChainReader } from '../chain/reader.ts';
 import { merkleRoot } from '../model/merkle.ts';
 import { Arena } from './arena.ts';
 import { FloorServer, PROOF_PROMPTS, type ProofRun } from './floor-server.ts';
-import { chatPrompt, generate, loadFloor, OLMOE, seatCount, ShardedExperts } from './moe.ts';
+import { chatIds, floorBytes, generate, loadFloor, MODELS, seatCount, ShardedExperts } from './moe.ts';
 import { RealSeat, parseSeats } from './seat.ts';
 import { openSecond } from './second.ts';
 import { FolderSource, HubSource, type TensorSource } from './source.ts';
 import { Tokenizer } from './tokenizer.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const c = OLMOE;
 const env = process.env;
+const c = MODELS[env.QUORUM_MODEL ?? 'olmoe'];
+if (!c) throw new Error(`QUORUM_MODEL must be one of ${Object.keys(MODELS).join(', ')}`);
 const source: TensorSource = env.QUORUM_WEIGHTS_DIR ? new FolderSource(env.QUORUM_WEIGHTS_DIR) : new HubSource(c.repo, c.revision);
 const host = env.HOST ?? '0.0.0.0';
 const port = Number(env.PORT ?? 10000);
@@ -57,7 +58,7 @@ if (mode === 'seat') {
 } else if (mode === 'reference') {
   const t0 = Date.now();
   const a = new Arena();
-  a.reserve(700 << 20);
+  a.reserve(floorBytes(c) + (1 << 24));
   const tok = new Tokenizer(await source.readJson('tokenizer.json'));
   const floor = await loadFloor(a, source, c, (s) => console.log(`floor: ${s}`));
   const all = new ShardedExperts(c);
@@ -65,14 +66,14 @@ if (mode === 'seat') {
   const leaves = [...Array(seatCount(c)).keys()].map((s) => all.leaf(s));
   const runs: ProofRun[] = [];
   for (const p of PROOF_PROMPTS) {
-    const ids = tok.encode(chatPrompt([{ role: 'user', content: p.prompt }]));
+    const ids = chatIds(tok, c, [{ role: 'user', content: p.prompt }]);
     const t1 = Date.now();
     const r = await generate(a, floor, ids, all.call, p);
     const text = tok.decode(r.tokens.filter((t) => !c.eos.includes(t)));
     runs.push({ ...p, tokens: r.tokens, text, fingerprint: r.fingerprint, ms: Date.now() - t1 });
     console.log(`${p.seed}: ${r.fingerprint}\n${text}\n`);
   }
-  const out = { model: c.name, revision: c.revision, machine: env.QUORUM_REFERENCE_MACHINE ?? 'one machine holding all 1,024 experts', weightsRoot: merkleRoot(leaves).toString('hex'), runs, secs: Math.round((Date.now() - t0) / 1000) };
+  const out = { model: c.name, revision: c.revision, machine: env.QUORUM_REFERENCE_MACHINE ?? `one machine holding all ${seatCount(c).toLocaleString('en-US')} experts`, weightsRoot: merkleRoot(leaves).toString('hex'), runs, secs: Math.round((Date.now() - t0) / 1000) };
   const json = JSON.stringify(out, null, 1);
   if (process.argv[3]) writeFileSync(process.argv[3], json);
   console.log(`QUORUM_REFERENCE_JSON ${JSON.stringify(out)}`);

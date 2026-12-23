@@ -12,7 +12,7 @@ import { Arena } from './arena.ts';
 import { maskRpc } from '../chain/reader.ts';
 import type { openSecond } from './second.ts';
 import { Chamber, CaughtLying, discoverMachines, type Machine } from './chamber.ts';
-import { chatPrompt, generate, LocalExperts, loadFloor, placeOf, prefill, seatOf, Session, shared, type FloorW, type MoeConfig, type Route } from './moe.ts';
+import { chatIds, generate, LocalExperts, loadFloor, placeOf, prefill, seatOf, Session, shared, type FloorW, type MoeConfig, type Route } from './moe.ts';
 import type { TensorSource } from './source.ts';
 import { Tokenizer } from './tokenizer.ts';
 
@@ -210,7 +210,7 @@ export class FloorServer {
   }
 
   async runProof(p: ProofPrompt): Promise<ProofRun> {
-    const ids = this.tok!.encode(chatPrompt([{ role: 'user', content: p.prompt }]));
+    const ids = chatIds(this.tok!, this.o.c, [{ role: 'user', content: p.prompt }]);
     const t0 = performance.now();
     const r = await generate(this.a, this.floor!, ids, this.chamber!.call, { ...p, ahead: this.o.ahead ?? AHEAD });
     return { ...p, tokens: r.tokens, text: this.tok!.decode(r.tokens.filter((t) => !this.o.c.eos.includes(t))), fingerprint: r.fingerprint, ms: Math.round(performance.now() - t0) };
@@ -224,8 +224,8 @@ export class FloorServer {
   /** The tokens every chat starts with: the intro and the opening of the first user turn. */
   introIds(): number[] {
     const sys = this.introMsg();
-    const a = this.tok!.encode(chatPrompt([sys, { role: 'user', content: 'A' }]));
-    const b = this.tok!.encode(chatPrompt([sys, { role: 'user', content: 'Z' }]));
+    const a = chatIds(this.tok!, this.o.c, [sys, { role: 'user', content: 'A' }]);
+    const b = chatIds(this.tok!, this.o.c, [sys, { role: 'user', content: 'Z' }]);
     return a.slice(0, shared(a, b));
   }
 
@@ -242,10 +242,10 @@ export class FloorServer {
     for (let from = 0; from <= last; from += DROP_STEP) {
       let at = from;
       while (at < last && turns[at].role !== 'user') at++;
-      const ids = tok.encode(chatPrompt([...lead, ...turns.slice(at)]));
+      const ids = chatIds(tok, this.o.c, [...lead, ...turns.slice(at)]);
       if (ids.length <= MAX_PROMPT) return ids;
     }
-    const ids = tok.encode(chatPrompt([...lead, turns[last]]));
+    const ids = chatIds(tok, this.o.c, [...lead, turns[last]]);
     if (ids.length > MAX_PROMPT) throw new Error(`your message is ${ids.length} tokens with the intro; keep it under ${MAX_PROMPT}`);
     return ids;
   }

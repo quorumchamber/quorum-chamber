@@ -61,3 +61,17 @@ test('rows times a vector give the bits of the plain loops, and refuse numbers f
   }
   assert.throws(() => new Rows([Float64Array.of(0.1)], 1, 1), /float32/);
 });
+
+test('heads that share keys and values read the bits they would with a copy each, and an uneven share is refused', () => {
+  const few = new Past({ layers: 2, heads: 6, kvHeads: 2, headDim: 8, maxCtx: 20 }), each = new Past({ layers: 2, heads: 6, headDim: 8, maxCtx: 20 });
+  const spread = (x: Float64Array) => Float64Array.from({ length: 48 }, (_, i) => x[(i < 24 ? 0 : 8) + (i % 8)]);
+  for (let pos = 0; pos < 20; pos++) for (const l of [0, 1]) {
+    const k = vec(16), v = vec(16), q = vec(48);
+    few.put(l, pos, k, v); each.put(l, pos, spread(k), spread(v));
+    assert.equal(bits(few.attend(l, q, pos + 1, 0.3)), bits(each.attend(l, q, pos + 1, 0.3)));
+  }
+  const again = new Past({ ...few.c, maxCtx: 12 }), q = vec(48);
+  again.copy(few, 11);
+  assert.equal(bits(again.attend(1, q, 11, 0.3)), bits(each.attend(1, q, 11, 0.3)));
+  assert.throws(() => new Past({ layers: 1, heads: 6, kvHeads: 4, headDim: 8, maxCtx: 8 }), /cannot share 4 keys evenly/);
+});
