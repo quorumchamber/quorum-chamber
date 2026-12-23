@@ -5,6 +5,7 @@
 // The floor's half is 17B weights: 70 GB of memory as they were published, 9.7 or 18.9 packed (src/glm/packed.ts).
 import type { Wire } from '../floor/pool.ts';
 import { SeatPool, type PoolOptions } from '../floor/pool.ts';
+import { Ahead } from './ahead.ts';
 import { FloorLayer, GLM_FLOOR, HEAD_STEP, asPublished, chances, embed, goOn, nextToken, reading, type FloorShape, type Keepers, type Mats, type Reading, type Source } from './floor.ts';
 import { GlmRuntime, decodeOutput, encodeInput, vectorBytes } from './runtime.ts';
 
@@ -12,6 +13,8 @@ import { GlmRuntime, decodeOutput, encodeInput, vectorBytes } from './runtime.ts
 const ANSWERS = 16;
 /** How much of a prompt goes through the model at once. A layer waits for its seats once, not once a token. */
 export const READ = 64;
+/** Words tried in one pass at most. */
+export const AHEAD = 8;
 
 /** A vector goes out as 12-bit integers and each answer comes back as 16-bit ones, both with their own scale. */
 export const glmWire = (hidden: number): Wire<GlmRuntime> => {
@@ -30,7 +33,10 @@ export const glmWire = (hidden: number): Wire<GlmRuntime> => {
 };
 
 export type SeatPick = { layer: number; seats: number[] };
-/** One pass through the model: the tokens it read, the seats each layer called for them, and the word it wants next. */
+/**
+ * One pass through the model: the tokens it read, the seats each layer called for them, and the word it wants next. When
+ * a pass gave several words, the first has every call and the others have none.
+ */
 export type Said = { read: number[]; next: number; chance: number; calls: SeatPick[] };
 
 /** Whether a prompt goes on after these tokens. */
@@ -77,23 +83,34 @@ export class LiveGlm {
 
   /**
    * Reads the prompt, many tokens at a time, then writes `n` tokens, calling the pool's seats for every expert the gates pick.
-   * A prompt that starts with `begun` goes on from there.
+   * A prompt that starts with `begun` goes on from there. With `ahead`, words the conversation has said before are tried early.
    */
-  say(prompt: number[], n: number, pool: SeatPool<GlmRuntime>, onToken?: (t: Said, i: number, ms: number) => void, stops: number[] = [], begun?: Begun) {
+  say(prompt: number[], n: number, pool: SeatPool<GlmRuntime>, onToken?: (t: Said, i: number, ms: number) => void, stops: number[] = [], begun?: Begun, ahead?: Ahead) {
     if (!prompt.length || n < 1) throw new Error('nothing to say');
     if (prompt.length + n - 1 > this.s.window) throw new Error(`this floor reads ${this.s.window} tokens at most`);
     if (begun && !startsWith(prompt, begun.tokens)) throw new Error('this prompt does not start with what was read before it');
     const pasts = this.layers.map((_, l) => goOn(this.s, begun?.pasts[l], prompt.length + n, this.keepers));
+    const back = (to: number) => pasts.forEach((p) => { p.count = to; });
+    const wants = async (xs: Float64Array[]) => (await nextToken(this.from, xs, this.s, HEAD_STEP, this.head)).map((l) => chances(l, 1)[0]);
     return pool.drive(prompt.slice(begun?.tokens.length ?? 0), n, {
       most: READ,
       stop: (next) => stops.includes(next),
       mark: () => pasts[0].count,
-      back: (to: number) => pasts.forEach((p) => { p.count = to; }),
+      back,
       step: async (read, answers): Promise<Said> => {
         const { xs, calls } = await this.pass(read, pasts, pool);
         if (!answers) return { read, next: -1, chance: 0, calls };
-        const [best] = chances((await nextToken(this.from, [xs.at(-1)!], this.s, HEAD_STEP, this.head))[0], 1);
+        const [best] = await wants([xs.at(-1)!]);
         return { read, next: best.token, chance: best.chance, calls };
+      },
+      ahead: ahead && {
+        guess: (said, left) => ahead.guess([...prompt, ...said], left),
+        step: async (read) => {
+          const { xs, calls } = await this.pass(read, pasts, pool);
+          return (await wants(xs)).map((best, i) => ({ read: [read[i]], next: best.token, chance: best.chance, calls: i ? [] : calls }));
+        },
+        keep: (from, tokens) => back(from + tokens),
+        learn: (tried, right) => ahead.learn(tried, right),
       },
     }, onToken).finally(() => pasts.forEach((p) => p.past.close?.()));
   }

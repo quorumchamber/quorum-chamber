@@ -239,3 +239,46 @@ test('a conversation waits when there is no memory left for what it may hold', a
   assert.deepEqual(es.map((e) => e.filter((v) => v.event === 'queue').length > 1), [false, false, true, true]);
   assert.ok(es.every((e) => page(e).length === N));
 });
+
+/** An answer long enough for the small model to start repeating itself, which is what a guess needs. */
+const REFRAIN = { prompt: '$', maxTokens: 100 }, wordsOf = (es: Event[]) => es.filter((e) => e.event === 'word').map((e) => [e.data.i, e.data.id, e.data.chance]);
+const callsOf = (es: Event[]) => es.filter((e) => e.event === 'word').reduce((n, e) => n + e.data.calls.reduce((m: number, c: { seats: number[] }) => m + c.seats.length, 0), 0);
+
+test('words that were guessed are the ones it would have said, in fewer trips to the seats', async (t) => {
+  const plan: [string, number[]][] = [['north', ALL.filter((i) => i % 2 === 0)], ['south', ALL.filter((i) => i % 2 === 1)]], far = { latencyMs: 20 };
+  const one = await serve(plan, {}, { ahead: 0 }, 0, far), more = await serve(plan, {}, {}, 0, far);
+  const t0 = performance.now(), a = await chat(one.url, REFRAIN), t1 = performance.now(), b = await chat(more.url, REFRAIN), t2 = performance.now();
+  assert.deepEqual(wordsOf(b), wordsOf(a), 'every word, and how sure the model was of it');
+  await Promise.all([idle(one.server), idle(more.server)]);
+  const { passes, tried, right } = more.server.served;
+  t.diagnostic(`seats 20 ms away, ${REFRAIN.maxTokens} words: ${Math.round(t1 - t0)} ms a word at a time, ${Math.round(t2 - t1)} ms in ${passes} passes; ${right} of ${tried} guesses right, ${callsOf(a)} -> ${callsOf(b)} calls`);
+  assert.ok(right > 0); assert.equal(passes, REFRAIN.maxTokens - 1 - right); // the first word comes out of the prompt
+  assert.equal(one.server.served.tried, 0);
+  // A guess is paid for whether it was right or not, and every call is shown to the asker.
+  assert.equal(more.server.served.held, more.replicas.reduce((n, r) => n + Number(r.calls), 0));
+  assert.equal(callsOf(b) - callsOf(a), (tried - right) * s.called * (s.layers - s.dense));
+  billed(more);
+});
+
+test('a guess stops where the model stops, and at the longest answer asked for', async () => {
+  const c = await serve([], {}, { ahead: 0 }), whole = page(await chat(c.url, REFRAIN));
+  for (const stop of new Set([...whole].map((w) => w.charCodeAt(0) - 33))) {
+    const es = await chat((await serve([], {}, { stops: [stop] })).url, REFRAIN);
+    assert.equal(page(es), whole.slice(0, whole.indexOf(letter(stop))));
+    assert.equal(es.at(-2)!.data.stop, true);
+  }
+  for (let n = 20; n < 60; n += 3) assert.equal(page(await chat((await serve()).url, { ...REFRAIN, maxTokens: n })), whole.slice(0, n));
+});
+
+test('a machine that lies inside a guess is caught, and the words come out right', async () => {
+  const right = page(await chat((await serve([], {}, { ahead: 0 })).url, REFRAIN)), per = s.called * (s.layers - s.dense);
+  let inside = 0;
+  for (const word of [20, 30, 40, 50]) {
+    const c = await serve([['b', ALL]], { b: word * per }, {}, 1), es = await chat(c.url, REFRAIN);
+    assert.ok(es.some((e) => e.event === 'caught'));
+    assert.equal(page(es), right);
+    await idle(c.server);
+    if (c.server.served.right) inside++;
+  }
+  assert.ok(inside > 0);
+});

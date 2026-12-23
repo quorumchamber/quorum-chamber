@@ -6,7 +6,8 @@ import type { PoolOptions, SeatPool, SwarmEvent } from '../floor/pool.ts';
 import { cors, json, readBody, sseOut, type Out } from '../http.ts';
 import { openAi, Refused } from '../openai.ts';
 import { GLM_STOPS, chatTokens, introTokens, type Turn, type Words } from './chat.ts';
-import { READ, startsWith, type Begun, type LiveGlm } from './live.ts';
+import { Ahead } from './ahead.ts';
+import { AHEAD, READ, startsWith, type Begun, type LiveGlm } from './live.ts';
 import type { GlmRuntime } from './runtime.ts';
 
 export type GlmServerOptions = {
@@ -24,6 +25,8 @@ export type GlmServerOptions = {
   queue?: number;
   /** Conversations answered at once. */
   atOnce?: number;
+  /** Words tried in one pass when the conversation repeats itself; 0 tries none. */
+  ahead?: number;
   /** Tokens those may hold together, `tokenBytes` each; one conversation is always let in. */
   together?: number;
 };
@@ -41,7 +44,7 @@ const holds = (j: Job) => j.ids.length + j.most;
 
 export class GlmServer {
   readonly pool: SeatPool<GlmRuntime>;
-  readonly served = { chats: 0, tokens: 0, ms: 0, held: 0, spare: 0 };
+  readonly served = { chats: 0, tokens: 0, ms: 0, held: 0, spare: 0, passes: 0, tried: 0, right: 0 };
   private readonly line: Job[] = [];
   private readonly active = new Set<Job>();
   private readonly started = Date.now();
@@ -111,7 +114,7 @@ export class GlmServer {
   }
 
   private async answer(job: Job) {
-    const { live, words, stops = GLM_STOPS } = this.o, { ids, begun, most, out, said } = job, began = performance.now();
+    const { live, words, stops = GLM_STOPS, ahead: tries = AHEAD } = this.o, { ids, begun, most, out, said } = job, ahead = new Ahead(tries), began = performance.now();
     let first = 0;
     out.event('start', { read: ids.length, known: begun?.tokens.length ?? 0, most });
     job.text = words.stream();
@@ -124,7 +127,7 @@ export class GlmServer {
       const stop = stops.includes(t.next);
       if (!stop) said.push(t.next);
       out.event('word', { i: said.length, id: t.next, stop, text: stop ? '' : job.text(t.next), chance: t.chance, ms: Math.round(ms), calls: t.calls, ...seats });
-    }, stops, begun);
+    }, stops, begun, ahead).finally(() => { for (const k of ['passes', 'tried', 'right'] as const) this.served[k] += ahead.tally[k]; });
     const ms = performance.now() - began;
     this.served.chats++; this.served.tokens += said.length; this.served.ms += Math.round(ms);
     out.event('done', { words: said.length, ms: Math.round(ms), firstMs: Math.round(first) });

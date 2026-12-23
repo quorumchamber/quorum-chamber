@@ -79,7 +79,19 @@ export type PoolOptions<Copy> = {
 };
 
 /** A model that reads up to `most` tokens of a prompt in one step, one at a time after that, and can be put back to where it was. */
-export type Machine<T, Mark> = { most?: number; stop?: (next: number) => boolean; step: (tokens: number[], answers: boolean) => Promise<T>; mark: () => Mark; back: (to: Mark) => void };
+export type Machine<T, Mark> = {
+  most?: number; stop?: (next: number) => boolean; step: (tokens: number[], answers: boolean) => Promise<T>; mark: () => Mark; back: (to: Mark) => void;
+  /** For a model that can read words before it has said them. */
+  ahead?: {
+    /** Words that may come after these, `left` at most. */
+    guess: (said: number[], left: number) => number[];
+    /** The last word and the guesses in one step, and what the model says after each of them. */
+    step: (tokens: number[]) => Promise<T[]>;
+    /** Keeps the first `tokens` of what was read since `from` and forgets the rest. */
+    keep: (from: Mark, tokens: number) => void;
+    learn?: (tried: number, right: number) => void;
+  };
+};
 /** What conversations on the same machines share: open lines, calls still in the air and who waits for them, and who was caught. */
 type Shared = { lines: Map<Replica, { to: string; line: Line }>; flying: Map<Replica, bigint>; waiting: Map<Replica, (() => void)[]>; caught: Map<Replica, Caught> };
 type Answer = { ask: number; seat: number; out: Float64Array; by: Replica | null };
@@ -329,6 +341,7 @@ export class SeatPool<Copy> {
   /**
    * Feed a prompt and generate `n` tokens. If a seat is caught, this machine goes back to the first step that seat
    * touched and computes from there without it. A step is one token, or as much of the prompt as the model reads at once.
+   * Words that were guessed right are steps of their own that took no time.
    */
   async drive<T extends { next: number }, Mark>(prompt: number[], n: number, m: Machine<T, Mark>, onStep?: (t: T, i: number, ms: number) => void) {
     const most = m.most ?? 1, inputs: number[][] = Array.from({ length: Math.ceil(prompt.length / most) }, (_, k) => prompt.slice(k * most, (k + 1) * most));
@@ -343,13 +356,19 @@ export class SeatPool<Copy> {
       this.touched = new Set();
       const t0 = performance.now();
       try {
-        const t = await m.step(inputs[i], i + 1 >= reads);
+        const guesses = i >= reads && m.ahead ? m.ahead.guess(traces.slice(reads - 1).map((t) => t.next), total - i - 1) : [];
+        const said = guesses.length ? await m.ahead!.step([...inputs[i], ...guesses]) : [await m.step(inputs[i], i + 1 >= reads)];
         for (const r of this.shared.caught.keys()) if (this.touched.has(r) || touched.some((set) => set?.has(r))) this.honest(r);
-        traces[i] = t;
-        touched[i] = this.touched;
-        if (i + 1 >= reads) { inputs[i + 1] = [t.next]; if (m.stop?.(t.next)) total = i + 1; }
-        onStep?.(t, i, performance.now() - t0);
-        i++;
+        const ms = performance.now() - t0, wrong = guesses.findIndex((g, k) => g !== said[k].next || m.stop?.(g)), right = wrong < 0 ? guesses.length : wrong;
+        if (guesses.length) m.ahead!.keep(before[i], right + 1);
+        if (i >= reads) m.ahead?.learn?.(guesses.length, right);
+        for (const [k, t] of said.slice(0, right + 1).entries()) {
+          traces[i] = t;
+          touched[i] = this.touched;
+          if (i + 1 >= reads) { inputs[i + 1] = [t.next]; if (m.stop?.(t.next)) total = i + 1; }
+          onStep?.(t, i, k ? 0 : ms);
+          i++;
+        }
       } catch (err) {
         if (!(err instanceof Caught)) throw err;
         let j = touched.findIndex((set, k) => k < i && set?.has(err.replica));
