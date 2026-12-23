@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { AskBar } from './AskBar';
 import { LivePill } from './LivePill';
 import { Contract } from './Contract';
 import { DownloadsLine } from './Downloads';
@@ -69,8 +70,8 @@ export function Hero() {
         <p className={s.sub} data-r="" style={{ ['--rd' as string]: '520ms' }}>
           Quorum splits GLM-5.2, a 744B open AI model, across the computers of the people who hold the token. You ask from any laptop. Every time a holder’s machine helps answer, that holder is paid in USDC on Solana.
         </p>
-        <div className={s.ctas} data-r="" style={{ ['--rd' as string]: '660ms' }}>
-          <Link href="/live/" className="btn btn-primary">Talk to the live chamber</Link>
+        <div className={s.ask} data-r="" style={{ ['--rd' as string]: '660ms' }}><AskBar /></div>
+        <div className={s.ctas} data-r="" style={{ ['--rd' as string]: '760ms' }}>
           <Link href="#what" className="btn btn-ghost">How it works</Link>
           {launched && <Contract compact className={s.ca} />}
           <DownloadsLine className={s.ca} />

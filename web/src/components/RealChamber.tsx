@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import REF from '@/data/reference.json';
+import { takeAsk } from '@/lib/ask';
 import { chat, FLOOR, getStatus, short, usd, verifyVoucher, type DoneEv, type StartEv, type Status, type TokenEv, type VoucherEv } from '@/lib/floor';
 import { spectrumRgba } from '@/lib/spectrum';
 import { Decode } from './Decode';
@@ -145,6 +146,8 @@ export function RealChamber() {
   const map = useRef<MapState>({ n: 6, heat: new Float32Array(LAYERS * EXPERTS), recent: [], pinned: null, audit: new Set() });
   const raf = useRef(0);
   const scroller = useRef<HTMLDivElement>(null);
+  const grid = useRef<HTMLDivElement>(null);
+  const brought = useRef('');
 
   const paint = useCallback(() => {
     cancelAnimationFrame(raf.current);
@@ -281,6 +284,19 @@ export function RealChamber() {
     );
   };
 
+  // A question brought from the front page is asked as soon as the chamber can take it, unless it is changed first.
+  useEffect(() => {
+    const q = takeAsk();
+    if (q) { brought.current = q; setDraft(q); }
+  }, []);
+  useEffect(() => {
+    if (status?.phase !== 'ready' || !brought.current) return;
+    const q = brought.current;
+    brought.current = '';
+    ask(q);
+    grid.current?.scrollIntoView({ block: 'start', behavior: reduced() ? 'auto' : 'smooth' });
+  }, [status?.phase]);
+
   const rerun = (seed: string) => {
     if (running) return;
     setReplay({ seed, text: '', done: null, error: null, running: true });
@@ -333,7 +349,7 @@ export function RealChamber() {
         <a className={s.raw} href={`${FLOOR}/v1/status`} target="_blank" rel="noreferrer">Raw status</a>
       </div>
 
-      <div className={s.grid}>
+      <div className={s.grid} ref={grid}>
         <div className={s.chatCol}>
           <div className={s.scroll} ref={scroller}>
             {!turns.length && (
@@ -401,7 +417,7 @@ export function RealChamber() {
           >
             <textarea
               value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => { brought.current = ''; setDraft(e.target.value); }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();

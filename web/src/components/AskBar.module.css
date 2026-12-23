@@ -1,0 +1,15 @@
+.ask { max-width: 560px; margin: 0; pointer-events: auto; }
+.bar {
+  display: flex; gap: var(--s2); padding: 6px;
+  background: rgba(8, 16, 26, 0.86); border: 1px solid var(--line-3); border-radius: 14px;
+  transition: border-color 160ms var(--ease);
+}
+.bar:focus-within { border-color: var(--air); }
+.bar input {
+  flex: 1; min-width: 0; height: 46px; padding: 0 var(--s4);
+  background: none; border: 0; color: var(--text); font: inherit; font-size: 17px;
+}
+.bar input::placeholder { color: var(--text-2); }
+.bar input:focus { outline: none; }
+.bar :global(.btn) { flex: none; min-width: 84px; border-radius: 9px; }
+.note { margin: var(--s3) 0 0; padding-left: 2px; font-size: 13px; line-height: 1.5; color: var(--text-3); text-wrap: pretty; }
