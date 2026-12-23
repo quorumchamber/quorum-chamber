@@ -34,5 +34,9 @@ if (what === 'layers') {
   if (rows.length !== LAYERS || rows.some((r, i) => r.layer !== FIRST + i)) throw new Error(`${rows.length} layers, expected ${LAYERS}`);
   const own = rows.flatMap((r) => r.own), kept = rows.reduce((s, r) => s + r.kept, 0);
   console.log(JSON.stringify({ seats: own.length, kept, ownMedian: mid(own), ownLowest: Math.min(...own), otherMedian: mid(rows.flatMap((r) => r.other)), otherHighest: Math.max(...rows.flatMap((r) => r.other)), byLayer: rows.map((r) => [r.layer, r.kept, mid(r.own), mid(r.other)]) }));
-  console.log(`OWN ${Buffer.from(Uint8Array.from(own, (v) => Math.round(Math.max(0, v) * 255))).toString('base64')}`);
+  // One byte a seat for the map on the site: how close it stayed, finer the closer it is. cosine = 1 - 2^(-byte / 24)
+  writeFileSync('out/kin.bin', Uint8Array.from([...own, ...rows.flatMap((r) => r.other)], (v) => Math.max(0, Math.min(255, Math.round(-24 * Math.log2(1 - Math.min(v, 0.9999)))))));
+  writeFileSync('out/kin.json', JSON.stringify(rows));
+  const far = own.map((v, seat) => ({ v, seat })).sort((x, y) => x.v - y.v).slice(0, 12);
+  console.log(`changed most: ${far.map((f) => `${f.seat} ${f.v}`).join(', ')}`);
 } else throw new Error('layers, experts or merge');
