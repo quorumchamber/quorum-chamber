@@ -37,7 +37,7 @@ if (mode === 'seat') {
   const urls = (env.QUORUM_SEAT_URLS ?? '').split(',').map((u) => u.trim().replace(/\/$/, '')).filter(Boolean);
   if (!urls.length) throw new Error('set QUORUM_SEAT_URLS');
   const threads = Number(env.QUORUM_THREADS ?? 1);
-  const f = new FloorServer({ c, source, seatUrls: urls, pricePerMCalls, creditMicro, host, port, threads, reference: env.QUORUM_REFERENCE ?? join(here, '../../proof/reference.json') });
+  const f = new FloorServer({ c, source, seatUrls: urls, pricePerMCalls, creditMicro, host, port, threads, atOnce: env.QUORUM_AT_ONCE ? Number(env.QUORUM_AT_ONCE) : undefined, reference: env.QUORUM_REFERENCE ?? join(here, '../../proof/reference.json') });
   await f.listen();
   console.log(`floor: listening on ${host}:${port}, ${urls.length} seat machines, ${f.a.threads} threads, weights from ${source.label}`);
   await f.boot();

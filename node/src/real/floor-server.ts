@@ -71,8 +71,11 @@ export type FloorOptions = {
   reference?: string;
   /** Threads for the floor's own matmuls (attention, output head, audit copies). One when unset. */
   threads?: number;
+  /** Conversations answered at the same time. The rest wait in line. */
+  atOnce?: number;
 };
 
+const AT_ONCE = 4;
 const MAX_QUEUE = 6;
 const MAX_APPS = 2;
 const MAX_PROMPT = 800;
@@ -100,7 +103,9 @@ export class FloorServer {
   proof: ProofRun[] = [];
   reference: { runs: ProofRun[]; weightsRoot?: string; machine?: string } | null = null;
   queue: Job[] = [];
-  running: Job | null = null;
+  /** Being answered now. A word waits on seats for about as long as the floor works on it, and that wait goes to the others. */
+  active: Job[] = [];
+  atOnce: number;
   served = { chats: 0, tokens: 0, ms: 0, reusedTokens: 0 };
   readonly started = Date.now();
   /** The intro already read, copied into each new conversation. */
@@ -109,6 +114,7 @@ export class FloorServer {
 
   constructor(readonly o: FloorOptions) {
     this.a = new Arena({ threads: o.threads });
+    this.atOnce = o.atOnce ?? AT_ONCE;
     if (o.reference) {
       try {
         this.reference = JSON.parse(readFileSync(o.reference, 'utf8'));
@@ -232,19 +238,24 @@ export class FloorServer {
       audit: { seats: this.audit ? [...this.audit.held.keys()] : [], checked: ch?.checked ?? 0, identical: ch?.identical ?? 0 },
       proof: this.proof.map((r) => ({ seed: r.seed, prompt: r.prompt, maxNew: r.maxNew, temperature: r.temperature, topP: r.topP, text: r.text, fingerprint: r.fingerprint, ms: r.ms, reference: ref.find((x) => x.seed === r.seed)?.fingerprint ?? null })),
       reference: this.reference ? { machine: this.reference.machine ?? null, weightsRoot: this.reference.weightsRoot ?? null } : null,
-      queue: this.queue.length + (this.running ? 1 : 0),
+      queue: this.queue.length + this.active.length, answering: this.active.length, atOnce: this.atOnce,
       served: this.served,
       seatCalls: seatStats(this.seatCallsFor()),
       tab: ch?.tab.toBase58() ?? null,
     };
   }
 
-  private async pump() {
-    if (this.running || this.phase !== 'ready') return;
-    const job = this.queue.shift();
-    if (!job) return;
-    this.running = job;
-    this.queue.forEach((j, i) => j.out.event('queue', { position: i + 1 }));
+  private pump() {
+    if (this.phase !== 'ready') return;
+    while (this.active.length < this.atOnce && this.queue.length) {
+      const job = this.queue.shift()!;
+      this.active.push(job);
+      this.queue.forEach((j, i) => j.out.event('queue', { position: i + 1 }));
+      void this.answer(job);
+    }
+  }
+
+  private async answer(job: Job) {
     try {
       await this.chat(job);
     } catch (e) {
@@ -253,7 +264,7 @@ export class FloorServer {
       if (!(e instanceof CaughtLying)) await this.rediscover();
     } finally {
       if (!job.gone) job.out.end();
-      this.running = null;
+      this.active = this.active.filter((j) => j !== job);
       setImmediate(() => this.pump());
     }
   }
@@ -278,16 +289,13 @@ export class FloorServer {
     const ids = this.promptFor(job);
     const from = job.proof ? undefined : this.startFor(ids);
     const ch = this.chamber!;
-    const before = ch.machines.map((m) => m.calls);
-    const checked0 = ch.checked, identical0 = ch.identical;
+    const talk = ch.talk((m, v) => job.out.event('voucher', { m: m.index, node: m.node.toBase58(), tab: ch.tab.toBase58(), cumulative: v.cumulative.toString(), usage: v.usageHash.toString('hex'), sig: v.signature.toString('hex') }));
     job.out.event('start', { promptTokens: ids.length, reused: from ? Math.min(shared(from.tokens, ids), ids.length - 1) : 0, seed: job.seed, temperature: job.temperature, topP: job.topP, maxNew: job.maxNew, proof: job.proof, tab: ch.tab.toBase58(), machines: ch.machines.map((m) => ({ index: m.index, label: m.label, node: m.node.toBase58(), seats: m.seats.size })) });
-    ch.onVoucher = (m, v) => job.out.event('voucher', { m: m.index, node: m.node.toBase58(), tab: ch.tab.toBase58(), cumulative: v.cumulative.toString(), usage: v.usageHash.toString('hex'), sig: v.signature.toString('hex') });
     const dec = tok.stream();
-    const wait0 = ch.waitMs;
     const t0 = performance.now();
     let n = 0;
     let firstMs = 0;
-    const r = await generate(this.a, this.floor!, ids, ch.call, { maxNew: job.maxNew, temperature: job.temperature, topP: job.topP, seed: job.seed }, (s) => {
+    const r = await generate(this.a, this.floor!, ids, talk.call, { maxNew: job.maxNew, temperature: job.temperature, topP: job.topP, seed: job.seed }, (s) => {
       if (job.gone) throw new Error('the asker left');
       countSeatCalls(this.seatCallsFor(), s.routes);
       if (s.prefill) {
@@ -302,17 +310,17 @@ export class FloorServer {
         i: n, id: s.token, text, ms: Math.round(s.ms),
         e: route.map((x) => x.seats.map((seat) => placeOf(c, seat).expert)),
         m: route.map((x) => x.seats.map((seat) => this.machineOf(seat))),
-        c: ch.machines.map((m, i) => Number(m.calls - before[i])),
-        a: [ch.checked - checked0, ch.identical - identical0],
+        c: ch.machines.map((m) => Number(talk.callsTo(m))),
+        a: [talk.checked, talk.identical],
       });
-    }, from).finally(() => (ch.onVoucher = undefined));
+    }, from);
     if (!job.proof) {
       this.contexts.put(r.session);
       const introIds = this.introIds();
       if (this.intro && shared(this.intro.tokens, introIds) < introIds.length && shared(r.session.tokens, introIds) === introIds.length) this.intro = r.session.copy(introIds.length);
     }
     const ms = performance.now() - t0;
-    const waitMs = ch.waitMs - wait0;
+    const waitMs = talk.waitMs;
     this.served.chats++;
     this.served.tokens += r.tokens.length;
     this.served.ms += ms;
@@ -321,8 +329,8 @@ export class FloorServer {
       tokens: r.tokens.length, stopped: c.eos.includes(r.tokens.at(-1)!), fingerprint: r.fingerprint, ms: Math.round(ms), firstMs: Math.round(firstMs), promptTokens: ids.length, reused: r.reused,
       tokPerSec: r.tokens.length / ((ms - firstMs) / 1000 || 1),
       floorMs: Math.round(ms - waitMs), waitMs: Math.round(waitMs), threads: this.a.threads,
-      checked: ch.checked - checked0, identical: ch.identical - identical0,
-      machines: ch.machines.map((m, i) => ({ ...machineView(ch, m), thisChat: (m.calls - before[i]).toString() })),
+      checked: talk.checked, identical: talk.identical,
+      machines: ch.machines.map((m) => ({ ...machineView(ch, m), thisChat: talk.callsTo(m).toString() })),
       proof: job.proof ? this.proofCheck(job.proof, r.fingerprint) : null,
     });
   }
@@ -354,7 +362,7 @@ export class FloorServer {
   private takeApp(ask: Ask) {
     const no = this.refusal();
     if (no) throw no;
-    if ([this.running, ...this.queue].filter((j) => j?.app).length >= MAX_APPS) throw new Refused('two apps are already in line; try again in a moment', 429, 'busy');
+    if ([...this.active, ...this.queue].filter((j) => j.app).length >= MAX_APPS) throw new Refused('two apps are already in line; try again in a moment', 429, 'busy');
     const job = { messages: ask.turns, proof: null, topP: ask.topP ?? TOP_P, ...asked(ask.most, ask.temperature, ask.seed) };
     try {
       this.promptFor(job);
@@ -369,7 +377,7 @@ export class FloorServer {
     const app = this.queue.findIndex((j) => j.app);
     const at = job.app || app < 0 ? this.queue.length : app;
     this.queue.splice(at, 0, job);
-    job.out.event('queue', { position: at + (this.running ? 1 : 0) });
+    job.out.event('queue', { position: this.active.length < this.atOnce ? 0 : at + 1 });
     this.pump();
     return () => {
       job.gone = true;

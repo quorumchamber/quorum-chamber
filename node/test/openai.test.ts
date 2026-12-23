@@ -79,8 +79,10 @@ test('settings an app sends out of habit are fine', () => {
 
 test('people on the page go before apps, a third app is turned away, and one who leaves frees the line', async () => {
   const { floor } = room, leave = new AbortController(), long = { ...ASK, max_tokens: 200, stream: true };
+  const usual = floor.atOnce;
+  floor.atOnce = 1; // so a line forms
   const one = ask(long, leave.signal).then((r) => r.text()).catch(() => 'left');
-  while (!floor.running) await new Promise((r) => setTimeout(r, 2));
+  while (!floor.active.length) await new Promise((r) => setTimeout(r, 2));
   const two = ask(ASK);
   while (floor.queue.length < 1) await new Promise((r) => setTimeout(r, 2));
   const three = await ask(ASK);
@@ -88,22 +90,23 @@ test('people on the page go before apps, a third app is turned away, and one who
   const person = native({ prompt: 'hello', maxTokens: 2 });
   while (floor.queue.length < 2) await new Promise((r) => setTimeout(r, 2));
   assert.deepEqual(floor.queue.map((j) => j.app ?? false), [false, true]);
-  const first = floor.running!;
+  const first = floor.active[0];
   leave.abort();
   assert.equal(await one, 'left');
   assert.equal((await person).at(-1)!.event, 'done');
   assert.equal((await two).status, 200);
   assert.equal(first.gone, true);
-  assert.equal(floor.running, null); assert.equal(floor.queue.length, 0);
+  assert.equal(floor.active.length, 0); assert.equal(floor.queue.length, 0);
+  floor.atOnce = usual;
 });
 
 test('someone who closes the page stops their answer', async () => {
   const { floor } = room, leave = new AbortController(), before = floor.served.chats;
   const one = fetch(`${room.url}/v1/chat`, { method: 'POST', body: JSON.stringify({ prompt: 'hello', maxTokens: 200 }), signal: leave.signal }).then((r) => r.text()).catch(() => 'left');
-  while (!floor.running) await new Promise((r) => setTimeout(r, 2));
+  while (!floor.active.length) await new Promise((r) => setTimeout(r, 2));
   leave.abort();
   assert.equal(await one, 'left');
-  while (floor.running) await new Promise((r) => setTimeout(r, 2));
+  while (floor.active.length) await new Promise((r) => setTimeout(r, 2));
   assert.equal(floor.served.chats, before, 'the answer was not finished for nobody');
 });
 
