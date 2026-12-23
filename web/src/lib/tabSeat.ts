@@ -19,7 +19,7 @@ export type Reads = {
 export type Head = Record<string, string>;
 export type Answer = { status: number; headers: Head; body: Uint8Array };
 
-const MAX_BODY = 256 * 1024, HIDDEN = TOY.hidden, VECTOR = HIDDEN * 8;
+const MAX_BODY = 256 * 1024, HIDDEN = TOY.hidden;
 export const CREDIT = 20_000n;
 
 const base64 = (b: Uint8Array) => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s); };
@@ -54,13 +54,37 @@ async function signedBy(key: Uint8Array, message: Uint8Array, signature: Uint8Ar
 
 export const owedMicro = (calls: bigint, pricePerMCalls: bigint, rateBp: number) => (calls * pricePerMCalls * (10_000n - BigInt(rateBp))) / 10_000_000_000n;
 
+/** What a tab computes with, as in node/src/seat/server.ts. */
+export type TabRuntime = {
+  name: string;
+  seats: number[];
+  has(seat: number): boolean;
+  answer(seats: number[], x: Uint8Array): Uint8Array<ArrayBuffer> | null;
+  expects: string;
+  /** Bytes of one vector. A runtime that says so can be asked about several in one request. */
+  vector?: number;
+};
+
+/** The toy chamber: its weights are made from a seed, so there is nothing to read. */
+export function toySeats(seats: number[]): TabRuntime {
+  const held = new Map<number, ExpertWeights>(seats.map((s) => [s, expertWeights(TOY, s)]));
+  return {
+    name: TOY.name, seats: [...held.keys()], has: (s) => held.has(s), expects: `${HIDDEN} float64 values`,
+    answer(asked, x) {
+      if (x.length !== HIDDEN * 8) return null;
+      const vector = new Float64Array(x.slice().buffer), out = new Float64Array(asked.length * HIDDEN);
+      asked.forEach((s, i) => out.set(ffn(held.get(s)!, vector, HIDDEN, TOY.inter), i * HIDDEN));
+      return new Uint8Array(out.buffer);
+    },
+  };
+}
+
 type Saved = Record<string, { sessionKey: string; calls: string; best: string | null; rateBp: number }>;
 
-export type TabSeatOptions = { node: string; seats: number[]; pricePerMCalls: bigint; reads: Reads; notes?: string; save?: (notes: string) => Promise<unknown>; creditMicro?: bigint };
+export type TabSeatOptions = { node: string; runtime: TabRuntime; pricePerMCalls: bigint; reads: Reads; notes?: string; save?: (notes: string) => Promise<unknown>; creditMicro?: bigint };
 
 export class TabSeat {
   readonly ledgers = new Map<string, Ledger>();
-  private readonly held: Map<number, ExpertWeights>;
   private readonly node: Uint8Array;
   private readonly credit: bigint;
   /** Calls answered since this tab opened. */
@@ -69,7 +93,6 @@ export class TabSeat {
   constructor(readonly o: TabSeatOptions) {
     this.node = b58decode(o.node);
     this.credit = o.creditMicro ?? CREDIT;
-    this.held = new Map(o.seats.map((s) => [s, expertWeights(TOY, s)]));
     const saved = JSON.parse(o.notes ?? '{}') as Saved;
     for (const [tab, l] of Object.entries(saved)) this.ledgers.set(tab, { ...l, calls: BigInt(l.calls), best: l.best ? decodeVoucher(l.best) : null });
   }
@@ -130,7 +153,7 @@ export class TabSeat {
   }
 
   private async route(method: string, path: string, headers: Head, body: Uint8Array): Promise<Answer> {
-    if (method === 'GET' && path === '/v1/seat') return said(200, { node: this.o.node, model: TOY.name, seats: [...this.held.keys()], pricePerMCalls: this.o.pricePerMCalls.toString(), creditMicro: this.credit.toString(), rpc: null });
+    if (method === 'GET' && path === '/v1/seat') return said(200, { node: this.o.node, model: this.o.runtime.name, seats: this.o.runtime.seats, pricePerMCalls: this.o.pricePerMCalls.toString(), creditMicro: this.credit.toString(), rpc: null });
     if (method !== 'POST' || (path !== '/v1/call' && path !== '/v1/pay')) return said(404, { error: 'not found' });
     const tabKey = headers['x-quorum-tab'] ?? '', found = await this.ledger(tabKey);
     if ('error' in found) return said(found.status, { error: found.error });
@@ -140,25 +163,25 @@ export class TabSeat {
     if (path === '/v1/pay') return said(200, { ...tally(), voucher: l.best ? encodeVoucher(l.best) : null });
 
     const raw = headers['content-type'] === 'application/octet-stream';
-    let seats: number[], x = body;
+    const { runtime } = this.o;
+    let groups: number[][], x = body;
     if (body.length > MAX_BODY) return said(400, { error: 'the vector did not arrive whole' });
     if (raw) {
-      const groups = (headers['x-quorum-seats'] ?? '').split(';').map((g) => g.split(',').filter(Boolean).map(Number));
-      seats = groups.flat();
-      const missing = seats.filter((s) => !this.held.has(s));
-      if (groups.some((g) => !g.length) || missing.length) return said(409, { error: 'not seated here', missing });
-      if (groups.length > 1) return said(400, { error: 'one vector a request, please' });
+      groups = (headers['x-quorum-seats'] ?? '').split(';').map((g) => g.split(',').filter(Boolean).map(Number));
     } else {
       try {
         const j = JSON.parse(new TextDecoder().decode(body)) as { seats?: unknown; x?: unknown };
-        seats = Array.isArray(j.seats) ? (j.seats as number[]) : [];
+        groups = [Array.isArray(j.seats) ? (j.seats as number[]) : []];
         x = unbase64(String(j.x ?? ''));
       } catch {
         return said(400, { error: 'body must be JSON: {seats, x}' });
       }
-      const missing = seats.filter((s) => !this.held.has(s));
-      if (!seats.length || missing.length) return said(409, { error: 'not seated here', missing });
     }
+    const seats = groups.flat(), missing = seats.filter((s) => !runtime.has(s));
+    if (groups.some((g) => !g.length) || missing.length) return said(409, { error: 'not seated here', missing });
+    if (groups.length > 1 && runtime.vector === undefined) return said(400, { error: 'one vector a request, please' });
+    const one = groups.length > 1 ? runtime.vector! : x.length;
+    if (x.length !== one * groups.length) return said(400, { error: `${groups.length} vectors must be ${one * groups.length} bytes, not ${x.length}` });
 
     const n = BigInt(seats.length), after = () => this.owed({ ...l, calls: l.calls + n });
     if (after() - paid() > this.credit) return said(402, { error: 'pay', ...tally() });
@@ -169,12 +192,15 @@ export class TabSeat {
       if (redeemed === null) return said(503, { error: 'the seat could not read what that tab has paid right now; try again shortly' });
       if (after() - redeemed > left) return said(402, { error: "the tab's deposit is used up: open another tab", ...tally() });
     }
-    if (x.length !== VECTOR) return said(400, { error: `x must be ${HIDDEN} float64 values` });
-    const vector = new Float64Array(x.slice().buffer), out = new Float64Array(seats.length * HIDDEN);
-    seats.forEach((s, i) => out.set(ffn(this.held.get(s)!, vector, HIDDEN, TOY.inter), i * HIDDEN));
+    const parts: Uint8Array[] = [];
+    for (const [i, g] of groups.entries()) {
+      const part = runtime.answer(g, x.subarray(i * one, (i + 1) * one));
+      if (!part) return said(400, { error: `x must be ${runtime.expects}` });
+      parts.push(part);
+    }
     l.calls += n;
     this.served += seats.length;
-    const now = tally(), answer = new Uint8Array(out.buffer);
+    const now = tally(), answer = parts.length === 1 ? parts[0] : joinBytes(...parts);
     if (!raw) return said(200, { out: base64(answer), ...now });
     return { status: 200, headers: { 'content-type': 'application/octet-stream', 'x-quorum-calls': now.calls, 'x-quorum-owed': now.owed, 'x-quorum-paid': now.paid }, body: answer };
   }

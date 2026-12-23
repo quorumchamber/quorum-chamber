@@ -4,7 +4,7 @@ import { b58decode, b58encode } from './b58';
 import { RELAY, places, standing, type Places } from './claim';
 import { WORTH, balance, chainReads, empty, payOut, terms, type Signer } from './payout';
 import { keptKey, readNotes, saveNotes, serveFor, signWith, type Kept } from './tabKey';
-import { TabSeat, link } from './tabSeat';
+import { TabSeat, link, toySeats } from './tabSeat';
 
 export type Serving = {
   /** off: this browser serves nothing. waiting: another tab has the seats. unread: Solana didn't answer. moved: the wallet's seats are on another machine now. */
@@ -59,7 +59,7 @@ async function hold(kept: Kept, mint: string, signal: AbortSignal, fresh: boolea
   if (!start || signal.aborted) return;
   const [node, t] = start;
   if (!node) return set({ at: 'moved' });
-  const name = b58encode(at.node), seat = new TabSeat({ node: name, seats: node.seats, pricePerMCalls: t.pricePerMCalls, reads: chainReads(at, t), notes: await readNotes(name), save: (n) => saveNotes(name, n) });
+  const name = b58encode(at.node), seat = new TabSeat({ node: name, runtime: toySeats(node.seats), pricePerMCalls: t.pricePerMCalls, reads: chainReads(at, t), notes: await readNotes(name), save: (n) => saveNotes(name, n) });
   const seen = new Map<string, bigint>();
   const tally = () => {
     let calls = 0n, earned = 0n, due = 0n;

@@ -14,7 +14,7 @@ import { Relay, relayEndpoint } from '../src/relay/relay.ts';
 import { TOY, encode, expertWeights, fingerprint, floorWeights, generate, localExperts, seatCountOf } from '../src/model/toy.ts';
 
 const site = (file: string) => import(new URL(`../../web/src/lib/${file}`, import.meta.url).href);
-const { TabSeat, link } = await site('tabSeat.ts'), { readTab, readSlip, readTerms, redeemIxs, closeSlipIx, chainReads } = await site('payout.ts'), { places } = await site('claim.ts'), { unsigned } = await site('tx.ts');
+const { TabSeat, link, toySeats } = await site('tabSeat.ts'), { readTab, readSlip, readTerms, redeemIxs, closeSlipIx, chainReads } = await site('payout.ts'), { places } = await site('claim.ts'), { unsigned } = await site('tx.ts');
 
 const PRICE = 2_000_000_000n, key = () => Keypair.generate(), NONE = new Uint8Array(0);
 type Held = { account: TabAccount; redeemed: bigint };
@@ -40,7 +40,7 @@ test('a seat in a tab gives the answers and the refusals a node gives, word for 
   const { mine, theirs } = chains(tabs, 2_000), seats = [3, 4, 5, 61];
   const a = new Seat({ runtime: toyRuntime(TOY, seats), node, chain: mine, pricePerMCalls: PRICE, creditMicro: 20_000n, store: join(mkdtempSync(join(tmpdir(), 'quorum-tab-')), 's.json') });
   let notes: string | undefined;
-  const b = new TabSeat({ node: node.toBase58(), seats, pricePerMCalls: PRICE, reads: theirs, save: async (n: string) => { notes = n; } });
+  const b = new TabSeat({ node: node.toBase58(), runtime: toySeats(seats), pricePerMCalls: PRICE, reads: theirs, save: async (n: string) => { notes = n; } });
   let said = 0;
   const both = async (method: string, path: string, headers: Record<string, string> = {}, body: Uint8Array = NONE) => {
     const [x, y] = await Promise.all([a.hear(method, path, headers, () => Buffer.from(body)), b.hear(method, path, headers, body)]);
@@ -86,7 +86,7 @@ test('a seat in a tab gives the answers and the refusals a node gives, word for 
   assert.ok(said > 70);
 
   // Closing the tab and opening it again changes nothing that was agreed.
-  const later = new TabSeat({ node: node.toBase58(), seats, pricePerMCalls: PRICE, reads: theirs, notes });
+  const later = new TabSeat({ node: node.toBase58(), runtime: toySeats(seats), pricePerMCalls: PRICE, reads: theirs, notes });
   const l = later.ledgers.get(t), was = a.ledgers.get(t)!;
   assert.equal(l.best.cumulative, was.best!.cumulative);
   assert.deepEqual(Buffer.from(l.best.signature), was.best!.signature);
@@ -103,7 +103,7 @@ test('tabs and a node hold a model together through the relay, and the words are
   try {
     replicas.push(replica(node, await native.listen(), all, 'node'));
     for (const [i, seats] of plan.entries()) {
-      const address = key().publicKey, own = key(), sign = signer(own.secretKey), seat = new TabSeat({ node: address.toBase58(), seats, pricePerMCalls: PRICE, reads: theirs, creditMicro: 200_000n });
+      const address = key().publicKey, own = key(), sign = signer(own.secretKey), seat = new TabSeat({ node: address.toBase58(), runtime: toySeats(seats), pricePerMCalls: PRICE, reads: theirs, creditMicro: 200_000n });
       await new Promise<void>((open) => links.push(link({ relay: url, address: own.publicKey.toBase58(), sign: async (m: Uint8Array) => sign(m), hear: seat.hear.bind(seat), onReach: (r: string) => { if (r === 'open') open(); } })));
       tabSeats.push(seat);
       replicas.push(replica(address, relayEndpoint(url, own.publicKey), seats, `tab ${i}`));

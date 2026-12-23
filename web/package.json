@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "npx serve out -l ${PORT:-3940}",
     "typecheck": "tsc --noEmit",
-    "data": "cp ../node/rehearsal/rehearsal.json src/data/rehearsal.json && cp ../node/src/model/toy.ts src/lib/toy.ts && cp ../node/src/model/exp.ts src/lib/exp.ts && cp ../docs/MECHANISM.md src/data/mechanism.md && cp ../node/proof/reference.json src/data/reference.json && cp ../node/src/glm/q4.wasm.ts src/lib/q4.wasm.ts && cp ../node/src/glm/pack4.ts src/lib/pack4.ts && cp ../node/src/glm/checkpoint.ts src/lib/checkpoint.ts"
+    "data": "cp ../node/rehearsal/rehearsal.json src/data/rehearsal.json && cp ../node/src/model/toy.ts src/lib/toy.ts && cp ../node/src/model/exp.ts src/lib/exp.ts && cp ../docs/MECHANISM.md src/data/mechanism.md && cp ../node/proof/reference.json src/data/reference.json && cp ../node/src/glm/q4.wasm.ts src/lib/q4.wasm.ts && cp ../node/src/real/kernels.wasm.ts src/lib/kernels.wasm.ts && cp ../node/src/glm/pack4.ts src/lib/pack4.ts && cp ../node/src/glm/checkpoint.ts src/lib/checkpoint.ts"
   },
   "engines": {
     "node": "22.x"
