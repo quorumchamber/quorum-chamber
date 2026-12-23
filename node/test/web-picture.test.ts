@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { fold, plain } from '../../web/src/lib/fold';
+
+const wide = (t: string) => [...t].length;
+
+test('an answer is told as plain text on the picture', () => {
+  assert.equal(plain('Here:\n```js\nlet a = 1;\n```\n**Done**, really.'), 'Here: let a = 1; Done, really.');
+  assert.equal(plain('  one\n\n two  '), 'one two');
+});
+
+test('lines fit, and what does not fit ends in an ellipsis', () => {
+  assert.deepEqual(fold('six machines answer', 8, 5, wide), ['six', 'machines', 'answer']);
+  assert.deepEqual(fold('one two three four five six', 9, 2, wide), ['one two', 'three…']);
+  assert.deepEqual(fold('abcdefghijkl', 5, 5, wide), ['abcde', 'fghij', 'kl'], 'a word longer than the line is broken');
+  assert.deepEqual(fold('', 5, 3, wide), []);
+  for (const t of ['a, b. c; d: e f g h i j k l m n', 'incomprehensibilities of it all in one go']) for (const w of [4, 7, 11]) {
+    const got = fold(t, w, 3, wide);
+    assert.ok(got.length <= 3 && got.every((l) => wide(l) <= w), JSON.stringify(got));
+  }
+});

@@ -1,0 +1,8 @@
+.box { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: var(--s6); align-items: center; margin-top: var(--s4); padding: var(--s6); scroll-margin-top: 88px; }
+.canvas { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--void); }
+.side h2 { margin: 0 0 var(--s2); font-size: 26px; font-weight: 500; letter-spacing: -0.03em; line-height: 1.2; text-wrap: balance; }
+.side p { margin: 0 0 var(--s5); font-size: 15px; line-height: 1.6; color: var(--text-2); text-wrap: pretty; }
+.acts { display: flex; flex-wrap: wrap; gap: var(--s3); }
+.side .note { margin: var(--s4) 0 0; font-size: 13px; line-height: 1.5; color: var(--text-3); }
+
+@media (max-width: 960px) { .box { grid-template-columns: minmax(0, 1fr); gap: var(--s5); padding: var(--s5); } }

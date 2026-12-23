@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import REF from '@/data/reference.json';
 import { takeAsk } from '@/lib/ask';
 import { chat, FLOOR, getStatus, short, usd, verifyVoucher, type DoneEv, type StartEv, type Status, type TokenEv, type VoucherEv } from '@/lib/floor';
@@ -8,6 +8,7 @@ import { spectrumRgba } from '@/lib/spectrum';
 import { Decode } from './Decode';
 import { Roll } from './Roll';
 import { fenced, together } from '@/lib/answer';
+import { AnswerPicture, type Told } from './AnswerPicture';
 import { SecondLook } from './SecondLook';
 import s from './RealChamber.module.css';
 
@@ -349,6 +350,16 @@ export function RealChamber() {
   const n = start?.machines.length ?? (machines.length || 6);
   const shown = pinned ? { tok: pinned, i: pin!.tok + 1 } : live;
   const rows = machines.length ? machines : Array.from({ length: 6 }, (_, i) => ({ index: i, label: `seat-${i + 1}`, seats: 0, paidMicro: '0', avgMs: null as number | null, node: '', bad: null }));
+  const told = useMemo<Told | null>(() => {
+    for (let i = turns.length - 1; i > 0; i--) {
+      const t = turns[i], q = turns[i - 1];
+      if (t.role !== 'assistant' || !t.done || q.role !== 'user' || !t.toks.length) continue;
+      const calls = new Array<number>(LAYERS * EXPERTS).fill(0);
+      for (const k of t.toks) for (const seat of seatsOf(k)) calls[seat]++;
+      return { asked: q.text, said: t.toks.map((k) => k.text).join(''), tokens: t.toks.filter((k) => k.text).length, calls, checked: t.done.checked, identical: t.done.identical, machines: t.done.machines.length, fingerprint: t.done.fingerprint };
+    }
+    return null;
+  }, [turns]);
   const proofs = (status?.proof?.length ? status.proof : REF.runs.map((r) => ({ ...r, fingerprint: '', reference: r.fingerprint }))) as Status['proof'];
 
   return (
@@ -422,6 +433,7 @@ export function RealChamber() {
                         {t.done.identical}/{t.done.checked} checked answers identical
                       </span>
                       <span title={t.done.fingerprint}>fingerprint {t.done.fingerprint.slice(0, 12)}</span>
+                      {ti === turns.length - 1 && <a href="#picture">See this answer as a picture</a>}
                     </p>
                   )}
                 </div>
@@ -524,6 +536,7 @@ export function RealChamber() {
         </div>
       </div>
 
+      {told && <AnswerPicture told={told} />}
       {status?.second && <SecondLook v={status.second} />}
 
       <section className={s.proof} id="proof">
