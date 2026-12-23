@@ -162,7 +162,9 @@ export class Seat {
       } catch {
         return { error: 'the seat could not read the payer from chain right now; try again shortly', status: 503 };
       }
-      l = { sessionKey: t.sessionKey, calls: 0n, best: null, rateBp };
+      // Several first calls can be waiting on the chain together, and all of them count in one ledger.
+      const now = this.ledgers.get(tabKey);
+      l = now?.sessionKey.equals(t.sessionKey) ? now : { sessionKey: t.sessionKey, calls: 0n, best: null, rateBp };
       this.ledgers.set(tabKey, l);
     }
     return { tab: t, l };

@@ -5,6 +5,9 @@
 // signs a voucher for what it already owes. It checks as it goes: outputs for experts it holds a verified copy of are
 // recomputed here, and now and then one seat's answer is asked of a second holder. A seat caught answering wrong is
 // dropped, never paid again, and the tokens it touched are computed again without it, so the answer stays exact.
+//
+// Several conversations can go on at once, each on a `talk` of its own: the machines, the tab and the bill are one, and a
+// machine caught in any of them is taken back in all.
 import { PublicKey } from '@solana/web3.js';
 import type { Sign } from '../keys.ts';
 import { encodeVoucher, signVoucher, usageHash } from '../chain/voucher.ts';
@@ -77,6 +80,8 @@ export type PoolOptions<Copy> = {
 
 /** A model that reads up to `most` tokens of a prompt in one step, one at a time after that, and can be put back to where it was. */
 export type Machine<T, Mark> = { most?: number; stop?: (next: number) => boolean; step: (tokens: number[], answers: boolean) => Promise<T>; mark: () => Mark; back: (to: Mark) => void };
+/** What conversations on the same machines share: open lines, calls still in the air and who waits for them, and who was caught. */
+type Shared = { lines: Map<Replica, { to: string; line: Line }>; flying: Map<Replica, bigint>; waiting: Map<Replica, (() => void)[]>; caught: Map<Replica, Caught> };
 type Answer = { ask: number; seat: number; out: Float64Array; by: Replica | null };
 
 /** A machine that says nothing for this long is not waited for. */
@@ -89,12 +94,16 @@ const refusal = (b: Buffer) => { try { return (JSON.parse(b.toString('utf8')) as
 export class SeatPool<Copy> {
   readonly audit: Map<number, Copy>;
   private touched = new Set<Replica>();
-  private readonly lines = new Map<Replica, { to: string; line: Line }>();
   private random: () => number;
 
-  constructor(readonly o: PoolOptions<Copy>) {
+  constructor(readonly o: PoolOptions<Copy>, private readonly shared: Shared = { lines: new Map(), flying: new Map(), waiting: new Map(), caught: new Map() }) {
     this.audit = o.audit ?? new Map();
     this.random = o.random ?? Math.random;
+  }
+
+  /** Another conversation with the same machines, on the same tab. */
+  talk(onEvent?: (e: SwarmEvent) => void): SeatPool<Copy> {
+    return new SeatPool({ ...this.o, audit: this.audit, onEvent }, this.shared);
   }
 
   get replicas() {
@@ -118,6 +127,7 @@ export class SeatPool<Copy> {
   }
 
   private voucher(r: Replica): string {
+    this.honest(r);
     const cumulative = this.owed(r);
     const v = signVoucher(this.o.sign, this.o.tab, r.address, cumulative, usageHash(this.o.tab, r.address, r.calls));
     r.paid = cumulative;
@@ -127,7 +137,7 @@ export class SeatPool<Copy> {
 
   /** The open line to a machine. One that has moved to another address gets a new one. */
   private line(r: Replica): Line {
-    const had = this.lines.get(r);
+    const had = this.shared.lines.get(r);
     if (had?.to === r.endpoint) return had.line;
     had?.line.close();
     const to = r.endpoint, tab = this.o.tab.toBase58();
@@ -136,34 +146,47 @@ export class SeatPool<Copy> {
       const res = await fetch(`${to}/v1/call`, { method: 'POST', headers: askHeaders(tab, voucher, seats), body: new Uint8Array(body) });
       return { status: res.status, body: Buffer.from(await res.arrayBuffer()) };
     });
-    this.lines.set(r, { to, line });
+    this.shared.lines.set(r, { to, line });
     return line;
   }
 
   /** Hangs up on every machine. Another call opens the lines again. */
   close() {
-    for (const { line } of this.lines.values()) line.close();
+    for (const { line } of this.shared.lines.values()) line.close();
   }
 
   private async call(r: Replica, layer: number, asks: Ask[]): Promise<Float64Array[]> {
-    const seats = asks.flatMap((a) => a.seats), ask = packAsk(this.o.wire.ask(asks)), line = this.line(r);
-    const unpaidAfter = this.owed(r, r.calls + BigInt(seats.length)) - r.paid;
+    const seats = asks.flatMap((a) => a.seats), n = BigInt(seats.length), ask = packAsk(this.o.wire.ask(asks)), touched = this.touched, { flying, waiting } = this.shared, inAir = () => flying.get(r) ?? 0n;
+    // A voucher covers calls already answered. Those still in the air, other conversations' too, run on credit together.
+    while (inAir() > 0n && this.owed(r, inAir() + n) > this.o.creditMicro) await new Promise<void>((go) => waiting.set(r, [...(waiting.get(r) ?? []), go]));
+    this.honest(r);
+    const unpaidAfter = this.owed(r, r.calls + inAir() + n) - r.paid;
     const trusted = (r.checked ?? 0) >= (this.o.probation ?? 0);
     const voucher = trusted && unpaidAfter * 2n > this.o.creditMicro && this.owed(r) > r.paid ? this.voucher(r) : undefined;
-    const t0 = performance.now();
-    let res = await line.send(voucher, ask);
-    if (res.status === 402 && this.owed(r) > r.paid) res = await line.send(this.voucher(r), ask);
-    if (res.status !== 200) throw new Error(`${r.label}: ${res.status} ${refusal(res.body)}`.trim());
+    const t0 = performance.now(), line = this.line(r);
     let outs: Float64Array[];
+    flying.set(r, inAir() + n);
     try {
-      outs = this.o.wire.read(res.body, seats.length);
-    } catch (e) {
-      throw new Error(`${r.label}: ${(e as Error).message}`);
+      let res = await line.send(voucher, ask);
+      // Another conversation's voucher can still be on its way when this call arrives, so a refusal is answered with the total.
+      if (res.status === 402 && this.owed(r) > 0n) res = await line.send(this.voucher(r), ask);
+      if (res.status !== 200) throw new Error(`${r.label}: ${res.status} ${refusal(res.body)}`.trim());
+      try {
+        outs = this.o.wire.read(res.body, seats.length);
+      } catch (e) {
+        throw new Error(`${r.label}: ${(e as Error).message}`);
+      }
+      if (outs.length !== seats.length) throw new Error(`${r.label}: expected ${seats.length} outputs, got ${outs.length}`);
+      r.calls += n;
+    } finally {
+      flying.set(r, inAir() - n);
+      const next = waiting.get(r) ?? [];
+      waiting.delete(r);
+      next.forEach((go) => go());
     }
-    if (outs.length !== seats.length) throw new Error(`${r.label}: expected ${seats.length} outputs, got ${outs.length}`);
-    r.calls += BigInt(seats.length);
-    this.touched.add(r);
-    this.o.onEvent?.({ kind: 'call', replica: r.label, layer, seats, ms: Math.round((performance.now() - t0) * 100) / 100 });
+    touched.add(r);
+    // An answer that comes after its step was given up is owed for, and is nobody's word.
+    if (touched === this.touched) this.o.onEvent?.({ kind: 'call', replica: r.label, layer, seats, ms: Math.round((performance.now() - t0) * 100) / 100 });
     return outs;
   }
 
@@ -173,8 +196,19 @@ export class SeatPool<Copy> {
 
   private drop(r: Replica, seat: number, how: 'audit' | 'second-opinion'): never {
     r.bad = `answered seat ${seat} wrong (${how})`;
-    this.o.onEvent?.({ kind: 'caught', replica: r.label, seat, how });
-    throw new Caught(r, seat, how);
+    if (!this.shared.caught.has(r)) this.shared.caught.set(r, new Caught(r, seat, how));
+    return this.takeBack(this.shared.caught.get(r)!);
+  }
+
+  private takeBack(why: Caught): never {
+    this.o.onEvent?.({ kind: 'caught', replica: why.replica.label, seat: why.seat, how: why.how });
+    throw why;
+  }
+
+  /** Stops here if this machine was caught, in this conversation or in another. */
+  private honest(r: Replica) {
+    const why = this.shared.caught.get(r);
+    if (why) this.takeBack(why);
   }
 
   /** Splits what one machine is asked into requests the wire can carry and the machine's credit covers. */
@@ -310,6 +344,7 @@ export class SeatPool<Copy> {
       const t0 = performance.now();
       try {
         const t = await m.step(inputs[i], i + 1 >= reads);
+        for (const r of this.shared.caught.keys()) if (this.touched.has(r) || touched.some((set) => set?.has(r))) this.honest(r);
         traces[i] = t;
         touched[i] = this.touched;
         if (i + 1 >= reads) { inputs[i + 1] = [t.next]; if (m.stop?.(t.next)) total = i + 1; }

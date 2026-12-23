@@ -45,26 +45,31 @@ before(async () => {
 after(async () => { await Promise.all(closing.map((c) => c())); await spare.close(); site.close(); rmSync(dir, { recursive: true, force: true }); });
 
 /** A server whose seats are held by these machines, and by nobody where none of them does. */
-async function serve(plan: [string, number[]][] = [], lie: Record<string, number> = {}, more: Partial<GlmServerOptions> = {}, crossCheck = 1) {
+async function serve(plan: [string, number[]][] = [], lie: Record<string, number> = {}, more: Partial<GlmServerOptions> = {}, crossCheck = 1, { credit = CREDIT, latencyMs = 0 } = {}) {
   const session = Keypair.generate(), tab = Keypair.generate().publicKey, replicas: Replica[] = [], seats: Seat[] = [];
   const chain = { tab: async () => ({ payer: tab, sessionKey: session.publicKey, mint: PublicKey.default, id: 1n, deposit: 1_000_000_000_000n, paid: 0n, openedAt: 0n, closingAt: 0n }), rateBp: async () => 0, redeemed: async () => 0n };
   for (const [label, held] of plan) {
     const node = Keypair.generate().publicKey, r = await GlmRuntime.load({ name: 'GLM-5.2', root: tree.root, seats: held, fetch: async (i) => ({ bytes: blobs[i], proof: tree.proof(i) }), shape });
     let n = 0;
     const runtime: Runtime = label in lie ? { name: r.name, seats: r.seats, has: (i) => r.has(i), expects: r.expects, vector: r.vector, answer: (i, x) => { const y = r.answer(i, x); if (y && n++ >= lie[label]) y[5] ^= 0x40; return y; } } : r;
-    const seat = new Seat({ runtime, node, chain, pricePerMCalls: PRICE, creditMicro: CREDIT, store: join(dir, `${node}.json`) });
+    const seat = new Seat({ runtime, node, chain, pricePerMCalls: PRICE, creditMicro: credit, latencyMs, store: join(dir, `${node}.json`) });
     replicas.push({ address: node, authority: node, endpoint: await seat.listen(), seats: new Set(held), frontCount: 0, holdings: null, label, calls: 0n, paid: 0n }); seats.push(seat);
   }
-  const server = new GlmServer({ live, words, stops: [], pool: { tab, sign: signer(session.secretKey), pricePerMCalls: PRICE, rateBp: 0, creditMicro: CREDIT, replicas, spare: spare.answer, crossCheck, random: seeded(2), fetchExpert: async (i) => GlmRuntime.load({ name: 'GLM-5.2', root: tree.root, seats: [i], fetch: async (k) => ({ bytes: blobs[k], proof: tree.proof(k) }), shape }) }, ...more });
+  const server = new GlmServer({ live, words, stops: [], pool: { tab, sign: signer(session.secretKey), pricePerMCalls: PRICE, rateBp: 0, creditMicro: credit, replicas, spare: spare.answer, crossCheck, random: seeded(2), fetchExpert: async (i) => GlmRuntime.load({ name: 'GLM-5.2', root: tree.root, seats: [i], fetch: async (k) => ({ bytes: blobs[k], proof: tree.proof(k) }), shape }) }, ...more });
   const url = await server.listen();
   closing.push(() => server.close(), ...seats.map((v) => () => v.close()));
-  return { server, url, replicas, seats };
+  return { server, url, replicas, seats, tab };
 }
 const seeded = (seed: number) => { let v = seed >>> 0; return () => ((v = (Math.imul(v ^ (v >>> 15), 2246822507) + 0x9e3779b9) >>> 0) / 4294967296); };
 type Event = { event: string; data: Record<string, any> };
 const post = (url: string, body: unknown, signal?: AbortSignal) => fetch(`${url}/v1/chat`, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body), signal });
 const events = (text: string): Event[] => text.trim().split('\n\n').map((e) => { const [a, b] = e.split('\n'); return { event: a.slice(7), data: JSON.parse(b.slice(6)) }; });
 const chat = async (url: string, body: unknown) => events(await (await post(url, body)).text());
+/** An asker has every word before the bill for them is settled, and one who left is noticed at the next word. */
+async function idle(server: GlmServer) {
+  for (let i = 0; i < 400 && server.status().queue; i++) await new Promise((ok) => setTimeout(ok, 5));
+  assert.deepEqual([server.status().queue, server.status().answering], [0, 0]);
+}
 /** The text on an asker's page once every event has been applied. */
 const page = (es: Event[]) => es.reduce((t, e) => (e.event === 'word' ? t + e.data.text : e.event === 'back' ? e.data.text : t), '');
 const ASK = { prompt: 'What is a quorum?', maxTokens: N }, INTRO = 'A quorum is the minimum number of members. '.repeat(3);
@@ -141,7 +146,7 @@ test('people asking at once wait their turn, and one who leaves holds nobody up'
   setTimeout(() => leave.abort(), 60);
   for (const es of await two) assert.equal(page(es), alone);
   assert.equal(await gone, 'left');
-  assert.equal(c.server.status().queue, 0);
+  await idle(c.server);
 });
 
 test('it refuses what it cannot answer, in plain words', async () => {
@@ -170,4 +175,67 @@ test('an app that speaks OpenAI\'s format gets the same words, and right ones wh
   assert.ok(liar.server.status().machines[0].bad);
   assert.match(JSON.parse(await ask(c.url, { max_tokens: 160, messages: [{ role: 'user', content: 'x'.repeat(5000) }] })).error.message, /at most/);
   assert.deepEqual((await (await fetch(`${c.url}/v1/models`)).json()).data.map((m: { id: string }) => m.id), ['GLM-5.2']);
+});
+
+const FOUR = ['What is a quorum?', 'Who holds seat nine?', 'Name a small bird', 'a'].map((prompt) => ({ prompt, maxTokens: N }));
+/** Every machine's own count of the calls it answered is what the floor owes it, and the last voucher covers all of it. */
+function billed({ replicas, seats, tab, server }: Awaited<ReturnType<typeof serve>>) {
+  replicas.forEach((r, i) => {
+    const l = seats[i].ledgers.get(tab.toBase58())!;
+    assert.equal(l.calls, r.calls);
+    assert.equal(l.best!.cumulative, server.pool.owed(r));
+  });
+}
+
+test('four people are answered together, each with the words they would have had alone', async (t) => {
+  const plan: [string, number[]][] = [['north', ALL.filter((i) => i % 2 === 0)], ['south', ALL.filter((i) => i % 2 === 1)]], far = { latencyMs: 20 };
+  const one = await serve(plan, {}, { atOnce: 1 }, 0, far), all = await serve(plan, {}, {}, 0, far), alone: Event[][] = [];
+  const t0 = performance.now();
+  for (const ask of FOUR) alone.push(await chat(one.url, ask));
+  const t1 = performance.now(), four = await Promise.all(FOUR.map((ask) => chat(all.url, ask))), t2 = performance.now();
+  t.diagnostic(`seats 20 ms away: ${Math.round(t1 - t0)} ms one after another, ${Math.round(t2 - t1)} ms together`);
+  four.forEach((es, i) => {
+    assert.equal(page(es), page(alone[i]));
+    assert.deepEqual(es.find((e) => e.event === 'queue')!.data, { position: 0 });
+    // Each word names the seats of its own conversation, not of another's.
+    for (const e of es.filter((v) => v.event === 'word')) assert.deepEqual([...e.data.own, ...Object.values(e.data.by as Record<string, number[]>).flat()].sort(), e.data.calls.flatMap((c: { seats: number[] }) => c.seats).sort());
+  });
+  await idle(all.server);
+  assert.equal(all.server.served.chats, 4);
+  assert.equal(all.server.served.held, all.replicas.reduce((n, r) => n + Number(r.calls), 0));
+  billed(all);
+});
+
+test('together they never owe a machine more than its credit', async () => {
+  const c = await serve([['all', ALL]], {}, {}, 0, { credit: 2n * 20n }), right = await serve(); // twenty calls, and a request may ask sixteen
+  const [four, want] = await Promise.all([Promise.all(FOUR.map((ask) => chat(c.url, ask))), Promise.all(FOUR.map((ask) => chat(right.url, ask)))]);
+  assert.deepEqual(four.map(page), want.map(page));
+  await idle(c.server);
+  billed(c);
+});
+
+test('a machine caught in one conversation is taken back in the others, and is not paid again', async () => {
+  const c = await serve([['b', ALL]], { b: 0 }, {}, 0), b = c.replicas[0], ids = chatTokens(words, [{ role: 'user', content: ASK.prompt }]), heard: string[] = [];
+  Object.assign(c.server.pool.o, { probation: 0 });
+  const quiet = c.server.pool.talk((e) => { if (e.kind === 'caught') heard.push(`caught ${e.replica}`); if (e.kind === 'rewind') heard.push(`back to ${e.to}`); }), checking = c.server.pool.talk();
+  Object.assign(checking.o, { crossCheck: 1 });
+  let found: Promise<unknown> | undefined;
+  const said = await live.say(ids, 14, quiet, (_, i) => { if (i === 3) found ??= checking.experts(s.dense, [0], Float64Array.from({ length: s.hidden }, (_, k) => Math.sin(k))).catch((e: Error) => e.message); });
+  assert.equal(await found, 'b answered seat 0 wrong');
+  const paid = b.paid;
+  assert.deepEqual(heard, ['caught b', 'back to 0']);
+  assert.deepEqual(said.tokens, (await live.say(ids, 14, (await serve()).server.pool)).tokens);
+  await c.server.pool.settle();
+  assert.equal(b.paid, paid);
+});
+
+test('a conversation waits when there is no memory left for what it may hold', async () => {
+  const size = chatTokens(words, [{ role: 'user', content: FOUR[0].prompt }]).length + N, c = await serve([], {}, { together: size + 5 }), first = chat(c.url, FOUR[0]);
+  while (!c.server.status().answering) await new Promise((r) => setTimeout(r, 1));
+  const rest = FOUR.slice(1).map((ask) => chat(c.url, ask)), many: number[] = [], look = setInterval(() => many.push(c.server.status().answering), 1);
+  const es = await Promise.all([first, ...rest]);
+  clearInterval(look);
+  assert.ok(Math.max(...many) === 1, `${Math.max(...many)} at once`);
+  assert.deepEqual(es.map((e) => e.filter((v) => v.event === 'queue').length > 1), [false, false, true, true]);
+  assert.ok(es.every((e) => page(e).length === N));
 });

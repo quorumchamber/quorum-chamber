@@ -18,7 +18,7 @@ async function serve(state: { deposit: bigint; paid: bigint; redeemed: bigint })
     runtime: toyRuntime(TOY, [0, 1]), node, pricePerMCalls: 1_000_000n, creditMicro: 100n, store: join(mkdtempSync(join(tmpdir(), 'quorum-deposit-')), 's.json'),
     chain: {
       tab: async () => ({ payer: tab, sessionKey: session.publicKey, mint: PublicKey.default, id: 1n, deposit: state.deposit, paid: state.paid, openedAt: 0n, closingAt: 0n }),
-      rateBp: async () => 0,
+      rateBp: async () => { await new Promise((r) => setTimeout(r, 30)); return 0; }, // as long as a chain takes to answer
       redeemed: async () => { slipReads++; return state.redeemed; },
     },
   });
@@ -67,6 +67,17 @@ test('what another seat was paid out of the same tab is gone for this one', asyn
     assert.equal((await s.call()).status, 200);
     assert.equal((await s.call()).status, 200);
     assert.equal((await s.call()).status, 402);
+  } finally {
+    await s.seat.close();
+  }
+});
+
+test('first calls that arrive together are all counted', async () => {
+  const s = await serve({ deposit: 100n, paid: 0n, redeemed: 0n });
+  try {
+    const first = await Promise.all(Array.from({ length: 8 }, () => s.call()));
+    assert.ok(first.every((r) => r.status === 200));
+    assert.equal((await s.call()).body.calls, '9');
   } finally {
     await s.seat.close();
   }

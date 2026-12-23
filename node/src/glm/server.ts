@@ -1,5 +1,6 @@
 // GLM-5.2 as a service: messages in, words out as they come, with the seats every word called and who answered them.
-// One conversation at a time: a pass through the model uses all of the machine it runs on.
+// Several conversations at once: a word waits for seats 75 times, and while one waits another is worked on. Each keeps
+// what it has read in memory, so all of them together may hold only so many tokens.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { PoolOptions, SeatPool, SwarmEvent } from '../floor/pool.ts';
 import { cors, json, readBody, sseOut, type Out } from '../http.ts';
@@ -19,90 +20,110 @@ export type GlmServerOptions = {
   longest?: number;
   /** After a conversation is over and paid for. */
   onAnswered?: () => void;
+  /** People who may wait. */
   queue?: number;
+  /** Conversations answered at once. */
+  atOnce?: number;
+  /** Tokens those may hold together, `tokenBytes` each; one conversation is always let in. */
+  together?: number;
 };
-type Job = { ids: number[]; begun?: Begun; most: number; out: Out; gone: boolean; said: number[] };
+/** Who answered what since the last word: the holder's label and seats, or no label for this machine's own. */
+type Heard = { by: string | null; seats: number[] };
+type Job = {
+  ids: number[]; begun?: Begun; most: number; out: Out; gone: boolean; said: number[];
+  pool: SeatPool<GlmRuntime>; heard: Heard[];
+  /** Turns the words of the answer into text. */
+  text: (id: number) => string;
+};
 
-const ROLES = ['system', 'user', 'assistant'], NEW = 160;
+const ROLES = ['system', 'user', 'assistant'], NEW = 160, AT_ONCE = 4;
+const holds = (j: Job) => j.ids.length + j.most;
 
 export class GlmServer {
   readonly pool: SeatPool<GlmRuntime>;
   readonly served = { chats: 0, tokens: 0, ms: 0, held: 0, spare: 0 };
   private readonly line: Job[] = [];
-  private busy = false;
+  private readonly active = new Set<Job>();
   private readonly started = Date.now();
   private server: Server | null = null;
   /** The intro, read once by this machine's own seats and not again for every conversation. */
   private begun: Begun | undefined;
-  /** Who answered what since the last word: the holder's label and seats, or no label for this machine's own. */
-  private heard: { by: string | null; seats: number[] }[] = [];
-  /** Turns the words of the answer being given into text. */
-  private text: (id: number) => string = () => '';
 
   constructor(readonly o: GlmServerOptions) {
-    this.pool = o.live.pool({ ...o.pool, onEvent: (e) => this.hear(e) });
+    this.pool = o.live.pool(o.pool);
   }
 
-  private hear(e: SwarmEvent) {
-    if (e.kind === 'call') this.heard.push({ by: e.replica, seats: e.seats });
-    if (e.kind === 'local') this.heard.push({ by: null, seats: [e.seat] });
-    if (e.kind === 'caught') this.line[0].out.event('caught', { by: e.replica, seat: e.seat });
-    if (e.kind === 'rewind') this.back(this.line[0], e.to);
+  private hear(job: Job, e: SwarmEvent) {
+    if (e.kind === 'call') job.heard.push({ by: e.replica, seats: e.seats });
+    if (e.kind === 'local') job.heard.push({ by: null, seats: [e.seat] });
+    if (e.kind === 'caught') job.out.event('caught', { by: e.replica, seat: e.seat });
+    if (e.kind === 'rewind') this.back(job, e.to);
   }
 
   /** A machine was caught, and the words from pass `to` on are worked out again without it: the asker's page drops them. */
   private back(job: Job, to: number) {
-    this.heard = [];
+    job.heard = [];
     job.said.length = Math.min(job.said.length, Math.max(0, to + 1 - Math.ceil((job.ids.length - (job.begun?.tokens.length ?? 0)) / READ)));
-    this.text = this.o.words.stream();
-    job.out.event('back', { words: job.said.length, text: job.said.map(this.text).join('') });
+    job.text = this.o.words.stream();
+    job.out.event('back', { words: job.said.length, text: job.said.map(job.text).join('') });
   }
 
   /** The seats of each holder, and this machine's own, in the answer to one word. */
-  private who() {
+  private who(job: Job) {
     const by = new Map<string, number[]>(), own: number[] = [];
-    for (const h of this.heard) if (h.by === null) own.push(...h.seats); else by.set(h.by, [...(by.get(h.by) ?? []), ...h.seats]);
-    this.heard = [];
+    for (const h of job.heard) if (h.by === null) own.push(...h.seats); else by.set(h.by, [...(by.get(h.by) ?? []), ...h.seats]);
+    job.heard = [];
     return { by: Object.fromEntries(by), own };
   }
 
   status() {
     const { layers, dense, experts, window } = this.o.live.s, held = new Set(this.pool.replicas.flatMap((r) => (r.bad || r.unseated ? [] : [...r.seats])));
     return {
-      model: 'GLM-5.2', seats: (layers - dense) * experts, held: held.size, window, queue: this.line.length, served: this.served,
+      model: 'GLM-5.2', seats: (layers - dense) * experts, held: held.size, window, queue: this.active.size + this.line.length, answering: this.active.size, served: this.served,
       machines: this.pool.replicas.map((r) => ({ node: r.address.toBase58(), label: r.label, seats: r.seats.size, calls: r.calls.toString(), owed: this.pool.owed(r).toString(), bad: r.bad ?? null })),
     };
   }
 
-  private async run() {
-    if (this.busy) return;
-    this.busy = true;
-    for (let job = this.line[0]; job; job = this.line[0]) {
-      if (!job.gone) await this.answer(job).catch((e: Error) => { console.error('a conversation stopped:', e.message); job.out.event('error', { message: 'this answer stopped before its end; please ask again' }); });
-      job.out.end();
-      await this.pool.settle().catch((e: Error) => console.error('settling after a conversation:', e.message));
-      this.o.onAnswered?.();
-      this.line.shift();
-      this.line.forEach((j, i) => j.out.event('queue', { position: i }));
+  /** Whether the first in line can start: there is a place, and memory for what it may hold. */
+  private room() {
+    const { atOnce = AT_ONCE, together = this.o.live.s.window } = this.o, held = [...this.active].reduce((n, j) => n + holds(j), 0);
+    return this.line.length > 0 && (!this.active.size || (this.active.size < atOnce && held + holds(this.line[0]) <= together));
+  }
+
+  /** Starts whoever can start. True if anybody did. */
+  private run() {
+    const before = this.line.length;
+    while (this.room()) {
+      const job = this.line.shift()!;
+      this.active.add(job);
+      void this.see(job);
     }
-    this.busy = false;
+    return this.line.length < before;
+  }
+
+  private async see(job: Job) {
+    if (!job.gone) await this.answer(job).catch((e: Error) => { console.error('a conversation stopped:', e.message); job.out.event('error', { message: 'this answer stopped before its end; please ask again' }); });
+    job.out.end();
+    await this.pool.settle().catch((e: Error) => console.error('settling after a conversation:', e.message));
+    this.o.onAnswered?.();
+    this.active.delete(job);
+    if (this.run()) this.line.forEach((j, i) => j.out.event('queue', { position: i + 1 }));
   }
 
   private async answer(job: Job) {
     const { live, words, stops = GLM_STOPS } = this.o, { ids, begun, most, out, said } = job, began = performance.now();
     let first = 0;
     out.event('start', { read: ids.length, known: begun?.tokens.length ?? 0, most });
-    this.heard = [];
-    this.text = words.stream();
-    await live.say(ids, most, this.pool, (t, _, ms) => {
+    job.text = words.stream();
+    await live.say(ids, most, job.pool, (t, _, ms) => {
       if (job.gone) throw new Error('the asker left');
-      const seats = this.who(), own = seats.own.length;
+      const seats = this.who(job), own = seats.own.length;
       this.served.spare += own; this.served.held += t.calls.reduce((n, c) => n + c.seats.length, 0) - own;
       if (t.next < 0) return out.event('read', { tokens: t.read.length, ms: Math.round(ms), ...seats });
       first ||= performance.now() - began;
       const stop = stops.includes(t.next);
       if (!stop) said.push(t.next);
-      out.event('word', { i: said.length, id: t.next, stop, text: stop ? '' : this.text(t.next), chance: t.chance, ms: Math.round(ms), calls: t.calls, ...seats });
+      out.event('word', { i: said.length, id: t.next, stop, text: stop ? '' : job.text(t.next), chance: t.chance, ms: Math.round(ms), calls: t.calls, ...seats });
     }, stops, begun);
     const ms = performance.now() - began;
     this.served.chats++; this.served.tokens += said.length; this.served.ms += Math.round(ms);
@@ -131,14 +152,16 @@ export class GlmServer {
 
   /** Looks a conversation over, and gives back what puts it in line. That returns what stops its answer. */
   private take(turns: Turn[], wanted: unknown): (out: Out) => () => void {
-    if (this.line.length > (this.o.queue ?? 6)) throw new Refused('many people are asking right now; try again in a minute', 429, 'busy');
+    if (this.line.length >= (this.o.queue ?? 6)) throw new Refused('many people are asking right now; try again in a minute', 429, 'busy');
     const { intro, words, live, longest = live.s.window } = this.o, most = Math.max(1, Math.min(NEW, Math.floor(Number(wanted ?? NEW)) || NEW));
     const ids = chatTokens(words, [...(intro && turns[0].role !== 'system' ? [{ role: 'system' as const, content: intro }] : []), ...turns]);
     if (ids.length + most > longest) throw new Refused(`that is ${ids.length} tokens; this conversation can be ${longest - most} at most`, 400, 'context_length_exceeded', 'messages');
     return (out) => {
-      const job: Job = { ids, begun: this.begun && startsWith(ids, this.begun.tokens) ? this.begun : undefined, most, out, gone: false, said: [] };
-      out.event('queue', { position: this.line.push(job) - 1 });
-      void this.run();
+      const job: Job = { ids, begun: this.begun && startsWith(ids, this.begun.tokens) ? this.begun : undefined, most, out, gone: false, said: [], heard: [], text: () => '', pool: this.pool.talk((e) => this.hear(job, e)) };
+      this.line.push(job);
+      const first = this.line.length === 1 && this.room();
+      out.event('queue', { position: first ? 0 : this.line.length });
+      this.run();
       return () => { job.gone = true; };
     };
   }

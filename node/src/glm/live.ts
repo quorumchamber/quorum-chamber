@@ -46,6 +46,9 @@ function once<A extends unknown[], T>(read: (...a: A) => Promise<T>) {
   };
 }
 
+/** Memory a conversation takes for every token it may hold, in bytes: 10.2 MB for GLM-5.2. */
+export const tokenBytes = (s: FloorShape = GLM_FLOOR) => s.layers * s.heads * (s.nope + s.rope + s.value) * 4;
+
 /** Tokens many conversations start with, already read. */
 export type Begun = { tokens: number[]; pasts: Reading[] };
 

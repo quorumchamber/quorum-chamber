@@ -9,7 +9,7 @@ import { signer } from '../keys.ts';
 import { Checkpoint, LAYERS, PER } from './checkpoint.ts';
 import type { FloorShape } from './floor.ts';
 import { FloorThreads } from './floor-threads.ts';
-import { LiveGlm } from './live.ts';
+import { LiveGlm, tokenBytes } from './live.ts';
 import { floorBytes, packed, widest } from './packed.ts';
 import { GlmServer, type GlmServerOptions } from './server.ts';
 import { SpareSeats } from './spare.ts';
@@ -37,6 +37,8 @@ export type MachineOptions = Omit<GlmServerOptions, 'live' | 'pool' | 'onAnswere
 
 /** What the floor needs in memory, in bytes. */
 export const floorRoom = (passes: 1 | 2 = 2) => floorBytes(undefined, passes);
+/** What conversations need in memory when they hold this many tokens between them, in bytes. */
+export const talkRoom = (tokens: number) => tokens * tokenBytes();
 
 /** Fills the disk: what is there and right stays, the rest is read from the published files. */
 export async function prepare(o: MachineOptions) {
