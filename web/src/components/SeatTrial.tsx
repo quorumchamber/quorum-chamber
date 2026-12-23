@@ -66,7 +66,7 @@ export function SeatTrial() {
 
   const busy = st.at === 'load' || st.at === 'one' || st.at === 'all';
   const r = st.at === 'done' ? st.r : null, running = st.at === 'one' || st.at === 'all' ? st : null;
-  const says = st.at === 'load' ? 'Making a 20 MB seat' : st.at === 'one' ? 'Answering on one core' : st.at === 'all' ? `Answering on ${st.cores} cores` : st.at === 'error' ? 'This browser couldn’t run it. A current Chrome, Edge, Firefox or Safari can.' : r ? '6,144 numbers in and 6,144 out, every call' : 'Takes about five seconds';
+  const says = st.at === 'load' ? 'Making a 20 MB seat' : st.at === 'one' ? 'Answering on one core' : st.at === 'all' ? `Answering on ${st.cores} cores` : st.at === 'error' ? 'This browser couldn’t run it. A current Chrome, Edge, Firefox or Safari can.' : r ? '6,144 numbers in and 6,144 out, every call' : 'Takes a few seconds';
   const post = r && `https://x.com/intent/post?text=${encodeURIComponent(`My computer just worked a GLM-5.2 size seat in a browser tab.\n\n${(1000 / r.one).toFixed(2)} ms a call\n${n(r.all)} calls a second${r.cores > 1 ? ` on ${r.cores} cores` : ''}\n\nWhat does yours do? @quorumchamber`)}&url=${encodeURIComponent('https://quorumchamber.com/seat/#try')}`;
 
   return (
