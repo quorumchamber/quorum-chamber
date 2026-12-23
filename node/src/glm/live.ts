@@ -6,7 +6,7 @@
 import type { Wire } from '../floor/pool.ts';
 import { SeatPool, type PoolOptions } from '../floor/pool.ts';
 import { Ahead } from '../ahead.ts';
-import { FloorLayer, GLM_FLOOR, HEAD_STEP, asPublished, chances, embed, goOn, nextToken, reading, type FloorShape, type Keepers, type Mats, type Reading, type Source } from './floor.ts';
+import { FloorLayer, GLM_FLOOR, HEAD_STEP, LapGate, asPublished, chances, embed, goOn, nextToken, reading, way, type FloorShape, type Keepers, type Mats, type Reading, type Source, type Stop } from './floor.ts';
 import { GlmRuntime, decodeOutput, encodeInput, vectorBytes } from './runtime.ts';
 
 /** Answers in one request: 197 KB of them, which the relay carries. */
@@ -51,7 +51,7 @@ function once<A extends unknown[], T>(read: (...a: A) => Promise<T>) {
 }
 
 /** Memory a conversation takes for every token it may hold, in bytes: 10.2 MB for GLM-5.2. */
-export const tokenBytes = (s: FloorShape = GLM_FLOOR) => s.layers * s.heads * (s.nope + s.rope + s.value) * 4;
+export const tokenBytes = (s: FloorShape = GLM_FLOOR) => way(s).length * s.heads * (s.nope + s.rope + s.value) * 4;
 
 /** Tokens many conversations start with, already read. */
 export type Begun = { tokens: number[]; pasts: Reading[] };
@@ -60,12 +60,18 @@ export type Begun = { tokens: number[]; pasts: Reading[] };
 export type LiveOptions = { shape?: FloorShape; mats?: Mats; keepers?: Keepers; onLayer?: (layer: number) => void };
 
 export class LiveGlm {
-  private constructor(private readonly from: Source, private readonly head: Mats, private readonly layers: FloorLayer[], readonly s: FloorShape, private readonly keepers?: Keepers) {}
+  private readonly way: Stop[];
+
+  private constructor(
+    private readonly from: Source, private readonly head: Mats, private readonly layers: FloorLayer[], private readonly gates: LapGate[],
+    readonly s: FloorShape, private readonly keepers?: Keepers,
+  ) { this.way = way(s); }
 
   static async open(from: Source, { shape: s = GLM_FLOOR, mats = asPublished(from), keepers, onLayer }: LiveOptions = {}): Promise<LiveGlm> {
     const layers: FloorLayer[] = [];
     for (let l = 0; l < s.layers; l++) { layers.push(await FloorLayer.read(from, l, s, mats)); onLayer?.(l); }
-    return new LiveGlm({ vector: once((...a) => from.vector(...a)), rows: once((...a) => from.rows(...a)) }, once(mats), layers, s, keepers);
+    const gates = await Promise.all(Array.from({ length: s.loop?.laps ?? 0 }, (_, lap) => LapGate.read(from, lap, s)));
+    return new LiveGlm({ vector: once((...a) => from.vector(...a)), rows: once((...a) => from.rows(...a)) }, once(mats), layers, gates, s, keepers);
   }
 
   pool(o: Omit<PoolOptions<GlmRuntime>, 'wire'>): SeatPool<GlmRuntime> {
@@ -74,7 +80,7 @@ export class LiveGlm {
 
   /** Reads tokens every conversation starts with, once. What was read here can't be taken back later, so `pool` should ask only this machine's own seats. */
   async begin(tokens: number[], pool: SeatPool<GlmRuntime>): Promise<Begun> {
-    const pasts = this.layers.map(() => reading(this.s, tokens.length, this.keepers));
+    const pasts = this.way.map(() => reading(this.s, tokens.length, this.keepers));
     for (let i = 0; i < tokens.length; i += READ) await this.pass(tokens.slice(i, i + READ), pasts, pool);
     return { tokens, pasts };
   }
@@ -87,7 +93,7 @@ export class LiveGlm {
     if (!prompt.length || n < 1) throw new Error('nothing to say');
     if (prompt.length + n - 1 > this.s.window) throw new Error(`this floor reads ${this.s.window} tokens at most`);
     if (begun && !startsWith(prompt, begun.tokens)) throw new Error('this prompt does not start with what was read before it');
-    const pasts = this.layers.map((_, l) => goOn(this.s, begun?.pasts[l], prompt.length + n, this.keepers));
+    const pasts = this.way.map((_, l) => goOn(this.s, begun?.pasts[l], prompt.length + n, this.keepers));
     const back = (to: number) => pasts.forEach((p) => { p.count = to; });
     const wants = async (xs: Float64Array[]) => (await nextToken(this.from, xs, this.s, HEAD_STEP, this.head)).map((l) => chances(l, 1)[0]);
     return pool.drive(prompt.slice(begun?.tokens.length ?? 0), n, {
@@ -116,13 +122,16 @@ export class LiveGlm {
   /** These tokens through every layer, after the ones in `pasts`. */
   private async pass(read: number[], pasts: Reading[], pool: SeatPool<GlmRuntime>) {
     const { dense, experts } = this.s, calls: SeatPick[] = [];
-    let xs = await embed(this.from, read, this.s);
-    for (const [i, layer] of this.layers.entries()) {
-      const at = layer.attend(xs, pasts[i]).map((x) => ({ x, ...layer.route(x) }));
+    let xs = await embed(this.from, read, this.s), came = xs;
+    for (const [stop, { layer: i, first, opens, closes }] of this.way.entries()) {
+      const layer = this.layers[i];
+      if (opens) came = xs;
+      const at = layer.attend(xs, pasts[stop], first === undefined ? undefined : pasts[first]).map((x) => ({ x, ...layer.route(x) }));
       const asks = at.map(({ shown, picks }) => ({ x: shown, seats: [...(picks?.keys() ?? [])].map((e) => (i - dense) * experts + e) }));
       const back = layer.seated ? await pool.many(i, asks) : asks.map(() => []);
       if (layer.seated) calls.push({ layer: i, seats: asks.flatMap((a) => a.seats) });
       xs = at.map(({ x, shown, picks }, t) => layer.finish(x, shown, picks, new Map([...(picks?.keys() ?? [])].map((e, k) => [e, back[t][k]]))));
+      if (closes !== undefined) xs = xs.map((x, t) => this.gates[closes].close(came[t], x));
     }
     return { xs, calls };
   }

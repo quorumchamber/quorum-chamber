@@ -1,4 +1,5 @@
-// GLM-5.2's next word for a sentence, with every expert it calls answered by a Quorum seat.
+// GLM-5.2's next word for a sentence, with every expert it calls answered by a Quorum seat. MODEL=5.4 asks GLM-5.4, which
+// walks its middle layers twice and whose seats have no fingerprints in docs/glm yet.
 //
 // The model is 1.5 TB, so it is read a layer at a time from the published files and let go again. The floor (src/glm/floor.ts)
 // does the attention and the gates. Each expert the gates call is packed the way a holder's machine packs it, checked against
@@ -10,29 +11,30 @@
 import { fork, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { Checkpoint, GLM_REPO } from '../src/glm/checkpoint.ts';
-import { FloorLayer, GLM_FLOOR, chances, embed, nextToken, type FloorShape, type Picks } from '../src/glm/floor.ts';
+import { Checkpoint, GLM54_REPO, GLM_REPO } from '../src/glm/checkpoint.ts';
+import { FloorLayer, GLM54_FLOOR, GLM_FLOOR, LapGate, chances, embed, nextToken, reading, way, type FloorShape, type Picks } from '../src/glm/floor.ts';
 import { packExpert } from '../src/glm/q4.ts';
 import { GlmRuntime, decodeOutput, encodeInput, vectorBytes } from '../src/glm/runtime.ts';
 import { cosine, original } from '../src/glm/trial.ts';
 import { leafHash, merkleTree } from '../src/model/merkle.ts';
 
-const s: FloorShape = process.env.SHAPE ? JSON.parse(readFileSync(process.env.SHAPE, 'utf8')).shape : GLM_FLOOR;
-const source = new Checkpoint(process.env.BASE ?? GLM_REPO), shape = { hidden: s.hidden, inter: s.inter };
+const NEWER = process.env.MODEL === '5.4', NAME = NEWER ? 'GLM-5.4' : 'GLM-5.2';
+const s: FloorShape = process.env.SHAPE ? JSON.parse(readFileSync(process.env.SHAPE, 'utf8')).shape : NEWER ? GLM54_FLOOR : GLM_FLOOR;
+const source = new Checkpoint(process.env.BASE ?? (NEWER ? GLM54_REPO : GLM_REPO)), shape = { hidden: s.hidden, inter: s.inter };
 const LOOSE = process.env.LOOSE === '1', CHILDREN = Number(process.env.CHILDREN ?? 2), AHEAD = 2;
 type Job = { layer: number; expert: number; asked: Uint8Array[]; shown: Float64Array[] };
 type Done = { expert: number; answers: Uint8Array[]; full: Float64Array[]; ms: number; checked: boolean };
 
 function record(layer: number) {
   const f = new URL(`../../docs/glm/layer-${layer}.json`, import.meta.url);
-  return existsSync(f) ? merkleTree((JSON.parse(readFileSync(f, 'utf8')).leaves as string[]).map((l) => Buffer.from(l, 'hex'))) : null;
+  return !NEWER && existsSync(f) ? merkleTree((JSON.parse(readFileSync(f, 'utf8')).leaves as string[]).map((l) => Buffer.from(l, 'hex'))) : null;
 }
 
 /** One expert: read, packed, checked, seated, asked. */
 async function seat(j: Job, weights: Promise<Float32Array[]>, tree: ReturnType<typeof record>): Promise<Done> {
   const [g, u, d] = await weights, n = (j.layer - s.dense) * s.experts + j.expert, bytes = packExpert(g, u, d, shape);
-  if (!tree && !LOOSE) throw new Error(`layer ${j.layer} has no fingerprints in docs/glm yet`);
-  const held = await GlmRuntime.load({ name: 'GLM-5.2', root: tree?.root ?? leafHash(n, bytes), seats: [n], fetch: async () => ({ bytes, proof: tree?.proof(j.expert) ?? [] }), shape });
+  if (!tree && !LOOSE && !NEWER) throw new Error(`layer ${j.layer} has no fingerprints in docs/glm yet`);
+  const held = await GlmRuntime.load({ name: NAME, root: tree?.root ?? leafHash(n, bytes), seats: [n], fetch: async () => ({ bytes, proof: tree?.proof(j.expert) ?? [] }), shape });
   const t0 = performance.now(), answers = j.asked.map((x) => held.answer([n], x)!), ms = performance.now() - t0;
   return { expert: j.expert, answers, full: j.shown.map((x) => original({ g, u, d }, x, shape)), ms, checked: !!tree };
 }
@@ -50,7 +52,7 @@ if (process.argv[2] === 'seats') {
 
 async function main([promptFile, stateFile, outFile]: string[]) {
   const prompt = JSON.parse(readFileSync(promptFile, 'utf8')) as { text: string; tokens: number[] }, began = performance.now();
-  type Row = { layer: number; seats: number; calls: number; same: number; match: number; picks: [number, number][][] };
+  type Row = { layer: number; lap?: number; seats: number; calls: number; same: number; match: number; picks: [number, number][][] };
   type State = { tokens: number[]; next: number; seated: number[][]; full: number[][]; rows: Row[]; seatMs: number; checked: number };
   const wide = (v: number[][]) => v.map((x) => Float64Array.from(x)), start = await embed(source, prompt.tokens, s);
   let st: State = { tokens: prompt.tokens, next: 0, seated: start.map((x) => [...x]), full: start.map((x) => [...x]), rows: [], seatMs: 0, checked: 0 };
@@ -59,12 +61,15 @@ async function main([promptFile, stateFile, outFile]: string[]) {
   crew.forEach((c) => c.on('exit', (code) => { if (code) process.exit(1); }));
 
   let seated: Float64Array[] = wide(st.seated), full: Float64Array[] = wide(st.full);
-  const stop = Math.min(s.layers, Number(process.env.STOP || s.layers));
-  let coming = st.next < stop ? FloorLayer.read(source, st.next, s) : null;
-  for (let l = st.next; l < stop; l++) {
-    const layer = (await coming)!;
-    if (l + 1 < stop) { coming = FloorLayer.read(source, l + 1, s); coming.catch(() => {}); }
-    const a = layer.attend(seated).map((x) => ({ x, ...layer.route(x) })), b = layer.attend(full).map((x) => ({ x, ...layer.route(x) }));
+  const stops = way(s), stop = Math.min(stops.length, Number(process.env.STOP || stops.length)), gates = await Promise.all(Array.from({ length: s.loop?.laps ?? 0 }, (_, lap) => LapGate.read(source, lap, s)));
+  if (s.loop && st.next > s.loop.before) throw new Error('what the first lap kept is gone, so this has to start again');
+  const kept = () => stops.map(() => reading(s, prompt.tokens.length)), byA = kept(), byB = kept();
+  let coming = st.next < stop ? FloorLayer.read(source, stops[st.next].layer, s) : null, cameA = seated, cameB = full;
+  for (let i = st.next; i < stop; i++) {
+    const layer = (await coming)!, { layer: l, first, opens, closes } = stops[i], lap = first === undefined ? undefined : 2;
+    if (i + 1 < stop) { coming = FloorLayer.read(source, stops[i + 1].layer, s); coming.catch(() => {}); }
+    if (opens) { cameA = seated; cameB = full; }
+    const a = layer.attend(seated, byA[i], first === undefined ? undefined : byA[first]).map((x) => ({ x, ...layer.route(x) })), b = layer.attend(full, byB[i], first === undefined ? undefined : byB[first]).map((x) => ({ x, ...layer.route(x) }));
     const wanted = [...new Set([...a, ...b].flatMap((t) => [...(t.picks?.keys() ?? [])]))].sort((p, q) => p - q);
     const callers = (v: { picks: Picks | null }[], e: number) => v.flatMap((t, i) => (t.picks?.has(e) ? [i] : []));
     const fromSeats = a.map(() => new Map<number, Float64Array>()), fromFull = b.map(() => new Map<number, Float64Array>());
@@ -81,15 +86,16 @@ async function main([promptFile, stateFile, outFile]: string[]) {
       }); for (let i = 0; i < AHEAD; i++) give(c); });
     });
     seated = a.map((t, i) => layer.finish(t.x, t.shown, t.picks, fromSeats[i])); full = b.map((t, i) => layer.finish(t.x, t.shown, t.picks, fromFull[i]));
+    if (closes !== undefined) { seated = seated.map((x, t) => gates[closes].close(cameA[t], x)); full = full.map((x, t) => gates[closes].close(cameB[t], x)); }
     const calls = a.reduce((n, t) => n + (t.picks?.size ?? 0), 0), same = a.reduce((n, t, i) => n + [...(t.picks?.keys() ?? [])].filter((e) => b[i].picks!.has(e)).length, 0), match = cosine(full.at(-1)!, seated.at(-1)!);
-    st = { ...st, next: l + 1, seated: seated.map((x) => [...x]), full: full.map((x) => [...x]), rows: [...st.rows, { layer: l, seats: new Set(a.flatMap((t) => [...(t.picks?.keys() ?? [])])).size, calls, same, match: +match.toFixed(5), picks: a.map((t) => [...(t.picks ?? [])].map(([e, share]): [number, number] => [e, +share.toFixed(4)])) }] };
+    st = { ...st, next: i + 1, seated: seated.map((x) => [...x]), full: full.map((x) => [...x]), rows: [...st.rows, { layer: l, lap, seats: new Set(a.flatMap((t) => [...(t.picks?.keys() ?? [])])).size, calls, same, match: +match.toFixed(5), picks: a.map((t) => [...(t.picks ?? [])].map(([e, share]): [number, number] => [e, +share.toFixed(4)])) }] };
     writeFileSync(`${stateFile}.new`, JSON.stringify(st)); renameSync(`${stateFile}.new`, stateFile);
-    console.log(`layer ${l}: ${wanted.length} experts, ${calls} seat calls, ${same} of them also the original's pick, last token ${match.toFixed(4)}, ${Math.round((performance.now() - began) / 1000)} s`);
+    console.log(`layer ${l}${lap ? ' again' : ''}: ${wanted.length} experts, ${calls} seat calls, ${same} of them also the original's pick, last token ${match.toFixed(4)}, ${Math.round((performance.now() - began) / 1000)} s`);
   }
   crew.forEach((c) => c.disconnect());
-  if (stop < s.layers) return console.log(`stopped before layer ${stop}, as asked`);
-  const [byseats, byfull] = await nextToken(source, [seated.at(-1)!, full.at(-1)!], s), rows = st.rows.filter((r) => r.calls), sum = (k: 'seats' | 'calls' | 'same') => rows.reduce((n, r) => n + r[k], 0);
-  const out = { model: process.env.SHAPE ? 'small test model' : 'zai-org/GLM-5.2', text: prompt.text, tokens: prompt.tokens, seats: { next: chances(byseats) }, original: { next: chances(byfull) }, distinctSeats: sum('seats'), seatCalls: sum('calls'), samePicks: sum('same'), checked: st.checked, seatMsPerCall: +(st.seatMs / sum('calls')).toFixed(2), logitCosine: +cosine(byfull, byseats).toFixed(5), run: process.env.RUN ?? null, layers: st.rows };
+  if (stop < stops.length) return console.log(`stopped before layer ${stop}, as asked`);
+  const [byseats, byfull] = await nextToken(source, [seated.at(-1)!, full.at(-1)!], s), rows = st.rows.filter((r) => r.calls), sum = (k: 'calls' | 'same') => rows.reduce((n, r) => n + r[k], 0), distinct = new Set(rows.flatMap((r) => r.picks.flat().map(([e]) => (r.layer - s.dense) * s.experts + e))).size;
+  const out = { model: process.env.SHAPE ? 'small test model' : `zai-org/${NAME}`, text: prompt.text, tokens: prompt.tokens, seats: { next: chances(byseats) }, original: { next: chances(byfull) }, distinctSeats: distinct, seatCalls: sum('calls'), samePicks: sum('same'), checked: st.checked, seatMsPerCall: +(st.seatMs / sum('calls')).toFixed(2), logitCosine: +cosine(byfull, byseats).toFixed(5), run: process.env.RUN ?? null, layers: st.rows };
   writeFileSync(outFile, JSON.stringify(out));
   console.log(JSON.stringify({ ...out, layers: undefined }, null, 1));
 }

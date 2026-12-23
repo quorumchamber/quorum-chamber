@@ -20,9 +20,10 @@ type Heads = { past: number; shape: PastShape; a: number; b: number } | { from: 
 type Packing = { w: SharedArrayBuffer; out: SharedArrayBuffer; rows: number; cols: number; passes: Passes; from: number; to: number };
 /**
  * The counter threads wait on, how many are still at work, which matrix (-1: something else to do is in the mail, below
- * that: a conversation to look back over), what went wrong, and for a look back: the new word's place and how many words.
+ * that: a conversation to look back over), what went wrong, and for a look back: the new word's place, how many words, and
+ * on a later lap the first lap's memory (-1 for none) and the first word it sees of its own.
  */
-const GO = 0, LEFT = 1, WHICH = 2, FAILED = 3, AT = 4, WORDS = 5, CTL_BYTES = 24;
+const GO = 0, LEFT = 1, WHICH = 2, FAILED = 3, AT = 4, WORDS = 5, FIRST = 6, FROM = 7, CTL_BYTES = 32;
 const pageBytes = (widest: number) => 8 + widest * 34;
 const SPIN = 2_000, PATIENCE = 60_000;
 
@@ -73,12 +74,12 @@ class OwnHeads {
     else this.held.get(m.to)?.past.copy(this.held.get(m.from)!.past, m.words);
   }
 
-  look(id: number, { key, value, asked, scale, out }: Page, at: number, words: number) {
-    const mine = this.held.get(id);
-    if (mine === undefined) throw new Error('this conversation is over');
+  look(id: number, { key, value, asked, scale, out }: Page, at: number, words: number, first: number, from: number) {
+    const mine = this.held.get(id), before = first < 0 ? null : this.held.get(first);
+    if (mine === undefined || before === undefined) throw new Error('this conversation is over');
     if (!mine) return;
     const { past, a, b } = mine, n = past.c.headDim, wide = past.c.valueDim ?? n;
-    out.set(past.look(at, key.subarray(a * n, b * n), value.subarray(a * wide, b * wide), asked.subarray(a * n, b * n), words, scale[0]), a * wide);
+    out.set(past.look(at, key.subarray(a * n, b * n), value.subarray(a * wide, b * wide), asked.subarray(a * n, b * n), words, scale[0], before ? { first: before.past, from } : undefined), a * wide);
   }
 }
 
@@ -86,9 +87,10 @@ class OwnHeads {
 export class SplitPast {
   constructor(private readonly on: FloorThreads, private readonly id: number, readonly c: PastShape) {}
 
-  look(position: number, key: Float64Array, value: Float64Array, query: Float64Array, count: number, inv: number): Float64Array {
+  look(position: number, key: Float64Array, value: Float64Array, query: Float64Array, count: number, inv: number, over?: { first: unknown; from: number }): Float64Array {
     if (position >= this.c.maxCtx) throw new Error(`there is room for ${this.c.maxCtx} words`);
-    return this.on.look(this.id, this.c, position, key, value, query, count, inv);
+    if (over && (!(over.first instanceof SplitPast) || over.first.on !== this.on)) throw new Error('the first lap is kept by other threads');
+    return this.on.look(this.id, this.c, position, key, value, query, count, inv, over ? (over.first as SplitPast).id : -1, over?.from ?? 0);
   }
 
   copy(from: unknown, count: number) {
@@ -169,10 +171,10 @@ export class FloorThreads {
     this.together(-1, () => this.ownHeads.do(job(0)));
   }
 
-  look(id: number, c: PastShape, at: number, k: Float64Array, v: Float64Array, q: Float64Array, words: number, inv: number): Float64Array {
+  look(id: number, c: PastShape, at: number, k: Float64Array, v: Float64Array, q: Float64Array, words: number, inv: number, first = -1, from = 0): Float64Array {
     const { page, ctl } = this;
-    page.key.set(k); page.value.set(v); page.asked.set(q); page.scale[0] = inv; ctl[AT] = at; ctl[WORDS] = words;
-    this.together(-2 - id, () => this.ownHeads.look(id, page, at, words));
+    page.key.set(k); page.value.set(v); page.asked.set(q); page.scale[0] = inv; ctl[AT] = at; ctl[WORDS] = words; ctl[FIRST] = first; ctl[FROM] = from;
+    this.together(-2 - id, () => this.ownHeads.look(id, page, at, words, first, from));
     return page.out.slice(0, c.heads * (c.valueDim ?? c.headDim));
   }
 
@@ -206,7 +208,7 @@ function work(setup: Setup): never {
     for (let turns = 0; Atomics.load(ctl, GO) === seen; turns++) if (turns > SPIN) Atomics.wait(ctl, GO, seen);
     seen = (seen + 1) | 0;
     try {
-      if (ctl[WHICH] < -1) heads.look(-2 - ctl[WHICH], page, ctl[AT], ctl[WORDS]);
+      if (ctl[WHICH] < -1) heads.look(-2 - ctl[WHICH], page, ctl[AT], ctl[WORDS], ctl[FIRST], ctl[FROM]);
       else if (ctl[WHICH] < 0) {
         const m = receiveMessageOnPort(parentPort!)!.message as Share | Packing | Heads;
         if ('w' in m) packRows(m); else if ('parts' in m) { widths.push(m.cols); rows.add(m); } else heads.do(m);

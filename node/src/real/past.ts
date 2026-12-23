@@ -20,6 +20,9 @@ function open(bytes: number): Kernels {
  *  look at the same keys and values: that many are kept, and head h reads number h × kvHeads / heads. */
 export type PastShape = { layers: number; heads: number; kvHeads?: number; headDim: number; valueDim?: number; maxCtx: number };
 
+/** For a layer walked a second time: it looks at all the first lap kept, and at its own words from number `from` on. */
+export type Over = { first: Past; from: number };
+
 export class Past {
   private readonly k: Kernels;
   private readonly blocks: number;
@@ -67,32 +70,37 @@ export class Past {
     }
   }
 
-  /** One word's attention over the first `count` words: every head's answer, side by side. */
-  attend(layer: number, query: Float64Array, count: number, inv: number): Float64Array {
-    const { heads, headDim: n } = this.c, { q, p, out, wide } = this, share = heads / this.kept, all = new Float64Array(heads * wide);
+  /** One word's attention over the first `count` words: every head's answer, side by side. With `over`, one choice between two memories. */
+  attend(layer: number, query: Float64Array, count: number, inv: number, over?: Over): Float64Array {
+    const { heads, headDim: n } = this.c, { wide } = this, share = heads / this.kept, all = new Float64Array(heads * wide);
+    const banks = over ? [{ past: over.first, from: 0 }, { past: this as Past, from: over.from }] : [{ past: this as Past, from: 0 }];
     for (let h = 0; h < heads; h++) {
-      const at = this.start + 4 * this.at(layer, Math.floor(h / share)), o = h * n;
-      for (let d = 0; d < n; d++) q[d] = query[o + d];
-      this.k.score(0, at, n, Math.ceil(count / 8), p.byteOffset);
-      let max = -Infinity;
-      for (let j = 0; j < count; j++) {
-        p[j] *= inv;
-        if (p[j] > max) max = p[j];
+      const o = h * n, kept = Math.floor(h / share);
+      let max = -Infinity, sum = 0;
+      for (const { past: { q, p, k, start }, past, from } of banks) {
+        const block = from >> 3;
+        for (let d = 0; d < n; d++) q[d] = query[o + d];
+        k.score(0, start + 4 * (past.at(layer, kept) + block * 8 * n), n, Math.ceil(count / 8) - block, p.byteOffset + 64 * block);
+        for (let j = from; j < count; j++) {
+          p[j] *= inv;
+          if (p[j] > max) max = p[j];
+        }
       }
-      let sum = 0;
-      for (let j = 0; j < count; j++) sum += p[j] = Math.exp(p[j] - max);
-      for (let j = 0; j < count; j++) p[j] /= sum;
-      out.fill(0);
-      this.k.mix(p.byteOffset, at + 4 * this.keys, wide, count, out.byteOffset);
-      all.set(out, h * wide);
+      for (const { past: { p }, from } of banks) for (let j = from; j < count; j++) sum += p[j] = Math.exp(p[j] - max);
+      for (const { past: { p, out, k, start, keys }, past, from } of banks) {
+        for (let j = from; j < count; j++) p[j] /= sum;
+        out.fill(0);
+        k.mix(p.byteOffset + 8 * from, start + 4 * (past.at(layer, kept) + keys + from * wide), wide, count - from, out.byteOffset);
+        for (let d = 0; d < wide; d++) all[h * wide + d] += out[d];
+      }
     }
     return all;
   }
 
   /** A new word: its key and value are kept, and it looks at the first `count` words, itself last. */
-  look(position: number, key: Float64Array, value: Float64Array, query: Float64Array, count: number, inv: number): Float64Array {
+  look(position: number, key: Float64Array, value: Float64Array, query: Float64Array, count: number, inv: number, over?: Over): Float64Array {
     this.put(0, position, key, value);
-    return this.attend(0, query, count, inv);
+    return this.attend(0, query, count, inv, over);
   }
 
   /** Copy another conversation's first `count` words over this one's. The other one may have room for more or fewer. */

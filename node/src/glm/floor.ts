@@ -11,7 +11,27 @@ export const GLM_FLOOR = {
   hidden: 6144, heads: 64, qRank: 2048, kvRank: 512, nope: 192, rope: 64, value: 256, theta: 8e6, eps: 1e-5, wide: 12288,
   inter: 2048, experts: 256, called: 8, scale: 2.5, layers: 78, dense: 3, vocab: 154880, window: 2048,
 };
-export type FloorShape = typeof GLM_FLOOR;
+/** Layers walked more than once: how many come before them, how many they are, how often, and how many of its own words a later lap sees. */
+export type Loop = { before: number; layers: number; laps: number; window: number };
+/** `innerEps` is for the two norms inside attention, where GLM-5.2 keeps the library's own. */
+export type FloorShape = typeof GLM_FLOOR & { innerEps?: number; loop?: Loop };
+/** GLM-5.4 has every size of GLM-5.2 and walks its middle twice. */
+export const GLM54_FLOOR: FloorShape = { ...GLM_FLOOR, innerEps: 1e-5, loop: { before: 26, layers: 28, laps: 2, window: 128 } };
+
+/** One stop on a token's way. Each keeps a memory of its own. `first` is where the same layer was on the first lap; a lap opens and closes. */
+export type Stop = { layer: number; first?: number; opens?: boolean; closes?: number };
+export function way({ layers, loop }: FloorShape): Stop[] {
+  const one = (layer: number): Stop => ({ layer });
+  if (!loop) return Array.from({ length: layers }, (_, l) => one(l));
+  const stops = Array.from({ length: loop.before }, (_, l) => one(l));
+  for (let lap = 0; lap < loop.laps; lap++) for (let k = 0; k < loop.layers; k++) {
+    const layer = loop.before + k;
+    stops.push({ layer, first: lap ? layer : undefined, opens: k === 0, closes: k === loop.layers - 1 ? lap : undefined });
+  }
+  for (let l = loop.before + loop.layers; l < layers; l++) stops.push(one(l));
+  return stops;
+}
+
 export type Source = Pick<Checkpoint, 'vector' | 'rows'>;
 /** A matrix the floor can multiply by, however its weights are kept. */
 export type Mat = { times(x: Float64Array): Float64Array };
@@ -19,7 +39,7 @@ export type Mat = { times(x: Float64Array): Float64Array };
 export type Mats = (name: string, rows: number, cols: number, a?: number, b?: number) => Promise<Mat>;
 type Mlp = { g: Mat; u: Mat; d: Mat };
 /** What one layer keeps of the tokens so far: a key and a value each, 131 kB a token in GLM-5.2. Tokens after `count` are forgotten. */
-export type Reading = { count: number; past: Pick<Past, 'look'> & { copy(from: unknown, count: number): void; close?(): void } };
+export type Reading = { count: number; past: { look(position: number, key: Float64Array, value: Float64Array, query: Float64Array, count: number, inv: number, over?: { first: unknown; from: number }): Float64Array; copy(from: unknown, count: number): void; close?(): void } };
 /** Threads that can keep a conversation between them (src/glm/floor-threads.ts). */
 export type Keepers = { past(shape: PastShape): Reading['past'] };
 /** Room for `longest` tokens. It is taken up as they come. Kept by `on` when given, and then it has to be closed. */
@@ -107,22 +127,25 @@ export class FloorLayer {
     return this.gate !== null;
   }
 
-  /** New tokens look at everything up to themselves. Adds what they find to `xs`, and their keys and values to `kept`. */
-  attend(xs: Float64Array[], kept?: Reading): Float64Array[] {
-    const { heads, nope, rope, value, kvRank, theta, window } = this.s, q = nope + rope, { a } = this;
+  /**
+   * New tokens look at everything up to themselves. Adds what they find to `xs`, and their keys and values to `kept`.
+   * On a later lap `first` is what this layer kept on the first one, these same tokens included: they look at all of that, and at the last few of `kept`.
+   */
+  attend(xs: Float64Array[], kept?: Reading, first?: Reading): Float64Array[] {
+    const { heads, nope, rope, value, kvRank, theta, window, loop, innerEps = INNER_EPS } = this.s, q = nope + rope, { a } = this;
     if ((kept?.count ?? 0) + xs.length > window) throw new Error(`this floor reads ${window} tokens at most`);
     const r = kept ?? reading(this.s, xs.length);
     return xs.map((x) => {
       const position = r.count++, h = rmsNorm(x, this.before, this.s.eps);
-      const query = a.qb.times(rmsNorm(a.qa.times(h), a.qn, INNER_EPS)), squeezed = a.ka.times(h);
-      const both = a.kb.times(rmsNorm(squeezed.slice(0, kvRank), a.kn, INNER_EPS)), k = new Float64Array(heads * q), v = new Float64Array(heads * value), turned = new Float64Array(rope), asked = new Float64Array(heads * q);
+      const query = a.qb.times(rmsNorm(a.qa.times(h), a.qn, innerEps)), squeezed = a.ka.times(h);
+      const both = a.kb.times(rmsNorm(squeezed.slice(0, kvRank), a.kn, innerEps)), k = new Float64Array(heads * q), v = new Float64Array(heads * value), turned = new Float64Array(rope), asked = new Float64Array(heads * q);
       turn(squeezed, kvRank, rope, position, theta, turned, 0);
       for (let i = 0; i < heads; i++) {
         const own = i * (nope + value);
         k.set(both.subarray(own, own + nope), i * q); k.set(turned, i * q + nope); v.set(both.subarray(own + nope, own + nope + value), i * value);
       }
       for (let i = 0; i < heads; i++) { asked.set(query.subarray(i * q, i * q + nope), i * q); turn(query, i * q + nope, rope, position, theta, asked, i * q + nope); }
-      const seen = r.past.look(position, k, v, asked, r.count, 1 / Math.sqrt(q));
+      const seen = r.past.look(position, k, v, asked, r.count, 1 / Math.sqrt(q), first && { first: first.past, from: Math.max(0, r.count - loop!.window) });
       return a.o.times(seen).map((y, i) => x[i] + y);
     });
   }
@@ -145,6 +168,23 @@ export class FloorLayer {
       for (let i = 0; i < out.length; i++) out[i] += share * y[i];
     }
     return out;
+  }
+}
+
+/** The end of a lap: how much of what the lap did is let through, decided by the token as it came in. */
+export class LapGate {
+  private constructor(private readonly w: Float32Array, private readonly bias: number) {}
+
+  static async read(from: Source, lap: number, s: FloorShape): Promise<LapGate> {
+    const at = (n: string) => `loop_region_gate_1_${lap}.${n}`;
+    return new LapGate(await from.rows(at('weight'), 0, 1, 1, s.hidden), (await from.vector(at('bias'), 1))[0]);
+  }
+
+  close(came: Float64Array, went: Float64Array): Float64Array {
+    let square = 0, sum = 0;
+    came.forEach((v, i) => { square += v * v; sum += v * this.w[i]; });
+    const open = 1 / (1 + Math.exp(-(sum / Math.sqrt(square / came.length + 2 ** -23) + this.bias)));
+    return went.map((v, i) => came[i] + open * (v - came[i]));
   }
 }
 

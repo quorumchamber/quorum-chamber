@@ -3,6 +3,9 @@
 // One revision of them for good: the root on chain is made from these bytes, so a later edit of the model page changes nothing.
 export const GLM_REVISION = 'cf457fa734ab149ffef225f80893eb38c6ff5cdc';
 export const GLM_REPO = `https://huggingface.co/zai-org/GLM-5.2/resolve/${GLM_REVISION}`;
+/** GLM-5.4, whose experts and floor have GLM-5.2's shapes. Its two-byte files, not the smaller ones made for one kind of card. */
+export const GLM54_REVISION = 'a546af7b525aac32187222e5fcff6a67ed960a08';
+export const GLM54_REPO = `https://huggingface.co/zai-org/GLM-5.4-BF16/resolve/${GLM54_REVISION}`;
 /** The first layer that has experts, how many each such layer has, and how many such layers there are. */
 export const FIRST = 3, PER = 256, LAYERS = 75;
 
@@ -47,7 +50,9 @@ export class Checkpoint {
   /** Which file a tensor is in, and where in that file. */
   async find(name: string) {
     this.files ??= this.get('model.safetensors.index.json').then((b) => JSON.parse(new TextDecoder().decode(b)).weight_map);
-    const file = (await this.files)[name];
+    const files = await this.files;
+    if (!files[name]) name = name.replace(/^model\./, 'model.language_model.'); // a model that also sees keeps its words one name deeper
+    const file = files[name];
     if (!file) throw new Error(`the model has no ${name}`);
     if (!this.headers.has(file)) this.headers.set(file, (async () => {
       const n = Number(new DataView((await this.get(file, 0, 7)).buffer).getBigUint64(0, true));

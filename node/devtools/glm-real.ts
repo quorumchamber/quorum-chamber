@@ -7,20 +7,15 @@
 // PAIRS=9600 also prints that seat's first answer next to the original's, 6,144 numbers each, for a figure.
 import { createHash } from 'node:crypto';
 import { cpus } from 'node:os';
-import { Checkpoint, FIRST, LAYERS, PER } from '../src/glm/checkpoint.ts';
+import { Checkpoint, FIRST, GLM54_REPO, GLM_REPO, LAYERS, PER } from '../src/glm/checkpoint.ts';
 import { cosine, expertWeights, original, randomInputs, relative } from '../src/glm/trial.ts';
 import { quantBatch } from '../src/real/arena.ts';
 import { GLM_EXPERT, SeatMemory, answer, packExpert, seatBytes, seatExpert } from '../src/glm/q4.ts';
 
 const INPUTS = 16;
-/** GLM-5.4 keeps its text layers one name deeper, because it also has a part for pictures. */
-class Loop extends Checkpoint {
-  constructor() { super('https://huggingface.co/zai-org/GLM-5.4-BF16/resolve/a546af7b525aac32187222e5fcff6a67ed960a08'); }
-  override find(name: string) { return super.find(name.replace(/^model\./, 'model.language_model.')); }
-}
 const version = process.env.MODEL || '5.2';
 if (!['5.2', '5.4'].includes(version)) throw new Error(`MODEL is 5.2 or 5.4, not ${version}`);
-const { hidden } = GLM_EXPERT, from = version === '5.4' ? new Loop() : new Checkpoint();
+const { hidden } = GLM_EXPERT, from = new Checkpoint(version === '5.4' ? GLM54_REPO : GLM_REPO);
 const seats = process.argv.slice(2).map(Number);
 if (!seats.length || seats.some((s) => !Number.isInteger(s) || s < 0 || s >= PER * LAYERS)) throw new Error(`name seats between 0 and ${PER * LAYERS - 1}`);
 
