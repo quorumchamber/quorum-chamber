@@ -89,7 +89,7 @@ export async function getStatus(signal?: AbortSignal): Promise<Status> {
 /** Who holds the demo's model. `map`: one bit for each seat, base64. Sums are micro USDC: signed for by the floor, and cashed in on Solana. */
 export type Holders = {
   model: number; tab: string; seats: number; perLayer: number; paidMicro: string; ageMs: number;
-  holders: { wallet: string; node: string; map: string; count: number; calls: string; signedMicro: string; cashedMicro: string; state: 'here' | 'away' | 'short' }[];
+  holders: { wallet: string; node: string; map: string; count: number; calls: string; signedMicro: string; cashedMicro: string; state: 'here' | 'away' | 'short'; quietMs?: number | null }[];
 };
 
 /** `wallet`: one that may have claimed a moment ago, so the floor looks for it sooner. */

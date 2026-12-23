@@ -15,6 +15,8 @@ const n = (v: number) => v.toLocaleString('en-US');
 const short = (k: string) => `${k.slice(0, 4)}…${k.slice(-4)}`;
 const usd = (micro: string) => { const v = Number(micro); return v === 0 ? '$0' : `$${(v / 1e6).toFixed(v < 10_000 ? 4 : 2)}`; };
 const STATE = { here: 'Answering', away: 'Not reachable', short: 'Balance too low' } as const;
+/** How long, once it is long enough to say. */
+const since = (ms: number) => (ms < 120_000 ? '' : ms < 7_200_000 ? ` for ${Math.floor(ms / 60_000)} min` : ms < 172_800_000 ? ` for ${Math.floor(ms / 3_600_000)} h` : ` for ${Math.floor(ms / 86_400_000)} days`);
 
 /** For each seat, which rows of the list hold it. */
 type Taken = number[][];
@@ -92,12 +94,13 @@ export function Seated() {
                   <td className="r mono">{n(Number(h.calls))}</td>
                   <td className="r mono">{usd(h.signedMicro)}</td>
                   <td className="r mono">{usd(h.cashedMicro)}</td>
-                  <td className={`nw ${h.state === 'here' ? s.here : s.away}`}>{STATE[h.state]}</td>
+                  <td className={`nw ${h.state === 'here' ? s.here : s.away}`}>{STATE[h.state]}{h.state === 'away' && since(h.quietMs ?? 0)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
           {holders.length > SHOWN && <p className={`note ${s.more}`}>And {n(holders.length - SHOWN)} more wallets.</p>}
+          {holders.some((h) => h.state === 'away') && <p className={`note ${s.more}`}>Not reachable means the tab or computer with those seats is off. Open this page on it again, or restart the node, and calls start coming by themselves.</p>}
         </div>
       ) : (
         <p className={s.empty}>{state === 'ok' ? 'All of them are free. Claim above, and yours light up here within a minute or so.' : state === 'down' ? 'The list can’t be read right now. Your seats are on Solana either way.' : 'Reading the list.'}</p>

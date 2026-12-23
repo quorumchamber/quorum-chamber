@@ -142,6 +142,26 @@ test('a holder that went away rests, and the day has an end', async () => {
   assert.ok(dry.second.signed >= 200n && dry.second.signed < 200n + 2n * 64n, `the tab ran dry at ${dry.second.signed}`);
 });
 
+test('a machine that stopped answering counts as away until it answers, however often it is asked', async () => {
+  const session = Keypair.generate(), tab = Keypair.generate().publicKey, h = await holder(await sit([3]), session, tab, 'tab'), there = h.replica.endpoint, trouble: string[] = [];
+  const pool = new SeatPool<MoeRuntime>({ wire: moeWire(C), tab, sign: signer(session.secretKey), pricePerMCalls: PRICE, rateBp: 0, creditMicro: 100n, replicas: [h.replica] });
+  let now = 1_000_000;
+  const second = new SecondLook({ pool, share: 1, dailyMicro: 10n ** 9n, now: () => now, onTrouble: (l) => trouble.push(l), truth: async () => assert.fail('they agree') });
+  const x = quantBatch([Float64Array.from({ length: C.hidden }, (_, i) => i)], C.hidden), outs = demo.answer(x, [{ seat: 3, tok: 0 }]).map((o) => o.slice());
+  const ask = async (after: number) => { now += after; second.note(x, [{ seat: 3, tok: 0 }], outs); await second.done(); return [second.asked, second.quietMs(h.replica)]; };
+  assert.deepEqual(await ask(0), [1, null]);
+  h.replica.endpoint = 'http://127.0.0.1:9';
+  assert.deepEqual(await ask(5_000), [1, 0]);
+  assert.deepEqual(await ask(59_000), [1, 59_000], 'resting');
+  assert.deepEqual(await ask(3_000), [1, 62_000], 'asked again, and still away');
+  now += 3_600_000;
+  assert.ok(!second.away(h.replica) && second.quietMs(h.replica) === 3_662_000);
+  h.replica.endpoint = there;
+  assert.deepEqual(await ask(0), [2, null], 'back with the first answer');
+  assert.equal(trouble.length, 1, 'said once, not every minute');
+  pool.close(); await h.seat.close();
+});
+
 test('a floor with no notes goes on from its own voucher, and from nobody else\'s', async () => {
   const session = Keypair.generate(), tab = Keypair.generate().publicKey, other = Keypair.generate(), node = Keypair.generate().publicKey, owed = (_: Replica, calls: bigint) => (calls * 300_000n) / 1_000_000n;
   const voucher = (key: Keypair, calls: bigint, to = node) => encodeVoucher(signVoucher(signer(key.secretKey), tab, to, owed({} as Replica, calls), usageHash(tab, to, calls)));

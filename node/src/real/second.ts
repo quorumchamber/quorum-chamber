@@ -43,7 +43,8 @@ export class SecondLook {
   same = 0;
   caught = 0;
   private readonly line: Waiting[] = [];
-  private readonly resting = new Map<Replica, number>();
+  /** Machines that didn't answer: when to ask again, when it began, and how many answers they had given by then. */
+  private readonly quiet = new Map<Replica, { until: number; since: number; answers: number }>();
   private running: Promise<void> | null = null;
   private day = -1;
   private askedToday = 0n;
@@ -52,7 +53,9 @@ export class SecondLook {
 
   private now = () => (this.o.now ?? Date.now)();
   /** True while a machine that didn't answer is left alone. */
-  away = (r: Replica) => (this.resting.get(r) ?? 0) > this.now();
+  away = (r: Replica) => (this.quiet.get(r)?.until ?? 0) > this.now();
+  /** How long a machine has been out of reach, in ms. It is asked again every minute, and stays on this list until it answers. */
+  quietMs = (r: Replica) => { const q = this.quiet.get(r); return q && q.answers === (r.checked ?? 0) ? this.now() - q.since : null; };
 
   /** What the holders earned since midnight UTC. */
   get today(): bigint {
@@ -92,7 +95,11 @@ export class SecondLook {
       this.askedToday += BigInt(r.asked);
       this.same += r.same;
       this.caught += r.caught.length;
-      for (const { by, why } of r.silent) { this.resting.set(by, this.now() + REST_MS); this.o.onTrouble?.(`${by.label}: ${why}`); }
+      for (const { by, why } of r.silent) {
+        const now = this.now(), gone = this.quietMs(by);
+        this.quiet.set(by, { until: now + REST_MS, since: now - (gone ?? 0), answers: by.checked ?? 0 });
+        if (gone === null) this.o.onTrouble?.(`${by.label}: ${why}`);
+      }
       for (const { by, seat } of r.caught) this.o.onTrouble?.(`${by.label} answered seat ${seat} wrong`);
       for (const seat of r.ours) this.o.onTrouble?.(`a holder was right about seat ${seat} and the demo's own machine was not`);
     }
@@ -152,10 +159,10 @@ export async function openSecond(o: HouseOptions) {
   /** Who holds which seats, what each one was signed for, and what it has already cashed in on chain as of the last look. */
   const who = () => ({
     model, tab: tab.toBase58(), seats: seatCount(c), perLayer: c.experts, paidMicro: left.toString(),
-    holders: pool.replicas.filter((r) => !r.bad && r.seats.size).map((r) => ({
+    holders: pool.replicas.filter((r) => !r.bad && r.seats.size).map((r) => ({ r, quietMs: look.quietMs(r) })).map(({ r, quietMs }) => ({
       wallet: r.authority.toBase58(), node: r.address.toBase58(), map: bitsOf(r.seats, bitmapLen(seatCount(c))).toString('base64'), count: r.seats.size,
       calls: r.calls.toString(), signedMicro: r.paid.toString(), cashedMicro: (cashed.get(r.address.toBase58()) ?? 0n).toString(),
-      state: r.unseated ? 'short' as const : look.away(r) ? 'away' as const : 'here' as const,
+      state: r.unseated ? 'short' as const : quietMs !== null ? 'away' as const : 'here' as const, quietMs,
     })).sort((a, b) => b.count - a.count),
   });
   return { look, pool, meet, view, who, close: () => pool.close() };

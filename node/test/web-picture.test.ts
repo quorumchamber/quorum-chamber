@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fold, plain } from '../../web/src/lib/fold';
+
+// Loaded by address, because the site is compiled under its own rules.
+const { fold, plain } = (await import(new URL('../../web/src/lib/fold.ts', import.meta.url).href)) as {
+  fold: (text: string, wide: number, most: number, width: (t: string) => number) => string[];
+  plain: (t: string) => string;
+};
 
 const wide = (t: string) => [...t].length;
 
