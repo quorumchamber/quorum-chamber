@@ -42,8 +42,8 @@ export function toyRuntime(shape: ToyShape, seats: number[], lie = false): Runti
   return {
     name: shape.name, seats: [...held.keys()], has: (s) => held.has(s), expects: `${shape.hidden} float64 values`,
     answer(asked, bytes) {
+      if (bytes.length !== shape.hidden * 8) return null;
       const x = fromBytes(bytes, shape.hidden)[0];
-      if (!x) return null;
       const flat = new Float64Array(asked.length * shape.hidden);
       asked.forEach((s, i) => {
         const out = ffn(held.get(s)!, x, shape.hidden, shape.inter);

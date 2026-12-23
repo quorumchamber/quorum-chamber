@@ -80,11 +80,11 @@ export async function rpc<T>(method: string, params: unknown[], signal?: AbortSi
   return body.result as T;
 }
 
-export type Raw = { lamports: number; data: Uint8Array };
+export type Raw = { lamports: number; owner: string; data: Uint8Array };
 
 export async function accounts(keys: Uint8Array[], signal?: AbortSignal): Promise<(Raw | null)[]> {
-  const { value } = await rpc<{ value: ({ lamports: number; data: [string, string] } | null)[] }>('getMultipleAccounts', [keys.map(b58encode), { encoding: 'base64', commitment: 'confirmed' }], signal);
-  return value.map((a) => (a ? { lamports: a.lamports, data: bytes(a.data[0]) } : null));
+  const { value } = await rpc<{ value: ({ lamports: number; owner: string; data: [string, string] } | null)[] }>('getMultipleAccounts', [keys.map(b58encode), { encoding: 'base64', commitment: 'confirmed' }], signal);
+  return value.map((a) => (a ? { lamports: a.lamports, owner: a.owner, data: bytes(a.data[0]) } : null));
 }
 
 /** Seat count of a node account: discriminator, three keys, endpoint, region, seat bitmap, count. */

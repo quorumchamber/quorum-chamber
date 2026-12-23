@@ -14,9 +14,9 @@ const SYSTEM = new Uint8Array(32);
 
 export const relayAddress = (nodeKey: string) => `${RELAY}/k/${nodeKey}`;
 
-const disc = async (name: string) => new Uint8Array(await crypto.subtle.digest('SHA-256', text(`global:${name}`) as BufferSource)).slice(0, 8);
-const u32 = (n: number) => { const b = new Uint8Array(4); view(b).setUint32(0, n, true); return b; };
-const u64 = (n: bigint) => { const b = new Uint8Array(8); view(b).setBigUint64(0, n, true); return b; };
+export const disc = async (name: string) => new Uint8Array(await crypto.subtle.digest('SHA-256', text(`global:${name}`) as BufferSource)).slice(0, 8);
+export const u32 = (n: number) => { const b = new Uint8Array(4); view(b).setUint32(0, n, true); return b; };
+export const u64 = (n: bigint) => { const b = new Uint8Array(8); view(b).setBigUint64(0, n, true); return b; };
 const vec = (b: Uint8Array) => joinBytes(u32(b.length), b);
 const some = (b: Uint8Array) => joinBytes(Uint8Array.of(1), b);
 const NONE = Uint8Array.of(0);
@@ -120,7 +120,7 @@ export function pick(s: Standing, wallet: Uint8Array, count: number): number[] {
   return [...new Set([...has, ...may.map((_, i) => may[(from + i) % may.length])])].slice(0, count).sort((a, b) => a - b);
 }
 
-const base64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
+export const base64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
 
 /** `fee`: what the node key is left with, which is less than was asked for when the wallet can't spare it. */
 export type Ready = { tx: Uint8Array; cost: number; fee: bigint };

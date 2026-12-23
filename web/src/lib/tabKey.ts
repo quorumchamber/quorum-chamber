@@ -1,0 +1,59 @@
+// The key a browser serves its seats with. The browser makes it and keeps it: page code can sign with it and can never
+// read it. The notes a seat has collected are kept beside it, so a restart never loses money already earned.
+import { b58encode } from './b58';
+
+export type Kept = { key: CryptoKey; address: string; raw: Uint8Array; wallet: string | null };
+type Saved = { key: CryptoKey; raw: Uint8Array; wallet: string | null };
+
+const asked = <T>(r: IDBRequest<T>) => new Promise<T>((done, fail) => { r.onsuccess = () => done(r.result); r.onerror = () => fail(r.error); });
+
+async function shelf<T>(mode: IDBTransactionMode, use: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const open = indexedDB.open('quorum', 1);
+  open.onupgradeneeded = () => open.result.createObjectStore('seat');
+  const db = await asked(open);
+  try {
+    return await asked(use(db.transaction('seat', mode).objectStore('seat')));
+  } finally {
+    db.close();
+  }
+}
+
+export const readNotes = () => shelf<string | undefined>('readonly', (s) => s.get('notes'));
+export const saveNotes = (notes: string) => shelf('readwrite', (s) => s.put(notes, 'notes'));
+
+export async function keptKey(): Promise<Kept | null> {
+  const saved = await shelf<Saved | undefined>('readonly', (s) => s.get('key'));
+  return saved ? { ...saved, address: b58encode(saved.raw) } : null;
+}
+
+/** This browser's key, made the first time it is asked for. */
+export async function ownKey(): Promise<Kept> {
+  const old = await keptKey();
+  if (old) return old;
+  const pair = (await crypto.subtle.generateKey('Ed25519', false, ['sign', 'verify'])) as CryptoKeyPair;
+  const raw = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey));
+  // Another tab may have made one in the meantime: the first to arrive stays.
+  await shelf('readwrite', (s) => s.add({ key: pair.privateKey, raw, wallet: null } satisfies Saved, 'key')).catch(() => {});
+  void navigator.storage?.persist?.();
+  return (await keptKey())!;
+}
+
+/** Notes which wallet this browser serves for, or that it serves for none. */
+export async function serveFor(wallet: string | null): Promise<void> {
+  const k = await keptKey();
+  if (k) await shelf('readwrite', (s) => s.put({ key: k.key, raw: k.raw, wallet } satisfies Saved, 'key'));
+}
+
+export const signWith = (k: Pick<Kept, 'key'>) => async (message: Uint8Array) => new Uint8Array(await crypto.subtle.sign('Ed25519', k.key, message as BufferSource));
+
+/** Whether this browser can hold a seat at all: it needs Ed25519 keys and a place to keep one. */
+export async function canServe(): Promise<boolean> {
+  try {
+    if (!indexedDB || !WebSocket || !navigator.locks) return false;
+    await crypto.subtle.generateKey('Ed25519', false, ['sign', 'verify']);
+    await readNotes();
+    return true;
+  } catch {
+    return false;
+  }
+}
