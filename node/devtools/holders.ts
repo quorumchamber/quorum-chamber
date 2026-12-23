@@ -2,7 +2,8 @@
 // site would hand it goes through. Read only: each claim is simulated on mainnet with no signature, and nothing is sent.
 // Pools, locks and other program accounts are left out, and so is the wallet that runs the program.
 //
-//   QUORUM_RPC=<url> npx tsx devtools/holders.ts [--try 60] [--json]
+//   QUORUM_RPC=<url> npx tsx devtools/holders.ts [--try 60] [--tab] [--json]
+//   --tab: claims made for a browser tab, which is left less SOL
 import { Connection, Keypair, PublicKey } from '@solana/web3.js';
 import { decodeConfig, pda, programId } from '../src/chain/program.ts';
 import { maskRpc } from '../src/chain/reader.ts';
@@ -15,7 +16,7 @@ const TOKEN = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'), GLM_
 const real = globalThis.fetch;
 globalThis.fetch = ((to: RequestInfo | URL, init?: RequestInit) => real(typeof to === 'string' && init?.method === 'POST' ? url : to, init)) as typeof fetch;
 const site = (file: string) => import(new URL(`../../web/src/lib/${file}`, import.meta.url).href);
-const { most, pick, places, prepare, standing } = await site('claim.ts');
+const { ENOUGH, most, pick, places, prepare, standing } = await site('claim.ts');
 
 /** Runs `job` over `xs`, a few at a time. */
 async function each<T, R>(xs: T[], wide: number, job: (x: T) => Promise<R>): Promise<R[]> {
@@ -48,7 +49,7 @@ async function main() {
     const wallet = new PublicKey(who).toBytes(), nodeKey = Keypair.generate().publicKey.toBytes();
     try {
       const at = await places(wallet, mint.toBase58()), s = await standing(wallet, nodeKey, at), take = Math.min(8, most(s));
-      const { cost } = await prepare(at, { wallet, nodeKey, seats: pick(s, wallet, take), total: s.total, now: s.node, fee: s.fee }, s.lamports);
+      const { cost } = await prepare(at, { wallet, nodeKey, seats: pick(s, wallet, take), total: s.total, now: s.node, fee: argv.includes('--tab') && s.fee > BigInt(ENOUGH) ? BigInt(ENOUGH) : s.fee }, s.lamports);
       return { ok: true, why: '', take, sol: cost / 1e9 };
     } catch (e) { return { ok: false, why: (e as Error).message, take: 0, sol: 0 }; }
   });

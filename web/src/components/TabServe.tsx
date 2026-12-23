@@ -34,13 +34,14 @@ export function TabServe({ t, ticker }: { t: Serving; ticker: string }) {
   const on = t.at === 'open' || t.at === 'connecting', count = t.seats.length, seats = `${n(count)} ${count === 1 ? 'seat' : 'seats'}`;
   useAwake(awake && on);
   useEffect(() => setCan('wakeLock' in navigator), []);
-  // The tab says what it is doing, so that nobody closes it by mistake.
+  // The tab says what it is doing, so that nobody closes it by mistake and the count shows from behind another tab.
+  const open = t.at === 'open', doing = t.calls ? `${n(t.calls)} ${t.calls === 1n ? 'call' : 'calls'} answered` : `${seats} open`;
   useEffect(() => {
-    if (t.at !== 'open') return;
+    if (!open) return;
     const was = document.title;
-    document.title = `${seats} open | Quorum`;
     return () => { document.title = was; };
-  }, [t.at, seats]);
+  }, [open]);
+  useEffect(() => { if (open) document.title = `${doing} | Quorum`; }, [open, doing]);
 
   if (t.at === 'off') return null;
   const head: Record<Exclude<Serving['at'], 'off'>, [string, string]> = {

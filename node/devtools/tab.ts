@@ -9,24 +9,15 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Keypair, PublicKey } from '@solana/web3.js';
+import { PublicKey } from '@solana/web3.js';
 import { getAssociatedTokenAddressSync } from '@solana/spl-token';
-import { WebSocket } from 'ws';
-import { ins, pda } from '../src/chain/program.ts';
 import { ChainReader } from '../src/chain/reader.ts';
-import { sendIxs } from '../src/chain/send.ts';
-import { signer } from '../src/keys.ts';
-import { callCounts, resumeCalls, type CallCounts } from '../src/floor/carry.ts';
-import { Swarm, discover, type SwarmEvent } from '../src/floor/swarm.ts';
-import { TOY, encode, expertWeights, fingerprint, floorWeights, generate, localExperts } from '../src/model/toy.ts';
-import { Relay, RELAY_URL } from '../src/relay/relay.ts';
-import { localRpc, standIn, testChain } from './testchain.ts';
+import { Relay } from '../src/relay/relay.ts';
+import { asking, localRelay, localRpc, standIn, testChain } from './testchain.ts';
 
 const SITE = process.env.SITE ?? 'http://localhost:3941', shots = process.argv[2] ?? mkdtempSync(join(tmpdir(), 'quorum-shots-'));
 mkdirSync(shots, { recursive: true });
 const engine = createRequire(`${homedir()}/git/still/devtools/`)('playwright')[process.env.ENGINE ?? 'chromium'];
-
-type Side = { send(m: string | Buffer): void; onMessage(f: (m: string | Buffer) => void): void; onClose(f: () => void): void; close(): Promise<void> };
 
 async function main() {
   const { conn, holder: fund, pay, usdc, stop } = await testChain(), holder = await fund(1, 80_500n), asker = await fund(1, 1n);
@@ -39,16 +30,7 @@ async function main() {
     page.on('pageerror', (e: Error) => errors.push(e.message));
     page.on('console', (m: { type(): string; text(): string }) => { if (m.type() === 'error') errors.push(m.text()); });
     await localRpc(page);
-    // The public relay's name answers from the local one, for calls and for the open connection.
-    await page.route(`${RELAY_URL}/**`, async (r: any) => { const u = new URL(r.request().url()), res = await fetch(`${relayUrl}${u.pathname}${u.search}`); await r.fulfill({ status: res.status, body: Buffer.from(await res.arrayBuffer()) }); });
-    await page.routeWebSocket(`${RELAY_URL.replace('https', 'wss')}/v1/attach`, (ws: Side) => {
-      const up = new WebSocket(`${relayUrl.replace('http', 'ws')}/v1/attach`), early: (string | Buffer)[] = [];
-      up.on('message', (d, binary) => ws.send(binary ? (d as Buffer) : d.toString()));
-      up.on('open', () => early.splice(0).forEach((m) => up.send(m)));
-      up.on('close', () => void ws.close().catch(() => {}));
-      ws.onMessage((m) => (up.readyState === WebSocket.OPEN ? up.send(m) : early.push(m)));
-      ws.onClose(() => up.close());
-    });
+    await localRelay(page, relayUrl);
     await standIn(page, conn, holder, 'Test wallet', () => { asked++; });
     await page.goto(`${SITE}/seat/#claim`);
     return page;
@@ -74,26 +56,11 @@ async function main() {
   assert.equal(relay.seats.size, 1);
 
   // Somebody else opens a tab and asks. Every expert call of the answer goes to the page.
-  const reader = new ChainReader(conn), cfg = await reader.config(), id = 7n, session = Keypair.generate(), tab = pda.tab(asker.publicKey, id);
-  await sendIxs(conn, [ins.openTab(asker.publicKey, usdc, id, 3_000_000n, session.publicKey)], [asker]);
-  let counts: CallCounts | undefined;
-  const ask = async (prompt: string, words: number) => {
-    const events: SwarmEvent[] = [], replicas = (await discover(reader, 2)).map((r) => ({ ...r, endpoint: r.endpoint.replace(RELAY_URL, relayUrl) }));
-    assert.equal(replicas.length, 1);
-    const swarm = new Swarm({ shape: TOY, floor: floorWeights(TOY), tab, sign: signer(session.secretKey), pricePerMCalls: cfg.pricePerMCalls, rateBp: 0, creditMicro: 20_000n, replicas, crossCheck: 1, probation: 3, fetchExpert: async (s) => expertWeights(TOY, s), onEvent: (e) => events.push(e) });
-    resumeCalls(replicas, counts, (r) => swarm.owed(r));
-    const before = replicas[0].calls, alone = await generate(floorWeights(TOY), encode(prompt), words, localExperts(TOY)), at = Date.now(), split = await swarm.generate(encode(prompt), words);
-    const ms = Date.now() - at;
-    assert.equal(fingerprint(split.traces), fingerprint(alone.traces), 'the tab gave the bits one machine gives');
-    assert.ok(!events.some((e) => e.kind === 'caught'));
-    await swarm.settle();
-    counts = callCounts(replicas, counts);
-    console.log(`"${prompt}": ${replicas[0].calls - before} calls answered by the tab in ${ms} ms`);
-    return replicas[0].calls - before;
-  };
-  const calls = await ask('who holds the experts?', 8);
+  const reader = new ChainReader(conn), ask = await asking(conn, usdc, asker, relayUrl);
+  const { calls } = await ask('who holds the experts?', 8);
   await page.waitForTimeout(1500);
   assert.equal(await figure(page, 0), calls.toLocaleString('en-US'));
+  assert.equal(await page.title(), `${calls} calls answered | Quorum`);
   await shot(page, 'desk-4-earned');
   const purse = async () => BigInt((await conn.getTokenAccountBalance(getAssociatedTokenAddressSync(usdc, holder.publicKey)).catch(() => null))?.value.amount ?? 0);
   assert.equal(await purse(), 0n);
@@ -119,7 +86,7 @@ async function main() {
   await shot(second, 'desk-6-second-tab');
   await page.close();
   await second.getByText('Your 80 seats are open in this tab').waitFor({ timeout: 30_000 });
-  const more = await ask('and now?', 4);
+  const { calls: more } = await ask('and now?', 4);
   // Stopping pays out what is due and empties the browser's key into the wallet.
   const key = new PublicKey((await reader.nodes(2))[0].node.nodeKey), had = await conn.getBalance(key);
   await second.getByRole('button', { name: 'Stop here' }).click();
