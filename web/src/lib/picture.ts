@@ -1,6 +1,6 @@
-// An answer as a picture to keep: which of the model's seats it called, and how often. Drawn at 1600 × 900.
+// Pictures to keep, drawn at 1600 × 900: an answer as the seats it called, and a holder's seats as their part of the model.
 import { CX, CY, FLOOR_HEX, SEAT_HEX, SEATS } from '@/components/Mark';
-import { fold, plain } from './fold';
+import { fold, inLayers, plain } from './fold';
 import { drawRing, orbit } from './ring';
 import { spectrumRgba } from './spectrum';
 
@@ -9,12 +9,34 @@ export type Told = { asked: string; said: string; tokens: number; calls: number[
 const LAYERS = 16, EXPERTS = 64, W = 1600, H = 900, LEFT = 930, RIGHT = 1530;
 const n = (v: number) => v.toLocaleString('en-US');
 
-export function drawAnswer(c: HTMLCanvasElement, t: Told, face: string, mono: string): void {
+/** An empty card, and the two things every picture does on it: write a line, and sign the corner. */
+function card(c: HTMLCanvasElement, face: string) {
   c.width = W; c.height = H;
-  const g = c.getContext('2d')!, o = orbit(450, H / 2, 396, LAYERS, EXPERTS), max = Math.max(1, ...t.calls), total = t.calls.reduce((a, b) => a + b, 0);
+  const g = c.getContext('2d')!;
   const say = (text: string, x: number, y: number, font: string, color: string, align: CanvasTextAlign = 'left') => { g.font = font; g.fillStyle = color; g.textAlign = align; g.fillText(text, x, y); };
+  const row = (name: string, value: string, at: number, font = face) => {
+    g.fillStyle = 'rgba(232, 238, 246, 0.14)'; g.fillRect(LEFT, at - 32, RIGHT - LEFT, 1);
+    say(name, LEFT, at, `400 23px ${face}`, '#7b8596');
+    say(value, RIGHT, at, `500 23px ${font}`, '#edf1f7', 'right');
+  };
+  const sign = (line: string) => {
+    const hex = (x: number, y: number, r: number, color: string) => {
+      g.fillStyle = color; g.beginPath();
+      for (let i = 0; i < 6; i++) { const a = (Math.PI / 180) * (30 + 60 * i); g.lineTo(LEFT + (x + r * Math.cos(a)) * 1.7, 826 + (y + r * Math.sin(a)) * 1.7); }
+      g.fill();
+    };
+    for (const p of SEATS) hex(p.x, p.y, SEAT_HEX, p.fill);
+    hex(CX, CY, FLOOR_HEX, '#edf1f7');
+    say('Quorum', LEFT + 68, 855, `500 30px ${face}`, '#edf1f7');
+    say(line, RIGHT, 854, `400 21px ${face}`, '#7b8596', 'right');
+  };
   g.fillStyle = '#05070d'; g.fillRect(0, 0, W, H);
   g.textBaseline = 'alphabetic';
+  return { g, say, row, sign };
+}
+
+export function drawAnswer(c: HTMLCanvasElement, t: Told, face: string, mono: string): void {
+  const { g, say, row, sign } = card(c, face), o = orbit(450, H / 2, 396, LAYERS, EXPERTS), max = Math.max(1, ...t.calls), total = t.calls.reduce((a, b) => a + b, 0);
   drawRing(g, o, (id, room) => {
     const size = Math.sqrt(t.calls[id] / max);
     return t.calls[id] ? { r: 1.4 + (room - 1.4) * size, color: spectrumRgba((id % EXPERTS) / (EXPERTS - 1), 0.42 + 0.58 * size) } : { r: 1.2, color: 'rgba(146, 164, 190, 0.35)' };
@@ -36,19 +58,27 @@ export function drawAnswer(c: HTMLCanvasElement, t: Told, face: string, mono: st
     ['Checked again', t.identical === t.checked ? `${n(t.checked)}, all identical` : `${n(t.identical)} of ${n(t.checked)} identical`],
     ['Fingerprint', t.fingerprint.slice(0, 16), mono],
   ];
-  rows.forEach(([name, value, font], i) => {
-    const at = 640 + i * 46;
-    g.fillStyle = 'rgba(232, 238, 246, 0.14)'; g.fillRect(LEFT, at - 32, RIGHT - LEFT, 1);
-    say(name, LEFT, at, `400 23px ${face}`, '#7b8596');
-    say(value, RIGHT, at, `500 23px ${font ?? face}`, '#edf1f7', 'right');
-  });
-  const hex = (x: number, y: number, r: number, color: string) => {
-    g.fillStyle = color; g.beginPath();
-    for (let i = 0; i < 6; i++) { const a = (Math.PI / 180) * (30 + 60 * i); g.lineTo(LEFT + (x + r * Math.cos(a)) * 1.7, 826 + (y + r * Math.sin(a)) * 1.7); }
-    g.fill();
-  };
-  for (const p of SEATS) hex(p.x, p.y, SEAT_HEX, p.fill);
-  hex(CX, CY, FLOOR_HEX, '#edf1f7');
-  say('Quorum', LEFT + 68, 855, `500 30px ${face}`, '#edf1f7');
-  say(`OLMoE 7B, an open AI on ${t.machines} machines`, RIGHT, 854, `400 21px ${face}`, '#7b8596', 'right');
+  rows.forEach(([name, value, font], i) => row(name, value, 640 + i * 46, font));
+  sign(`OLMoE 7B, an open AI on ${t.machines} machines`);
+}
+
+export type Held = { model: string; layers: number; experts: number; seats: number[]; calls: number };
+
+/** A holder's part of the model. It names no wallet, so it can be posted by somebody who would rather not say. */
+export function drawSeats(c: HTMLCanvasElement, t: Held, face: string): void {
+  const { g, say, row, sign } = card(c, face), all = t.layers * t.experts, mine = new Set(t.seats), count = mine.size;
+  drawRing(g, orbit(450, H / 2, 396, t.layers, t.experts), (id, room) => (mine.has(id) ? { r: room * (count > 48 ? 1.12 : 1.6), color: spectrumRgba((id % t.experts) / (t.experts - 1)) } : { r: Math.min(2, room * 0.6), color: 'rgba(146, 164, 190, 0.5)' }));
+  say(n(count), 450, 466, `500 104px ${face}`, '#edf1f7', 'center');
+  say(count === 1 ? 'seat is mine' : 'seats are mine', 450, 510, `400 26px ${face}`, '#a7b1c0', 'center');
+  let y = 156;
+  g.font = `500 64px ${face}`;
+  for (const l of fold('My computer runs part of an open AI.', RIGHT - LEFT, 4, (s) => g.measureText(s).width)) { say(l, LEFT, y, `500 64px ${face}`, '#edf1f7'); y += 72; }
+  y += 10;
+  g.font = `400 26px ${face}`;
+  for (const l of fold(`${t.model} is split into ${n(all)} small experts. Somebody has to sit down and run each of them.`, RIGHT - LEFT, 4, (s) => g.measureText(s).width)) { say(l, LEFT, y, `400 26px ${face}`, '#a7b1c0'); y += 38; }
+  row('My part of the model', `${((count / all) * 100).toFixed(count / all < 0.01 ? 2 : 1)}%`, 640);
+  const [name, where] = inLayers(t.seats, t.layers, t.experts);
+  row(name, where, 686);
+  if (t.calls) row(t.calls === 1 ? 'Call answered' : 'Calls answered', n(t.calls), 732);
+  sign('quorumchamber.com/seat');
 }

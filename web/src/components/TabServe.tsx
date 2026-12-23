@@ -5,6 +5,7 @@ import { DEMO_MODEL } from '@/lib/chain';
 import { WORTH } from '@/lib/payout';
 import { collect, leave, type Serving } from '@/lib/serving';
 import { canTell, tell, telling } from '@/lib/tell';
+import { SeatPicture } from './SeatPicture';
 import s from './TabServe.module.css';
 
 const n = (v: bigint | number) => v.toLocaleString('en-US');
@@ -32,7 +33,7 @@ function useAwake(on: boolean) {
 }
 
 export function TabServe({ t, ticker }: { t: Serving; ticker: string }) {
-  const [awake, setAwake] = useState(false), [can, setCan] = useState(false), [hears, setHears] = useState<boolean | null>(null);
+  const [awake, setAwake] = useState(false), [can, setCan] = useState(false), [hears, setHears] = useState<boolean | null>(null), [shown, setShown] = useState(false);
   const on = t.at === 'open' || t.at === 'connecting', count = t.seats.length, seats = `${n(count)} ${count === 1 ? 'seat' : 'seats'}`;
   useAwake(awake && on);
   useEffect(() => { setCan('wakeLock' in navigator); if (canTell()) setHears(telling()); }, []);
@@ -83,6 +84,7 @@ export function TabServe({ t, ticker }: { t: Serving; ticker: string }) {
             {t.due > 0n && <button type="button" className="btn btn-primary" onClick={() => void collect()} disabled={t.busy || t.due <= WORTH}>{t.busy ? 'Collecting' : `Collect ${usd(t.due)}`}</button>}
             {hears !== null && <button type="button" className="btn btn-ghost" aria-pressed={hears} onClick={() => void tell(!hears).then((on) => setHears(canTell() ? on : null))}>{hears ? 'You’ll hear when it pays' : 'Tell me when it pays'}</button>}
             {can && <button type="button" className="btn btn-ghost" aria-pressed={awake} onClick={() => setAwake(!awake)}>{awake ? 'Screen stays on' : 'Keep the screen on'}</button>}
+            {t.model === DEMO_MODEL && <button type="button" className="btn btn-ghost" aria-expanded={shown} onClick={() => setShown(!shown)}>{shown ? 'Put the picture away' : 'Show off your seats'}</button>}
             <button type="button" className={s.stop} onClick={() => void leave(t.stay)} disabled={t.busy}>{t.stay ? `Stop and leave ${usd(t.due)}` : 'Stop here'}</button>
           </div>
           <p className="note" role={t.trouble ? 'alert' : undefined}>
@@ -90,6 +92,7 @@ export function TabServe({ t, ticker }: { t: Serving; ticker: string }) {
               : t.trouble || (t.calls === 0n ? (t.model === DEMO_MODEL ? 'No calls yet. They come when somebody asks the live demo and its answer passes through your seats. We pay for each one, every ten minutes, once a cent is waiting.' : 'No calls yet. A seat is called when somebody asks the model and the answer passes through it. What it earns is paid out every ten minutes, once a cent is waiting.')
                 : `Paid out every ten minutes, once a cent is waiting. Hold on to your ${ticker}: the program checks the balance each time.`)}
           </p>
+          {shown && <SeatPicture className={s.pic} seats={t.seats} calls={Number(t.calls)} />}
         </>
       )}
     </div>
