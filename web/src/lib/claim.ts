@@ -117,10 +117,11 @@ export async function standing(wallet: Uint8Array, nodeKey: Uint8Array, at: Plac
 export const allowed = (s: Standing): number[] => Array.from({ length: s.total }, (_, i) => i).filter((i) => s.held >= s.frontMin || !hasSeat(s.front, i));
 export const most = (s: Standing): number => Math.min(allowed(s).length, Math.floor(s.held / s.perSeat));
 
-/** `count` seats: the ones the wallet already has, then a row that starts where its own bytes point, so that wallets spread over the model. */
-export function pick(s: Standing, wallet: Uint8Array, count: number): number[] {
-  const may = allowed(s), from = view(wallet).getUint32(0, true) % Math.max(1, may.length), has = (s.node?.seats ?? []).filter((x) => may.includes(x));
-  return [...new Set([...has, ...may.map((_, i) => may[(from + i) % may.length])])].slice(0, count).sort((a, b) => a - b);
+/** `count` seats: `first` if one was asked for, the ones the wallet already has, then a row that starts at `first` or where its own bytes point, so that wallets spread over the model. */
+export function pick(s: Standing, wallet: Uint8Array, count: number, first: number | null = null): number[] {
+  const may = allowed(s), asked = first === null ? -1 : may.indexOf(first), has = (s.node?.seats ?? []).filter((x) => may.includes(x));
+  const from = asked >= 0 ? asked : view(wallet).getUint32(0, true) % Math.max(1, may.length);
+  return [...new Set([...(asked >= 0 ? [may[asked]] : []), ...has, ...may.map((_, i) => may[(from + i) % may.length])])].slice(0, count).sort((a, b) => a - b);
 }
 
 export const base64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));

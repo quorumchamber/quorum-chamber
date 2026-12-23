@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { DEMO_MODEL } from '@/lib/chain';
 import { hasSeat } from '@/lib/claim';
@@ -77,7 +78,7 @@ export function Seated() {
       <p className={s.say}>
         {seat !== null
           ? <>Seat {n(seat)}: layer {Math.floor(seat / EXPERTS) + 1}, expert {(seat % EXPERTS) + 1}. <span>{by.length ? `Held by ${by.slice(0, 3).map((r) => (r === mine ? 'you' : short(holders[r].wallet))).join(', ')}${by.length > 3 ? ` and ${by.length - 3} more` : ''}` : 'Free'}</span></>
-          : 'Every row is one of the model’s 16 layers, every seat one of its 64 experts.'}
+          : <>Every row is one of the model’s 16 layers, every seat one of its 64 experts. <Link href="/atlas/#live">See which get called most</Link></>}
       </p>
       {holders.length > 0 ? (
         <div className="table-scroll">

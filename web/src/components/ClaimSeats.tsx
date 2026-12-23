@@ -6,7 +6,7 @@ import { b58encode } from '@/lib/b58';
 import { brand, tradeUrl } from '@/lib/brand';
 import { inWallet } from '@/lib/byPhone';
 import { DEMO_MODEL, OPEN_MODEL, walletKey } from '@/lib/chain';
-import { ENOUGH, landed, most, pick, places, prepare, standing, type Places, type Standing } from '@/lib/claim';
+import { allowed, ENOUGH, landed, most, pick, places, prepare, standing, type Places, type Standing } from '@/lib/claim';
 import { getHolders } from '@/lib/floor';
 import { seatXY, type Geometry } from '@/lib/hemi';
 import { OFF, collect, resume, serving } from '@/lib/serving';
@@ -78,13 +78,16 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   const [why, setWhy] = useState('');
   const [phase, setPhase] = useState<Phase>({ at: 'idle' });
   const [link, setLink] = useState('');
+  /** A seat of the live demo's model picked on the map. */
+  const [asked, setAsked] = useState<number | null>(null);
   const at = useRef<Places | null>(null);
   /** A signature that failed says why until something is changed: the price is worked out again right after it. */
   const failed = useRef(false);
   const box = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    const asked = new URLSearchParams(window.location.search), given = asked.get('node') ?? '', byTab = !!given && asked.has('tab');
+    const q = new URLSearchParams(window.location.search), given = q.get('node') ?? '', byTab = !!given && q.has('tab'), seat = q.get('seat') ?? '';
+    if (/^\d{1,4}$/.test(seat) && Number(seat) < 1024) setAsked(Number(seat));
     setLink(window.location.href);
     setPhone(window.matchMedia('(pointer: coarse)').matches);
     // A machine of its own holds the practice model until the next release of the node.
@@ -100,7 +103,8 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   const key = useMemo(() => walletKey(address), [address]);
   const nodeKey = key ? address.trim() : '';
   const can = st ? Math.min(most(st), byBrowser && model === DEMO_MODEL ? TAB_MOST : Infinity) : 0;
-  const seats = useMemo(() => (st && who && can > 0 ? pick(st, who.account.publicKey, Math.min(count, can)) : []), [st, who, can, count]);
+  const first = model === DEMO_MODEL ? asked : null, shut = first !== null && !!st && !allowed(st).includes(first);
+  const seats = useMemo(() => (st && who && can > 0 ? pick(st, who.account.publicKey, Math.min(count, can), first) : []), [st, who, can, count, first]);
   const fee = !st ? 0n : byBrowser && st.fee > TAB_FEE ? TAB_FEE : st.fee;
   const same = !!st?.node && b58encode(st.node.nodeKey) === nodeKey && ranges(st.node.seats) === ranges(seats);
 
@@ -229,6 +233,12 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
                 ? <>OLMoE 7B, the model that answers on <Link href="/live/">the live page</Link>. Our machines answer first, then a quarter of the work goes to holders of the same seats, who have to get the same bytes. We pay for that second look, up to $1 a day in all.</>
                 : here ? 'toy-moe-80, 80 very small seats that run the whole path. Our own machine answers for it too, and nobody pays for calls to it yet.' : 'toy-moe-80, 80 very small seats that run the whole path. Seats of the live demo’s model on a machine of your own come with the next release of the node.'}
             </p>
+            {first !== null && !done && (
+              <p className={s.first}>
+                <span>{shut ? `Seat ${n(first)} is on the front bench, which needs ${n(st!.frontMin)} ${ticker}.` : <>Starting with seat <b className="num">{n(first)}</b>, the one you picked.</>}</span>
+                <button type="button" onClick={() => setAsked(null)} disabled={busy}>Any seat</button>
+              </p>
+            )}
           </div>
 
           <div className={s.part}>
@@ -241,7 +251,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
                 <button type="button" onClick={() => { setWho(null); setPhase({ at: 'idle' }); }} disabled={busy}>Change</button>
               </p>
             ) : scanning ? (
-              <ScanToSign mint={mint} tab={tab} back={wallets.length ? () => setScan(false) : null} />
+              <ScanToSign mint={mint} tab={tab} seat={first} back={wallets.length ? () => setScan(false) : null} />
             ) : wallets.length ? (
               <div className={s.wallets}>
                 {wallets.map((w) => (

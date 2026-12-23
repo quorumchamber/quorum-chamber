@@ -26,7 +26,7 @@
 .panel .command { margin: 0; font-family: var(--mono); font-size: 13px; line-height: 20px; color: var(--text); }
 .meta dd { text-align: right; }
 .acts { display: flex; flex-wrap: wrap; gap: var(--s3); }
-.print ~ .acts { margin-top: var(--s5); }
+.print ~ .acts, .quiet + .acts { margin-top: var(--s5); }
 .holders { font-size: 13px; }
 @media (max-width: 960px) { .grid { grid-template-columns: minmax(0, 1fr); } .panel { border-left: 0; border-top: 1px solid var(--line); } }
 @media (max-width: 520px) { .extra { display: none; } .find input { width: 156px; } }

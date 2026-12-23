@@ -44,6 +44,8 @@ export type Status = {
   queue: number;
   served: { chats: number; tokens: number; ms: number };
   tab: string | null;
+  /** How often each seat was called since the server started. */
+  seatCalls?: { calls: number[]; total: number };
   second?: Second | null;
 };
 

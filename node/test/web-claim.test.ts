@@ -85,6 +85,9 @@ test('seats are picked in a row off the front bench, and a big holder may take t
   assert.deepEqual(pick(has, new Uint8Array(32), 3), [0, 1, 40], 'the seats it has are kept');
   assert.deepEqual(pick(has, new Uint8Array(32), 5), [0, 1, 2, 3, 40]);
   assert.deepEqual(pick(has, new Uint8Array(32), 2), [0, 1]);
+  assert.deepEqual(pick(s, new Uint8Array(32), 3, 50), [50, 51, 52], 'a seat that was asked for comes first');
+  assert.deepEqual(pick(has, new Uint8Array(32), 5, 50), [0, 1, 40, 50, 51], 'and the ones it has stay');
+  assert.deepEqual(pick(has, new Uint8Array(32), 2, 50), [0, 50]);
 });
 
 test('a wallet short of SOL still gets its seats: the node key is left what the wallet can spare', async (t) => {

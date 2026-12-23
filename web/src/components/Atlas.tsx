@@ -3,17 +3,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GLM } from '@/lib/glm';
 import { callsByWord, run, seatFacts, wholeWords, wordsOf, type SeatFacts } from '@/lib/glmSeats';
-import { orbitHit, orbitXY, type Orbit } from '@/lib/hemi';
 import { R } from '@/lib/rehearsal';
 import { onSeen } from '@/lib/seen';
 import { spectrumRgba } from '@/lib/spectrum';
 import s from './Atlas.module.css';
+import { AtlasLive } from './AtlasLive';
+import { AtlasRing } from './AtlasRing';
 import { GlmMap, wordHue } from './GlmMap';
 import { Roll } from './Roll';
 
-type Mode = 'glm' | 'toy';
+type Mode = 'glm' | 'live' | 'toy';
 const TOY = { rings: R.model.layers - R.model.dense, per: R.model.experts, dense: R.model.dense, seats: R.model.seats };
-const SEATS: Record<Mode, number> = { glm: GLM.seats, toy: TOY.seats };
+const SEATS: Record<Mode, number> = { glm: GLM.seats, live: 1024, toy: TOY.seats };
 const n = (v: number) => v.toLocaleString('en-US');
 
 export function Atlas() {
@@ -26,7 +27,14 @@ export function Atlas() {
     if (!hold && held.current) return;
     setSeat((was) => { held.current = hold && !(held.current && was === id); return id; });
   }, []);
-  const show = (m: Mode) => { setMode(m); setSeat(null); held.current = false; };
+  const clear = useCallback(() => { setSeat(null); held.current = false; }, []);
+  const show = (m: Mode) => { setMode(m); clear(); history.replaceState(null, '', m === 'live' ? '#live' : location.pathname); };
+  useEffect(() => {
+    const read = () => { if (location.hash === '#live') { setMode('live'); clear(); } };
+    read();
+    addEventListener('hashchange', read);
+    return () => removeEventListener('hashchange', read);
+  }, [clear]);
   const go = (e: React.FormEvent) => {
     e.preventDefault();
     const id = Number(query.replace(/[^0-9]/g, ''));
@@ -38,6 +46,7 @@ export function Atlas() {
       <div className={s.bar}>
         <div className={s.modes} role="tablist" aria-label="Chamber">
           <button role="tab" aria-selected={mode === 'glm'} className={mode === 'glm' ? s.on : ''} onClick={() => show('glm')}>GLM-5.2<span className={s.extra}> · 19,200 seats</span></button>
+          <button role="tab" aria-selected={mode === 'live'} className={mode === 'live' ? s.on : ''} onClick={() => show('live')}>Live demo<span className={s.extra}> · 1,024 seats</span></button>
           <button role="tab" aria-selected={mode === 'toy'} className={mode === 'toy' ? s.on : ''} onClick={() => show('toy')}>Rehearsal<span className={s.extra}> · 80 seats</span></button>
         </div>
         <form onSubmit={go} className={s.find}>
@@ -46,12 +55,12 @@ export function Atlas() {
           <button className="btn btn-ghost" type="submit">Find</button>
         </form>
       </div>
-      {mode === 'glm' ? <Glm seat={seat} choose={choose} clear={() => { setSeat(null); held.current = false; }} /> : <Rehearsal seat={seat} choose={choose} />}
+      {mode === 'glm' ? <Glm seat={seat} choose={choose} clear={clear} /> : mode === 'live' ? <AtlasLive seat={seat} choose={choose} clear={clear} /> : <Rehearsal seat={seat} choose={choose} />}
     </div>
   );
 }
 
-type Side = { seat: number | null; choose: (id: number, hold: boolean) => void };
+export type Side = { seat: number | null; choose: (id: number, hold: boolean) => void };
 
 const ones = (v: number) => { let k = 0; for (; v; v &= v - 1) k++; return k; };
 
@@ -113,68 +122,16 @@ function Glm({ seat, choose, clear }: Side & { clear: () => void }) {
   );
 }
 
-const geo = (w: number, h: number): Orbit => {
-  const r1 = Math.min(w, h) * 0.47;
-  return { cx: w / 2, cy: h / 2, r0: r1 * 0.42, r1, rings: TOY.rings, perRing: TOY.per };
-};
 const holdersOf = (seat: number) => R.nodes.filter((h) => h.seats.includes(seat));
 
 function Rehearsal({ seat, choose }: Side) {
-  const cv = useRef<HTMLCanvasElement>(null);
   const maxHeat = useMemo(() => Math.max(...R.heat), []);
-
-  const draw = useCallback(() => {
-    const c = cv.current;
-    if (!c) return;
-    const rect = c.getBoundingClientRect();
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    c.width = Math.round(rect.width * dpr);
-    c.height = Math.round(rect.height * dpr);
-    const ctx = c.getContext('2d')!;
-    ctx.scale(dpr, dpr);
-    const g = geo(rect.width, rect.height), dot = Math.max(4, Math.min(8, g.r1 / 40));
-    ctx.strokeStyle = 'rgba(232, 238, 246, 0.06)';
-    for (let ring = 0; ring < TOY.rings; ring++) {
-      ctx.beginPath();
-      ctx.arc(g.cx, g.cy, g.r0 + ((g.r1 - g.r0) * ring) / (TOY.rings - 1), 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    for (let ring = 0; ring < TOY.rings; ring++) {
-      for (let i = 0; i < TOY.per; i++) {
-        const id = ring * TOY.per + i;
-        const [x, y] = orbitXY(g, ring, i);
-        ctx.fillStyle = id === seat ? '#ffffff' : R.front.includes(id) ? '#f2b45a' : spectrumRgba(i / TOY.per, 0.2 + (R.heat[id] / maxHeat) * 0.8);
-        ctx.beginPath();
-        ctx.arc(x, y, id === seat ? dot * 1.6 : dot, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-    if (seat !== null) {
-      const [x, y] = orbitXY(g, Math.floor(seat / TOY.per), seat % TOY.per);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
-      ctx.beginPath();
-      ctx.moveTo(g.cx, g.cy);
-      ctx.lineTo(x, y);
-      ctx.stroke();
-    }
-  }, [seat, maxHeat]);
-
-  useEffect(() => {
-    draw();
-    const ro = new ResizeObserver(draw);
-    if (cv.current) ro.observe(cv.current);
-    return () => ro.disconnect();
-  }, [draw]);
-
-  const pick = (hold: boolean) => (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect(), id = orbitHit(geo(rect.width, rect.height), e.clientX - rect.left, e.clientY - rect.top);
-    if (id !== null) choose(id, hold);
-  };
+  const dot = useCallback((id: number, room: number) => ({ r: Math.max(4, Math.min(8, room)), color: R.front.includes(id) ? '#f2b45a' : spectrumRgba((id % TOY.per) / TOY.per, 0.2 + (R.heat[id] / maxHeat) * 0.8) }), [maxHeat]);
   const holders = seat === null ? [] : holdersOf(seat), total = holders.reduce((a, h) => a + Number(BigInt(h.holdings) / 1_000_000n), 0);
 
   return (
     <div className={s.grid}>
-      <canvas ref={cv} className={s.canvas} onPointerMove={pick(false)} onPointerDown={pick(true)} role="img" aria-label="The 80-seat rehearsal chamber, colored by how often each seat was called." />
+      <AtlasRing rings={TOY.rings} per={TOY.per} seat={seat} choose={choose} dot={dot} label="The 80-seat rehearsal chamber, colored by how often each seat was called." />
       <aside className={s.panel} aria-live="polite">
         {seat === null ? (
           <>
