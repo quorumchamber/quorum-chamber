@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { b58encode } from '@/lib/b58';
 import { brand, tradeUrl } from '@/lib/brand';
 import { walletKey } from '@/lib/chain';
-import { landed, most, pick, places, prepare, standing, type Places, type Standing } from '@/lib/claim';
+import { ENOUGH, landed, most, pick, places, prepare, standing, type Places, type Standing } from '@/lib/claim';
 import { seatXY, type Geometry } from '@/lib/hemi';
 import { spectrumRgba } from '@/lib/spectrum';
 import { connect, signAndSend, watchWallets, type Connected, type Wallet } from '@/lib/wallets';
@@ -51,7 +51,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   const [who, setWho] = useState<Connected | null>(null);
   const [st, setSt] = useState<Standing | null>(null);
   const [count, setCount] = useState(START);
-  const [cost, setCost] = useState<number | null>(null);
+  const [ready, setReady] = useState<{ cost: number; fee: bigint } | null>(null);
   const [why, setWhy] = useState('');
   const [phase, setPhase] = useState<Phase>({ at: 'idle' });
   const [here, setHere] = useState('');
@@ -89,12 +89,12 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
 
   // What the signature would cost, tried on the chain without sending it.
   useEffect(() => {
-    setCost(null);
+    setReady(null);
     if (!st || !who || !key || !seats.length || same || phase.at !== 'idle') return;
     const ctl = new AbortController();
     const timer = setTimeout(() => {
       prepare(at.current!, { wallet: who.account.publicKey, nodeKey: key, seats, total: st.total, now: st.node, fee: st.fee }, st.lamports, ctl.signal).then(
-        (r) => { setCost(r.cost); setWhy(''); },
+        (r) => { setReady({ cost: r.cost, fee: r.fee }); setWhy(''); },
         (e) => { if (!ctl.signal.aborted) setWhy((e as Error).message); });
     }, 350);
     return () => { clearTimeout(timer); ctl.abort(); };
@@ -187,12 +187,12 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
               </p>
             ) : (
               <>
-                <button type="button" className="btn btn-primary" onClick={() => void claim()} disabled={busy || cost === null || same}>
+                <button type="button" className="btn btn-primary" onClick={() => void claim()} disabled={busy || !ready || same}>
                   {phase.at === 'sign' ? 'Sign in your wallet' : phase.at === 'wait' ? 'Waiting for Solana' : same ? 'Already yours' : seats.length ? `Claim ${n(seats.length)} ${seats.length === 1 ? 'seat' : 'seats'}` : 'Claim seats'}
                 </button>
                 <p className={`note ${why ? s.bad : ''}`} role={why ? 'alert' : undefined}>
-                  {why || (cost !== null && st
-                    ? `Costs ${sol(cost)} once${st.fee > 0n ? `, ${Number(st.fee) / 1e9} of it left with your machine’s key to pay for payouts` : ''}.`
+                  {why || (ready && st
+                    ? `Costs ${sol(ready.cost)} once${ready.fee > 0n ? `, ${+(Number(ready.fee) / 1e9).toFixed(4)} of it left with your machine’s key to pay for payouts` : ''}.${st.fee > 0n && ready.fee < ENOUGH ? ' Send that key about 0.005 SOL before its first payout.' : ''}`
                     : 'You sign once. Nothing is staked, locked or approved for later.')}
                 </p>
               </>

@@ -56,7 +56,7 @@ claimed: 8 seats held by <your wallet>
 serving 8 seats through https://relay.quorumchamber.com
 ```
 
-Open the link in the browser that has Phantom, Solflare or Backpack, or on your phone. The wallet signs once: that registers the machine, writes the seats and leaves the machine's key 0.01 SOL for payout fees. The wallet's own key is never on the serving machine. After a restart, `quorum join` goes straight back to serving.
+Open the link in the browser that has Phantom, Solflare or Backpack, or on your phone. The wallet signs once: that registers the machine, writes the seats and leaves the machine's key up to 0.01 SOL for payout fees. The wallet's own key is never on the serving machine. After a restart, `quorum join` goes straight back to serving.
 
 ### With a wallet file
 

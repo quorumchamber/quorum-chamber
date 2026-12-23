@@ -9,7 +9,7 @@ import { joinBytes, unsigned, type Ix } from './tx';
 export const RELAY = 'https://relay.quorumchamber.com';
 /** Left with a node key that has none: enough for the first payouts, whose accounts and fees it pays for. */
 export const FEE_LAMPORTS = 10_000_000n;
-const ENOUGH = 5_000_000;
+export const ENOUGH = 5_000_000;
 const SYSTEM = new Uint8Array(32);
 
 export const relayAddress = (nodeKey: string) => `${RELAY}/k/${nodeKey}`;
@@ -122,26 +122,42 @@ export function pick(s: Standing, wallet: Uint8Array, count: number): number[] {
 
 const base64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
 
-export type Ready = { tx: Uint8Array; cost: number };
+/** `fee`: what the node key is left with, which is less than was asked for when the wallet can't spare it. */
+export type Ready = { tx: Uint8Array; cost: number; fee: bigint };
 const WHY: Record<number, string> = {
   6018: 'This wallet does not hold the token.',
   6019: 'This wallet does not hold enough for that many seats.',
   6020: 'One of those seats is on the front bench, and this wallet does not hold enough for it.',
 };
+const SHORT = 'This wallet does not have enough SOL. About 0.003 covers the claim.';
+/** An account on Solana has to keep its rent, and a new one has to be given it. A little over, for the network fee. */
+const RENT = 890_880, KEEP = RENT + 20_000;
+
+type Tried = { value: { err: unknown; logs: string[] | null; accounts: ({ lamports: number } | null)[] | null } };
 
 /** The transaction ready to sign, tried on the chain first: what it would cost this wallet, or why it would fail. */
 export async function prepare(at: Places, o: Order, had: number, signal?: AbortSignal): Promise<Ready> {
   const { value } = await rpc<{ value: { blockhash: string } }>('getLatestBlockhash', [{ commitment: 'confirmed' }], signal);
-  const tx = unsigned(o.wallet, await claimIxs(at, o), value.blockhash);
-  const sim = await rpc<{ value: { err: unknown; logs: string[] | null; accounts: ({ lamports: number } | null)[] | null } }>(
-    'simulateTransaction', [base64(tx), { sigVerify: false, commitment: 'confirmed', encoding: 'base64', accounts: { encoding: 'base64', addresses: [b58encode(o.wallet)] } }], signal);
-  if (sim.value.err) {
-    const all = `${JSON.stringify(sim.value.err)}\n${(sim.value.logs ?? []).join('\n')}`;
-    const code = parseInt(/custom program error: 0x([0-9a-f]+)/.exec(all)?.[1] ?? '0', 16);
-    if (WHY[code]) throw new Error(WHY[code]);
-    throw new Error(code === 1 || /insufficient|AccountNotFound|InsufficientFunds/i.test(all) ? 'This wallet does not have enough SOL for the fee and the account.' : 'The program would refuse this right now. Read the wallet again and retry.');
+  const attempt = async (fee: bigint): Promise<Ready> => {
+    const tx = unsigned(o.wallet, await claimIxs(at, { ...o, fee }), value.blockhash);
+    // The blockhash is replaced for the trial alone: the server that answers it may not have seen ours yet.
+    const sim = await rpc<Tried>('simulateTransaction', [base64(tx), { sigVerify: false, replaceRecentBlockhash: true, commitment: 'confirmed', encoding: 'base64', accounts: { encoding: 'base64', addresses: [b58encode(o.wallet)] } }], signal);
+    if (sim.value.err) {
+      const all = `${JSON.stringify(sim.value.err)}\n${(sim.value.logs ?? []).join('\n')}`;
+      const code = parseInt(/custom program error: 0x([0-9a-f]+)/.exec(all)?.[1] ?? '0', 16);
+      if (WHY[code]) throw new Error(WHY[code]);
+      throw new Error(code === 1 || /insufficient|AccountNotFound|InvalidAccountForFee/i.test(all) ? SHORT : 'The program would refuse this right now. Read the wallet again and retry.');
+    }
+    return { tx, cost: had - (sim.value.accounts?.[0]?.lamports ?? had), fee };
+  };
+  try {
+    return await attempt(o.fee);
+  } catch (e) {
+    if (o.fee === 0n || (e as Error).message !== SHORT) throw e;
   }
-  return { tx, cost: had - (sim.value.accounts?.[0]?.lamports ?? had) };
+  // Enough for the seats but not for the node key as well: the key gets what is left over, or is topped up later.
+  const bare = await attempt(0n), spare = had - bare.cost - KEEP;
+  return spare < KEEP ? bare : attempt(BigInt(spare)).catch(() => bare);
 }
 
 /** Waits until the chain has the transaction. Throws if it failed there, or if it never arrived. */

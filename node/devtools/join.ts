@@ -10,13 +10,13 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { LAMPORTS_PER_SOL } from '@solana/web3.js';
+import { Keypair, LAMPORTS_PER_SOL } from '@solana/web3.js';
 import { hasBit } from '../src/chain/program.ts';
 import { ChainReader } from '../src/chain/reader.ts';
 import { Relay } from '../src/relay/relay.ts';
 import { joinTerminal, localRpc, standIn, testChain, typed, until } from './testchain.ts';
 
-const SITE = process.env.SITE ?? 'http://127.0.0.1:3941';
+const SITE = process.env.SITE ?? 'http://localhost:3941';
 const shots = process.argv[2] ?? mkdtempSync(join(tmpdir(), 'quorum-shots-'));
 mkdirSync(shots, { recursive: true });
 const { chromium } = createRequire(`${homedir()}/git/still/devtools/`)('playwright');
@@ -93,6 +93,23 @@ async function main() {
   assert.match((await phone.getByText(/^Costs /).textContent())!, /^Costs under 0\.0001 SOL once\.$/, 'the machine is not given fee money twice');
   await shot(phone, 'phone-again');
   assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), 0, 'nothing is wider than the phone');
+
+  // A wallet that can pay for the seats but not for the node key's fee money as well: it still gets them, with one signature.
+  const lean = await fund(0.006, 9_000n), key = Keypair.generate().publicKey;
+  const small = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, reducedMotion: 'reduce' })).newPage();
+  await localRpc(small);
+  await standIn(small, conn, lean, 'Lean wallet', () => {});
+  await small.goto(`${SITE}/seat/?node=${key.toBase58()}#claim`);
+  await small.getByRole('button', { name: 'Lean wallet' }).click();
+  await small.getByText(/^Costs /).waitFor();
+  const lessSaid = (await small.getByText(/^Costs /).textContent())!;
+  assert.match(lessSaid, /0\.00\d+ of it left with your machine’s key.*Send that key about 0\.005 SOL before its first payout\.$/);
+  await shot(small, 'phone-lean');
+  await small.getByRole('button', { name: 'Claim 8 seats' }).click();
+  await small.getByText('8 seats are yours.').waitFor({ timeout: 60_000 });
+  const gave = await conn.getBalance(key);
+  assert.equal(lessSaid.match(/, ([\d.]+) of it left/)![1], String(+(gave / 1e9).toFixed(4)), 'the key got what the page said');
+  console.log(`with 0.006 SOL: ${lessSaid}`);
   assert.deepEqual(errors, []);
   console.log(`$ quorum join   (after a restart)\n${again.said().trim()}\n\nthe wallet was asked ${asked} times · pictures in ${shots}`);
   await browser.close();

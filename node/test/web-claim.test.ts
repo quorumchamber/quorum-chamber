@@ -8,7 +8,7 @@ import { RELAY_URL, relayEndpoint } from '../src/relay/relay.ts';
 // Loaded by address, because the site is compiled under its own rules.
 const site = (file: string) => import(new URL(`../../web/src/lib/${file}`, import.meta.url).href);
 const { b58encode } = await site('b58.ts'), { unsigned } = await site('tx.ts');
-const { claimIxs, pick, places, relayAddress, seatBits } = await site('claim.ts');
+const { claimIxs, pick, places, prepare, relayAddress, seatBits } = await site('claim.ts');
 
 const MODEL = 2, mint = Keypair.generate().publicKey, blockhash = Keypair.generate().publicKey.toBase58();
 
@@ -85,4 +85,39 @@ test('seats are picked in a row off the front bench, and a big holder may take t
   assert.deepEqual(pick(has, new Uint8Array(32), 3), [0, 1, 40], 'the seats it has are kept');
   assert.deepEqual(pick(has, new Uint8Array(32), 5), [0, 1, 2, 3, 40]);
   assert.deepEqual(pick(has, new Uint8Array(32), 2), [0, 1]);
+});
+
+test('a wallet short of SOL still gets its seats: the node key is left what the wallet can spare', async (t) => {
+  // A chain that charges a registration and a network fee, and holds everyone to the rent an empty account keeps.
+  const REGISTER = 1_100_000, NETWORK = 5_000, RENT = 890_880, wallet = Keypair.generate().publicKey, node = Keypair.generate().publicKey;
+  let has = 0, tries: { gift: number; replaced: boolean }[] = [];
+  const real = globalThis.fetch;
+  t.after(() => { globalThis.fetch = real; });
+  globalThis.fetch = (async (_url: string, init: { body: string }) => {
+    const { method, params } = JSON.parse(init.body), say = (value: unknown) => new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { value } }));
+    if (method === 'getLatestBlockhash') return say({ blockhash });
+    assert.equal(method, 'simulateTransaction');
+    const { back } = read(Uint8Array.from(Buffer.from(params[0], 'base64'))), last = back.instructions.at(-1)!;
+    const gift = last.programId.equals(SystemProgram.programId) ? Number(last.data.readBigUInt64LE(4)) : 0, left = has - NETWORK - REGISTER - gift;
+    tries.push({ gift, replaced: params[1].replaceRecentBlockhash });
+    if (has === 0) return say({ err: 'InvalidAccountForFee', logs: [] });
+    if (left < 0) return say({ err: { InstructionError: [gift ? 2 : 0, { Custom: 1 }] }, logs: ['Transfer: insufficient lamports', 'failed: custom program error: 0x1'] });
+    if (left < RENT || (gift > 0 && gift < RENT)) return say({ err: { InsufficientFundsForRent: { account_index: 0 } }, logs: [] });
+    return say({ err: null, logs: [], accounts: [{ lamports: left }] });
+  }) as unknown as typeof fetch;
+  const at = await places(wallet.toBytes(), mint.toBase58(), MODEL);
+  const claim = (lamports: number) => { has = lamports; tries = []; return prepare(at, { wallet: wallet.toBytes(), nodeKey: node.toBytes(), seats: [3], total: 80, now: null, fee: 10_000_000n }, lamports); };
+
+  const rich = await claim(50_000_000);
+  assert.deepEqual([rich.fee, rich.cost, tries.length], [10_000_000n, 11_105_000, 1]);
+  assert.ok(tries[0].replaced, 'the trial does not depend on the server knowing our blockhash');
+  const some = await claim(6_000_000);
+  assert.ok(some.fee > 3_900_000n && some.fee < 4_000_000n, `it keeps what it must and gives the rest: ${some.fee}`);
+  assert.ok(6_000_000 - some.cost >= RENT);
+  const { back } = read(some.tx);
+  assert.equal(back.instructions.at(-1)!.data.readBigUInt64LE(4), some.fee, 'and that is what the wallet is handed to sign');
+  const little = await claim(2_500_000);
+  assert.deepEqual([little.fee, little.cost], [0n, 1_105_000], 'too little to give: the seats alone');
+  assert.equal(read(little.tx).back.instructions.length, 2);
+  for (const none of [1_200_000, 0]) await assert.rejects(claim(none), /does not have enough SOL/);
 });
