@@ -6,6 +6,7 @@
 // and 19,200 of them are 385.8 GB.
 import { ACT_MAX, quantBatch, type QBatch } from '../real/arena.ts';
 import { Q4_DOT_WASM, Q4_WASM } from './q4.wasm.ts';
+import { silu } from '../model/exp.ts';
 
 export const GLM_EXPERT = { hidden: 6144, inter: 2048 } as const;
 export type ExpertShape = { hidden: number; inter: number };
@@ -252,8 +253,6 @@ export function matmulQ4(mem: SeatMemory, m: Q4Matrix, x: QBatch, useJs = false)
   }
   return out;
 }
-
-const silu = (v: number) => v / (1 + Math.exp(-v));
 
 /** One seat's whole job: 6,144 numbers in, 6,144 numbers out, for each token in the batch. */
 export function answer(mem: SeatMemory, e: Q4Expert, x: QBatch, useJs = false): Float32Array {

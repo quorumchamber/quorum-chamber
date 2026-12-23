@@ -1,6 +1,7 @@
 // The arithmetic of one GLM-5.2 seat, for a browser tab: node/src/glm/q4.ts with what a page can't have taken out.
 // The weights are made up here from a fixed seed, in GLM-5.2's exact shape, so nothing is downloaded and every computer
 // should give the same bytes. node/test/web-trial.test.ts holds this file and the node's own code together.
+import { silu } from './exp.ts';
 import { Q4_DOT_WASM, Q4_WASM } from './q4.wasm.ts';
 
 export const HIDDEN = 6144, INTER = 2048;
@@ -102,7 +103,7 @@ export class TrialSeat {
   /** One call: 6,144 numbers in, 6,144 numbers out. */
   answer(h: Held, input: ArrayLike<number>): Float32Array {
     const x = squeeze(input), g = this.times(h.gate, x), u = this.times(h.up, x), mid = new Float64Array(INTER);
-    for (let i = 0; i < INTER; i++) mid[i] = (g[i] / (1 + Math.exp(-g[i]))) * u[i];
+    for (let i = 0; i < INTER; i++) mid[i] = silu(g[i]) * u[i];
     return Float32Array.from(this.times(h.down, squeeze(mid)));
   }
 }

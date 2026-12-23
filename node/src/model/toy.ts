@@ -3,7 +3,8 @@
 // that stays on the user's machine) at a size that runs anywhere, including a browser tab. It talks nonsense by design:
 // what it proves is that splitting the experts across machines gives the same bits as keeping them on one.
 //
-// No dependencies, no node: imports, so the website runs the same file.
+// No node: imports, so the website runs the same two files.
+import { silu } from './exp.ts';
 
 export type ToyShape = { name: string; vocab: number; hidden: number; inter: number; layers: number; dense: number; experts: number; topK: number; seed: string };
 
@@ -80,8 +81,6 @@ export function expertFromBlob(s: ToyShape, blob: Uint8Array): ExpertWeights {
   const n = s.inter * s.hidden;
   return { gate: f.subarray(0, n), up: f.subarray(n, 2 * n), down: f.subarray(2 * n, 3 * n) };
 }
-
-const silu = (v: number) => v / (1 + Math.exp(-v));
 
 /** SwiGLU: down · (silu(gate · x) ⊙ (up · x)). Fixed summation order, so the same input gives the same bits anywhere. */
 export function ffn(w: ExpertWeights, x: Float64Array, hidden: number, inter: number): Float64Array {

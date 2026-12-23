@@ -9,6 +9,7 @@ import { Ahead } from '../ahead.ts';
 import { Arena, matmul, quantBatch, quantMatrixBf16, type QBatch, type QMatrix } from './arena.ts';
 import { Past, Rows } from './past.ts';
 import { pool, type TensorSource } from './source.ts';
+import { silu } from '../model/exp.ts';
 
 export type MoeConfig = {
   name: string;
@@ -81,8 +82,6 @@ export function expertLeaf(a: Arena, e: Expert): Buffer {
   }
   return h.digest();
 }
-
-const silu = (v: number) => v / (1 + Math.exp(-v));
 
 /** One expert over a batch of tokens. Each token's answer depends only on that token, so batching never changes bits. */
 export function runExpert(a: Arena, c: MoeConfig, e: Expert, x: QBatch): Float32Array {

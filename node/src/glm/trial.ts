@@ -4,6 +4,7 @@ import { leafHash } from '../model/merkle.ts';
 import { Checkpoint, FIRST, LAYERS, PER } from './checkpoint.ts';
 import { LAYER_3_LEAVES } from './leaves.ts';
 import { GLM_EXPERT, SeatMemory, answer, packExpert, seatExpert, type ExpertShape } from './q4.ts';
+import { silu } from '../model/exp.ts';
 
 /** One matrix times one vector, in float64: the reference a seat is compared with. */
 export const times = (w: Float32Array, rows: number, cols: number, x: ArrayLike<number>) => Float64Array.from({ length: rows }, (_, r) => {
@@ -11,7 +12,7 @@ export const times = (w: Float32Array, rows: number, cols: number, x: ArrayLike<
   for (let c = 0, o = r * cols; c < cols; c++) s += w[o + c] * x[c];
   return s;
 });
-export const silu = (v: number) => v / (1 + Math.exp(-v));
+export { silu };
 
 /** The same random inputs on every machine and every run. */
 export function randomInputs(count: number, size: number, seed = 52): Float64Array[] {
