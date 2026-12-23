@@ -5,7 +5,6 @@
 .frame canvas[data-in] { animation: come 1100ms var(--ease) both; }
 @keyframes come { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 @media (prefers-reduced-motion: reduce) { .frame canvas[data-in] { animation: none; } }
-.empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; padding: var(--s5); font-size: 15px; line-height: 1.5; text-align: center; color: var(--text-3); text-wrap: balance; }
 .load { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--spectrum); transform-origin: 0 50%; transition: transform 160ms linear; }
 .face figcaption { margin-top: var(--s3); font-size: 13px; line-height: 1.6; color: var(--text-3); text-wrap: pretty; }
 

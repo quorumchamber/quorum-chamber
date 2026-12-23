@@ -73,8 +73,9 @@ export function chairs(): { x: number; y: number }[] {
   return seats.sort((p, q) => q.a - p.a || p.r - q.r).map(({ r, a }) => ({ x: Math.cos(a) * r, y: Math.sin(a) * r }));
 }
 
+export type Levels = { gate: ArrayLike<number>; up: ArrayLike<number> };
 /** How large each neuron's weights are, 0 to 1 among its own expert: what opens it (gate) and what it carries (up). */
-export function neurons(blob: Uint8Array): { gate: Float64Array; up: Float64Array } {
+export function neurons(blob: Uint8Array): Levels {
   const view = new DataView(blob.buffer, blob.byteOffset, blob.length), blocks = HIDDEN / BLOCK;
   const [gate, up] = [0, matrixBytes(INTER, HIDDEN)].map((at) => {
     const sAt = at + (INTER * HIDDEN) / 2, uAt = sAt + INTER * blocks * 2, size = new Float64Array(INTER);
@@ -95,8 +96,8 @@ const tone = (v: number) => {
 };
 
 /** Draws the portrait, `w` wide with its middle at `cx` and its floor at `floor`. Colour is the gate, size is the up. */
-export function drawPortrait(g: CanvasRenderingContext2D, blob: Uint8Array, cx: number, floor: number, w: number) {
-  const { gate, up } = neurons(blob), gap = ((w / 2) * (1 - INNER)) / (ROWS - 1);
+export function drawPortrait(g: CanvasRenderingContext2D, { gate, up }: Levels, cx: number, floor: number, w: number) {
+  const gap = ((w / 2) * (1 - INNER)) / (ROWS - 1);
   chairs().forEach(({ x, y }, i) => {
     g.fillStyle = tone(gate[i]);
     g.beginPath();

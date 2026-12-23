@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { READ_BYTES, REAL_SEATS, drawPortrait, makeSeat, placeOf, type Made } from '@/lib/real';
+import { GATE, SEAT, UP } from '@/data/portrait-7231';
+import { NEURONS, READ_BYTES, REAL_SEATS, drawPortrait, makeSeat, neurons, placeOf, type Levels, type Made } from '@/lib/real';
 import type { Ask, Tell } from '@/lib/trial.worker';
 import s from './RealSeat.module.css';
 
@@ -9,6 +10,7 @@ type State = { at: 'idle' } | { at: 'find' | 'pack' | 'check' | 'answer' } | { a
 
 const RUN_MS = 1500, WIDE = 1280, TALL = 750, ORDER = ['find', 'read', 'pack', 'check', 'answer', 'done'] as const;
 const n = (v: number) => Math.round(v).toLocaleString('en-US'), mb = (b: number) => `${(b / 1e6).toFixed(1)} MB`, secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+const level = (b: string) => Array.from(atob(b), (c) => c.charCodeAt(0) / 255), EMPTY: Levels = { gate: new Float64Array(NEURONS), up: new Float64Array(NEURONS) };
 const anySeat = () => Math.floor(Math.random() * REAL_SEATS);
 
 /** How many calls a second one core answers for this seat. */
@@ -22,11 +24,11 @@ async function speedOf(blob: Uint8Array<ArrayBuffer>, crew: Worker[]): Promise<n
 }
 
 /** The portrait with its name under it, as a picture to keep. */
-function card(blob: Uint8Array, seat: number, print: string): Promise<Blob | null> {
+function card(levels: Levels, seat: number, print: string): Promise<Blob | null> {
   const c = document.createElement('canvas'), g = c.getContext('2d')!, { layer, expert } = placeOf(seat), face = getComputedStyle(document.body).fontFamily;
   c.width = 1600; c.height = 900;
   g.fillStyle = '#05070d'; g.fillRect(0, 0, 1600, 900);
-  drawPortrait(g, blob, 800, 700, 1240);
+  drawPortrait(g, levels, 800, 700, 1240);
   g.fillStyle = '#edf1f7'; g.textBaseline = 'alphabetic'; g.font = `500 54px ${face}`; g.fillText(`GLM-5.2, layer ${layer}, expert ${expert}`, 60, 790);
   g.fillStyle = '#a7b1c0'; g.font = `400 28px ${face}`; g.fillText(`Seat ${n(seat)} of 19,200, made in a browser tab. Print ${print.slice(0, 12)}`, 60, 840);
   g.textAlign = 'right'; g.fillStyle = '#edf1f7'; g.font = `500 34px ${face}`; g.fillText('Quorum', 1540, 840);
@@ -40,6 +42,13 @@ export function RealSeat() {
   useEffect(() => { setSeat(anySeat()); return () => { turn.current++; dismiss(); }; }, []);
 
   const ok = seat !== null && Number.isInteger(seat) && seat >= 0 && seat < REAL_SEATS, busy = !['idle', 'done', 'error'].includes(st.at);
+  // One we made earlier, then empty seats while yours is on its way, then yours.
+  useEffect(() => {
+    const g = canvas.current!.getContext('2d')!;
+    g.clearRect(0, 0, WIDE, TALL);
+    drawPortrait(g, made ? neurons(made.blob) : busy ? EMPTY : { gate: level(GATE), up: level(UP) }, WIDE / 2, TALL - 72, WIDE - 128);
+  }, [made, busy]);
+
   const make = useCallback(async () => {
     if (seat === null) return;
     const mine = ++turn.current, live = () => mine === turn.current;
@@ -48,9 +57,6 @@ export function RealSeat() {
     try {
       const got = await makeSeat(seat, (p) => { if (live()) setSt(p); }, crew.current);
       if (!live()) return;
-      const g = canvas.current!.getContext('2d')!;
-      g.clearRect(0, 0, WIDE, TALL);
-      drawPortrait(g, got.blob, WIDE / 2, TALL - 72, WIDE - 128);
       setMade({ ...got, seat });
       if (!got.same) return setSt({ at: 'error', why: 'What arrived isn’t the published expert, so it can’t be a seat. Try again.' });
       setSt({ at: 'answer' });
@@ -63,7 +69,7 @@ export function RealSeat() {
     }
   }, [seat]);
   const keep = async () => {
-    const png = made && await card(made.blob, made.seat, made.print);
+    const png = made && await card(neurons(made.blob), made.seat, made.print);
     if (!png) return;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(png); a.download = `glm-5.2-seat-${made.seat}.png`; a.click();
@@ -72,18 +78,17 @@ export function RealSeat() {
 
   const step = st.at === 'idle' || st.at === 'error' ? -1 : ORDER.indexOf(st.at);
   const mark = (i: number) => (step > i || st.at === 'done' ? 'done' : step === i || (i === 1 && step === 0) ? 'now' : 'next');
-  const at = made ? placeOf(made.seat) : ok ? placeOf(seat) : null;
+  const at = made ? placeOf(made.seat) : null, shown = placeOf(made?.seat ?? SEAT);
   const post = made && at && `https://x.com/intent/post?text=${encodeURIComponent(`I just made a real piece of GLM-5.2 in a browser tab: layer ${at.layer}, expert ${at.expert}. Every one has its own portrait.\n\nWhich one did you get? @quorumchamber`)}&url=${encodeURIComponent('https://quorumchamber.com/seat/#real')}`;
 
   return (
     <div id="real" className={`panel ${s.real}`} aria-busy={busy}>
       <figure className={s.face}>
         <div className={s.frame}>
-          <canvas ref={canvas} width={WIDE} height={TALL} data-in={made ? '' : undefined} role="img" aria-label={made && at ? `Portrait of expert ${at.expert} of layer ${at.layer}` : 'No expert made yet'} />
-          {!made && <p className={s.empty}>{busy ? 'Its portrait is on the way' : 'Every expert has its own portrait. Yours appears here.'}</p>}
+          <canvas ref={canvas} width={WIDE} height={TALL} data-in={made ? '' : undefined} role="img" aria-label={busy && !made ? 'Empty seats' : `Portrait of expert ${shown.expert} of layer ${shown.layer}`} />
           {busy && !made && <i className={s.load} aria-hidden="true" style={{ transform: `scaleX(${st.at === 'read' ? st.bytes / READ_BYTES : st.at === 'find' ? 0 : 1})` }} />}
         </div>
-        <figcaption>{made && at ? `Expert ${at.expert} of layer ${at.layer}, its 2,048 neurons in their seats. Colour is how large a neuron’s gate weights are, and size is its up weights.` : 'Drawn from the weights of its 2,048 neurons.'}</figcaption>
+        <figcaption>{busy && !made ? 'Its 2,048 neurons take their seats when it’s here.' : `Expert ${shown.expert} of layer ${shown.layer}, its 2,048 neurons in their seats. Colour is how large a neuron’s gate weights are, and size is its up weights.${made ? '' : ' Every expert looks different.'}`}</figcaption>
       </figure>
       <div className={s.side}>
         <h3>Make a real one</h3>
@@ -97,7 +102,7 @@ export function RealSeat() {
         <ol className={s.steps} role="status">
           <li data-at={mark(1)}>Read it<span>{st.at === 'read' ? `${(st.bytes / 1e6).toFixed(0)} of ${mb(READ_BYTES)}` : made ? `${mb(READ_BYTES)} in ${secs(made.readMs)}` : mb(READ_BYTES)}</span></li>
           <li data-at={mark(2)}>Pack it to four bits<span>{made ? `${mb(made.blob.length)} in ${secs(made.packMs)}` : '20.1 MB'}</span></li>
-          <li data-at={mark(3)}>Check its fingerprint<span className={made ? `${s.print} ${made.same ? s.same : s.off}` : undefined}>{made ? `${made.print.slice(0, 8)} ${made.same ? 'matches' : 'differs'}` : 'against the published one'}</span></li>
+          <li data-at={mark(3)}>Check its fingerprint<span className={made ? `${s.print} ${made.same ? s.same : s.off}` : undefined}>{made ? `${made.print.slice(0, 8)} ${made.same ? 'matches' : 'differs'}` : 'against ours'}</span></li>
           <li data-at={mark(4)}>Answer on one core<span>{st.at === 'done' ? `${n(st.speed)} calls a second` : 'calls a second'}</span></li>
         </ol>
         <div className={s.acts}>
