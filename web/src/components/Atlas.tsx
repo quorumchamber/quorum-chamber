@@ -8,13 +8,15 @@ import { onSeen } from '@/lib/seen';
 import { spectrumRgba } from '@/lib/spectrum';
 import s from './Atlas.module.css';
 import { AtlasLive } from './AtlasLive';
+import { AtlasNext } from './AtlasNext';
 import { AtlasRing } from './AtlasRing';
 import { GlmMap, wordHue } from './GlmMap';
 import { Roll } from './Roll';
 
-type Mode = 'glm' | 'live' | 'toy';
+type Mode = 'glm' | 'next' | 'live' | 'toy';
+const HASH: Partial<Record<Mode, string>> = { next: '#glm-5.4', live: '#live' };
 const TOY = { rings: R.model.layers - R.model.dense, per: R.model.experts, dense: R.model.dense, seats: R.model.seats };
-const SEATS: Record<Mode, number> = { glm: GLM.seats, live: 1024, toy: TOY.seats };
+const SEATS: Record<Mode, number> = { glm: GLM.seats, next: GLM.seats, live: 1024, toy: TOY.seats };
 const n = (v: number) => v.toLocaleString('en-US');
 
 export function Atlas() {
@@ -28,9 +30,9 @@ export function Atlas() {
     setSeat((was) => { held.current = hold && !(held.current && was === id); return id; });
   }, []);
   const clear = useCallback(() => { setSeat(null); held.current = false; }, []);
-  const show = (m: Mode) => { setMode(m); clear(); history.replaceState(null, '', m === 'live' ? '#live' : location.pathname); };
+  const show = (m: Mode) => { setMode(m); clear(); history.replaceState(null, '', HASH[m] ?? location.pathname); };
   useEffect(() => {
-    const read = () => { if (location.hash === '#live') { setMode('live'); clear(); } };
+    const read = () => { const m = (['next', 'live'] as const).find((k) => HASH[k] === location.hash); if (m) { setMode(m); clear(); } };
     read();
     addEventListener('hashchange', read);
     return () => removeEventListener('hashchange', read);
@@ -46,6 +48,7 @@ export function Atlas() {
       <div className={s.bar}>
         <div className={s.modes} role="tablist" aria-label="Chamber">
           <button role="tab" aria-selected={mode === 'glm'} className={mode === 'glm' ? s.on : ''} onClick={() => show('glm')}>GLM-5.2<span className={s.extra}> · 19,200 seats</span></button>
+          <button role="tab" aria-selected={mode === 'next'} className={mode === 'next' ? s.on : ''} onClick={() => show('next')}>GLM-5.4<span className={s.extra}> · same seats</span></button>
           <button role="tab" aria-selected={mode === 'live'} className={mode === 'live' ? s.on : ''} onClick={() => show('live')}>Live demo<span className={s.extra}> · 1,024 seats</span></button>
           <button role="tab" aria-selected={mode === 'toy'} className={mode === 'toy' ? s.on : ''} onClick={() => show('toy')}>Rehearsal<span className={s.extra}> · 80 seats</span></button>
         </div>
@@ -55,7 +58,7 @@ export function Atlas() {
           <button className="btn btn-ghost" type="submit">Find</button>
         </form>
       </div>
-      {mode === 'glm' ? <Glm seat={seat} choose={choose} clear={clear} /> : mode === 'live' ? <AtlasLive seat={seat} choose={choose} clear={clear} /> : <Rehearsal seat={seat} choose={choose} />}
+      {mode === 'glm' ? <Glm seat={seat} choose={choose} clear={clear} /> : mode === 'next' ? <AtlasNext seat={seat} choose={choose} clear={clear} /> : mode === 'live' ? <AtlasLive seat={seat} choose={choose} clear={clear} /> : <Rehearsal seat={seat} choose={choose} />}
     </div>
   );
 }

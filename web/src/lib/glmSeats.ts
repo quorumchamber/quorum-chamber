@@ -47,3 +47,9 @@ export async function seatFacts(seat: number): Promise<SeatFacts> {
     agreement: new DataView(close).getUint16(seat * 2, true) / 10_000,
   };
 }
+
+export type Kin = { own: Uint8Array; other: Uint8Array };
+/** A byte of kin.bin as the cosine it stands for: finer the closer two experts are. */
+export const likeness = (byte: number) => 1 - 2 ** (-byte / 24);
+/** How close each seat's expert in GLM-5.4 is to the one GLM-5.2 has there, and how close the next closest in its layer is (devtools/glm-kin.ts). */
+export const kin = (): Promise<Kin> => file('kin').then((b) => ({ own: new Uint8Array(b, 0, GLM.seats), other: new Uint8Array(b, GLM.seats, GLM.seats) }));

@@ -12,17 +12,26 @@ const geo = (w: number, h: number, rings: number, per: number) => orbit(w / 2, h
 
 /** A small model's seats as an atlas: a ring for each layer, from the middle out. */
 export function AtlasRing({ rings, per, seat, choose, dot, label }: Props) {
-  const cv = useRef<HTMLCanvasElement>(null);
+  const cv = useRef<HTMLCanvasElement>(null), base = useRef<{ c: HTMLCanvasElement; dot: Dot } | null>(null);
 
   const draw = useCallback(() => {
     const c = cv.current;
     if (!c) return;
     const rect = c.getBoundingClientRect(), dpr = Math.min(3, window.devicePixelRatio || 1);
-    c.width = Math.round(rect.width * dpr);
-    c.height = Math.round(rect.height * dpr);
-    const ctx = c.getContext('2d')!, g = geo(rect.width, rect.height, rings, per);
+    const W = Math.round(rect.width * dpr), H = Math.round(rect.height * dpr), g = geo(rect.width, rect.height, rings, per);
+    if (!W || !H) return;
+    if (base.current?.dot !== dot || base.current.c.width !== W || base.current.c.height !== H) {
+      const b = document.createElement('canvas');
+      b.width = W; b.height = H;
+      const under = b.getContext('2d')!;
+      under.scale(dpr, dpr);
+      drawRing(under, g, dot);
+      base.current = { c: b, dot };
+    }
+    c.width = W; c.height = H;
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(base.current.c, 0, 0);
     ctx.scale(dpr, dpr);
-    drawRing(ctx, g, dot);
     if (seat === null || seat >= rings * per) return;
     const [x, y] = disc(ctx, g, seat, Math.max(5, dot(seat, roomOf(g)).r * 1.5), '#ffffff');
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';

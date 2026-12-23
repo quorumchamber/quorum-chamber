@@ -1,0 +1,529 @@
+{
+ "old": "zai-org/GLM-5.2",
+ "new": "zai-org/GLM-5.4-BF16",
+ "what": "cosine between the two models’ rows for the same expert in the table that chooses experts (mlp.gate), 256 rows a layer",
+ "run": "github-actions-run-51454259959",
+ "seats": 19200,
+ "closestIsSameNumber": 19200,
+ "median": 0.9871,
+ "lowest": 0.2902,
+ "nextClosestMedian": 0.2752,
+ "layers": [
+  {
+   "layer": 3,
+   "same": 256,
+   "median": 0.9638,
+   "nextClosest": 0.4674
+  },
+  {
+   "layer": 4,
+   "same": 256,
+   "median": 0.9811,
+   "nextClosest": 0.5449
+  },
+  {
+   "layer": 5,
+   "same": 256,
+   "median": 0.985,
+   "nextClosest": 0.4699
+  },
+  {
+   "layer": 6,
+   "same": 256,
+   "median": 0.9892,
+   "nextClosest": 0.3955
+  },
+  {
+   "layer": 7,
+   "same": 256,
+   "median": 0.9879,
+   "nextClosest": 0.4108
+  },
+  {
+   "layer": 8,
+   "same": 256,
+   "median": 0.9862,
+   "nextClosest": 0.3649
+  },
+  {
+   "layer": 9,
+   "same": 256,
+   "median": 0.986,
+   "nextClosest": 0.3472
+  },
+  {
+   "layer": 10,
+   "same": 256,
+   "median": 0.9866,
+   "nextClosest": 0.3265
+  },
+  {
+   "layer": 11,
+   "same": 256,
+   "median": 0.9855,
+   "nextClosest": 0.3074
+  },
+  {
+   "layer": 12,
+   "same": 256,
+   "median": 0.986,
+   "nextClosest": 0.3061
+  },
+  {
+   "layer": 13,
+   "same": 256,
+   "median": 0.9898,
+   "nextClosest": 0.2853
+  },
+  {
+   "layer": 14,
+   "same": 256,
+   "median": 0.9884,
+   "nextClosest": 0.276
+  },
+  {
+   "layer": 15,
+   "same": 256,
+   "median": 0.986,
+   "nextClosest": 0.3044
+  },
+  {
+   "layer": 16,
+   "same": 256,
+   "median": 0.986,
+   "nextClosest": 0.2876
+  },
+  {
+   "layer": 17,
+   "same": 256,
+   "median": 0.9864,
+   "nextClosest": 0.3384
+  },
+  {
+   "layer": 18,
+   "same": 256,
+   "median": 0.987,
+   "nextClosest": 0.3108
+  },
+  {
+   "layer": 19,
+   "same": 256,
+   "median": 0.9869,
+   "nextClosest": 0.2735
+  },
+  {
+   "layer": 20,
+   "same": 256,
+   "median": 0.9851,
+   "nextClosest": 0.2642
+  },
+  {
+   "layer": 21,
+   "same": 256,
+   "median": 0.9863,
+   "nextClosest": 0.253
+  },
+  {
+   "layer": 22,
+   "same": 256,
+   "median": 0.9862,
+   "nextClosest": 0.2382
+  },
+  {
+   "layer": 23,
+   "same": 256,
+   "median": 0.9891,
+   "nextClosest": 0.2639
+  },
+  {
+   "layer": 24,
+   "same": 256,
+   "median": 0.9889,
+   "nextClosest": 0.2726
+  },
+  {
+   "layer": 25,
+   "same": 256,
+   "median": 0.9882,
+   "nextClosest": 0.2685
+  },
+  {
+   "layer": 26,
+   "same": 256,
+   "median": 0.9857,
+   "nextClosest": 0.2843
+  },
+  {
+   "layer": 27,
+   "same": 256,
+   "median": 0.9838,
+   "nextClosest": 0.2697
+  },
+  {
+   "layer": 28,
+   "same": 256,
+   "median": 0.9835,
+   "nextClosest": 0.2625
+  },
+  {
+   "layer": 29,
+   "same": 256,
+   "median": 0.9814,
+   "nextClosest": 0.262
+  },
+  {
+   "layer": 30,
+   "same": 256,
+   "median": 0.981,
+   "nextClosest": 0.272
+  },
+  {
+   "layer": 31,
+   "same": 256,
+   "median": 0.9801,
+   "nextClosest": 0.2657
+  },
+  {
+   "layer": 32,
+   "same": 256,
+   "median": 0.9794,
+   "nextClosest": 0.2706
+  },
+  {
+   "layer": 33,
+   "same": 256,
+   "median": 0.9816,
+   "nextClosest": 0.2725
+  },
+  {
+   "layer": 34,
+   "same": 256,
+   "median": 0.9819,
+   "nextClosest": 0.2675
+  },
+  {
+   "layer": 35,
+   "same": 256,
+   "median": 0.9818,
+   "nextClosest": 0.2722
+  },
+  {
+   "layer": 36,
+   "same": 256,
+   "median": 0.9832,
+   "nextClosest": 0.2654
+  },
+  {
+   "layer": 37,
+   "same": 256,
+   "median": 0.9855,
+   "nextClosest": 0.2631
+  },
+  {
+   "layer": 38,
+   "same": 256,
+   "median": 0.9854,
+   "nextClosest": 0.2622
+  },
+  {
+   "layer": 39,
+   "same": 256,
+   "median": 0.9861,
+   "nextClosest": 0.2754
+  },
+  {
+   "layer": 40,
+   "same": 256,
+   "median": 0.9856,
+   "nextClosest": 0.2631
+  },
+  {
+   "layer": 41,
+   "same": 256,
+   "median": 0.9869,
+   "nextClosest": 0.2552
+  },
+  {
+   "layer": 42,
+   "same": 256,
+   "median": 0.9871,
+   "nextClosest": 0.2619
+  },
+  {
+   "layer": 43,
+   "same": 256,
+   "median": 0.9875,
+   "nextClosest": 0.257
+  },
+  {
+   "layer": 44,
+   "same": 256,
+   "median": 0.9877,
+   "nextClosest": 0.2594
+  },
+  {
+   "layer": 45,
+   "same": 256,
+   "median": 0.9878,
+   "nextClosest": 0.26
+  },
+  {
+   "layer": 46,
+   "same": 256,
+   "median": 0.9896,
+   "nextClosest": 0.2534
+  },
+  {
+   "layer": 47,
+   "same": 256,
+   "median": 0.9895,
+   "nextClosest": 0.2526
+  },
+  {
+   "layer": 48,
+   "same": 256,
+   "median": 0.9897,
+   "nextClosest": 0.255
+  },
+  {
+   "layer": 49,
+   "same": 256,
+   "median": 0.9895,
+   "nextClosest": 0.2599
+  },
+  {
+   "layer": 50,
+   "same": 256,
+   "median": 0.9901,
+   "nextClosest": 0.2771
+  },
+  {
+   "layer": 51,
+   "same": 256,
+   "median": 0.9898,
+   "nextClosest": 0.282
+  },
+  {
+   "layer": 52,
+   "same": 256,
+   "median": 0.9897,
+   "nextClosest": 0.283
+  },
+  {
+   "layer": 53,
+   "same": 256,
+   "median": 0.9892,
+   "nextClosest": 0.2736
+  },
+  {
+   "layer": 54,
+   "same": 256,
+   "median": 0.9915,
+   "nextClosest": 0.2649
+  },
+  {
+   "layer": 55,
+   "same": 256,
+   "median": 0.9919,
+   "nextClosest": 0.2656
+  },
+  {
+   "layer": 56,
+   "same": 256,
+   "median": 0.9922,
+   "nextClosest": 0.2717
+  },
+  {
+   "layer": 57,
+   "same": 256,
+   "median": 0.9918,
+   "nextClosest": 0.2725
+  },
+  {
+   "layer": 58,
+   "same": 256,
+   "median": 0.992,
+   "nextClosest": 0.2657
+  },
+  {
+   "layer": 59,
+   "same": 256,
+   "median": 0.9924,
+   "nextClosest": 0.2677
+  },
+  {
+   "layer": 60,
+   "same": 256,
+   "median": 0.9917,
+   "nextClosest": 0.2658
+  },
+  {
+   "layer": 61,
+   "same": 256,
+   "median": 0.9916,
+   "nextClosest": 0.2599
+  },
+  {
+   "layer": 62,
+   "same": 256,
+   "median": 0.9921,
+   "nextClosest": 0.2739
+  },
+  {
+   "layer": 63,
+   "same": 256,
+   "median": 0.9918,
+   "nextClosest": 0.2755
+  },
+  {
+   "layer": 64,
+   "same": 256,
+   "median": 0.9912,
+   "nextClosest": 0.2701
+  },
+  {
+   "layer": 65,
+   "same": 256,
+   "median": 0.9916,
+   "nextClosest": 0.2689
+  },
+  {
+   "layer": 66,
+   "same": 256,
+   "median": 0.9902,
+   "nextClosest": 0.2644
+  },
+  {
+   "layer": 67,
+   "same": 256,
+   "median": 0.9903,
+   "nextClosest": 0.2695
+  },
+  {
+   "layer": 68,
+   "same": 256,
+   "median": 0.989,
+   "nextClosest": 0.2602
+  },
+  {
+   "layer": 69,
+   "same": 256,
+   "median": 0.9884,
+   "nextClosest": 0.2572
+  },
+  {
+   "layer": 70,
+   "same": 256,
+   "median": 0.987,
+   "nextClosest": 0.2715
+  },
+  {
+   "layer": 71,
+   "same": 256,
+   "median": 0.9864,
+   "nextClosest": 0.2721
+  },
+  {
+   "layer": 72,
+   "same": 256,
+   "median": 0.9853,
+   "nextClosest": 0.2424
+  },
+  {
+   "layer": 73,
+   "same": 256,
+   "median": 0.984,
+   "nextClosest": 0.2545
+  },
+  {
+   "layer": 74,
+   "same": 256,
+   "median": 0.9837,
+   "nextClosest": 0.252
+  },
+  {
+   "layer": 75,
+   "same": 256,
+   "median": 0.9823,
+   "nextClosest": 0.2551
+  },
+  {
+   "layer": 76,
+   "same": 256,
+   "median": 0.9827,
+   "nextClosest": 0.2668
+  },
+  {
+   "layer": 77,
+   "same": 256,
+   "median": 0.9843,
+   "nextClosest": 0.3222
+  }
+ ],
+ "wholeExperts": [
+  {
+   "seat": 0,
+   "gate": 0.78,
+   "up": 0.7433,
+   "down": 0.7771,
+   "answers": 0.6479,
+   "anotherExpert": 0.0
+  },
+  {
+   "seat": 2741,
+   "gate": 0.8603,
+   "up": 0.859,
+   "down": 0.8568,
+   "answers": 0.6348,
+   "anotherExpert": 0.0
+  },
+  {
+   "seat": 5482,
+   "gate": 0.8685,
+   "up": 0.8678,
+   "down": 0.8712,
+   "answers": 0.6585,
+   "anotherExpert": 0.0
+  },
+  {
+   "seat": 8223,
+   "gate": 0.8959,
+   "up": 0.8975,
+   "down": 0.9059,
+   "answers": 0.7243,
+   "anotherExpert": 0.0
+  },
+  {
+   "seat": 10964,
+   "gate": 0.8979,
+   "up": 0.9007,
+   "down": 0.905,
+   "answers": 0.741,
+   "anotherExpert": 0.0
+  },
+  {
+   "seat": 13705,
+   "gate": 0.943,
+   "up": 0.9435,
+   "down": 0.953,
+   "answers": 0.8451,
+   "anotherExpert": 0.0
+  },
+  {
+   "seat": 16446,
+   "gate": 0.9281,
+   "up": 0.9295,
+   "down": 0.9265,
+   "answers": 0.7965,
+   "anotherExpert": 0.0
+  },
+  {
+   "seat": 19199,
+   "gate": 0.9554,
+   "up": 0.9554,
+   "down": 0.9615,
+   "answers": 0.8973,
+   "anotherExpert": 0.0
+  }
+ ]
+}
