@@ -421,6 +421,7 @@ export class FloorServer {
   }
 
   close(): Promise<void> {
+    this.chamber?.close();
     this.server?.closeAllConnections();
     return new Promise((r) => (this.server ? this.server.close(() => r()) : r()));
   }

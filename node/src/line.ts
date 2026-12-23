@@ -1,0 +1,128 @@
+// One open line between a floor and a seat machine. A word on a big model is hundreds of small calls, and as separate
+// HTTP requests most of their time goes to headers. Here each call and each answer is one frame on a connection that
+// stays open:
+//
+//   call:   u32 id | u16 voucher bytes | voucher | the call
+//   answer: u32 id | u16 status | the answer, or a JSON error
+//
+// The tab is named once, when the line opens. A seat that knows nothing of lines answers 404 to the upgrade, and its
+// calls go out as plain requests.
+import type { Server } from 'node:http';
+import { WebSocket, WebSocketServer } from 'ws';
+
+export type Reply = { status: number; body: Buffer };
+type Waiting = { ok: (r: Reply) => void; no: (e: Error) => void; at: number };
+
+const MAX = 32 << 20, PLAIN_FOR_MS = 60_000;
+
+export class Line {
+  private ws: Promise<WebSocket | null> | null = null;
+  private open: WebSocket | null = null;
+  private plainUntil = 0;
+  private next = 0;
+  private readonly waiting = new Map<number, Waiting>();
+  private watch: NodeJS.Timeout | null = null;
+
+  /** `plain` sends the same call without a line. */
+  constructor(private readonly url: string, private readonly tab: string, private readonly idleMs: number, private readonly plain: (voucher: string | undefined, body: Uint8Array) => Promise<Reply>) {}
+
+  async send(voucher: string | undefined, body: Uint8Array): Promise<Reply> {
+    if (Date.now() < this.plainUntil) return this.plain(voucher, body);
+    const ws = await (this.ws ??= this.dial());
+    if (!ws) return this.plain(voucher, body);
+    if (ws.readyState !== WebSocket.OPEN) throw new Error(`${this.url} hung up`);
+    const id = (this.next = (this.next + 1) >>> 0), v = voucher ? Buffer.byteLength(voucher) : 0, f = Buffer.allocUnsafe(6 + v + body.length);
+    f.writeUInt32LE(id, 0);
+    f.writeUInt16LE(v, 4);
+    if (voucher) f.write(voucher, 6, 'utf8');
+    f.set(body, 6 + v);
+    return new Promise<Reply>((ok, no) => {
+      this.waiting.set(id, { ok, no, at: Date.now() });
+      this.hold(ws);
+      ws.send(f);
+    });
+  }
+
+  /** An idle line keeps neither side's process running; one with a call on it does. */
+  private hold(ws: WebSocket) {
+    const s = (ws as unknown as { _socket?: { ref(): void; unref(): void } })._socket;
+    if (this.waiting.size) s?.ref();
+    else s?.unref();
+  }
+
+  private dial(): Promise<WebSocket | null> {
+    return new Promise((resolve, reject) => {
+      const ws = new WebSocket(`${this.url.replace(/^http/, 'ws')}/v1/line?tab=${this.tab}`, { perMessageDeflate: false, maxPayload: MAX, handshakeTimeout: 10_000 });
+      let why = 'hung up';
+      ws.on('open', () => {
+        this.open = ws;
+        this.watch = setInterval(() => {
+          const [first] = this.waiting.values();
+          if (first && Date.now() - first.at > this.idleMs) {
+            why = `sent nothing for ${this.idleMs / 1000} s`;
+            ws.terminate();
+          }
+        }, 1000);
+        this.watch.unref();
+        this.hold(ws);
+        resolve(ws);
+      });
+      ws.on('unexpected-response', (_q, res) => {
+        res.resume();
+        this.plainUntil = Date.now() + PLAIN_FOR_MS;
+        this.ws = null;
+        ws.terminate();
+        resolve(null);
+      });
+      ws.on('message', (d: Buffer) => {
+        const w = d.length >= 6 ? this.waiting.get(d.readUInt32LE(0)) : undefined;
+        if (!w) return;
+        this.waiting.delete(d.readUInt32LE(0));
+        this.hold(ws);
+        w.ok({ status: d.readUInt16LE(4), body: d.subarray(6) });
+      });
+      ws.on('error', (e) => (why = e.message));
+      ws.on('close', () => {
+        if (this.watch) clearInterval(this.watch);
+        const e = new Error(`${this.url} ${why}`), all = [...this.waiting.values()];
+        this.waiting.clear();
+        this.ws = this.open = null;
+        all.forEach((w) => w.no(e));
+        reject(e);
+      });
+    });
+  }
+
+  close() {
+    this.open?.terminate();
+  }
+}
+
+/** Lets floors open lines to a seat's own server. `answer` gets what a plain request would carry. */
+export function acceptLines(server: Server, answer: (tab: string, voucher: string | undefined, body: Buffer) => Reply | Promise<Reply>) {
+  const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: MAX });
+  server.on('upgrade', (req, socket, head) => {
+    const u = new URL(req.url ?? '/', 'http://seat');
+    if (u.pathname !== '/v1/line') return void socket.end('HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n');
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      const tab = u.searchParams.get('tab') ?? '';
+      ws.on('error', () => ws.terminate());
+      ws.on('message', async (d: Buffer) => {
+        const v = d.length >= 6 ? d.readUInt16LE(4) : 0;
+        if (d.length < 6 + v) return ws.terminate();
+        let r: Reply;
+        try {
+          r = await answer(tab, v ? d.toString('utf8', 6, 6 + v) : undefined, d.subarray(6 + v));
+        } catch (e) {
+          r = { status: 500, body: Buffer.from(JSON.stringify({ error: (e as Error).message })) };
+        }
+        const f = Buffer.allocUnsafe(6 + r.body.length);
+        d.copy(f, 0, 0, 4);
+        f.writeUInt16LE(r.status, 4);
+        r.body.copy(f, 6);
+        if (ws.readyState === WebSocket.OPEN) ws.send(f);
+      });
+    });
+  });
+  return { close: () => wss.clients.forEach((c) => c.terminate()) };
+}

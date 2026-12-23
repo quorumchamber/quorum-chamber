@@ -8,6 +8,7 @@ import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
 import { Keypair, PublicKey } from '@solana/web3.js';
 import { encodeVoucher, signVoucher, usageHash, type Voucher } from '../chain/voucher.ts';
 import { signer, type Sign } from '../keys.ts';
+import { Line, type Reply } from '../line.ts';
 import { owedMicro } from '../pricing.ts';
 import type { QBatch } from './arena.ts';
 import { subBatch, type ExpertCall, type ExpertJob, type LocalExperts, type MoeConfig } from './moe.ts';
@@ -30,11 +31,10 @@ export type LayerEvent = { layer: number; jobs: ExpertJob[]; by: number[]; ms: n
 
 const AGENTS = { http: new Agent({ keepAlive: true, maxSockets: 32 }), https: new HttpsAgent({ keepAlive: true, maxSockets: 32 }) };
 
-/**
- * One POST on a kept-alive connection. Plain node:http rather than fetch: the floor makes six of these per layer and
- * sixteen layers per word, and fetch spends about twice the CPU on each.
- */
-function post(url: string, headers: Record<string, string>, body: Uint8Array, idleMs: number): Promise<{ status: number; body: Buffer }> {
+const IDLE_MS = 60_000;
+
+/** One POST on a kept-alive connection, for seat machines that do not take lines. */
+function post(url: string, headers: Record<string, string>, body: Uint8Array, idleMs: number): Promise<Reply> {
   const u = new URL(url);
   const tls = u.protocol === 'https:';
   return new Promise((resolve, reject) => {
@@ -87,6 +87,7 @@ export class Chamber {
   private readonly flying = new Map<Machine, bigint>();
   private readonly waiting = new Map<Machine, (() => void)[]>();
   private readonly caught = new Map<Machine, CaughtLying>();
+  private readonly lines = new Map<Machine, Line>();
 
   constructor(
     readonly c: MoeConfig,
@@ -127,6 +128,20 @@ export class Chamber {
     for (const [m, why] of this.caught) if (t.calls.has(m)) throw why;
   }
 
+  private line(m: Machine): Line {
+    let l = this.lines.get(m);
+    if (!l) {
+      const tab = this.tab.toBase58();
+      l = new Line(m.url, tab, IDLE_MS, (voucher, body) => post(`${m.url}/v1/experts`, { 'content-type': 'application/octet-stream', 'x-quorum-tab': tab, ...(voucher ? { 'x-quorum-voucher': voucher } : {}) }, body, IDLE_MS));
+      this.lines.set(m, l);
+    }
+    return l;
+  }
+
+  close() {
+    for (const l of this.lines.values()) l.close();
+  }
+
   private holder(seat: number): Machine | null {
     return this.machines.find((m) => !m.bad && m.seats.has(seat)) ?? null;
   }
@@ -135,22 +150,19 @@ export class Chamber {
     const toks = [...new Set(jobs.map((j) => j.tok))].sort((a, b) => a - b);
     const at = new Map(toks.map((t, i) => [t, i]));
     const body = new Uint8Array(encodeCall(layer, subBatch(x, toks), jobs.map((j) => ({ seat: j.seat, tok: at.get(j.tok)! }))));
-    const headers: Record<string, string> = { 'content-type': 'application/octet-stream', 'x-quorum-tab': this.tab.toBase58() };
+    const line = this.line(m);
     const n = BigInt(jobs.length);
     // A voucher covers calls already answered. Those still in the air run on credit, so they have to fit in it together.
     while (this.inAir(m) > 0n && this.owed(m, this.inAir(m) + n) > this.creditMicro) await new Promise<void>((r) => this.waiting.set(m, [...(this.waiting.get(m) ?? []), r]));
     const unpaid = this.owed(m, m.calls + this.inAir(m) + n) - m.paid;
-    if (unpaid * 2n > this.creditMicro && this.owed(m) > m.paid) headers['x-quorum-voucher'] = this.voucher(t, m);
+    const voucher = unpaid * 2n > this.creditMicro && this.owed(m) > m.paid ? this.voucher(t, m) : undefined;
     const t0 = performance.now();
     this.flying.set(m, this.inAir(m) + n);
     t.calls.set(m, t.callsTo(m));
     try {
-      let res = await post(`${m.url}/v1/experts`, headers, body, 60_000);
+      let res = await line.send(voucher, body);
       // Another conversation's voucher can still be on its way when this call arrives, so the refusal is answered with the total.
-      if (res.status === 402 && this.owed(m) > 0n) {
-        headers['x-quorum-voucher'] = this.voucher(t, m);
-        res = await post(`${m.url}/v1/experts`, headers, body, 60_000);
-      }
+      if (res.status === 402 && this.owed(m) > 0n) res = await line.send(this.voucher(t, m), body);
       if (res.status < 200 || res.status > 299) throw new Error(`${m.label}: ${res.status} ${res.body.toString('utf8').slice(0, 200)}`);
       const outs = decodeOutputs(res.body, jobs.length, this.c.hidden);
       m.ms += performance.now() - t0;
