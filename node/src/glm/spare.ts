@@ -12,8 +12,9 @@ import { decodeOutput, encodeInput, vectorBytes } from './runtime.ts';
 export type SpareOptions = {
   /** Where the packed seats are, or go when they are first needed. */
   dir: string;
-  prints: Uint8Array;
-  root: Uint8Array;
+  /** Every seat's print and the root over them. Without them these threads can only make a model's prints. */
+  prints?: Uint8Array;
+  root?: Uint8Array;
   /** Bytes of seats to keep in memory, over all threads. */
   room: number;
   threads?: number;
@@ -61,14 +62,21 @@ export class SpareSeats {
     return new Promise<Uint8Array>((ok, no) => { waiting.set(id, { ok, no }); w.postMessage({ id, seats, x } satisfies SpareJob); });
   }
 
-  /** Checks that these seats are on disk and packs the ones that aren't, every thread at once. About 6 s a seat on one core. */
-  async fill(seats: number[], onSeat?: (done: number) => void) {
+  private async each(seats: number[], done: (seat: number, out: Uint8Array) => void) {
     const left = [...seats];
-    let done = 0;
     await Promise.all(this.threads.map(async (t) => {
-      for (let seat = left.shift(); seat !== undefined; seat = left.shift()) { await this.ask(t, [seat], null); onSeat?.(++done); }
+      for (let seat = left.shift(); seat !== undefined; seat = left.shift()) done(seat, await this.ask(t, [seat], null));
     }));
   }
+
+  /** Checks that these seats are on disk and packs the ones that aren't, every thread at once. About 6 s a seat on one core. */
+  async fill(seats: number[], onSeat?: (done: number) => void) {
+    let done = 0;
+    await this.each(seats, () => onSeat?.(++done));
+  }
+
+  /** Packs these seats whatever is on disk, keeps them, and gives the print of each: src/glm/prints.ts. */
+  make = (seats: number[], onPrint: (seat: number, print: Uint8Array) => void) => this.each(seats, onPrint);
 
   /** The answers of these seats to one vector, in the order asked. A seat always goes to the same thread, which may still have it. */
   answer = async (seats: number[], x: Float64Array): Promise<Float64Array[]> => {

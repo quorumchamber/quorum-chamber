@@ -75,6 +75,13 @@ test('it can put every seat on disk before the first question', async () => {
   await assert.rejects(it.fill([99]), /not 99/);
 });
 
+test('without prints it makes them and refuses to answer', async () => {
+  const { it } = spare({ prints: undefined, root: undefined }, []), got: [number, string][] = [];
+  await it.make([3, 1], (seat, print) => got.push([seat, Buffer.from(print).toString('hex')]));
+  assert.deepEqual(got.sort(([a], [b]) => a - b), [1, 3].map((s) => [s, prints.subarray(s * 32, s * 32 + 32).toString('hex')]));
+  await assert.rejects(it.answer([1], x), /no prints yet/);
+});
+
 test('a thread that could not start says why, whenever it is asked', async () => {
   const wrong = Buffer.from(prints);
   wrong[3] ^= 1;

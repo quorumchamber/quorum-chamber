@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -9,6 +9,7 @@ import { Checkpoint, FIRST, PER } from '../src/glm/checkpoint.ts';
 import type { Words } from '../src/glm/chat.ts';
 import type { FloorShape } from '../src/glm/floor.ts';
 import { openGlm as open, prepare, type MachineOptions } from '../src/glm/machine.ts';
+import { makePrints } from '../src/glm/prints.ts';
 import { packExpert, seatBytes } from '../src/glm/q4.ts';
 import { GlmRuntime } from '../src/glm/runtime.ts';
 import { seatFile } from '../src/glm/shelf.ts';
@@ -76,6 +77,53 @@ test('prints that are not this model\'s stop it before anything is read', async 
   assert.equal(site.seen.bytes, before);
 });
 
+test('the first machine to pack a model makes its prints, goes on where it stopped, and the next one is held to them', async () => {
+  const dir = room(), lines: string[] = [], root = tree.root.toString('hex'), first = (d: string, more: Partial<MachineOptions> = {}) => options(d, { prints: undefined, root: undefined, ...more });
+  // Stopped after half the seats: their prints are kept, and only the other half is packed.
+  const half = Buffer.from(prints);
+  half.fill(0, half.length / 2);
+  mkdirSync(join(dir, 'seats')); writeFileSync(join(dir, 'prints.part'), half);
+  ALL.slice(0, ALL.length / 2).forEach((i) => writeFileSync(seatFile(join(dir, 'seats'), i), blobs[i]));
+  const one = await openGlm(first(dir, { log: (l) => lines.push(l) })), words = said(await ask(await one.server.listen()));
+  await one.close();
+  assert.deepEqual(readFileSync(join(dir, 'prints')), prints);
+  assert.equal(existsSync(join(dir, 'prints.part')), false);
+  for (const i of ALL) assert.deepEqual(readFileSync(seatFile(join(dir, 'seats'), i)), blobs[i]);
+  assert.deepEqual(lines, [`${ALL.length} of ${ALL.length} seats packed for the first time`, `the prints made here add up to ${root}`, `${ALL.length} of ${ALL.length} seats on disk`, 'floor ready']);
+  // Started again, it packs nothing.
+  const again: string[] = [], before = site.seen.bytes, two = await openGlm(first(dir, { log: (l) => again.push(l) }));
+  assert.equal(said(await ask(await two.server.listen())), words);
+  await two.close();
+  assert.deepEqual(again, lines.slice(1));
+  assert.ok(site.seen.bytes - before < ALL.length * 3 * s.hidden * s.inter * 2, 'read seats again');
+  // A machine with no list answers the same as one that was given it.
+  const told = await openGlm(options(room(), { prints: readFileSync(join(dir, 'prints')), root }));
+  assert.equal(said(await ask(await told.server.listen())), words);
+  await told.close();
+});
+
+test('only the half that is missing is packed after a stop', async () => {
+  const dir = room(), half = Buffer.from(prints), packed: number[] = [];
+  half.fill(0, half.length / 2); writeFileSync(join(dir, 'prints.part'), half);
+  const made = await makePrints({ dir, seats: ALL.length, threads: 2, base: site.base, shape, onSeat: (n) => packed.push(n) });
+  assert.deepEqual(made, prints);
+  assert.deepEqual(packed, ALL.slice(ALL.length / 2).map((i) => i + 1));
+  // Seats whose print is known are not packed here; the machine finds them missing and packs them against that print.
+  assert.deepEqual(readdirSync(join(dir, 'seats')).length, ALL.length / 2);
+  // A list for some other number of seats is not taken for this model's.
+  await assert.rejects(makePrints({ dir, seats: ALL.length - 1, threads: 1, base: site.base, shape }), /not the prints of/);
+});
+
+test('a folder holds one model, and the prints must be those of the model on chain', async () => {
+  const dir = room();
+  await (await prepare(options(dir))).close();
+  const before = site.seen.bytes, other = await serveFiles(named());
+  try { await assert.rejects(prepare(options(dir, { source: new Checkpoint(other.base, 1) })), /a folder of its own/); } finally { other.close(); }
+  const reader = { config: async () => ({ pricePerMCalls: PRICE }), model: async () => ({ weightsRoot: Buffer.alloc(32, 7) }) } as unknown as ChainReader;
+  await assert.rejects(openGlm(options(room(), { chain: { reader, model: 1, tab: PublicKey.default, session: Keypair.generate().secretKey, creditMicro: CREDIT } })), /does not add up to the root on chain/);
+  assert.equal(site.seen.bytes, before);
+});
+
 test('it finds a holder on chain, asks it first, and a restart owes it exactly what it owed', async () => {
   const dir = room(), session = Keypair.generate(), tab = Keypair.generate().publicKey, node = Keypair.generate().publicKey, wallet = Keypair.generate().publicKey, held = ALL.filter((i) => i % 2 === 0);
   const r = await GlmRuntime.load({ name: 'GLM-5.2', root: tree.root, seats: held, fetch: async (i) => ({ bytes: blobs[i], proof: tree.proof(i) }), shape });
@@ -84,7 +132,7 @@ test('it finds a holder on chain, asks it first, and a restart owes it exactly w
   const endpoint = await seat.listen(), bits = Buffer.alloc(Math.ceil(ALL.length / 8));
   held.forEach((i) => { bits[i >> 3] |= 1 << (i & 7); });
   const reader = {
-    forget: () => {}, config: async () => ({ seatMint: tab, seatUnit: UNIT, frontMin: 0n, pricePerMCalls: PRICE }), model: async () => ({ front: Buffer.alloc(bits.length) }),
+    forget: () => {}, config: async () => ({ seatMint: tab, seatUnit: UNIT, frontMin: 0n, pricePerMCalls: PRICE }), model: async () => ({ front: Buffer.alloc(bits.length), weightsRoot: tree.root }),
     nodes: async () => [{ address: node, node: { active: true, seatCount: held.length, frontCount: 0, seats: bits, authority: wallet, endpoint } }], balances: async (w: PublicKey[]) => w.map(() => UNIT * 1_000n),
   } as unknown as ChainReader;
   const start = () => openGlm(options(dir, { chain: { reader, model: 1, tab, session: session.secretKey, creditMicro: CREDIT } })), file = join(dir, `calls-${tab.toBase58()}.json`);

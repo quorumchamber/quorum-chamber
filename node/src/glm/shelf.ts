@@ -11,7 +11,8 @@ import { GLM_EXPERT, packExpert, seatBytes, type ExpertShape } from './q4.ts';
 import type { SeatBlob } from './runtime.ts';
 import { expertWeights, type Weights } from './trial.ts';
 
-const PRINT = 32;
+/** Bytes of a seat's fingerprint. */
+export const PRINT = 32;
 export const seatFile = (dir: string, seat: number, ending = 'q4') => join(dir, `${seat}.${ending}`);
 
 /** Written whole or not at all: a machine that stops halfway leaves no half seat behind. */

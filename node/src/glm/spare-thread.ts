@@ -2,15 +2,30 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { Checkpoint } from './checkpoint.ts';
 import { GlmRuntime } from './runtime.ts';
-import { SeatShelf, glmSeats } from './shelf.ts';
+import { SeatShelf, glmSeats, keepSeat } from './shelf.ts';
 import type { SpareDone, SpareJob, SpareSetup } from './spare.ts';
 
 const { dir, prints, root, base, shape, most } = workerData as SpareSetup;
-const shelf = new SeatShelf({ dir, prints, root, make: glmSeats(new Checkpoint(base), shape) }), rt = new GlmRuntime('GLM-5.2', shape);
+const make = glmSeats(new Checkpoint(base), shape), shelf = prints && root ? new SeatShelf({ dir, prints, root, make }) : null, rt = new GlmRuntime('GLM-5.2', shape);
 /** Seats in memory, the one used longest ago first. */
 const lately = new Set<number>();
 
+/** Packs seats whose prints nobody has yet, and answers with the prints. */
+async function first(seats: number[]): Promise<Uint8Array> {
+  const made: Uint8Array[] = [];
+  for (const seat of seats) {
+    const bytes = make.pack(await make.read(seat));
+    keepSeat(dir, seat, bytes, make.ending);
+    made.push(make.print(seat, bytes));
+  }
+  return new Uint8Array(Buffer.concat(made));
+}
+
 async function answer({ id, seats, x }: SpareJob): Promise<SpareDone> {
+  if (!shelf) {
+    if (x) throw new Error('these seats have no prints yet, so none of them can answer');
+    return { id, out: await first(seats), read: 0 };
+  }
   const parts: Uint8Array[] = [];
   let read = 0;
   if (!x) { for (const seat of seats) await shelf.seat(seat); return { id, out: new Uint8Array(0), read }; }

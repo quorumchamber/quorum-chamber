@@ -1,4 +1,4 @@
-// Everything a machine needs to answer as GLM-5.2, from an empty disk: the seats and the floor are read out of the
+// Everything a machine needs to answer as GLM-5.2 or GLM-5.4, from an empty disk: the seats and the floor are read out of the
 // published files and packed here, checked, kept, and served. Started again, it goes on from what it kept.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -6,12 +6,15 @@ import { Keypair, type PublicKey } from '@solana/web3.js';
 import type { ChainReader } from '../chain/reader.ts';
 import { callCounts, resumeCalls, type CallCounts } from '../floor/carry.ts';
 import { signer } from '../keys.ts';
+import { merkleRoot } from '../model/merkle.ts';
 import { Checkpoint, LAYERS, PER } from './checkpoint.ts';
 import type { FloorShape } from './floor.ts';
 import { FloorThreads } from './floor-threads.ts';
 import { LiveGlm, tokenBytes } from './live.ts';
 import { floorBytes, packed, widest } from './packed.ts';
+import { makePrints } from './prints.ts';
 import { GlmServer, type GlmServerOptions } from './server.ts';
+import { PRINT } from './shelf.ts';
 import { SpareSeats } from './spare.ts';
 
 /** The root over all 19,200 seats' prints (docs/glm/weights-root.json). On chain it is the model account's. */
@@ -19,8 +22,9 @@ export const GLM_ROOT = '47ea548c040d165256b2a8608205b34c2c5dc25743683d01fb6f57e
 
 export type MachineOptions = Omit<GlmServerOptions, 'live' | 'pool' | 'onAnswered'> & {
   dir: string;
-  /** The seats' prints, refused unless they add up to the root. */
-  prints: Uint8Array;
+  /** The seats' prints, refused unless they add up to the root. Without any, this machine is the first to pack the model and makes them. */
+  prints?: Uint8Array;
+  /** What the prints must add up to. With a chain it is the model account's; prints given without either must be GLM-5.2's. */
   root?: string;
   /** Bytes of memory for seats, over all threads. */
   room: number;
@@ -28,7 +32,7 @@ export type MachineOptions = Omit<GlmServerOptions, 'live' | 'pool' | 'onAnswere
   /** Floor weights packed once or twice. */
   passes?: 1 | 2;
   source?: Checkpoint;
-  /** A smaller model than GLM-5.2, for tests. */
+  /** GLM-5.4, or a smaller model for tests. Without it, GLM-5.2. */
   shape?: FloorShape;
   /** Where holders are found, and the tab they are paid from. Without it this machine answers every seat itself. */
   chain?: { reader: ChainReader; model: number; tab: PublicKey; session: Uint8Array; creditMicro: bigint };
@@ -36,20 +40,34 @@ export type MachineOptions = Omit<GlmServerOptions, 'live' | 'pool' | 'onAnswere
 };
 
 /** What the floor needs in memory, in bytes. */
-export const floorRoom = (passes: 1 | 2 = 2) => floorBytes(undefined, passes);
+export const floorRoom = (passes: 1 | 2 = 2, shape?: FloorShape) => floorBytes(shape, passes);
 /** What conversations need in memory when they hold this many tokens between them, in bytes. */
-export const talkRoom = (tokens: number) => tokens * tokenBytes();
+export const talkRoom = (tokens: number, shape?: FloorShape) => tokens * tokenBytes(shape);
+
+/** A folder holds one published model. Another one's files would pass every check of their own and answer nonsense. */
+function claim(dir: string, model: string) {
+  const file = join(dir, 'model');
+  mkdirSync(dir, { recursive: true });
+  try { writeFileSync(file, model, { flag: 'wx' }); } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+    const has = readFileSync(file, 'utf8');
+    if (has !== model) throw new Error(`${dir} holds ${has}, not ${model}: give this model a folder of its own`);
+  }
+}
 
 /** Fills the disk: what is there and right stays, the rest is read from the published files. */
 export async function prepare(o: MachineOptions) {
-  const { dir, prints, threads, room, passes = 2, source = new Checkpoint(), shape, log = () => {} } = o, root = Buffer.from(o.root ?? GLM_ROOT, 'hex');
+  const { dir, threads, room, passes = 2, source = new Checkpoint(), shape, log = () => {} } = o, expert = shape && { hidden: shape.hidden, inter: shape.inter };
   const seats = Array.from({ length: shape ? (shape.layers - shape.dense) * shape.experts : LAYERS * PER }, (_, i) => i);
-  mkdirSync(dir, { recursive: true });
-  const spare = new SpareSeats({ dir: join(dir, 'seats'), prints, root, room, threads, base: source.base, shape: shape && { hidden: shape.hidden, inter: shape.inter } });
+  const now = (what: string) => { let last = Date.now(); return (n: number) => { if (n === seats.length || Date.now() - last > 30_000) { last = Date.now(); log(`${n.toLocaleString('en-US')} of ${seats.length.toLocaleString('en-US')} seats ${what}`); } }; };
+  claim(dir, source.base);
+  const prints = o.prints ?? await makePrints({ dir, seats: seats.length, threads, base: source.base, shape: expert, onSeat: now('packed for the first time') });
+  const made = () => merkleRoot(seats.map((i) => Buffer.from(prints.subarray(i * PRINT, (i + 1) * PRINT)))), root = o.root ? Buffer.from(o.root, 'hex') : o.prints ? Buffer.from(GLM_ROOT, 'hex') : made();
+  if (!o.prints) log(`the prints made here add up to ${made().toString('hex')}`);
+  const spare = new SpareSeats({ dir: join(dir, 'seats'), prints, root, room, threads, base: source.base, shape: expert });
   const floor = await FloorThreads.open(threads, widest(shape)), close = async () => { await Promise.all([spare.close(), floor.close()]); };
   try {
-    let last = Date.now();
-    await spare.fill(seats, (n) => { if (n === seats.length || Date.now() - last > 30_000) { last = Date.now(); log(`${n.toLocaleString('en-US')} of ${seats.length.toLocaleString('en-US')} seats on disk`); } });
+    await spare.fill(seats, now('on disk'));
     const live = await LiveGlm.open(source, { shape, mats: packed(source, { shape, passes, dir: join(dir, 'floor'), threads: floor }), keepers: floor, onLayer: (l) => { if (l % 10 === 9) log(`floor: ${l + 1} layers`); } });
     log('floor ready');
     return { spare, live, close };
@@ -63,7 +81,8 @@ export async function openGlm(o: MachineOptions) {
   const file = join(dir, `calls-${chain?.tab.toBase58()}.json`);
   const counts = (): CallCounts => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return {}; throw e; } };
   counts();
-  const price = chain ? (await chain.reader.config()).pricePerMCalls : 1n, { spare, live, close: stop } = await prepare(o);
+  const price = chain ? (await chain.reader.config()).pricePerMCalls : 1n, root = chain ? Buffer.from((await chain.reader.model(chain.model)).weightsRoot).toString('hex') : o.root;
+  const { spare, live, close: stop } = await prepare({ ...o, root });
   const server: GlmServer = new GlmServer({
     ...o, live,
     pool: {
