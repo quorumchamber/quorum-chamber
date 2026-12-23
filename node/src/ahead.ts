@@ -1,8 +1,11 @@
-// Words tried before the model has said them. A word of GLM-5.2 waits for its seats 75 times, once a layer, however many
-// tokens go through in that pass. So when the conversation says something it has said before (a name, a line of code, a
+// Words tried before the model has said them. A word waits for its seats once a layer (75 times in GLM-5.2, 16 in the
+// live demo's model), however many tokens go through in that pass. So when the conversation says something it has said before (a name, a line of code, a
 // sentence being quoted), the words that followed last time go along in the same pass. The model then says what it would
 // have said after each of them: those it agrees with are kept, and the first one it doesn't ends the guess. The answer is
 // the one it would have written a word at a time. A wrong guess costs its seat calls, which are paid like any other.
+
+/** Words tried in one pass at most, unless told otherwise. */
+export const AHEAD = 8;
 
 /** Tokens in a row that have to repeat before it is worth a guess. */
 const LEAST = 3, LONGEST = 12;

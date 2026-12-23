@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Ahead, followed } from '../src/glm/ahead.ts';
+import { Ahead, followed } from '../src/ahead.ts';
 
 test('it guesses what followed the last time the same words were said', () => {
   assert.deepEqual(followed([1, 2, 3, 4, 5, 9, 1, 2, 3], 2), [4, 5]);

@@ -6,8 +6,8 @@ import type { PoolOptions, SeatPool, SwarmEvent } from '../floor/pool.ts';
 import { cors, json, readBody, sseOut, type Out } from '../http.ts';
 import { openAi, Refused } from '../openai.ts';
 import { GLM_STOPS, chatTokens, introTokens, type Turn, type Words } from './chat.ts';
-import { Ahead } from './ahead.ts';
-import { AHEAD, READ, startsWith, type Begun, type LiveGlm } from './live.ts';
+import { AHEAD, Ahead } from '../ahead.ts';
+import { READ, startsWith, type Begun, type LiveGlm } from './live.ts';
 import type { GlmRuntime } from './runtime.ts';
 
 export type GlmServerOptions = {

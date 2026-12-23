@@ -5,7 +5,7 @@
 // The floor's half is 17B weights: 70 GB of memory as they were published, 9.7 or 18.9 packed (src/glm/packed.ts).
 import type { Wire } from '../floor/pool.ts';
 import { SeatPool, type PoolOptions } from '../floor/pool.ts';
-import { Ahead } from './ahead.ts';
+import { Ahead } from '../ahead.ts';
 import { FloorLayer, GLM_FLOOR, HEAD_STEP, asPublished, chances, embed, goOn, nextToken, reading, type FloorShape, type Keepers, type Mats, type Reading, type Source } from './floor.ts';
 import { GlmRuntime, decodeOutput, encodeInput, vectorBytes } from './runtime.ts';
 
@@ -13,8 +13,6 @@ import { GlmRuntime, decodeOutput, encodeInput, vectorBytes } from './runtime.ts
 const ANSWERS = 16;
 /** How much of a prompt goes through the model at once. A layer waits for its seats once, not once a token. */
 export const READ = 64;
-/** Words tried in one pass at most. */
-export const AHEAD = 8;
 
 /** A vector goes out as 12-bit integers and each answer comes back as 16-bit ones, both with their own scale. */
 export const glmWire = (hidden: number): Wire<GlmRuntime> => {

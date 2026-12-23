@@ -44,7 +44,8 @@ export type Status = {
 };
 
 export type StartEv = { promptTokens: number; reused?: number; seed: string; temperature: number; topP: number; maxNew: number; proof: string | null; tab: string; machines: { index: number; label: string; node: string; seats: number }[] };
-export type TokenEv = { i: number; id: number; text: string; ms: number; e: number[][]; m: number[][]; c: number[]; a: [number, number] };
+/** `pass`: which word of its trip to the seats this is, of how many. The first one carries the time. */
+export type TokenEv = { i: number; id: number; text: string; ms: number; pass?: [number, number]; e: number[][]; m: number[][]; c: number[]; a: [number, number] };
 export type VoucherEv = { m: number; node: string; tab: string; cumulative: string; usage: string; sig: string };
 export type DoneEv = {
   tokens: number;
@@ -52,6 +53,9 @@ export type DoneEv = {
   ms: number;
   firstMs: number;
   tokPerSec: number;
+  /** Trips to the seats after the prompt, and how many words were tried early and kept. */
+  passes?: number;
+  right?: number;
   promptTokens?: number;
   reused?: number;
   checked: number;

@@ -16,7 +16,9 @@ const SUGGEST = [
   'What is Solana, in two sentences?',
 ];
 
-type Tok = { text: string; e: number[][]; m: number[][]; ms: number };
+type Tok = { text: string; e: number[][]; m: number[][]; ms: number; pass?: [number, number] };
+/** How long a word took, or that it came with others. */
+const took = ({ ms, pass }: Tok) => (pass?.[0] ? 'same trip as the word before' : pass && pass[1] > 1 ? `${ms} ms for ${pass[1]} words` : `${ms} ms`);
 type UserTurn = { role: 'user'; text: string };
 type BotTurn = { role: 'assistant'; toks: Tok[]; queue: number | null; prefillMs: number | null; done: DoneEv | null; error: string | null };
 type Turn = UserTurn | BotTurn;
@@ -219,7 +221,7 @@ export function RealChamber() {
               paint();
             },
             token: (d) => {
-              const t: Tok = { text: d.text, e: d.e, m: d.m, ms: d.ms };
+              const t: Tok = { text: d.text, e: d.e, m: d.m, ms: d.ms, pass: d.pass };
               const seats = seatsOf(t);
               for (const seat of seats) map.current.heat[seat] += 1;
               map.current.recent = [...map.current.recent.slice(-5), { seats, at: performance.now() }];
@@ -377,6 +379,7 @@ export function RealChamber() {
                       <span>{t.done.tokens} tokens</span>
                       <span>{t.done.tokPerSec.toFixed(1)} tok/s</span>
                       <span>first word {(t.done.firstMs / 1000).toFixed(1)} s</span>
+                      {t.done.right && t.done.passes ? <span title="When an answer repeats something already on the page, the floor tries several words in one trip and keeps the ones the model agrees with">{t.done.passes} trips to the seats</span> : null}
                       {t.done.promptTokens ? <span title="Prompt tokens the floor had already read, from the intro or the turns before, and did not read again">read {t.done.promptTokens - (t.done.reused ?? 0)} new of {t.done.promptTokens} prompt tokens</span> : null}
                       <span className={t.done.identical === t.done.checked ? s.good : s.bad}>
                         {t.done.identical}/{t.done.checked} checked answers identical
@@ -426,7 +429,7 @@ export function RealChamber() {
             <span className={s.mapTitle}>Experts at work</span>
             <span className="note mono">
               {shown
-                ? `token ${shown.i} · ${JSON.stringify(shown.tok.text)} · ${shown.tok.e.length * (shown.tok.e[0]?.length ?? 0)} experts · ${new Set(shown.tok.m.flat()).size} machines · ${shown.tok.ms} ms`
+                ? `token ${shown.i} · ${JSON.stringify(shown.tok.text)} · ${shown.tok.e.length * (shown.tok.e[0]?.length ?? 0)} experts · ${new Set(shown.tok.m.flat()).size} machines · ${took(shown.tok)}`
                 : '16 layers × 64 experts = 1,024 seats'}
             </span>
           </div>

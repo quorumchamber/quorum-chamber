@@ -2,6 +2,7 @@
 // every expert, and streams the answer to whoever asked, token by token, with the seats each token touched.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { AHEAD } from '../ahead.ts';
 import { cors, json, readBody, sseOut, type Out } from '../http.ts';
 import { openAi, Refused, type Ask } from '../openai.ts';
 import { countSeatCalls, seatStats } from './seat-stats.ts';
@@ -73,6 +74,8 @@ export type FloorOptions = {
   threads?: number;
   /** Conversations answered at the same time. The rest wait in line. */
   atOnce?: number;
+  /** Words tried in one pass when the conversation repeats itself; 0 tries none. */
+  ahead?: number;
 };
 
 const AT_ONCE = 4;
@@ -106,7 +109,7 @@ export class FloorServer {
   /** Being answered now. A word waits on seats for about as long as the floor works on it, and that wait goes to the others. */
   active: Job[] = [];
   atOnce: number;
-  served = { chats: 0, tokens: 0, ms: 0, reusedTokens: 0 };
+  served = { chats: 0, tokens: 0, ms: 0, reusedTokens: 0, passes: 0, tried: 0, right: 0 };
   readonly started = Date.now();
   /** The intro already read, copied into each new conversation. */
   intro: Session | null = null;
@@ -166,7 +169,7 @@ export class FloorServer {
   async runProof(p: ProofPrompt): Promise<ProofRun> {
     const ids = this.tok!.encode(chatPrompt([{ role: 'user', content: p.prompt }]));
     const t0 = performance.now();
-    const r = await generate(this.a, this.floor!, ids, this.chamber!.call, p);
+    const r = await generate(this.a, this.floor!, ids, this.chamber!.call, { ...p, ahead: this.o.ahead ?? AHEAD });
     return { ...p, tokens: r.tokens, text: this.tok!.decode(r.tokens.filter((t) => !this.o.c.eos.includes(t))), fingerprint: r.fingerprint, ms: Math.round(performance.now() - t0) };
   }
 
@@ -295,9 +298,10 @@ export class FloorServer {
     const t0 = performance.now();
     let n = 0;
     let firstMs = 0;
-    const r = await generate(this.a, this.floor!, ids, talk.call, { maxNew: job.maxNew, temperature: job.temperature, topP: job.topP, seed: job.seed }, (s) => {
+    const r = await generate(this.a, this.floor!, ids, talk.call, { maxNew: job.maxNew, temperature: job.temperature, topP: job.topP, seed: job.seed, ahead: this.o.ahead ?? AHEAD }, (s) => {
       if (job.gone) throw new Error('the asker left');
       countSeatCalls(this.seatCallsFor(), s.routes);
+      if (s.wasted) countSeatCalls(this.seatCallsFor(), s.wasted);
       if (s.prefill) {
         job.out.event('prefill', { tokens: s.routes.length, ms: Math.round(s.ms), heat: heat(c, s.routes) });
         return;
@@ -307,7 +311,7 @@ export class FloorServer {
       const text = c.eos.includes(s.token) ? '' : dec(s.token);
       const route = s.routes[0];
       job.out.event('token', {
-        i: n, id: s.token, text, ms: Math.round(s.ms),
+        i: n, id: s.token, text, ms: Math.round(s.ms), pass: s.place,
         e: route.map((x) => x.seats.map((seat) => placeOf(c, seat).expert)),
         m: route.map((x) => x.seats.map((seat) => this.machineOf(seat))),
         c: ch.machines.map((m) => Number(talk.callsTo(m))),
@@ -325,11 +329,12 @@ export class FloorServer {
     this.served.tokens += r.tokens.length;
     this.served.ms += ms;
     this.served.reusedTokens += r.reused;
+    for (const k of ['passes', 'tried', 'right'] as const) this.served[k] += r.ahead[k];
     job.out.event('done', {
       tokens: r.tokens.length, stopped: c.eos.includes(r.tokens.at(-1)!), fingerprint: r.fingerprint, ms: Math.round(ms), firstMs: Math.round(firstMs), promptTokens: ids.length, reused: r.reused,
       tokPerSec: r.tokens.length / ((ms - firstMs) / 1000 || 1),
       floorMs: Math.round(ms - waitMs), waitMs: Math.round(waitMs), threads: this.a.threads,
-      checked: talk.checked, identical: talk.identical,
+      checked: talk.checked, identical: talk.identical, ...r.ahead,
       machines: ch.machines.map((m) => ({ ...machineView(ch, m), thisChat: talk.callsTo(m).toString() })),
       proof: job.proof ? this.proofCheck(job.proof, r.fingerprint) : null,
     });

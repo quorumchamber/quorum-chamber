@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { Arena } from '../src/real/arena.ts';
 import { CaughtLying, Chamber, discoverMachines } from '../src/real/chamber.ts';
-import { LocalExperts, generate, loadFloor, seatCount, type FloorW } from '../src/real/moe.ts';
+import { LocalExperts, generate, loadFloor, seatCount, type FloorW, type GenStep } from '../src/real/moe.ts';
 import { RealSeat, bandSeats } from '../src/real/seat.ts';
 import { C, Random, randomChamber } from './random-moe.ts';
 
@@ -73,10 +73,33 @@ test('people who ask together are answered together, with the words they would g
     assert.equal(y.event, 'done');
     assert.equal(y.data.fingerprint, x.data.fingerprint);
     assert.deepEqual(words(t), words(alone[i]));
-    const own = y.data.machines.reduce((n: number, m: any) => n + Number(m.thisChat), 0), read = y.data.promptTokens - y.data.reused + y.data.tokens - (y.data.stopped ? 1 : 0); // the end token is not read back
+    const own = y.data.machines.reduce((n: number, m: any) => n + Number(m.thisChat), 0), read = y.data.promptTokens - y.data.reused + y.data.tokens - (y.data.stopped ? 1 : 0) + y.data.tried - y.data.right; // the end token is not read back, a wrong guess is
     assert.equal(own, read * C.layers * C.topK, 'each is shown its own calls and nobody else\'s');
     assert.equal(y.data.checked, y.data.identical);
   });
   assert.equal(room.floor.active.length, 0);
   assert.equal(together.filter((t) => t.some((e) => e.event === 'queue' && e.data.position > 0)).length, 2, 'the last two waited in line');
+});
+
+test('words tried early change nothing but the number of trips', async () => {
+  const { chamber, close } = await chamberOf(100_000n, 1n, [0, 9, 20, 33, 47]), tally = { tried: 0, right: 0 }, refrain = Array.from({ length: 24 }, (_, k) => (k % 8) * 13 + 5);
+  for (const [i, prompt] of [...prompts.slice(0, 3), refrain].entries()) for (const temperature of [0, 0.4]) for (const maxNew of [1, 2, 37, 90]) {
+    const o = { maxNew, temperature, topP: 0.9, seed: `early-${i}`, chunk: 5 }, steps: GenStep[][] = [[], []];
+    const one = await generate(a, floor, prompt, chamber.call, o, (s) => { steps[0].push(s); }), talk = chamber.talk();
+    const more = await generate(a, floor, prompt, talk.call, { ...o, ahead: 8 }, (s) => { steps[1].push(s); });
+    assert.deepEqual([more.tokens, more.fingerprint, more.session.tokens], [one.tokens, one.fingerprint, one.session.tokens]);
+    const word = (s: GenStep) => [s.index, s.token, s.routes];
+    assert.deepEqual(steps[1].map(word), steps[0].map(word), 'every word called the same seats');
+    const { passes, tried, right } = more.ahead, words = steps[1].filter((s) => !s.prefill), wasted = words.reduce((n, s) => n + s.wasted!.length, 0);
+    assert.deepEqual([passes, tried - right], [words.length - right, wasted]);
+    assert.equal(words.filter((s) => s.place![0] === 0).length, passes);
+    // A wrong guess is called for and owed for like any word.
+    assert.equal([...talk.calls.values()].reduce((x, y) => x + y, 0n), BigInt((prompt.length + words.length + wasted) * C.layers * C.topK));
+    tally.tried += tried; tally.right += right;
+    // The conversation goes on from the same place.
+    const next = [...one.session.tokens, 3, 1, 4], go = { ...o, maxNew: 6 };
+    assert.equal((await generate(a, floor, next, chamber.call, go, undefined, more.session)).fingerprint, (await generate(a, floor, next, chamber.call, go)).fingerprint);
+  }
+  assert.ok(tally.right > 20 && tally.right < tally.tried, JSON.stringify(tally));
+  await close();
 });

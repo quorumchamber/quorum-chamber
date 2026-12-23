@@ -5,6 +5,7 @@
 // The numbers follow arena.ts: integer dot products, fixed-order float64 everywhere else, so the floor gets the same
 // bits whether an expert ran here or on a holder's machine.
 import { createHash } from 'node:crypto';
+import { Ahead } from '../ahead.ts';
 import { Arena, matmul, quantBatch, quantMatrixBf16, type QBatch, type QMatrix } from './arena.ts';
 import { Past, Rows } from './past.ts';
 import { pool, type TensorSource } from './source.ts';
@@ -278,7 +279,8 @@ export function shared(a: readonly number[], b: readonly number[]) {
 }
 
 export type Route = { seats: number[]; weights: number[] };
-export type Forward = { logits: Float64Array; routes: Route[][] };
+/** `after`: what the model wants after each token, when that was asked for. */
+export type Forward = { logits: Float64Array; routes: Route[][]; after: Float64Array[] };
 
 function route(f: FloorW, x: Float64Array, layer: number): Route {
   const c = f.c, logits = f.routers.times(layer, x);
@@ -296,9 +298,9 @@ function route(f: FloorW, x: Float64Array, layer: number): Route {
 
 /**
  * Run `tokens` (the next positions of the session) through the model. Returns the logits of the last token and,
- * for every token, the seats each layer called.
+ * for every token, the seats each layer called. With `each`, the logits after every token too.
  */
-export async function forward(a: Arena, f: FloorW, s: Session, tokens: number[], experts: ExpertCall): Promise<Forward> {
+export async function forward(a: Arena, f: FloorW, s: Session, tokens: number[], experts: ExpertCall, each = false): Promise<Forward> {
   const c = f.c;
   const t = tokens.length;
   if (s.pos + t > c.maxCtx) throw new Error(`context is full (${c.maxCtx} tokens)`);
@@ -364,8 +366,9 @@ export async function forward(a: Arena, f: FloorW, s: Session, tokens: number[],
   }
   s.pos += t;
   s.tokens.push(...tokens);
-  const last = quantBatch([rms(x[t - 1], f.norm, c.eps)], c.hidden);
-  return { logits: matmul(a, f.head, last), routes };
+  const ends = each ? x : [x[t - 1]], all = matmul(a, f.head, quantBatch(ends.map((v) => rms(v, f.norm, c.eps)), c.hidden)), n = all.length / ends.length;
+  const after = ends.map((_, i) => all.slice(i * n, (i + 1) * n));
+  return { logits: after.at(-1)!, routes, after: each ? after : [] };
 }
 
 /** sfc32 seeded from a string: the same seed draws the same numbers everywhere. */
@@ -437,9 +440,11 @@ export function sample(logits: Float64Array, temperature: number, topP: number, 
   return ids[cut - 1];
 }
 
-export type GenOptions = { maxNew: number; temperature: number; topP: number; seed: string; chunk?: number };
-export type GenStep = { index: number; token: number; routes: Route[][]; prefill: boolean; ms: number };
-export type GenResult = { tokens: number[]; fingerprint: string; session: Session; reused: number };
+/** `ahead`: words tried in one pass at most when the conversation repeats itself (src/ahead.ts). The answer and its fingerprint are the same without it. */
+export type GenOptions = { maxNew: number; temperature: number; topP: number; seed: string; chunk?: number; ahead?: number };
+/** `place`: which word of its pass this is, of how many. The first carries the pass's time and what its wrong guesses called. */
+export type GenStep = { index: number; token: number; routes: Route[][]; prefill: boolean; ms: number; place?: [number, number]; wasted?: Route[][] };
+export type GenResult = { tokens: number[]; fingerprint: string; session: Session; reused: number; ahead: Ahead['tally'] };
 
 /** Read `tokens` into the session in chunks. Chunks never change bits: every position depends only on earlier ones. */
 export async function prefill(a: Arena, f: FloorW, s: Session, tokens: number[], experts: ExpertCall, chunk = 64, onStep?: (s: GenStep) => void | Promise<void>) {
@@ -466,17 +471,28 @@ export async function generate(a: Arena, f: FloorW, prompt: number[], experts: E
   const rand = seeded(o.seed);
   const fp = createHash('sha256');
   const out: number[] = [];
-  let r = (await prefill(a, f, s, prompt.slice(reused), experts, o.chunk ?? 64, onStep))!;
-  while (out.length < o.maxNew && s.pos < f.c.maxCtx) {
-    fp.update(new Uint8Array(r.logits.buffer));
-    const next = sample(r.logits, o.temperature, o.topP, rand);
-    out.push(next);
-    if (f.c.eos.includes(next)) break;
-    const t0 = performance.now();
-    r = await forward(a, f, s, [next], experts);
-    await onStep?.({ index: prompt.length + out.length - 1, token: next, routes: r.routes, prefill: false, ms: performance.now() - t0 });
+  const ahead = new Ahead(o.ahead ?? 0);
+  /** The next word, or nothing when the answer is as long as it may be after `read` positions. */
+  const draw = (logits: Float64Array, read: number) => {
+    if (out.length >= o.maxNew || read >= f.c.maxCtx) return undefined;
+    fp.update(new Uint8Array(logits.buffer, logits.byteOffset, logits.byteLength));
+    out.push(sample(logits, o.temperature, o.topP, rand));
+    return out.at(-1)!;
+  };
+  let next = draw((await prefill(a, f, s, prompt.slice(reused), experts, o.chunk ?? 64, onStep))!.logits, s.pos);
+  while (next !== undefined && !f.c.eos.includes(next)) {
+    const t0 = performance.now(), at = s.pos, first = out.length - 1;
+    const guesses = ahead.guess([...s.tokens, next], Math.min(o.maxNew - out.length, f.c.maxCtx - at - 1)), said = [next, ...guesses];
+    const r = await forward(a, f, s, said, experts, true);
+    // Every word is drawn from the numbers it would have been drawn from alone, so the first wrong guess is where it goes on.
+    let n = 1;
+    while ((next = draw(r.after[n - 1], at + n)) !== undefined && n <= guesses.length && next === said[n] && !f.c.eos.includes(next)) n++;
+    s.truncate(at + n);
+    ahead.learn(guesses.length, n - 1);
+    const ms = performance.now() - t0;
+    for (let k = 0; k < n; k++) await onStep?.({ index: prompt.length + first + k, token: said[k], routes: [r.routes[k]], prefill: false, ms: k ? 0 : ms, place: [k, n], wasted: k ? [] : r.routes.slice(n) });
   }
-  return { tokens: out, fingerprint: fp.digest('hex'), session: s, reused };
+  return { tokens: out, fingerprint: fp.digest('hex'), session: s, reused, ahead: ahead.tally };
 }
 
 /** The OLMoE chat format: the end token, then user and assistant turns. */
