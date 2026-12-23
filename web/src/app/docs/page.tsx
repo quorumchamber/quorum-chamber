@@ -10,10 +10,12 @@ import { Roll } from '@/components/Roll';
 import s from './docs.module.css';
 import { Toc } from './Toc';
 import { Words } from '@/components/Words';
+import { HOME_CARD, preview } from '@/lib/preview';
 
 export const metadata: Metadata = {
   title: 'How Quorum works',
   description: 'The mechanism: seats, the floor, tabs and tallies, the front bench, keeping seats honest, and the Solana program.',
+  ...preview('How Quorum works', 'Seats, the floor, what gets paid and how a lying machine is caught: the whole mechanism, written out.', ...HOME_CARD),
 };
 
 export default function Docs() {

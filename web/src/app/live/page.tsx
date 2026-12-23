@@ -5,10 +5,12 @@ import { Nav } from '@/components/Nav';
 import { RealChamber } from '@/components/RealChamber';
 import { Words } from '@/components/Words';
 import s from './live.module.css';
+import { preview } from '@/lib/preview';
 
 export const metadata: Metadata = {
   title: 'Live chamber | Quorum',
   description: 'A real mixture-of-experts model split across six machines. Ask it anything, watch which experts answer each word, and check that six machines give the same bits as one.',
+  ...preview('Six computers. One AI. Ask it anything.', 'A real open model, split across six of our computers. Ask a question and watch which of its 1,024 experts write each word.', '/og-live.jpg', 'Six computers. One AI. Ask it anything. Beside it, the 1,024 experts of the live model lit up by a real answer.'),
 };
 
 const OFFLINE = `# once, while online: copy the model files (Apache-2.0, about 14 GB)

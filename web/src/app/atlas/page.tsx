@@ -5,10 +5,12 @@ import { Nav } from '@/components/Nav';
 import { Photo } from '@/components/Photo';
 import s from './atlas.module.css';
 import { Words } from '@/components/Words';
+import { preview } from '@/lib/preview';
 
 export const metadata: Metadata = {
   title: 'Atlas | Quorum',
   description: 'Look up any of GLM-5.2’s 19,200 seats: its layer, its expert, the fingerprint of its weights and how closely it matches the original.',
+  ...preview('One huge AI, cut into 19,200 seats.', 'The map of GLM-5.2: every one of its 19,200 experts, the fingerprint of its weights and how closely it matches the original.', '/og-atlas.jpg', 'One huge AI, cut into 19,200 seats. Beside it, all 19,200 drawn as dots in 75 rings.'),
 };
 
 export default function AtlasPage() {

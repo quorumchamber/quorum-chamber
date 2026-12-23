@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { Geist_Mono, Instrument_Sans } from 'next/font/google';
 import { Motion } from '@/components/Motion';
 import { brand } from '@/lib/brand';
+import { HOME_CARD, preview } from '@/lib/preview';
 import './globals.css';
 
 const sans = Instrument_Sans({ subsets: ['latin'], variable: '--font-sans', display: 'swap' });
@@ -16,14 +17,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(brand.site),
   title,
   description,
-  openGraph: {
-    type: 'website',
-    siteName: brand.name,
-    title: `${brand.name} | Big AI doesn't fit on your laptop. It fits on all of ours.`,
-    description,
-    images: [{ url: '/og.jpg', width: 2400, height: 1260, alt: 'Big AI doesn’t fit on your laptop. It fits on all of ours. Earth from orbit at first light, with trains of packets running between the lit cities where holders run its seats.' }],
-  },
-  twitter: { card: 'summary_large_image', title: `${brand.name} | It fits on all of ours.`, description, images: ['/og.jpg'] },
+  ...preview(`${brand.name} | Big AI doesn't fit on your laptop. It fits on all of ours.`, description, ...HOME_CARD),
 };
 
 export const viewport: Viewport = { themeColor: '#05080e', colorScheme: 'dark' };

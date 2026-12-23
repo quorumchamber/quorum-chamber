@@ -13,10 +13,12 @@ import { WalletSeats } from '@/components/WalletSeats';
 import { Words } from '@/components/Words';
 import { brand, launched } from '@/lib/brand';
 import s from './seat.module.css';
+import { preview } from '@/lib/preview';
 
 export const metadata: Metadata = {
   title: 'Take a seat | Quorum',
   description: 'How to hold a seat in Quorum: what you need, how many seats your machine can hold, the commands, and how seats are paid in USDC on Solana.',
+  ...preview('Hold a seat. Get paid when it answers.', 'Keep a small piece of an open AI model on your computer. Every time it helps answer, your wallet is paid in USDC on Solana.', '/og-seat.jpg', 'Hold a seat. Get paid when it answers. The headline runs across a close-up of a memory chip.'),
 };
 
 const token = brand.ticker ? `$${brand.ticker}` : 'Tokens';

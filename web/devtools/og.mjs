@@ -1,26 +1,114 @@
-// Renders public/og.jpg from the built hero: wordmark, headline and the live planet, 1200×630 at 2×.
-// Usage: PLAYWRIGHT_FROM=<dir with playwright installed>/ node devtools/og.mjs public/og.jpg (site served at 127.0.0.1:3940)
+// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas.
+// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home seat live atlas]
+// `live` asks the real demo one question and shoots the map while it answers. PLAYWRIGHT_FROM=<dir>/ says where playwright lives.
 import { createRequire } from 'node:module';
-const require = createRequire(process.env.PLAYWRIGHT_FROM ?? import.meta.url);
-const { chromium } = require('playwright');
-const out = process.argv[2];
+import { homedir } from 'node:os';
+const { chromium } = createRequire(process.env.PLAYWRIGHT_FROM ?? `${homedir()}/git/still/devtools/`)('playwright');
+const [,, site, out, ...only] = process.argv;
 const b = await chromium.launch({ args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
-const p = await b.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 2 });
-await p.goto('http://127.0.0.1:3940/', { waitUntil: 'networkidle' });
-await p.evaluate(() => document.fonts.ready);
-await p.evaluate(() => {
-  const h1 = document.querySelector('h1');
-  const sec = h1.closest('section');
-  sec.style.minHeight = '630px'; sec.style.height = '630px';
-  const strip = document.querySelector('[role=group][aria-label^="One token"]');
-  strip.style.visibility = 'hidden';
-  h1.nextElementSibling.style.display = 'none';
-  const cta = [...document.querySelectorAll('a')].find((a) => a.textContent === 'Talk to the live chamber').parentElement;
-  cta.style.display = 'none';
-  document.querySelectorAll('[class*="LivePill"][class*="more"]').forEach((m) => (m.style.display = 'none'));
-  document.querySelectorAll('.nav-links').forEach((n) => (n.style.display = 'none'));
-  h1.parentElement.style.paddingTop = '150px';
-});
-await p.waitForTimeout(6000);
-await p.screenshot({ path: out, type: 'jpeg', quality: 88 });
+
+const CSS = `
+  .nav { background: none !important; border: 0 !important; box-shadow: none !important; backdrop-filter: none !important; }
+  .nav-links { display: none !important; }
+  .nav .wordmark { font-size: 27px !important; }
+  [class*="LivePill"][class*="more"] { display: none !important; } /* a count that would be old by tomorrow */
+  #og { position: fixed; inset: 0; z-index: 900; background: #05080e; overflow: hidden; }
+  #og h1 { position: absolute; left: 48px; top: 50%; transform: translateY(-46%); width: 560px; margin: 0; font-size: 76px !important; line-height: 1.04 !important; }
+  #og .wordmark { position: absolute; left: 48px; top: 26px; font-size: 27px; }
+  #og img { position: absolute; }
+`;
+async function open(path, w = 1200, h = 630) {
+  const p = await b.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: 2 });
+  await p.goto(site + path, { waitUntil: 'load' });
+  await p.evaluate(() => document.fonts.ready);
+  return p;
+}
+const save = async (p, name) => { await p.screenshot({ path: `${out}/${name}.jpg`, type: 'jpeg', quality: 88 }); await p.close(); console.log(name); };
+/** The site paints one gradient across a whole `.lit` line, measured at load; measure again after moving things. */
+const relight = (p) => p.evaluate(() => document.querySelectorAll('.lit').forEach((l) => {
+  const words = [...l.querySelectorAll('.w > span')], box = words.map((w) => w.getBoundingClientRect());
+  if (!words.length) return;
+  const x0 = Math.min(...box.map((r) => r.left)), x1 = Math.max(...box.map((r) => r.right));
+  words.forEach((w, i) => { w.style.setProperty('--lw', `${x1 - x0}px`); w.style.setProperty('--lx', `${box[i].left - x0}px`); });
+}));
+/** A clean card in the site's own type: the page's wordmark, a headline, and pictures taken from the page. */
+const card = (p, lines, shots) => p.evaluate(([lines, shots]) => {
+  const og = document.createElement('div'); og.id = 'og';
+  og.append(document.querySelector('.wordmark').cloneNode(true));
+  const h = document.createElement('h1'); h.className = 'display';
+  lines.forEach((l, i) => {
+    const line = document.createElement('span'); line.style.cssText = 'display:block;white-space:nowrap';
+    if (i === lines.length - 1) line.className = 'lit';
+    l.split(' ').forEach((t, k) => { const w = document.createElement('span'), t1 = document.createElement('span'); w.className = 'w'; t1.textContent = t; w.append(t1); line.append(k ? ' ' : '', w); });
+    h.append(line);
+  });
+  og.append(h);
+  for (const { src, css } of shots) { const i = new Image(); i.src = src; i.style.cssText = css; og.append(i); }
+  document.body.append(og);
+  return Promise.all([...og.querySelectorAll('img')].map((i) => i.decode()));
+}, [lines, shots]);
+
+const make = {
+  async home() {
+    const p = await open('/');
+    await p.addStyleTag({ content: CSS });
+    await p.evaluate(() => {
+      const h1 = document.querySelector('h1'), sec = h1.closest('section'), copy = h1.parentElement;
+      sec.style.cssText += ';min-height:630px;height:630px';
+      document.querySelector('[role=group][aria-label^="One token"]').style.visibility = 'hidden';
+      for (const el of copy.children) if (el !== h1 && !el.querySelector('[class*="LivePill"]')) el.style.display = 'none';
+      copy.style.paddingTop = '150px';
+      h1.style.cssText += ';font-size:62px;line-height:1.04';
+    });
+    await relight(p);
+    await p.waitForTimeout(6000);
+    await save(p, 'og');
+  },
+  async seat() {
+    const p = await open('/seat/');
+    await p.addStyleTag({ content: CSS });
+    await p.evaluate(() => {
+      const h1 = document.querySelector('h1'), head = h1.closest('header');
+      for (const el of h1.parentElement.children) if (el !== h1) el.style.display = 'none';
+      document.querySelector('.nav').style.position = 'absolute';
+      for (const el of document.querySelector('main').children) if (el !== head) el.style.display = 'none';
+      const shade = document.createElement('i'); // the headline runs over the chip, so the chip goes dark under it
+      shade.style.cssText = 'position:absolute;inset:0;background:linear-gradient(90deg,#05080e 6%,rgba(5,8,14,.8) 48%,rgba(5,8,14,.55) 72%,rgba(5,8,14,0) 92%)';
+      head.firstElementChild.after(shade);
+      head.style.cssText += ';position:fixed;inset:0;height:630px;min-height:630px;padding:0;margin:0';
+      h1.style.cssText += ';font-size:84px;position:fixed;left:48px;top:226px;margin:0;max-width:none;width:max-content;white-space:nowrap';
+    });
+    await relight(p);
+    await p.waitForTimeout(1800);
+    await save(p, 'og-seat');
+  },
+  async live() {
+    const p = await open('/live/', 1440, 1100);
+    await p.fill('textarea', 'Why split one AI model over many computers?');
+    await p.keyboard.press('Enter');
+    await p.waitForTimeout(2600);
+    const map = p.locator('canvas[aria-label^="A grid of 16 layers"]');
+    await map.scrollIntoViewIfNeeded();
+    const box = await map.boundingBox(), src = await map.evaluate((c) => c.toDataURL('image/png')), w = 600;
+    await p.setViewportSize({ width: 1200, height: 630 });
+    await p.addStyleTag({ content: CSS });
+    await card(p, ['Six computers.', 'One AI.', 'Ask it anything.'], [{ src, css: `left:580px;top:${(630 - (w * box.height) / box.width) / 2}px;width:${w}px` }]);
+    await relight(p);
+    await p.waitForTimeout(300);
+    await save(p, 'og-live');
+  },
+  async atlas() {
+    const p = await open('/atlas/', 1440, 1300);
+    const map = p.locator('main canvas').first();
+    await map.scrollIntoViewIfNeeded(); await p.waitForTimeout(2500);
+    const src = await map.evaluate((c) => c.toDataURL('image/png'));
+    await p.setViewportSize({ width: 1200, height: 630 });
+    await p.addStyleTag({ content: CSS });
+    await card(p, ['One huge AI,', 'cut into', '19,200 seats.'], [{ src, css: 'left:540px;top:-75px;width:780px;filter:brightness(1.7)' }]);
+    await relight(p);
+    await p.waitForTimeout(300);
+    await save(p, 'og-atlas');
+  },
+};
+await Promise.all((only.length ? only : Object.keys(make)).map((k) => make[k]()));
 await b.close();
