@@ -17,6 +17,7 @@
 .twice { position: absolute; top: calc(-1 * var(--s2)); padding-top: var(--s2); border-top: 1px solid var(--line-3); text-align: center; color: var(--text-2); }
 .note { margin: var(--s4) 0 0; min-height: 48px; font-size: 16px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .note b { font-weight: 500; color: var(--text); }
+.both { margin: var(--s2) 0 var(--s4); }
 .kin { margin: var(--s2) 0 var(--s5); font-size: 16px; color: var(--text-2); }
 .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5); margin: var(--s5) 0 0; }
 .facts div { display: flex; flex-direction: column; gap: 4px; }
