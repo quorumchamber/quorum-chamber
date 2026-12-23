@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { LivePill } from './LivePill';
 import { Contract } from './Contract';
+import { DownloadsLine } from './Downloads';
 import { launched } from '@/lib/brand';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GLM } from '@/lib/glm';
@@ -72,6 +73,7 @@ export function Hero() {
           <Link href="/live/" className="btn btn-primary">Talk to the live chamber</Link>
           <Link href="#what" className="btn btn-ghost">How it works</Link>
           {launched && <Contract compact className={s.ca} />}
+          <DownloadsLine className={s.ca} />
         </div>
       </div>
 

@@ -72,14 +72,15 @@ export default function LivePage() {
                   <li>Six separate machines in Oregon, 2 GB of memory each. None of them holds the whole model.</li>
                   <li>Every expert answer crosses the network. The floor checks 32 of the 1,024 seats against its own copy on every token.</li>
                   <li>One machine holding all 1,024 experts produced the same three fingerprints as the six-machine chamber.</li>
+                  <li>Seats of this same model are open to holders on Solana. They compute a quarter of the calls again after our machines answered, and we pay them for it.</li>
                 </ul>
               </div>
               <div>
                 <h3>Next</h3>
                 <ul>
                   <li>GLM-5.2: the same split with 19,200 seats instead of 1,024, and many more machines.</li>
-                  <li>Seat machines run by holders instead of by the team.</li>
-                  <li>Vouchers settled on chain in USDC. Here they are signed and verified, never paid out.</li>
+                  <li>Holders who answer first, instead of looking again after machines run by the team.</li>
+                  <li>Answers paid for by the people who ask. Today the six machines’ vouchers are signed and checked but not paid out, and holders are paid by us.</li>
                 </ul>
               </div>
             </div>

@@ -49,11 +49,19 @@ export async function loadMoe(shape: Shape, o: LoadOptions): Promise<MoeSeats> {
   return sitting;
 }
 
+const CACHE = 'quorum-seats';
+
 /** Packed seats in the browser's own cache, one entry each. */
 export const browserShelf = (name: string): Shelf => {
-  const at = (seat: number) => `/kept/${name}/${seat}`, open = () => caches.open('quorum-seats');
+  const at = (seat: number) => `/kept/${name}/${seat}`, open = () => caches.open(CACHE);
   return {
     get: async (seat) => { const r = await (await open()).match(at(seat)); return r ? new Uint8Array(await r.arrayBuffer()) : null; },
     put: async (seat, bytes) => { await (await open()).put(at(seat), new Response(bytes)); },
   };
 };
+
+/** Gives the space back, but for the seats still held. */
+export async function tidy(name: string, seats: number[]): Promise<void> {
+  const has = new Set(seats.map((s) => `/kept/${name}/${s}`)), c = await caches.open(CACHE);
+  await Promise.all((await c.keys()).filter((r) => !has.has(new URL(r.url).pathname)).map((r) => c.delete(r)));
+}

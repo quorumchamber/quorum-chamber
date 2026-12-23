@@ -2,6 +2,8 @@
 .photo { --photo-y: 260px; --photo-h: 820px; --photo-pos: 60% 45%; --photo-under: var(--deck); --photo-top: var(--deck); --photo-left: 0.5; --photo-cap: 20%; }
 .top { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--s8); align-items: start; margin-bottom: clamp(320px, 33vw, 480px); }
 .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: var(--s5); align-items: stretch; }
+.side { display: flex; flex-direction: column; gap: var(--s5); min-width: 0; }
+.side > :first-child { flex: 1; }
 .steps { padding: var(--s6); display: flex; flex-direction: column; min-width: 0; }
 .steps h3 { margin-bottom: var(--s4); }
 .steps ol { list-style: none; margin: 0 0 var(--s6); padding: 0; }

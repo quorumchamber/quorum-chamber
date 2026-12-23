@@ -7,7 +7,9 @@ export function worked(seat: Seat): { calls: bigint; owed: bigint } {
   let calls = 0n, owed = 0n;
   for (const l of seat.ledgers.values()) {
     calls += l.calls;
-    owed += seat.owed(l);
+    // A floor may pay more than the program's price: what it signed for counts then.
+    const due = seat.owed(l), signed = l.best?.cumulative ?? 0n;
+    owed += signed > due ? signed : due;
   }
   return { calls, owed };
 }

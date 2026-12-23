@@ -38,7 +38,7 @@ const BY_WALLET: Step[] = [
   },
   {
     title: 'Claim from your wallet',
-    body: 'Open the link where your wallet lives, on this computer or on your phone. Choose how many seats, sign once, and the program writes them on chain against your balance. The model open today is toy-moe-80: 80 small seats that run the whole path, from claim to payout.',
+    body: 'Open the link where your wallet lives, on this computer or on your phone. Choose how many seats, sign once, and the program writes them on chain against your balance. A machine of its own holds seats of toy-moe-80 today: 80 small ones that run the whole path, from claim to payout. Seats of the live demo’s model run in a browser tab, and come to the node with its next release.',
     code: ['# back in the terminal, by itself', 'claimed: 8 seats held by <your wallet>', 'serving 8 seats through relay.quorumchamber.com'].join('\n'),
   },
 ];
@@ -110,7 +110,7 @@ const FAQ: [string, string][] = [
   ['Do more holders make answers faster?', 'Not a single answer. A word passes through the model’s layers one after another, and each layer’s calls already go out at once. More holders mean more seats covered, spare copies of the busy seats, and more people served at the same time.'],
   ['Can my laptop hold a seat?', 'Yes, while it stays on. A seat is about 20 MB of memory, so 8 GB to spare holds around 400. A machine that sleeps is not called, and is not paid while it sleeps.'],
   ['Do I need a GPU?', 'No. A seat is integer arithmetic on a CPU, and the live seats above reply in about 3 ms, network included. You can time a GLM-5.2 size seat on your own computer further up this page, without installing anything.'],
-  ['What does a seat earn?', 'It depends on how often the seat is called and on the price per call set in the program. Call counts per seat are public once real traffic starts. We do not estimate earnings before that.'],
+  ['What does a seat earn?', 'It depends on how often the seat is called and on the price of a call. Today the calls that pay are second looks at the live demo’s answers, which we pay for ourselves, up to $1 a day for everybody together. How many there were is on the live page. We do not estimate earnings.'],
   ['Is GLM-5.2 running today?', 'Not yet. The live chamber runs OLMoE 7B, a smaller model built the same way, on six team machines. The GLM-5.2 seat runtime is the top of the roadmap.'],
   ['What if my machine goes offline?', 'Floors stop calling it, and call another holder of the same seat where there is one. Nothing is taken from you; seats that are away are simply not paid.'],
   ['Do I need a public address or an open port?', 'No. The node opens one connection out to a relay and keeps it open, so a laptop behind a home router can hold seats. The relay only passes bytes: tallies name your node and the program pays your wallet, so the relay cannot take what your seats earn. If your machine has its own public HTTPS address, claim with --endpoint and floors call it directly. Anyone can run another relay with quorum relay.'],
@@ -167,7 +167,7 @@ export default function SeatPage() {
             <p className={s.status}>
               <span className={s.dot} aria-hidden="true" />
               {launched
-                ? `${brand.ticker ? token : 'The token'} is live, and 1,000 back each seat. The chamber below runs on six team machines.`
+                ? `${brand.ticker ? token : 'The token'} is live, and 1,000 back each seat. Seats of the model on the live page are open.`
                 : 'Seats open with the token. Until then the chamber below runs on six team machines.'}
             </p>
           </div>

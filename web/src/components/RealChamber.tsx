@@ -6,6 +6,7 @@ import { chat, FLOOR, getStatus, short, usd, verifyVoucher, type DoneEv, type St
 import { spectrumRgba } from '@/lib/spectrum';
 import { Decode } from './Decode';
 import { Roll } from './Roll';
+import { SecondLook } from './SecondLook';
 import s from './RealChamber.module.css';
 
 const LAYERS = 16;
@@ -338,7 +339,7 @@ export function RealChamber() {
             {!turns.length && (
               <div className={s.empty}>
                 <p className={s.emptyHead}>Ask the chamber</p>
-                <p className="note">Every word of the answer is written by experts held on six other machines. Click any word afterwards to see which 128 experts wrote it. It is a small 7B model trained on text from a few years ago, so it can be confidently wrong, about Quorum too.</p>
+                <p className="note">Every word of the answer is written by experts held on six other machines. Click any word afterwards to see which 128 experts wrote it. It is a small 7B model trained on text from a few years ago, so it can be confidently wrong, about Quorum too. This is a public demo: our machines read what you type, and holders who check the work get numbers from inside the model that can give parts of it away. Leave out anything private.</p>
                 <div className={s.chips}>
                   {SUGGEST.map((q) => (
                     <button key={q} className={s.chip} onClick={() => ask(q)} disabled={!ready || running}>
@@ -482,10 +483,12 @@ export function RealChamber() {
             </table>
           </div>
           <p className="note">
-            Checked during this answer: <span className="num">{audit[1]}/{audit[0]}</span> identical. A voucher is a promise to pay, signed by the floor&apos;s session key: each machine checks it before answering past its credit, and this page checks it again with your browser&apos;s own Ed25519. Demo tab at $1 per million expert calls; nothing here settles on chain.
+            Checked during this answer: <span className="num">{audit[1]}/{audit[0]}</span> identical. A voucher is a promise to pay, signed by the floor&apos;s session key: each machine checks it before answering past its credit, and this page checks it again with your browser&apos;s own Ed25519. Demo tab at $1 per million expert calls; nothing in this table settles on chain.
           </p>
         </div>
       </div>
+
+      {status?.second && <SecondLook v={status.second} />}
 
       <section className={s.proof} id="proof">
         <div className={s.proofHead}>

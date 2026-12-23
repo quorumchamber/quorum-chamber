@@ -50,7 +50,7 @@ async function main() {
   const house = await fund(1, 0n), session = Keypair.generate(), tab = pda.tab(house.publicKey, 1n);
   await pay(house.publicKey, 5n);
   await sendIxs(conn, [ins.openTab(house.publicKey, usdc, 1n, 5n * U, session.publicKey)], [house]);
-  const second = () => openSecond({ c: C, source, reader: fresh(conn), model: MODEL, tab, session: session.secretKey, share: 1, dailyMicro: 5n * U, onTrouble: (l) => console.log(`trouble: ${l}`) });
+  const second = () => openSecond({ c: C, source, reader: fresh(conn), model: MODEL, tab, session: session.secretKey, share: 1, pricePerMCalls: cfg.pricePerMCalls * 2n, dailyMicro: 5n * U, onTrouble: (l) => console.log(`trouble: ${l}`) });
   const chat = async (room: Awaited<ReturnType<typeof randomChamber>>, prompt: string) => {
     const t0 = performance.now(), text = await (await fetch(`${room.url}/v1/chat`, { method: 'POST', body: JSON.stringify({ prompt, maxTokens: 24, seed: 's' }) })).text(), ms = performance.now() - t0;
     assert.match(text, /event: done/);
@@ -70,6 +70,7 @@ async function main() {
   const ledger = [...seat.ledgers.values()][0];
   assert.equal(ledger.calls, BigInt(v.asked));
   assert.equal(ledger.best!.cumulative.toString(), v.paidMicro);
+  assert.equal(ledger.best!.cumulative, (ledger.calls * cfg.pricePerMCalls * 2n) / U, 'the house pays twice the program\'s price');
   console.log(`a chat of 24 words in ${one.ms.toFixed(0)} ms, then ${v.asked} of its calls again: ${v.same} the same, $${Number(v.paidMicro) / 1e6} signed (local prices are 1,000x)`);
 
   await room.close();

@@ -74,6 +74,8 @@ export async function claimIxs(at: Places, o: Order): Promise<Ix[]> {
 
 export type Standing = {
   name: string;
+  /** What the model's weights have to add up to. */
+  root: Uint8Array;
   total: number;
   perRing: number;
   /** Bitmap of the front bench. */
@@ -103,7 +105,7 @@ export async function standing(wallet: Uint8Array, nodeKey: Uint8Array, at: Plac
   const c = view(config.data), m = view(model.data), name = model.data.slice(10, 42);
   const layers = m.getUint16(74, true), dense = m.getUint16(76, true), experts = m.getUint16(78, true);
   return {
-    name: new TextDecoder().decode(name.slice(0, name.indexOf(0) < 0 ? 32 : name.indexOf(0))), total: (layers - dense) * experts, perRing: experts,
+    name: new TextDecoder().decode(name.slice(0, name.indexOf(0) < 0 ? 32 : name.indexOf(0))), root: model.data.slice(42, 74), total: (layers - dense) * experts, perRing: experts,
     front: model.data.slice(94, 94 + m.getUint32(90, true)),
     held: tokens && tokens.data.length >= 72 ? whole(view(tokens.data).getBigUint64(64, true)) : 0,
     perSeat: whole(c.getBigUint64(152, true)), frontMin: whole(c.getBigUint64(160, true)),

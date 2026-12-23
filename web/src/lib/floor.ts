@@ -28,6 +28,9 @@ export type ProofView = {
   reference: string | null;
 };
 
+/** Holders of the demo's model on Solana, who compute a share of the calls again and are paid for it from our tab. Sums are micro USDC. */
+export type Second = { model: number; tab: string; share: number; pricePerMCalls: string; dailyMicro: string; todayMicro: string; asked: number; same: number; caught: number; holders: number; seats: number; paidMicro: string };
+
 export type Status = {
   model: { name: string; repo: string; revision: string; license: string; layers: number; experts: number; topK: number; seats: number };
   phase: 'loading' | 'waiting' | 'proving' | 'ready' | 'error';
@@ -41,6 +44,7 @@ export type Status = {
   queue: number;
   served: { chats: number; tokens: number; ms: number };
   tab: string | null;
+  second?: Second | null;
 };
 
 export type StartEv = { promptTokens: number; reused?: number; seed: string; temperature: number; topP: number; maxNew: number; proof: string | null; tab: string; machines: { index: number; label: string; node: string; seats: number }[] };

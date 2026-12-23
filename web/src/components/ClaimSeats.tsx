@@ -1,12 +1,13 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { b58encode } from '@/lib/b58';
 import { brand, tradeUrl } from '@/lib/brand';
-import { walletKey } from '@/lib/chain';
+import { DEMO_MODEL, OPEN_MODEL, walletKey } from '@/lib/chain';
 import { ENOUGH, landed, most, pick, places, prepare, standing, type Places, type Standing } from '@/lib/claim';
 import { seatXY, type Geometry } from '@/lib/hemi';
-import { OFF, resume, serving } from '@/lib/serving';
+import { OFF, collect, resume, serving } from '@/lib/serving';
 import { spectrumRgba } from '@/lib/spectrum';
 import { canServe, ownKey, serveFor } from '@/lib/tabKey';
 import { connect, signAndSend, watchWallets, type Connected, type Wallet } from '@/lib/wallets';
@@ -18,6 +19,9 @@ const n = (v: number) => v.toLocaleString('en-US');
 const sol = (lamports: number) => (lamports < 100_000 ? 'under 0.0001 SOL' : `${(lamports / 1e9).toFixed(4)} SOL`);
 const short = (k: string) => `${k.slice(0, 4)}…${k.slice(-4)}`;
 const START = 8;
+/** A seat of the demo's model is read once, 12.6 MB each, and 6.3 MB of it stays in the browser. More than this is work for a machine of its own. */
+const TAB_MOST = 64;
+const MODELS = [[DEMO_MODEL, 'Live demo model'], [OPEN_MODEL, 'Practice model']] as const;
 /** A key that lives in a browser gets no more SOL than its first payouts need: it goes with the browser's data. */
 const TAB_FEE = BigInt(ENOUGH);
 
@@ -36,14 +40,14 @@ function ranges(seats: number[]): string {
 
 const declined = (e: unknown) => /reject|declin|denied|cancel/i.test((e as Error)?.message ?? '') || (e as { code?: number })?.code === 4001;
 
-function Map({ st, mine }: { st: Standing | null; mine: number[] }) {
-  const perRing = st?.perRing ?? 16, rings = (st?.total ?? 80) / perRing, lit = new Set(mine);
-  const g: Geometry = { cx: 300, cy: 292, r0: 136, r1: 284, rings, perRing };
+function Map({ st, mine, model }: { st: Standing | null; mine: number[]; model: number }) {
+  const demo = model === DEMO_MODEL, perRing = st?.perRing ?? (demo ? 64 : 16), rings = (st?.total ?? (demo ? 1024 : 80)) / perRing, lit = new Set(mine), r = rings > 8 ? 2.6 : 5;
+  const g: Geometry = { cx: 300, cy: 292, r0: rings > 8 ? 128 : 136, r1: rings > 8 ? 290 : 284, rings, perRing };
   return (
     <svg viewBox="0 0 600 306" role="img" aria-label={mine.length ? `${mine.length} of ${st?.total} seats chosen: ${ranges(mine)}` : `${rings * perRing} seats, none chosen`}>
       {Array.from({ length: rings * perRing }, (_, i) => {
         const [x, y] = seatXY(g, Math.floor(i / perRing), i % perRing), on = lit.has(i);
-        return <circle key={i} cx={x.toFixed(2)} cy={y.toFixed(2)} r={on ? 7.5 : 5} style={{ fill: on ? spectrumRgba((i % perRing) / (perRing - 1)) : 'rgba(206, 224, 255, 0.17)' }} />;
+        return <circle key={i} cx={x.toFixed(2)} cy={y.toFixed(2)} r={on ? r * 1.5 : r} style={{ fill: on ? spectrumRgba((i % perRing) / (perRing - 1)) : 'rgba(206, 224, 255, 0.17)' }} />;
       })}
     </svg>
   );
@@ -52,6 +56,7 @@ function Map({ st, mine }: { st: Standing | null; mine: number[] }) {
 export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   const [open, setOpen] = useState(brand.joinLive);
   const [where, setWhere] = useState<'here' | 'other'>('here');
+  const [model, setModel] = useState<number>(DEMO_MODEL);
   const [able, setAble] = useState<boolean | null>(null);
   const [phone, setPhone] = useState(false);
   const [own, setOwn] = useState('');
@@ -66,14 +71,17 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   const [phase, setPhase] = useState<Phase>({ at: 'idle' });
   const [link, setLink] = useState('');
   const at = useRef<Places | null>(null);
+  /** A signature that failed says why until something is changed: the price is worked out again right after it. */
+  const failed = useRef(false);
   const box = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const given = new URLSearchParams(window.location.search).get('node') ?? '';
     setLink(window.location.href);
     setPhone(window.matchMedia('(pointer: coarse)').matches);
-    if (given) { setMachine(given); setWhere('other'); setOpen(true); }
-    void canServe().then((ok) => { setAble(ok); if (!ok) setWhere('other'); else if (serving.get().at === 'off') void resume(mint); });
+    // A machine of its own holds the practice model until the next release of the node.
+    if (given) { setMachine(given); setWhere('other'); setModel(OPEN_MODEL); setOpen(true); }
+    void canServe().then((ok) => { setAble(ok); if (!ok) { setWhere('other'); setModel(OPEN_MODEL); } else if (serving.get().at === 'off') void resume(mint); });
     return watchWallets(setWallets);
   }, [mint]);
   // The section is drawn after the page, so the browser's own jump to #claim finds nothing.
@@ -82,22 +90,23 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   const here = where === 'here', address = here ? own : machine;
   const key = useMemo(() => walletKey(address), [address]);
   const nodeKey = key ? address.trim() : '';
-  const can = st ? most(st) : 0;
+  const can = st ? Math.min(most(st), here && model === DEMO_MODEL ? TAB_MOST : Infinity) : 0;
   const seats = useMemo(() => (st && who && can > 0 ? pick(st, who.account.publicKey, Math.min(count, can)) : []), [st, who, can, count]);
   const fee = !st ? 0n : here && st.fee > TAB_FEE ? TAB_FEE : st.fee;
   const same = !!st?.node && b58encode(st.node.nodeKey) === nodeKey && ranges(st.node.seats) === ranges(seats);
 
   const read = useCallback(async (c: Connected, k: Uint8Array) => {
+    failed.current = false;
     setWhy('');
     try {
-      at.current = await places(c.account.publicKey, mint);
+      at.current = await places(c.account.publicKey, mint, model);
       const now = await standing(c.account.publicKey, k, at.current);
       setSt(now);
-      setCount((v) => Math.max(1, Math.min(now.node?.seats.length || v, most(now))));
+      setCount((v) => Math.max(1, Math.min(now.node?.seats.length || v, most(now), TAB_MOST)));
     } catch {
       setWhy('Solana did not answer just now. Try again in a moment.');
     }
-  }, [mint]);
+  }, [mint, model]);
 
   useEffect(() => { if (who && key) void read(who, key); else setSt(null); }, [who, key, read]);
 
@@ -108,7 +117,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
     const ctl = new AbortController();
     const timer = setTimeout(() => {
       prepare(at.current!, { wallet: who.account.publicKey, nodeKey: key, seats, total: st.total, now: st.node, fee }, st.lamports, ctl.signal).then(
-        (r) => { setReady({ cost: r.cost, fee: r.fee }); setWhy(''); },
+        (r) => { setReady({ cost: r.cost, fee: r.fee }); if (!failed.current) setWhy(''); },
         (e) => { if (!ctl.signal.aborted) setWhy((e as Error).message); });
     }, 350);
     return () => { clearTimeout(timer); ctl.abort(); };
@@ -125,19 +134,25 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
     }
   };
 
+  const elsewhere = here && tab.at !== 'off' && tab.at !== 'moved' && tab.model !== model && tab.seats.length > 0;
+
   const claim = async () => {
     if (!st || !who || !key) return;
     const want = seats;
+    failed.current = false;
     setWhy('');
     setPhase({ at: 'sign' });
     try {
+      // What the seats of the other model still have waiting is paid out before this browser leaves them.
+      if (elsewhere) await collect();
       const { tx } = await prepare(at.current!, { wallet: who.account.publicKey, nodeKey: key, seats: want, total: st.total, now: st.node, fee }, st.lamports);
       const sent = await signAndSend(who, tx);
       setPhase({ at: 'wait' });
       const sig = await landed(sent);
-      if (here) { await serveFor(who.account.address); void resume(mint, true); }
+      if (here) { await serveFor(who.account.address, model); void resume(mint, true); }
       setPhase({ at: 'done', sig, seats: want });
     } catch (e) {
+      failed.current = true;
       setPhase({ at: 'idle' });
       setWhy(declined(e) ? 'You declined it, so nothing was sent.' : (e as Error).message);
     }
@@ -161,7 +176,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
             <fieldset className={s.where} disabled={busy}>
               <legend className={s.label}>Where the seats run</legend>
               {([['here', 'This browser'], ['other', 'Another computer']] as const).map(([v, name]) => (
-                <label key={v}><input type="radio" name="claim-where" checked={where === v} disabled={v === 'here' && able === false} onChange={() => { setWhere(v); setPhase({ at: 'idle' }); if (v === 'here' && who) void ownKey().then((k) => setOwn(k.address)); }} />{name}</label>
+                <label key={v}><input type="radio" name="claim-where" checked={where === v} disabled={v === 'here' && able === false} onChange={() => { setWhere(v); if (v === 'other') setModel(OPEN_MODEL); setPhase({ at: 'idle' }); if (v === 'here' && who) void ownKey().then((k) => setOwn(k.address)); }} />{name}</label>
               ))}
             </fieldset>
             {here ? (
@@ -172,6 +187,20 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
             <input id="claim-node" value={machine} onChange={(e) => { setMachine(e.target.value); setPhase({ at: 'idle' }); }} placeholder="The address quorum join prints" autoComplete="off" autoCapitalize="none" spellCheck={false} disabled={busy} aria-describedby="claim-node-note" />
             <p id="claim-node-note" className="note">{machine && !key ? 'That is not a key. It is 32 to 44 letters and digits.' : key ? <>Your terminal should show <span className={s.key}>{short(nodeKey)}</span> too. Claim only for a machine you run.</> : 'Run quorum join there. The link it prints fills this in.'}</p>
             </>)}
+          </div>
+
+          <div className={s.part}>
+            <fieldset className={s.where} disabled={busy}>
+              <legend className={s.label}>Model</legend>
+              {MODELS.map(([v, name]) => (
+                <label key={v}><input type="radio" name="claim-model" checked={model === v} disabled={v === DEMO_MODEL && !here} onChange={() => { setSt(null); setModel(v); setPhase({ at: 'idle' }); }} />{name}</label>
+              ))}
+            </fieldset>
+            <p className="note">
+              {model === DEMO_MODEL
+                ? <>OLMoE 7B, the model that answers on <Link href="/live/">the live page</Link>. Our machines answer first, then a quarter of the work goes to holders of the same seats, who have to get the same bytes. We pay for that second look, up to $1 a day in all.</>
+                : here ? 'toy-moe-80, 80 very small seats that run the whole path. Our own machine answers for it too, and nobody pays for calls to it yet.' : 'toy-moe-80, 80 very small seats that run the whole path. Seats of the live demo’s model on a machine of your own come with the next release of the node.'}
+            </p>
           </div>
 
           <div className={s.part}>
@@ -199,13 +228,13 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
           <div className={s.part}>
             <label htmlFor="claim-count">Seats</label>
             <div className={s.slider}>
-              <input id="claim-count" type="range" autoComplete="off" min={1} max={Math.max(2, can)} value={Math.min(count, Math.max(1, can))} onChange={(e) => { setCount(Number(e.target.value)); setPhase({ at: 'idle' }); }} disabled={can < 2 || busy} />
+              <input id="claim-count" type="range" autoComplete="off" min={1} max={Math.max(2, can)} value={Math.min(count, Math.max(1, can))} onChange={(e) => { failed.current = false; setCount(Number(e.target.value)); setPhase({ at: 'idle' }); }} disabled={can < 2 || busy} />
               <output className="num">{seats.length || '0'}</output>
             </div>
             <p className="note">
               {!st ? 'One seat for every 1,000 held. The tokens stay in your wallet.'
                 : can === 0 ? <>One seat needs {n(st.perSeat)} {ticker}, and this wallet holds {n(st.held)}. <a href={tradeUrl(mint)}>Get {ticker}</a></>
-                  : `Seats ${ranges(seats)} of ${st.name}, backed by ${n(seats.length * st.perSeat)} ${ticker} that stay in your wallet.`}
+                  : `Seats ${ranges(seats)}, backed by ${n(seats.length * st.perSeat)} ${ticker} that stay in your wallet.${here && model === DEMO_MODEL ? ` This browser reads ${n(Math.round(seats.length * 12.6))} MB once and keeps half of it.` : ''}`}
             </p>
           </div>
 
@@ -213,7 +242,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
             {done ? (
               <p className={s.done}>
                 <b>{done.seats.length === 1 ? 'The seat is yours.' : `${n(done.seats.length)} seats are yours.`}</b>
-                {here ? 'This tab is answering for them now. Keep it open. ' : 'Your terminal starts serving them in about ten seconds. '}<a href={`https://explorer.solana.com/tx/${done.sig}`}>See the claim on Solana</a>
+                {here ? (model === DEMO_MODEL ? 'This tab reads their weights and then answers for them. Keep it open. ' : 'This tab is answering for them now. Keep it open. ') : 'Your terminal starts serving them in about ten seconds. '}<a href={`https://explorer.solana.com/tx/${done.sig}`}>See the claim on Solana</a>
               </p>
             ) : (
               <>
@@ -230,13 +259,14 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
           </div>
         </div>
         <figure className={s.fig}>
-          <Map st={st} mine={done ? done.seats : seats} />
+          <Map st={st} mine={done ? done.seats : seats} model={model} />
           <figcaption>
             <b className="num">{seats.length}</b>
-            <span>of {st?.total ?? 80} seats</span>
+            <span>of {n(st?.total ?? (model === DEMO_MODEL ? 1024 : 80))} seats</span>
           </figcaption>
         </figure>
       </div>
+      {elsewhere && !done && <p className={`note ${s.after}`}>This browser answers for one model at a time. Claiming here makes it leave its {n(tab.seats.length)} seats of the other one, which stay yours on Solana.</p>}
       {st?.node && st.node.seats.length > 0 && !done && !same && (
         <p className={`note ${s.after}`}>This wallet already holds seats {ranges(st.node.seats)} on {b58encode(st.node.nodeKey) === nodeKey ? (here ? 'this browser' : 'this machine') : `the machine ${short(b58encode(st.node.nodeKey))}`}. Claiming replaces them with the ones above{b58encode(st.node.nodeKey) === nodeKey ? '' : `, and ${here ? 'this browser' : 'the new machine'} serves them instead`}.</p>
       )}

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { Downloads } from './Downloads';
 import { Photo } from './Photo';
 import { SeatCalc } from './SeatCalc';
 import { Words } from './Words';
@@ -24,7 +25,10 @@ export function TakeASeat() {
           <p className="lede">A seat is about 20 MB of weights held in RAM. Point your machine at the seats you can hold, back them with tokens, and every call to them pays your wallet in USDC.</p>
         </div>
         <div className={s.grid}>
-          <SeatCalc />
+          <div className={s.side}>
+            <SeatCalc />
+            <Downloads />
+          </div>
           <div className={`panel ${s.steps}`}>
             <h3>Five steps to a seat</h3>
             <ol data-kids="">

@@ -8,6 +8,8 @@ const RPC = 'https://solana-rpc.publicnode.com';
 export const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 export const ATA_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
 export const OPEN_MODEL = 2;
+/** The live demo's model: its seats look at the demo's answers a second time. */
+export const DEMO_MODEL = 3;
 
 const P = (1n << 255n) - 19n;
 const mod = (a: bigint) => ((a % P) + P) % P;
@@ -98,19 +100,19 @@ export function seatCountOfNode(b: Uint8Array): number {
 
 export async function standing(wallet: Uint8Array, mint: string, signal?: AbortSignal): Promise<Standing> {
   const pid = b58decode(brand.programId);
-  const model = await programAddress([text('model'), Uint8Array.of(OPEN_MODEL & 0xff, OPEN_MODEL >> 8)], pid);
+  const models = await Promise.all([OPEN_MODEL, DEMO_MODEL].map((id) => programAddress([text('model'), Uint8Array.of(id & 0xff, id >> 8)], pid)));
   const keys = await Promise.all([
     programAddress([text('config')], pid),
     programAddress([wallet, b58decode(TOKEN_PROGRAM), b58decode(mint)], b58decode(ATA_PROGRAM)),
-    programAddress([text('node'), model, wallet], pid),
+    ...models.map((model) => programAddress([text('node'), model, wallet], pid)),
   ]);
-  const [config, token, node] = (await accounts(keys, signal)).map((a) => a?.data ?? null);
+  const [config, token, ...nodes] = (await accounts(keys, signal)).map((a) => a?.data ?? null);
   if (!config) throw new Error('the public RPC did not answer');
   const c = view(config);
   return {
     held: token && token.length >= 72 ? whole(view(token).getBigUint64(64, true)) : 0,
     perSeat: whole(c.getBigUint64(152, true)),
     frontMin: whole(c.getBigUint64(160, true)),
-    seated: node ? seatCountOfNode(node) : null,
+    seated: nodes.some(Boolean) ? nodes.reduce((n, node) => n + (node ? seatCountOfNode(node) : 0), 0) : null,
   };
 }

@@ -138,6 +138,8 @@ test('a holder that went away rests, and the day has an end', async () => {
   assert.deepEqual([gone, second.asked, second.caught, trouble.length], [1, 0, 0, 1]);
   const day = await look(async (s, t) => [await holder(await sit(ALL), s, t, 'one')], { dailyMicro: 200n, now: () => 5 * 86_400_000 });
   assert.ok(day.second.today >= 200n && day.second.today < 200n + 2n * 64n, `${day.second.today}`);
+  const dry = await look(async (s, t) => [await holder(await sit(ALL), s, t, 'one')], { limitMicro: () => 200n });
+  assert.ok(dry.second.signed >= 200n && dry.second.signed < 200n + 2n * 64n, `the tab ran dry at ${dry.second.signed}`);
 });
 
 test('a floor with no notes goes on from its own voucher, and from nobody else\'s', async () => {

@@ -118,7 +118,7 @@ export function WalletSeats({ mint, ticker }: { mint: string; ticker: string }) 
           <div><dt>{ticker} held</dt><dd className="num">{r ? n(r.held) : <span className={s.none}>0</span>}</dd></div>
           <div><dt>Memory needed</dt><dd className="num">{r ? `${gb === 0 ? '0' : gb < 10 ? gb.toFixed(1) : n(Math.round(gb))} GB` : <span className={s.none}>0 GB</span>}</dd></div>
           <div><dt>Front bench minimum</dt><dd className={s.word}>{r ? (r.held >= r.frontMin ? 'Cleared' : `${n(r.frontMin - r.held)} short`) : <span className={s.none}>Not checked</span>}</dd></div>
-          <div><dt>Seats held today</dt><dd className={s.word}>{r ? (r.seated ? `${n(r.seated)} test seats` : 'None claimed yet') : <span className={s.none}>Not checked</span>}</dd></div>
+          <div><dt>Seats held today</dt><dd className={s.word}>{r ? (r.seated ? `${n(r.seated)} ${r.seated === 1 ? 'seat' : 'seats'}` : 'None claimed yet') : <span className={s.none}>Not checked</span>}</dd></div>
         </dl>
         <p id="wallet-note" className={`note ${s.note} ${st.at === 'error' ? s.bad : ''}`} role={st.at === 'error' ? 'alert' : undefined}>
           {st.at === 'error'

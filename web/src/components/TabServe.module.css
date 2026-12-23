@@ -4,7 +4,13 @@
 .head p { margin: 0; max-width: 62ch; font-size: 15px; color: var(--text-2); text-wrap: pretty; }
 .dot { flex: none; width: 10px; height: 10px; margin-top: 10px; border-radius: 50%; background: var(--text-3); }
 .serve[data-at='open'] .dot { background: var(--ok); }
-.serve[data-at='connecting'] .dot, .serve[data-at='unread'] .dot { background: var(--amber); }
+.serve[data-at='connecting'] .dot, .serve[data-at='loading'] .dot, .serve[data-at='unread'] .dot { background: var(--amber); }
+
+.bar { display: flex; align-items: center; gap: var(--s4); margin: var(--s5) 0 var(--s4); font-size: 15px; color: var(--text-2); }
+.bar progress { flex: 1; min-width: 0; height: 6px; appearance: none; border: 0; border-radius: 3px; overflow: hidden; background: var(--deck-3); }
+.bar progress::-webkit-progress-bar { background: var(--deck-3); }
+.bar progress::-webkit-progress-value { background: var(--text); transition: inline-size 300ms var(--ease); }
+.bar progress::-moz-progress-bar { background: var(--text); }
 
 .sums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5); margin: var(--s5) 0; padding: var(--s5) 0; border: solid var(--line); border-width: 1px 0; }
 .sums dt { font-size: 14px; color: var(--text-2); }
@@ -13,6 +19,7 @@
 .acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
 .stop { min-height: 44px; padding: 0 var(--s3); background: none; border: 0; border-radius: var(--r); color: var(--text-2); font-size: 15px; cursor: pointer; }
 .stop:hover { color: var(--text); }
+.stop:first-child { margin-left: calc(-1 * var(--s3)); }
 .serve :global(.note) { margin: var(--s4) 0 0; text-wrap: pretty; }
 .key { overflow-wrap: anywhere; font-family: var(--mono); font-size: 0.92em; color: var(--text-2); }
 

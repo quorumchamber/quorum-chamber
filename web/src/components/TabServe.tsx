@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { DEMO_MODEL } from '@/lib/chain';
 import { WORTH } from '@/lib/payout';
 import { collect, leave, type Serving } from '@/lib/serving';
 import s from './TabServe.module.css';
@@ -48,6 +49,7 @@ export function TabServe({ t, ticker }: { t: Serving; ticker: string }) {
     starting: ['Finding your seats', 'Reading what this browser holds from Solana.'],
     unread: ['Finding your seats', 'Solana did not answer just now. This tab keeps asking.'],
     waiting: ['Another tab has your seats', 'It is answering for them. Close it and this one takes over.'],
+    loading: [`Reading your ${seats}`, 'The weights come from the model’s own files on Hugging Face, and are checked against Solana before this tab answers for them. This browser keeps them, so it happens once.'],
     connecting: [`Connecting your ${seats}`, 'The tab is reaching the relay. It keeps trying by itself.'],
     open: [`Your ${seats} ${count === 1 ? 'is' : 'are'} open in this tab`, 'Calls reach it through the relay. Keep the tab open, and pin it so the browser never puts it to sleep.'],
     moved: ['This browser holds no seats now', `The wallet ${short(t.wallet)} runs its seats somewhere else, or gave them back. Claim below to bring them here.`],
@@ -62,6 +64,13 @@ export function TabServe({ t, ticker }: { t: Serving; ticker: string }) {
           <p>{line}</p>
         </div>
       </div>
+      {t.at === 'loading' && (
+        <>
+          <div className={s.bar}><progress value={t.loaded} max={count} aria-label="Seats read" /><span className="num">{n(Math.floor(t.loaded))} of {n(count)}</span></div>
+          <div className={s.acts}><button type="button" className={s.stop} onClick={() => void leave()} disabled={t.busy}>Stop here</button></div>
+          {t.trouble && <p className="note" role="alert">{t.trouble}</p>}
+        </>
+      )}
       {on && (
         <>
           <dl className={s.sums}>
@@ -76,7 +85,7 @@ export function TabServe({ t, ticker }: { t: Serving; ticker: string }) {
           </div>
           <p className="note" role={t.trouble ? 'alert' : undefined}>
             {t.dry ? <>This browser’s key needs about 0.005 SOL to pay for the payout. Send it to <span className={s.key}>{t.address}</span></>
-              : t.trouble || (t.calls === 0n ? 'No calls yet. A seat is called when somebody asks the model and the answer passes through it. What it earns is paid out every ten minutes, once a cent is waiting.'
+              : t.trouble || (t.calls === 0n ? (t.model === DEMO_MODEL ? 'No calls yet. They come when somebody asks the live demo and its answer passes through your seats. We pay for each one, every ten minutes, once a cent is waiting.' : 'No calls yet. A seat is called when somebody asks the model and the answer passes through it. What it earns is paid out every ten minutes, once a cent is waiting.')
                 : `Paid out every ten minutes, once a cent is waiting. Hold on to your ${ticker}: the program checks the balance each time.`)}
           </p>
         </>
