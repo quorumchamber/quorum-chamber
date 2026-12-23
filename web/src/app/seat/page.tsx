@@ -8,6 +8,7 @@ import { RealSeat } from '@/components/RealSeat';
 import { SeatCalc } from '@/components/SeatCalc';
 import { SeatLive } from '@/components/SeatLive';
 import { SeatTrial } from '@/components/SeatTrial';
+import { Seated } from '@/components/Seated';
 import { WalletSeats } from '@/components/WalletSeats';
 import { Words } from '@/components/Words';
 import { brand, launched } from '@/lib/brand';
@@ -229,6 +230,7 @@ export default function SeatPage() {
         )}
 
         {brand.mint && brand.ticker && <ClaimSeats mint={brand.mint} ticker={token} />}
+        {brand.mint && <div id="seated" className="wrap"><Seated /></div>}
 
         <section id="steps" className={`wrap ${s.block}`}>
           <div className={s.intro}>

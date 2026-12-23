@@ -105,6 +105,17 @@ export class ChainReader {
     });
   }
 
+  /** What a tab has paid each of these nodes, in one RPC call per hundred. A node that never cashed in reads as zero. */
+  async cashed(tab: PublicKey, nodes: PublicKey[], sessionKey: PublicKey): Promise<bigint[]> {
+    const out: bigint[] = [];
+    for (let i = 0; i < nodes.length; i += 100) {
+      const some = nodes.slice(i, i + 100);
+      out.push(...await this.cached(`cashed:${tab.toBase58()}:${some.map((n) => n.toBase58()).join(',')}`, this.ttlMs, async () =>
+        (await this.conn.getMultipleAccountsInfo(some.map((n) => pda.slip(tab, n, sessionKey, this.pid)))).map((a) => (a ? decodeSlip(a.data).redeemed : 0n))));
+    }
+    return out;
+  }
+
   /** The program that owns a mint. The network token may launch as a classic SPL token or as Token-2022, and the
    * wallet's associated account address depends on which. Read once: a mint never changes program. */
   tokenProgram(mint: PublicKey): Promise<PublicKey> {

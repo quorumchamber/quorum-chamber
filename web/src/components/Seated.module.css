@@ -1,0 +1,37 @@
+.box { margin-top: var(--s5); padding: var(--s6); scroll-margin-top: 96px; }
+
+.head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s4) var(--s7); margin-bottom: var(--s6); }
+.head p { display: flex; align-items: baseline; gap: var(--s3); margin: 0; }
+.head b { font-weight: 500; letter-spacing: -0.04em; line-height: 1; }
+.count b { font-size: clamp(40px, 4.4vw, 64px); }
+.count > span { font-size: 18px; }
+.paid b { font-size: clamp(24px, 2vw, 30px); }
+.paid > span { font-size: 15px; color: var(--text-2); }
+.paid a { color: var(--text); }
+
+.plan { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(20px, 3vw, 44px); touch-action: pan-y; }
+.side { display: grid; grid-template-columns: repeat(32, minmax(0, 1fr)); }
+/* The gap between seats belongs to the seat, so the pointer never falls between two of them. */
+.side i { display: block; aspect-ratio: 1; border: solid transparent; border-width: 2px 1.5px; border-radius: 42% 42% 28% 28%; background: rgba(206, 224, 255, 0.13); background-clip: padding-box !important; transition: background-color 240ms var(--ease); }
+.side i:hover { background: rgba(206, 224, 255, 0.5); }
+.side .dim { background: rgba(206, 224, 255, 0.28); }
+.side .mine { box-shadow: 0 0 0 1px var(--out); }
+
+.say { margin: var(--s4) 0 0; min-height: 24px; font-size: 14px; line-height: 24px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.say span { color: var(--text); }
+.empty { margin: var(--s5) 0 0; padding-top: var(--s5); border-top: 1px solid var(--line); font-size: 16px; color: var(--text-2); }
+
+.table { margin-top: var(--s5); }
+.table a { color: inherit; }
+.you { margin-left: var(--s2); font-family: var(--sans); font-size: 13px; color: var(--ok); }
+.here { color: var(--ok); }
+.away { color: var(--text-3); }
+.more { margin: var(--s3) 0 0; }
+
+@media (max-width: 960px) {
+  .box { padding: var(--s5); }
+  .plan { grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
+  .head { flex-direction: column; margin-bottom: var(--s5); }
+  .count { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: reduce) { .side i { transition: none; } }

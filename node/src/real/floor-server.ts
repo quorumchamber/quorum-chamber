@@ -84,6 +84,8 @@ export type FloorOptions = {
 export type House = Awaited<ReturnType<typeof openSecond>>;
 /** How often the chain is asked who holds seats now. */
 const MEET_MS = 600_000;
+/** While somebody looks at who holds the seats, the chain is read again this often. Sooner when a wallet that just claimed asks for itself. */
+const LOOK_MS = 120_000, CLAIMED_MS = 30_000;
 
 const AT_ONCE = 4;
 const MAX_QUEUE = 6;
@@ -123,6 +125,8 @@ export class FloorServer {
   readonly contexts = new Contexts();
   house: House | null = null;
   private meeting: ReturnType<typeof setTimeout> | null = null;
+  private met = 0;
+  private looking = false;
 
   constructor(readonly o: FloorOptions) {
     this.a = new Arena({ threads: o.threads });
@@ -178,6 +182,10 @@ export class FloorServer {
 
   /** Opens the second look, or finds who sat down since. The demo answers either way, so trouble here only waits for the next round. */
   private async meet() {
+    if (this.looking) return;
+    if (this.meeting) clearTimeout(this.meeting);
+    this.looking = true;
+    this.met = Date.now();
     try {
       if (this.house) await this.house.meet();
       else {
@@ -187,8 +195,18 @@ export class FloorServer {
     } catch (e) {
       console.error('second look:', maskRpc((e as Error).message));
     }
+    this.looking = false;
     this.meeting = setTimeout(() => void this.meet(), MEET_MS);
     this.meeting.unref();
+  }
+
+  /** Who holds the demo's model. Answers with what is known and looks at the chain again behind it. */
+  private seated(wallet: string | null) {
+    const v = this.house?.who();
+    if (!v) return null;
+    const waits = wallet !== null && !v.holders.some((h) => h.wallet === wallet), age = Date.now() - this.met;
+    if (age > (waits ? CLAIMED_MS : LOOK_MS)) void this.meet();
+    return { ...v, ageMs: age };
   }
 
   async runProof(p: ProofPrompt): Promise<ProofRun> {
@@ -377,6 +395,7 @@ export class FloorServer {
     if (cors(req, res)) return;
     if (req.method === 'GET' && url.pathname === '/healthz') return json(res, 200, { ok: true, phase: this.phase });
     if (req.method === 'GET' && (url.pathname === '/v1/status' || url.pathname === '/')) return json(res, 200, this.status());
+    if (req.method === 'GET' && url.pathname === '/v1/holders') return json(res, 200, this.seated(url.searchParams.get('wallet')));
     if (req.method === 'POST' && url.pathname === '/v1/chat') return this.enqueue(req, res);
     const [owner, id] = this.o.c.repo.split('/');
     if (await openAi(req, res, url.pathname, { id, owner, since: this.started, take: (ask) => this.takeApp(ask) })) return;

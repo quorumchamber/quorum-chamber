@@ -17,7 +17,10 @@ export function SecondLook({ v }: { v: Second }) {
         <p>
           {part} of the calculations behind each answer go out a second time, to holders of the same seats, and must come back byte for byte the same. We pay for every one of them in USDC, up to ${Number(v.dailyMicro) / 1e6} a day in all.
         </p>
-        <Link href="/seat/#claim" className={empty ? 'btn btn-primary' : 'btn btn-ghost'}>{empty ? 'Take the first seats' : 'Take a seat'}</Link>
+        <p className={s.go}>
+          <Link href="/seat/#claim" className={empty ? 'btn btn-primary' : 'btn btn-ghost'}>{empty ? 'Take the first seats' : 'Take a seat'}</Link>
+          <Link href="/seat/#seated" className="btn btn-ghost">See the seating plan</Link>
+        </p>
       </div>
       <dl className={s.sums}>
         <div><dt>{v.holders === 1 ? 'Holder' : 'Holders'} seated</dt><dd className="num"><Roll value={n(v.holders)} live /></dd></div>

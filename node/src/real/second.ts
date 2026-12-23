@@ -2,6 +2,7 @@
 // layer is done, a share of its calls goes out again to holders of the same seats, who are paid for each one. Their answer
 // has to be the same bytes. The words never go along, only the vector a seat works on.
 import { Keypair, type PublicKey } from '@solana/web3.js';
+import { bitmapLen, bitsOf } from '../chain/program.ts';
 import type { ChainReader } from '../chain/reader.ts';
 import { recallCalls } from '../floor/carry.ts';
 import { SeatPool, type Replica } from '../floor/pool.ts';
@@ -9,7 +10,7 @@ import { signer } from '../keys.ts';
 import { holderRateBp, owedMicro } from '../pricing.ts';
 import { Arena, type QBatch } from './arena.ts';
 import { moeVector, moeWire, type MoeRuntime } from './holder.ts';
-import { LocalExperts, type ExpertJob, type MoeConfig } from './moe.ts';
+import { LocalExperts, seatCount, type ExpertJob, type MoeConfig } from './moe.ts';
 import type { TensorSource } from './source.ts';
 
 export type SecondOptions = {
@@ -50,7 +51,8 @@ export class SecondLook {
   constructor(private readonly o: SecondOptions) {}
 
   private now = () => (this.o.now ?? Date.now)();
-  private away = (r: Replica) => (this.resting.get(r) ?? 0) > this.now();
+  /** True while a machine that didn't answer is left alone. */
+  away = (r: Replica) => (this.resting.get(r) ?? 0) > this.now();
 
   /** What the holders earned since midnight UTC. */
   get today(): bigint {
@@ -128,12 +130,15 @@ export async function openSecond(o: HouseOptions) {
     return Float64Array.from(own.answer({ q: Int16Array.from(x.subarray(1)), scale: Float64Array.of(x[0]), t: 1, n: c.hidden }, [{ seat, tok: 0 }])[0]);
   };
   // A cent is left over, for the calls that are under way when the tab runs out.
-  let limit = account.deposit - 10_000n;
+  let limit = account.deposit - 10_000n, cashed = new Map<string, bigint>(), left = account.paid;
   const look = new SecondLook({ pool, truth, share: o.share, dailyMicro: o.dailyMicro, limitMicro: () => limit, onTrouble: o.onTrouble });
   const meet = async () => {
     const t = await reader.tab(tab);
     limit = t && t.closingAt === 0n ? t.deposit - 10_000n : 0n;
     await pool.meet(reader, model, (fresh) => recallCalls(fresh, tab, key.publicKey, (r, calls) => pool.owed(r, calls)));
+    const some = pool.replicas.filter((r) => r.paid > 0n), sums = await reader.cashed(tab, some.map((r) => r.address), key.publicKey);
+    cashed = new Map(some.map((r, i) => [r.address.toBase58(), sums[i]]));
+    if (t) left = t.paid;
   };
   await meet();
   /** What the demo's page shows: who looks again, how often, and what they earned on this tab so far. */
@@ -144,5 +149,14 @@ export async function openSecond(o: HouseOptions) {
       holders: holders.length, seats: new Set(holders.flatMap((r) => [...r.seats])).size, paidMicro: pool.replicas.reduce((n, r) => n + r.paid, 0n).toString(),
     };
   };
-  return { look, pool, meet, view, close: () => pool.close() };
+  /** Who holds which seats, what each one was signed for, and what it has already cashed in on chain as of the last look. */
+  const who = () => ({
+    model, tab: tab.toBase58(), seats: seatCount(c), perLayer: c.experts, paidMicro: left.toString(),
+    holders: pool.replicas.filter((r) => !r.bad && r.seats.size).map((r) => ({
+      wallet: r.authority.toBase58(), node: r.address.toBase58(), map: bitsOf(r.seats, bitmapLen(seatCount(c))).toString('base64'), count: r.seats.size,
+      calls: r.calls.toString(), signedMicro: r.paid.toString(), cashedMicro: (cashed.get(r.address.toBase58()) ?? 0n).toString(),
+      state: r.unseated ? 'short' as const : look.away(r) ? 'away' as const : 'here' as const,
+    })).sort((a, b) => b.count - a.count),
+  });
+  return { look, pool, meet, view, who, close: () => pool.close() };
 }

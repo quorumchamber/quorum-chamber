@@ -1,6 +1,7 @@
 .second { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: var(--s7); align-items: center; margin-top: var(--s4); padding: var(--s6); }
 .text h2 { margin: 0 0 var(--s2); font-size: 26px; font-weight: 500; letter-spacing: -0.03em; line-height: 1.2; }
 .text p { margin: 0 0 var(--s5); max-width: 52ch; font-size: 15px; line-height: 1.6; color: var(--text-2); text-wrap: pretty; }
+.text .go { display: flex; flex-wrap: wrap; gap: var(--s3); margin: 0; }
 .sums { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s5) var(--s6); margin: 0; }
 .sums div { padding-top: var(--s3); border-top: 1px solid var(--line-2); }
 .sums dt { font-size: 14px; color: var(--text-2); }
