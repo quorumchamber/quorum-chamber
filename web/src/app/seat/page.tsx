@@ -6,6 +6,7 @@ import { Nav } from '@/components/Nav';
 import { Photo } from '@/components/Photo';
 import { SeatCalc } from '@/components/SeatCalc';
 import { SeatLive } from '@/components/SeatLive';
+import { SeatTrial } from '@/components/SeatTrial';
 import { WalletSeats } from '@/components/WalletSeats';
 import { Words } from '@/components/Words';
 import { brand, launched } from '@/lib/brand';
@@ -103,7 +104,7 @@ const RULES: [string, string][] = [
 const FAQ: [string, string][] = [
   ['Do more holders make answers faster?', 'Not a single answer. A word passes through the model’s layers one after another, and each layer’s calls already go out at once. More holders mean more seats covered, spare copies of the busy seats, and more people served at the same time.'],
   ['Can my laptop hold a seat?', 'Yes, while it stays on. A seat is about 20 MB of memory, so 8 GB to spare holds around 400. A machine that sleeps is not called, and is not paid while it sleeps.'],
-  ['Do I need a GPU?', 'No. A seat is integer arithmetic on a CPU. The live seats above reply in about 3 ms, network included.'],
+  ['Do I need a GPU?', 'No. A seat is integer arithmetic on a CPU, and the live seats above reply in about 3 ms, network included. You can time a GLM-5.2 size seat on your own computer further up this page, without installing anything.'],
   ['What does a seat earn?', 'It depends on how often the seat is called and on the price per call set in the program. Call counts per seat are public once real traffic starts. We do not estimate earnings before that.'],
   ['Is GLM-5.2 running today?', 'Not yet. The live chamber runs OLMoE 7B, a smaller model built the same way, on six team machines. The GLM-5.2 seat runtime is the top of the roadmap.'],
   ['What if my machine goes offline?', 'Floors stop calling it, and call another holder of the same seat where there is one. Nothing is taken from you; seats that are away are simply not paid.'],
@@ -155,7 +156,7 @@ export default function SeatPage() {
               A seat is one expert of the model, about 20 MB, kept in your machine’s memory. When a question routes through it, your machine computes the answer and the asker’s tab pays your wallet in USDC. This page is the whole guide.
             </p>
             <div className={s.ctas}>
-              <a href="#calc" className="btn btn-primary">Check your machine</a>
+              <a href="#try" className="btn btn-primary">Try a seat here</a>
               <a href="#steps" className="btn btn-ghost">Follow the steps</a>
             </div>
             <p className={s.status}>
@@ -199,6 +200,15 @@ export default function SeatPage() {
             <p className="lede">Slide to the memory you can spare. The seats, the tokens behind them and your share of GLM-5.2 follow.</p>
           </div>
           <SeatCalc />
+        </section>
+
+        <section id="try" className={`wrap ${s.block} ${s.tryRow}`}>
+          <SeatTrial />
+          <div className={s.intro}>
+            <p className="kicker">Try it here</p>
+            <h2 className="display"><Words>Run one seat</Words> <span className="lit"><Words>in this tab.</Words></span></h2>
+            <p className="lede">Press the button and the computer you are reading this on does the work of a GLM-5.2 seat for a few seconds. Nothing to install, no wallet, and nothing leaves this page.</p>
+          </div>
         </section>
 
         {brand.mint && brand.ticker && (
