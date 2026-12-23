@@ -95,7 +95,7 @@ export function RealSeat() {
         <p>GLM-5.2 is split into 19,200 experts. Pick one and this tab reads it from the model authors’ own files, packs it into a seat and checks it.</p>
         <div className={s.pick}>
           <label htmlFor="real-seat">Seat</label>
-          <input id="real-seat" type="number" inputMode="numeric" min={0} max={REAL_SEATS - 1} value={seat ?? ''} onChange={(e) => setSeat(e.target.value === '' ? null : Number(e.target.value))} disabled={busy} />
+          <input id="real-seat" type="number" autoComplete="off" inputMode="numeric" min={0} max={REAL_SEATS - 1} value={seat ?? ''} onChange={(e) => setSeat(e.target.value === '' ? null : Number(e.target.value))} disabled={busy} />
           <button type="button" onClick={() => setSeat(anySeat())} disabled={busy}>Another one</button>
         </div>
         <p className={s.where}>{seat === null ? '' : ok ? `Layer ${placeOf(seat).layer}, expert ${placeOf(seat).expert}` : 'Seats run from 0 to 19,199'}</p>
@@ -106,7 +106,7 @@ export function RealSeat() {
           <li data-at={mark(4)}>Answer on one core<span>{st.at === 'done' ? `${n(st.speed)} calls a second` : 'calls a second'}</span></li>
         </ol>
         <div className={s.acts}>
-          <button type="button" className={`btn ${st.at === 'done' ? 'btn-ghost' : 'btn-primary'}`} onClick={() => void make()} disabled={busy || !ok}>{busy ? 'Making it' : st.at === 'error' ? 'Try again' : 'Make this seat'}</button>
+          <button type="button" className={`btn ${st.at === 'done' ? 'btn-ghost' : 'btn-primary'}`} onClick={() => void make()} disabled={busy || (seat !== null && !ok)}>{busy ? 'Making it' : st.at === 'error' ? 'Try again' : 'Make this seat'}</button>
           {st.at === 'done' && <button type="button" className="btn btn-ghost" onClick={() => void keep()}>Save its portrait</button>}
           {st.at === 'done' && post && <a className="btn btn-ghost" href={post} target="_blank" rel="noreferrer">Post it</a>}
         </div>
