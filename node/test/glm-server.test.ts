@@ -45,7 +45,7 @@ before(async () => {
 after(async () => { await Promise.all(closing.map((c) => c())); await spare.close(); site.close(); rmSync(dir, { recursive: true, force: true }); });
 
 /** A server whose seats are held by these machines, and by nobody where none of them does. */
-async function serve(plan: [string, number[]][] = [], lie: Record<string, number> = {}, more: Partial<GlmServerOptions> = {}, crossCheck = 1, { credit = CREDIT, latencyMs = 0 } = {}) {
+async function serve(plan: [string, number[]][] = [], lie: Record<string, number> = {}, more: Partial<GlmServerOptions> = {}, crossCheck = 1, { credit = CREDIT, latencyMs = 0, patienceMs = undefined as number | undefined, copies = true } = {}) {
   const session = Keypair.generate(), tab = Keypair.generate().publicKey, replicas: Replica[] = [], seats: Seat[] = [];
   const chain = { tab: async () => ({ payer: tab, sessionKey: session.publicKey, mint: PublicKey.default, id: 1n, deposit: 1_000_000_000_000n, paid: 0n, openedAt: 0n, closingAt: 0n }), rateBp: async () => 0, redeemed: async () => 0n };
   for (const [label, held] of plan) {
@@ -55,7 +55,7 @@ async function serve(plan: [string, number[]][] = [], lie: Record<string, number
     const seat = new Seat({ runtime, node, chain, pricePerMCalls: PRICE, creditMicro: credit, latencyMs, store: join(dir, `${node}.json`) });
     replicas.push({ address: node, authority: node, endpoint: await seat.listen(), seats: new Set(held), frontCount: 0, holdings: null, label, calls: 0n, paid: 0n }); seats.push(seat);
   }
-  const server = new GlmServer({ live, words, stops: [], pool: { tab, sign: signer(session.secretKey), pricePerMCalls: PRICE, rateBp: 0, creditMicro: credit, replicas, spare: spare.answer, crossCheck, random: seeded(2), fetchExpert: async (i) => GlmRuntime.load({ name: 'GLM-5.2', root: tree.root, seats: [i], fetch: async (k) => ({ bytes: blobs[k], proof: tree.proof(k) }), shape }) }, ...more });
+  const server = new GlmServer({ live, words, stops: [], pool: { tab, sign: signer(session.secretKey), pricePerMCalls: PRICE, rateBp: 0, creditMicro: credit, replicas, spare: copies ? spare.answer : undefined, patienceMs: patienceMs === undefined ? undefined : () => patienceMs, crossCheck, random: seeded(2), fetchExpert: async (i) => GlmRuntime.load({ name: 'GLM-5.2', root: tree.root, seats: [i], fetch: async (k) => ({ bytes: blobs[k], proof: tree.proof(k) }), shape }) }, ...more });
   const url = await server.listen();
   closing.push(() => server.close(), ...seats.map((v) => () => v.close()));
   return { server, url, replicas, seats, tab };
@@ -99,6 +99,45 @@ test('when a machine is caught, the words already shown are put right', async ()
   assert.ok(page(all.slice(0, back)).length > 1 && all[back].data.words === 0);
   assert.equal(page(all), page(await chat(own.url, ASK)));
   await lateLiar({});
+});
+
+/** Asks, and shuts `seat` down once this many words are on the page. */
+async function leaving(url: string, seat: Seat, words: number) {
+  const res = await post(url, ASK), text = new TextDecoder();
+  let got = '', shut: Promise<unknown> | undefined;
+  for await (const part of res.body!) { got += text.decode(part as Uint8Array, { stream: true }); if (!shut && got.split('event: word').length > words) shut = seat.close(); }
+  await shut;
+  return events(got);
+}
+
+test('a machine that is shut in the middle of an answer is answered for, and the words are the same', async () => {
+  const right = page(await chat((await serve()).url, ASK));
+  // This machine's own copies take over.
+  const one = await serve([['north', ALL]], {}, {}, 0), a = await leaving(one.url, one.seats[0], 3), said = a.filter((e) => e.event === 'word');
+  assert.equal(page(a), right);
+  assert.equal(a.at(-1)!.event, 'done');
+  assert.ok(said[0].data.by.north.length > 0 && !said[0].data.own.length, 'it answered the start');
+  assert.ok(said.at(-1)!.data.own.length > 0 && !said.at(-1)!.data.by.north, 'and none of the end');
+  for (const e of said) assert.deepEqual([...e.data.own, ...(e.data.by.north ?? [])].sort((x, y) => x - y), e.data.calls.flatMap((c: { seats: number[] }) => c.seats).sort((x: number, y: number) => x - y));
+  await idle(one.server);
+  assert.ok(one.server.pool.owed(one.replicas[0]) >= one.replicas[0].paid, 'what it answered is still owed');
+  // With no copies here, the other holder of the seats does.
+  const two = await serve([['north', ALL], ['south', ALL]], {}, {}, 0, { copies: false }), b = await leaving(two.url, two.seats[0], 3), end = b.filter((e) => e.event === 'word').at(-1)!;
+  assert.equal(page(b), right);
+  assert.deepEqual([Object.keys(end.data.by), end.data.own], [['south'], []]);
+  // And with nobody else at all, the answer stops and says so.
+  const alone = await serve([['north', ALL]], {}, {}, 0, { copies: false }), c = await leaving(alone.url, alone.seats[0], 3);
+  assert.equal(c.at(-1)!.event, 'error');
+});
+
+test('a machine that hangs is waited for once, not at every layer, and is owed for an answer that comes late', async () => {
+  const right = page(await chat((await serve()).url, ASK)), c = await serve([['slow', ALL]], {}, {}, 1, { latencyMs: 400, patienceMs: 60 }), t0 = performance.now(), a = await chat(c.url, ASK);
+  assert.equal(page(a), right);
+  assert.ok(performance.now() - t0 < 1_500, 'one wait, then a minute without it');
+  assert.ok(a.filter((e) => e.event === 'word').every((e) => !e.data.by.slow));
+  assert.ok(!a.some((e) => e.event === 'caught'));
+  await new Promise((ok) => setTimeout(ok, 600));
+  assert.ok(c.replicas[0].calls > 0n && c.replicas[0].paid === 0n, 'its late answer is on the bill');
 });
 
 /** A machine holds one seat that a later word is the first to call, and lies at once: the words before that one stay. */

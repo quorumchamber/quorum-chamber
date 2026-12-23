@@ -61,6 +61,7 @@ export class GlmServer {
     if (e.kind === 'local') job.heard.push({ by: null, seats: [e.seat] });
     if (e.kind === 'caught') job.out.event('caught', { by: e.replica, seat: e.seat });
     if (e.kind === 'rewind') this.back(job, e.to);
+    if (e.kind === 'quiet') console.error(`${e.replica} went quiet, others answer for it: ${e.why}`);
   }
 
   /** A machine was caught, and the words from pass `to` on are worked out again without it: the asker's page drops them. */

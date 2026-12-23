@@ -72,7 +72,11 @@ export async function openGlm(o: MachineOptions) {
     },
     onAnswered: () => { if (!chain) return; writeFileSync(`${file}.part`, JSON.stringify(callCounts(server.pool.replicas, counts()))); renameSync(`${file}.part`, file); },
   });
-  const meet = async () => { if (chain) await server.pool.meet(chain.reader, chain.model, (fresh) => resumeCalls(fresh, counts(), (r) => server.pool.owed(r))); };
+  const meet = async () => {
+    if (!chain) return;
+    await server.pool.meet(chain.reader, chain.model, (fresh) => resumeCalls(fresh, counts(), (r) => server.pool.owed(r)));
+    await server.pool.settle().catch((e: Error) => console.error('settling with a holder:', e.message)); // one that was away and is back
+  };
   const close = async () => { await server.close(); await stop(); };
   try { await meet(); } catch (e) { await close(); throw e; }
   return { server, spare, meet, close };
