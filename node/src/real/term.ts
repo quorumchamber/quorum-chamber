@@ -9,7 +9,7 @@ const NOW = [135, 99, 63, 69, 75, 39, 45, 44, 43, 42], AGO = [54, 54, 61, 61, 25
 const MARGIN = '  ', TEXT = 64;
 /** Lines of the answer kept on screen while it grows. The map above them is redrawn in place, and that only works while it is still in view. */
 const LINES = 8;
-export const MOST_WORDS = 90;
+export const MOST_WORDS = 160;
 
 const wide = (c: number) => (c >= 0x1100 && c <= 0x115f) || (c >= 0x2e80 && c <= 0xa4cf) || (c >= 0xac00 && c <= 0xd7a3) || (c >= 0xf900 && c <= 0xfaff) || (c >= 0xfe30 && c <= 0xfe6f) || (c >= 0xff00 && c <= 0xff60) || (c >= 0x1f300 && c <= 0x1faff) || (c >= 0x20000 && c <= 0x3fffd);
 export const width = (s: string) => [...s].reduce((n, ch) => n + (wide(ch.codePointAt(0)!) ? 2 : 1), 0);
