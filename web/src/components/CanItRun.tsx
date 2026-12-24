@@ -1,17 +1,17 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { brand } from '@/lib/brand';
-import { fits, MEMORY, RUN, type RunModel } from '@/lib/fits';
+import { fits, percent, RUN, type RunModel } from '@/lib/fits';
 import { GLM } from '@/lib/glm';
 import { step } from '@/lib/step';
+import { MemoryPick, useMemory } from './MemoryPick';
 import { Roll } from './Roll';
 import s from './CanItRun.module.css';
 
 const SPECTRUM = [[154, 107, 255], [91, 124, 255], [34, 181, 236], [63, 224, 164]];
 const n = (x: number) => x.toLocaleString('en-US');
-const percent = (x: number) => (x < 0.1 ? `${(x * 100).toFixed(1)}%` : `${Math.round(x * 100)}%`);
 
 function hue(t: number, dim = 1) {
   const p = Math.min(0.9999, Math.max(0, t)) * 3, i = Math.floor(p), f = p - i;
@@ -53,14 +53,7 @@ function Dots({ seats }: { seats: number }) {
 }
 
 export function CanItRun({ model }: { model: RunModel }) {
-  const [gb, setGb] = useState<number>(16);
-  useEffect(() => {
-    const read = () => { const v = Number(location.hash.replace(/^#(\d+)gb$/i, '$1')); if ((MEMORY as readonly number[]).includes(v)) setGb(v); };
-    read();
-    addEventListener('hashchange', read);
-    return () => removeEventListener('hashchange', read);
-  }, []);
-  const choose = (v: number) => { setGb(v); history.replaceState(null, '', `#${v}gb`); };
+  const [gb, choose] = useMemory<number>(16);
   const { alone, seats, share, computers } = fits(gb);
   const says = alone
     ? `All of ${model.name} fits on my computer.\n\nIt has ${gb} GB of memory, and that's every one of its ${n(GLM.seats)} experts. How much fits on yours?`
@@ -70,14 +63,7 @@ export function CanItRun({ model }: { model: RunModel }) {
       <nav className={s.models} aria-label="Model">
         {Object.values(RUN).map((m) => <Link key={m.name} href={`${m.path}#${gb}gb`} scroll={false} aria-current={m.name === model.name ? 'page' : undefined}>{m.name}</Link>)}
       </nav>
-      <fieldset className={s.pick}>
-        <legend>Your computer’s memory</legend>
-        <div>
-          {MEMORY.map((v) => (
-            <label key={v}><input type="radio" name="memory" value={v} checked={v === gb} onChange={() => choose(v)} /><span className="num">{v} GB</span></label>
-          ))}
-        </div>
-      </fieldset>
+      <MemoryPick legend="Your computer’s memory" gb={gb} choose={choose} />
       <div className={s.answer}>
         <p className={s.big}><b className="num"><Roll value={percent(share)} live /></b><span>{alone ? `of ${model.name} fits. You could hold it alone.` : `of ${model.name}’s experts fit. With ${n(computers - 1)} more like yours, all of it does.`}</span></p>
       </div>
@@ -87,7 +73,10 @@ export function CanItRun({ model }: { model: RunModel }) {
         <div><dt>Computers like yours for all of it</dt><dd className="num"><Roll value={n(computers)} live /></dd></div>
         <div><dt>Of the {model.calls} calls a word makes, yours on average</dt><dd className="num"><Roll value={n(Math.round(share * model.calls))} live /></dd></div>
       </dl>
-      <a className={`btn btn-ghost ${s.post}`} href={`https://x.com/intent/post?text=${encodeURIComponent(says)}&url=${encodeURIComponent(`${brand.site}${model.path}#${gb}gb`)}`} target="_blank" rel="noopener noreferrer" onClick={() => step('post')}>Post my result</a>
+      <div className={s.post}>
+        <a className="btn btn-ghost" href={`https://x.com/intent/post?text=${encodeURIComponent(says)}&url=${encodeURIComponent(`${brand.site}${model.path}#${gb}gb`)}`} target="_blank" rel="noopener noreferrer" onClick={() => step('post')}>Post my result</a>
+        <Link href={`/models/#${gb}gb`}>See it for every big open model this year</Link>
+      </div>
     </section>
   );
 }

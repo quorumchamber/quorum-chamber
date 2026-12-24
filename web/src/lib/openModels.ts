@@ -1,7 +1,8 @@
 import data from '../data/open-models.json';
+import { EXPERTS_GB, WHOLE_GB } from './fits.ts';
 
 /** An open model as a room of seats: `rows` layers that carry experts, `per` experts in each, `topK` of them called for a word. */
-export type Room = { id: string; name: string; rows: number; per: number; topK: number; seats: number; opened: string };
+export type Room = { id: string; name: string; rows: number; per: number; topK: number; seats: number; opened: string; params: number };
 
 /** What people call it: the repository name without the maker, the size of the active part or the hyphens. */
 export function plainName(id: string): string {
@@ -11,7 +12,7 @@ export function plainName(id: string): string {
 
 export const READ = data.read;
 export const ROOMS: Room[] = data.models.map((m) => ({
-  id: m.id, name: plainName(m.id), rows: m.expertLayers, per: m.experts, topK: m.topK, seats: m.expertLayers * m.experts, opened: m.opened,
+  id: m.id, name: plainName(m.id), rows: m.expertLayers, per: m.experts, topK: m.topK, seats: m.expertLayers * m.experts, opened: m.opened, params: m.params,
 }));
 
 /** As many seats in each layer as one word calls, picked by a fixed shuffle: how many wake is the model's, which ones is not. */
@@ -24,6 +25,14 @@ export function sampleWord(room: Room): number[][] {
     while (on.size < room.topK) on.add(Math.floor(next() * room.per));
     return [...on];
   });
+}
+
+const PACKED = ROOMS.find((r) => r.id === 'zai-org/GLM-5.2')!.params;
+
+/** What a computer with this much memory could keep of a model if all of it were free. GLM-5.2 is the one we packed to 4 bits ourselves; the others take its size for each parameter. */
+export function roomFits(room: Room, gb: number) {
+  const scale = room.params / PACKED, whole = WHOLE_GB * scale, alone = gb >= whole;
+  return { alone, share: alone ? 1 : Math.min(0.99, gb / (EXPERTS_GB * scale)), computers: Math.ceil(whole / gb) };
 }
 
 /** How many experts wide a shelf is: the widest room and a GLM-5.2 beside it. */

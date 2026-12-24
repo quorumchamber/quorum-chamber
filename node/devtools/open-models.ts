@@ -57,7 +57,7 @@ const rows = await Promise.all(big.map(async (m) => {
   const at = (f: string) => json<{ weight_map: Obj }>(`${HF}/${m.id}/resolve/main/${f}.safetensors.index.json`);
   const index = (await at('model')) ?? (await at('consolidated'));
   const names = index ? Object.keys(index.weight_map) : [];
-  return { id: m.id, likes: m.likes, opened: m.createdAt.slice(0, 10), ...(s ?? { experts: 0, layers: 0, topK: 0 }), expertLayers: s ? expertLayers(names, s.layers) : 0, tensors: names.length };
+  return { id: m.id, likes: m.likes, params: m.safetensors?.total ?? NAMED[m.id], opened: m.createdAt.slice(0, 10), ...(s ?? { experts: 0, layers: 0, topK: 0 }), expertLayers: s ? expertLayers(names, s.layers) : 0, tensors: names.length };
 }));
 rows.sort((a, b) => b.expertLayers * b.experts - a.expertLayers * a.experts || b.likes - a.likes);
 const blank = rows.filter((r) => r.experts && !r.expertLayers);

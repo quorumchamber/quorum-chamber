@@ -9,6 +9,8 @@ export type RunModel = (typeof RUN)[keyof typeof RUN];
 
 /** GLM-5.2 packed to 4 bits: its 19,200 experts at 20,094,976 bytes each, and the part all of them share. */
 export const WHOLE_GB = (GLM.seats * 20_094_976) / 1e9 + GLM.floorGB;
+/** Its experts alone, at the rounded size that seats are counted with. */
+export const EXPERTS_GB = (GLM.seats * GLM.expertMB) / 1000;
 /** The same model the way its authors published it. */
 export const PUBLISHED_TB = 1.5;
 /** What the experts of one word take: 600 of them. */
@@ -21,3 +23,5 @@ export function fits(gb: number) {
   const alone = gb >= WHOLE_GB, seats = alone ? GLM.seats : Math.min(GLM.seats, seatsForRam(gb));
   return { alone, seats, share: seats / GLM.seats, computers: Math.ceil(WHOLE_GB / gb) };
 }
+
+export const percent = (x: number) => (x < 0.1 ? `${(x * 100).toFixed(1)}%` : `${Math.round(x * 100)}%`);

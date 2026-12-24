@@ -42,3 +42,22 @@ test('a word wakes the right number of experts in every layer, the same ones eac
     assert.deepEqual(sampleWord(r), word);
   }
 });
+
+test('what fits agrees with the GLM-5.2 page, grows with memory and never says whole before the shared part fits', async () => {
+  const { ROOMS, roomFits } = await import(lib);
+  const { fits, MEMORY } = await import('../../web/src/lib/fits');
+  const glm = ROOMS.find((r: { id: string }) => r.id === 'zai-org/GLM-5.2');
+  for (const gb of MEMORY) {
+    const a = roomFits(glm, gb), b = fits(gb);
+    assert.ok(Math.abs(a.share - b.share) < 1e-4 && a.alone === b.alone && a.computers === b.computers, `${gb} GB`);
+  }
+  for (const r of ROOMS) {
+    assert.ok(r.params > 1e11, r.id);
+    let was = 0;
+    for (const gb of MEMORY) {
+      const f = roomFits(r, gb);
+      assert.ok(f.share >= was && f.share <= 1 && f.alone === (f.computers === 1) && (f.alone || f.share < 1), `${r.id} on ${gb} GB`);
+      was = f.share;
+    }
+  }
+});

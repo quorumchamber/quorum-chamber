@@ -3,15 +3,6 @@
 .models a { padding: var(--s2) 0; font-size: 20px; line-height: 28px; color: var(--text-3); text-decoration: none; border-bottom: 2px solid transparent; transition: color 160ms var(--ease); }
 .models a:hover { color: var(--text); }
 .models a[aria-current] { color: var(--text); border-color: var(--text); }
-.pick { margin: 0; padding: 0; border: 0; }
-.pick legend { padding: 0; margin-bottom: var(--s3); font-size: 15px; color: var(--text-2); }
-.pick > div { display: flex; flex-wrap: wrap; gap: var(--s2); }
-.pick label { position: relative; }
-.pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; margin: 0; }
-.pick label span { display: block; padding: 0 var(--s4); font-size: 15px; line-height: 40px; border: 1px solid var(--line); border-radius: 10px; color: var(--text-2); transition: color 160ms var(--ease), background-color 160ms var(--ease), border-color 160ms var(--ease); }
-.pick input:hover + span { color: var(--text); border-color: var(--text-3); }
-.pick input:checked + span { color: var(--void); background: var(--text); border-color: var(--text); }
-.pick input:focus-visible + span { outline: 2px solid var(--sp-3); outline-offset: 2px; }
 .big { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s2) var(--s4); margin: var(--s6) 0 var(--s5); }
 .big b { font-size: clamp(64px, 10vw, 136px); font-weight: 500; line-height: 0.95; letter-spacing: -0.05em; }
 .big > span { font-size: clamp(18px, 1.7vw, 24px); line-height: 1.35; color: var(--text); }
@@ -21,15 +12,14 @@
 .sums dt { font-size: 15px; line-height: 1.45; color: var(--text-2); }
 .sums dd { margin: 0; font-size: clamp(26px, 2.4vw, 34px); line-height: 1.1; }
 .sums small { font-size: 15px; color: var(--text-3); }
-.post { margin-top: var(--s6); }
+.post { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s5); margin-top: var(--s6); }
+.post > a:not(:global(.btn)) { font-size: 15px; color: var(--text-2); text-underline-offset: 4px; text-decoration-color: var(--line); }
+.post > a:not(:global(.btn)):hover { color: var(--text); text-decoration-color: currentColor; }
 @media (max-width: 760px) {
-  .post { width: 100%; }
+  .post > :global(.btn) { width: 100%; }
   .box { padding: var(--s5); }
-  .pick > div { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
-  .pick label span { padding: 0; text-align: center; font-size: 14px; line-height: 44px; }
   .sums { grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
   .sums > div { flex-direction: row; align-items: baseline; gap: var(--s4); }
   .sums dt { max-width: 24ch; }
   .sums dd { text-align: right; white-space: nowrap; }
 }
-@media (prefers-reduced-motion: reduce) { .pick label span { transition: none; } }

@@ -1,0 +1,14 @@
+.pick { margin: 0; padding: 0; border: 0; }
+.pick legend { padding: 0; margin-bottom: var(--s3); font-size: 15px; color: var(--text-2); }
+.pick > div { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.pick label { position: relative; }
+.pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; margin: 0; }
+.pick label span { display: block; padding: 0 var(--s4); font-size: 15px; line-height: 40px; border: 1px solid var(--line); border-radius: 10px; color: var(--text-2); transition: color 160ms var(--ease), background-color 160ms var(--ease), border-color 160ms var(--ease); }
+.pick input:hover + span { color: var(--text); border-color: var(--text-3); }
+.pick input:checked + span { color: var(--void); background: var(--text); border-color: var(--text); }
+.pick input:focus-visible + span { outline: 2px solid var(--sp-3); outline-offset: 2px; }
+@media (max-width: 760px) {
+  .pick > div { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+  .pick label span { padding: 0; text-align: center; font-size: 14px; line-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .pick label span { transition: none; } }

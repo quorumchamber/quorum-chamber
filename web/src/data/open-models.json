@@ -6,7 +6,8 @@
  "models": [
   {
    "id": "moonshotai/Kimi-K3",
-   "likes": 11907,
+   "likes": 11900,
+   "params": 2779931837184,
    "opened": "2026-06-13",
    "experts": 896,
    "layers": 93,
@@ -15,7 +16,8 @@
   },
   {
    "id": "moonshotai/Kimi-K3.1-Pro",
-   "likes": 2601,
+   "likes": 2624,
+   "params": 2780110363392,
    "opened": "2026-11-02",
    "experts": 896,
    "layers": 93,
@@ -24,7 +26,8 @@
   },
   {
    "id": "Qwen/Qwen3.8-2.4T-A95B",
-   "likes": 1405,
+   "likes": 1403,
+   "params": 2446182725504,
    "opened": "2026-08-08",
    "experts": 512,
    "layers": 92,
@@ -33,7 +36,8 @@
   },
   {
    "id": "Qwen/Qwen3.5-397B-A17B",
-   "likes": 1580,
+   "likes": 1579,
+   "params": 403397928944,
    "opened": "2026-02-16",
    "experts": 512,
    "layers": 60,
@@ -42,7 +46,8 @@
   },
   {
    "id": "Qwen/Qwen3.8-Flash-Next",
-   "likes": 7547,
+   "likes": 7543,
+   "params": 179999981459,
    "opened": "2026-08-24",
    "experts": 512,
    "layers": 48,
@@ -51,7 +56,8 @@
   },
   {
    "id": "deepseek-ai/DeepSeek-V4-Pro",
-   "likes": 5673,
+   "likes": 5666,
+   "params": 1598839674782,
    "opened": "2026-04-22",
    "experts": 384,
    "layers": 61,
@@ -60,7 +66,8 @@
   },
   {
    "id": "moonshotai/Kimi-K2.5",
-   "likes": 2577,
+   "likes": 2576,
+   "params": 1026879376368,
    "opened": "2026-01-01",
    "experts": 384,
    "layers": 61,
@@ -70,6 +77,7 @@
   {
    "id": "moonshotai/Kimi-K2.6",
    "likes": 1630,
+   "params": 1026879376368,
    "opened": "2026-04-14",
    "experts": 384,
    "layers": 61,
@@ -79,6 +87,7 @@
   {
    "id": "moonshotai/Kimi-K2.7-Code",
    "likes": 1419,
+   "params": 1026879376368,
    "opened": "2026-06-11",
    "experts": 384,
    "layers": 61,
@@ -87,7 +96,8 @@
   },
   {
    "id": "zai-org/GLM-5.2",
-   "likes": 5107,
+   "likes": 5103,
+   "params": 753329940480,
    "opened": "2026-06-16",
    "experts": 256,
    "layers": 78,
@@ -96,7 +106,8 @@
   },
   {
    "id": "zai-org/GLM-5.3",
-   "likes": 2667,
+   "likes": 2666,
+   "params": 753329940480,
    "opened": "2026-08-25",
    "experts": 256,
    "layers": 78,
@@ -105,7 +116,8 @@
   },
   {
    "id": "zai-org/GLM-5",
-   "likes": 2017,
+   "likes": 2016,
+   "params": 753864139008,
    "opened": "2026-02-11",
    "experts": 256,
    "layers": 78,
@@ -114,7 +126,8 @@
   },
   {
    "id": "zai-org/GLM-5.1",
-   "likes": 1850,
+   "likes": 1849,
+   "params": 753864139008,
    "opened": "2026-04-03",
    "experts": 256,
    "layers": 78,
@@ -123,7 +136,8 @@
   },
   {
    "id": "thinkingmachines/Inkling",
-   "likes": 1899,
+   "likes": 1900,
+   "params": 952377623626,
    "opened": "2026-07-14",
    "experts": 256,
    "layers": 66,
@@ -132,7 +146,8 @@
   },
   {
    "id": "Amazon-FMR/Ergo",
-   "likes": 3445,
+   "likes": 3447,
+   "params": 1105550933760,
    "opened": "2026-11-23",
    "experts": 256,
    "layers": 64,
@@ -141,7 +156,8 @@
   },
   {
    "id": "MiniMaxAI/MiniMax-M2.5",
-   "likes": 1394,
+   "likes": 1393,
+   "params": 228689764864,
    "opened": "2026-02-12",
    "experts": 256,
    "layers": 62,
@@ -150,7 +166,8 @@
   },
   {
    "id": "MiniMaxAI/MiniMax-M2.7",
-   "likes": 1251,
+   "likes": 1250,
+   "params": 228689764864,
    "opened": "2026-04-09",
    "experts": 256,
    "layers": 62,
@@ -159,7 +176,8 @@
   },
   {
    "id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
-   "likes": 6104,
+   "likes": 6101,
+   "params": 763205315794,
    "opened": "2026-10-17",
    "experts": 384,
    "layers": 40,
@@ -168,7 +186,8 @@
   },
   {
    "id": "deepseek-ai/DeepSeek-V4.1-Flash",
-   "likes": 5235,
+   "likes": 5233,
+   "params": 763205315794,
    "opened": "2026-09-10",
    "experts": 384,
    "layers": 40,
@@ -177,7 +196,8 @@
   },
   {
    "id": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
-   "likes": 4898,
+   "likes": 4983,
+   "params": 763205315794,
    "opened": "2026-12-12",
    "experts": 384,
    "layers": 40,
@@ -187,6 +207,7 @@
   {
    "id": "zai-org/GLM-5.3-Flash",
    "likes": 3346,
+   "params": 321323031390,
    "opened": "2026-08-25",
    "experts": 288,
    "layers": 45,
@@ -196,6 +217,7 @@
   {
    "id": "poolside/Laguna-S-2.1",
    "likes": 1054,
+   "params": 117561977600,
    "opened": "2026-07-13",
    "experts": 256,
    "layers": 48,
@@ -204,7 +226,8 @@
   },
   {
    "id": "InfiX-ai/InfiX-V1-base",
-   "likes": 1080,
+   "likes": 1078,
+   "params": 210619581312,
    "opened": "2026-11-20",
    "experts": 288,
    "layers": 42,
@@ -213,7 +236,8 @@
   },
   {
    "id": "deepseek-ai/DeepSeek-V4-Flash-0731",
-   "likes": 3944,
+   "likes": 3943,
+   "params": 304180418494,
    "opened": "2026-07-31",
    "experts": 256,
    "layers": 43,
@@ -222,7 +246,8 @@
   },
   {
    "id": "deepseek-ai/DeepSeek-V4-Flash",
-   "likes": 2370,
+   "likes": 2373,
+   "params": 290944616402,
    "opened": "2026-04-22",
    "experts": 256,
    "layers": 43,
@@ -231,7 +256,8 @@
   },
   {
    "id": "XingChen-AGI/Xing4.1-Preview",
-   "likes": 1286,
+   "likes": 1285,
+   "params": 286548019456,
    "opened": "2026-11-25",
    "experts": 256,
    "layers": 45,
@@ -240,7 +266,8 @@
   },
   {
    "id": "mistralai/Mistral-Large-4-1T-A52B",
-   "likes": 1701,
+   "likes": 1700,
+   "params": 1000000000000,
    "opened": "2026-09-30",
    "experts": 128,
    "layers": 72,
@@ -249,7 +276,8 @@
   },
   {
    "id": "MiniMaxAI/MiniMax-M3",
-   "likes": 1334,
+   "likes": 1333,
+   "params": 427040140160,
    "opened": "2026-06-02",
    "experts": 128,
    "layers": 60,
