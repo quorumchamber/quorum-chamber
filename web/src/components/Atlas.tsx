@@ -32,7 +32,7 @@ export function Atlas() {
   const clear = useCallback(() => { setSeat(null); held.current = false; }, []);
   const show = (m: Mode) => { setMode(m); clear(); history.replaceState(null, '', HASH[m] ?? location.pathname); };
   useEffect(() => {
-    const read = () => { const m = (['next', 'live'] as const).find((k) => HASH[k] === location.hash); if (m) { setMode(m); clear(); } };
+    const read = () => { const m = (['next', 'live'] as const).find((k) => HASH[k] === location.hash.split('/')[0]); if (m) { setMode(m); clear(); } };
     read();
     addEventListener('hashchange', read);
     return () => removeEventListener('hashchange', read);
