@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { AHEAD } from '../ahead.ts';
 import { cors, json, readBody, sseOut, type Out } from '../http.ts';
 import { openAi, Refused, type Ask } from '../openai.ts';
+import { roomFrom, sameRoom } from './gone.ts';
 import { countSeatCalls, seatStats } from './seat-stats.ts';
 import { readFileSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
@@ -43,12 +44,13 @@ export class Contexts {
 
   get size() { return this.items.length; }
 
-  /** The kept session sharing the most tokens with `ids`, taken out so no one else extends it, if it beats `floor`. */
-  take(ids: number[], floor: number): Session | null {
+  /** The kept session sharing the most tokens with `ids`, taken out so no one else extends it, if it beats `floor`. One read with other seats empty is no use. */
+  take(ids: number[], floor: number, empty?: Uint8Array): Session | null {
     const now = Date.now();
     this.items = this.items.filter((x) => now - x.at < this.ttlMs);
     let best = -1, most = floor;
     this.items.forEach((x, i) => {
+      if (!sameRoom(x.s.gone, empty)) return;
       const n = shared(x.s.tokens, ids);
       if (n > most) { most = n; best = i; }
     });
@@ -60,8 +62,8 @@ export class Contexts {
     if (this.items.length > this.max) this.items.shift();
   }
 }
-/** One question in line. `app` marks one that came from somebody's program: it waits behind the people on the page. */
-type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; app?: boolean };
+/** One question in line. `app` marks one that came from somebody's program: it waits behind the people on the page. `empty`: seats the asker sent home. */
+type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; app?: boolean; empty?: Uint8Array };
 
 export type FloorOptions = {
   c: MoeConfig;
@@ -251,7 +253,8 @@ export class FloorServer {
   }
 
   /** A session to start this prompt from: a kept conversation that shares more than the intro, or a copy of the intro. */
-  startFor(ids: number[]): Session | undefined {
+  startFor(ids: number[], empty?: Uint8Array): Session | undefined {
+    if (empty) return this.contexts.take(ids, 0, empty) ?? new Session(this.o.c, empty);
     const intro = this.intro;
     const fromIntro = intro ? shared(intro.tokens, ids) : 0;
     const kept = this.contexts.take(ids, fromIntro);
@@ -334,7 +337,7 @@ export class FloorServer {
     const c = this.o.c;
     const tok = this.tok!;
     const ids = this.promptFor(job);
-    const from = job.proof ? undefined : this.startFor(ids);
+    const from = job.proof ? undefined : this.startFor(ids, job.empty);
     const ch = this.chamber!;
     const talk = ch.talk((m, v) => job.out.event('voucher', { m: m.index, node: m.node.toBase58(), tab: ch.tab.toBase58(), cumulative: v.cumulative.toString(), usage: v.usageHash.toString('hex'), sig: v.signature.toString('hex') }));
     job.out.event('start', { promptTokens: ids.length, reused: from ? Math.min(shared(from.tokens, ids), ids.length - 1) : 0, seed: job.seed, temperature: job.temperature, topP: job.topP, maxNew: job.maxNew, proof: job.proof, tab: ch.tab.toBase58(), machines: ch.machines.map((m) => ({ index: m.index, label: m.label, node: m.node.toBase58(), seats: m.seats.size })) });
@@ -344,8 +347,7 @@ export class FloorServer {
     let firstMs = 0;
     const r = await generate(this.a, this.floor!, ids, talk.call, { maxNew: job.maxNew, temperature: job.temperature, topP: job.topP, seed: job.seed, ahead: this.o.ahead ?? AHEAD }, (s) => {
       if (job.gone) throw new Error('the asker left');
-      countSeatCalls(this.seatCallsFor(), s.routes);
-      if (s.wasted) countSeatCalls(this.seatCallsFor(), s.wasted);
+      if (!job.empty) for (const routes of [s.routes, s.wasted ?? []]) countSeatCalls(this.seatCallsFor(), routes);
       if (s.prefill) {
         job.out.event('prefill', { tokens: s.routes.length, ms: Math.round(s.ms), heat: heat(c, s.routes) });
         return;
@@ -365,7 +367,7 @@ export class FloorServer {
     if (!job.proof) {
       this.contexts.put(r.session);
       const introIds = this.introIds();
-      if (this.intro && shared(this.intro.tokens, introIds) < introIds.length && shared(r.session.tokens, introIds) === introIds.length) this.intro = r.session.copy(introIds.length);
+      if (!job.empty && this.intro && shared(this.intro.tokens, introIds) < introIds.length && shared(r.session.tokens, introIds) === introIds.length) this.intro = r.session.copy(introIds.length);
     }
     const ms = performance.now() - t0;
     const waitMs = talk.waitMs;
@@ -438,11 +440,19 @@ export class FloorServer {
   private async enqueue(req: IncomingMessage, res: ServerResponse) {
     const no = this.refusal();
     if (no) return json(res, no.status, { error: no.message });
-    let body: { messages?: Msg[]; prompt?: string; maxTokens?: number; temperature?: number; seed?: string; proof?: string };
+    let body: { messages?: Msg[]; prompt?: string; maxTokens?: number; temperature?: number; seed?: string; proof?: string; empty?: string };
     try {
       body = JSON.parse((await readBody(req, 256 * 1024)).toString('utf8'));
     } catch {
       return json(res, 400, { error: 'body must be JSON: {messages:[{role,content}]} or {prompt}' });
+    }
+    let empty: Uint8Array | undefined;
+    if (body.empty !== undefined) {
+      try {
+        empty = roomFrom(this.o.c, body.empty);
+      } catch (e) {
+        return json(res, 400, { error: (e as Error).message });
+      }
     }
     const proof = typeof body.proof === 'string' ? PROOF_PROMPTS.find((p) => p.seed === body.proof) ?? null : null;
     if (body.proof !== undefined && !proof) return json(res, 400, { error: `unknown proof; one of ${PROOF_PROMPTS.map((p) => p.seed).join(', ')}` });
@@ -452,7 +462,7 @@ export class FloorServer {
       : typeof body.prompt === 'string' ? [{ role: 'user', content: body.prompt.slice(0, 4000) }] : [];
     if (!messages.length || messages[messages.length - 1].role !== 'user') return json(res, 400, { error: 'the last message must be from the user' });
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' });
-    const leave = this.join({ messages, topP: proof?.topP ?? TOP_P, ...asked(body.maxTokens, body.temperature, body.seed), proof: proof?.seed ?? null, out: sseOut(res), gone: false });
+    const leave = this.join({ messages, topP: proof?.topP ?? TOP_P, ...asked(body.maxTokens, body.temperature, body.seed), proof: proof?.seed ?? null, out: sseOut(res), gone: false, ...(empty && !proof ? { empty } : {}) });
     res.on('close', () => { if (!res.writableFinished) leave(); });
   }
 
