@@ -103,7 +103,7 @@ export function CallIt() {
         <h2 className="display">Ask from a terminal, or from your own code.</h2>
         <p className="lede">Paste the command and the seats light up in your terminal while the answer comes. For code, the chamber takes OpenAI&rsquo;s chat format, so a library or an app you already use only needs this address.</p>
         <ul className={s.facts}>
-          <li><b>Terminal</b>Your question goes after /ask/, with a plus for every space. Four people at a time.</li>
+          <li><b>Terminal</b>Your question goes after /ask/, with a plus for every space. Four are answered at once, and the rest wait in line.</li>
           <li><b>Address</b><span className="mono">{FLOOR.replace('https://', '')}/v1</span></li>
           <li><b>Key</b>Any text will do. There are no accounts.</li>
           <li><b>Room</b>Up to 800 tokens in and 200 out. Two apps wait in line at a time, behind the people asking on this page.</li>

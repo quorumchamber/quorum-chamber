@@ -63,10 +63,11 @@ test('browsers and whatever opens links for them go to the page, and cost no ans
   assert.equal(room.floor.served.chats, before);
 });
 
-test('at most four terminals are answered or in line, and a fifth is told so', async () => {
-  const all = await Promise.all(Array.from({ length: 6 }, () => curl('/ask/hello+chamber')));
-  assert.equal(all.filter((r) => r.status === 200).length, 4);
-  all.forEach((r) => { if (r.status !== 200) { assert.equal(r.status, 429); assert.match(r.body, /Try again in ten seconds/); } });
+test('ten terminals are answered or in line, one after the other, and an eleventh is told so', async () => {
+  const all = await Promise.all(Array.from({ length: 13 }, () => curl('/ask/hello+chamber')));
+  assert.equal(all.filter((r) => r.status === 200).length, 10);
+  assert.ok(all.some((r) => /You are next/.test(r.body)) && all.some((r) => /\d in line before you/.test(r.body)));
+  all.forEach((r) => { if (r.status !== 200) { assert.equal(r.status, 429); assert.match(r.body, /Try again in a minute/); } });
   assert.equal((await curl('/ask/again')).status, 200);
 });
 

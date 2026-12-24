@@ -96,7 +96,8 @@ const LOOK_MS = 120_000, CLAIMED_MS = 30_000;
 const AT_ONCE = 4;
 const MAX_QUEUE = 6;
 const MAX_APPS = 2;
-const MAX_TERMINALS = 4;
+/** People at a terminal, answered or in line. They wait behind the page and never fill its line. */
+const MAX_TERMINALS = 10;
 const MAX_PROMPT = 800;
 const MAX_MESSAGES = 40;
 const DROP_STEP = 4;
@@ -417,7 +418,7 @@ export class FloorServer {
 
   private refusal(): Refused | null {
     if (this.phase !== 'ready') return new Refused(`the chamber is ${this.phase}: ${this.step}`, 503, 'not_ready');
-    if (this.queue.length >= MAX_QUEUE) return new Refused('the chamber is busy; try again in a minute', 429, 'busy');
+    if (this.queue.filter((j) => !j.terminal).length >= MAX_QUEUE) return new Refused('the chamber is busy; try again in a minute', 429, 'busy');
     return null;
   }
 
@@ -445,7 +446,7 @@ export class FloorServer {
     const q = questionIn(url.pathname, url.searchParams), no = this.refusal();
     if (!q) return say(200, HOW);
     if (no) return say(no.status, `\n  ${no.message}\n\n`);
-    if ([...this.active, ...this.queue].filter((j) => j.terminal).length >= MAX_TERMINALS) return say(429, '\n  Every line from a terminal is taken right now. Try again in ten seconds.\n\n');
+    if ([...this.active, ...this.queue].filter((j) => j.terminal).length >= MAX_TERMINALS) return say(429, '\n  Ten people are already in line from a terminal. Try again in a minute.\n\n');
     const job = { messages: [{ role: 'user' as const, content: q }], proof: null, topP: TOP_P, ...asked(MOST_WORDS, undefined, undefined) };
     try {
       this.promptFor(job);
