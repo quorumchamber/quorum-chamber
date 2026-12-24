@@ -185,6 +185,9 @@ async function main() {
   await page.waitForFunction(() => document.querySelectorAll('#claim dl dd')[2].textContent !== '$0', null, { timeout: 20_000 });
   assert.equal(await purse(), 20_000n);
   console.log(`the house asked about ${v.asked} calls again, all the same, and the wallet got $${Number(await purse()) / 1e6}`);
+  await page.getByRole('heading', { name: 'Your computer got paid' }).waitFor({ timeout: 5000 });
+  await page.waitForTimeout(800);
+  await page.locator('section[aria-label="Your computer got paid"]').screenshot({ path: join(shots, 'demo-3-paid.png') });
 
   // A reload finds the seats in the browser: nothing is read again.
   const before = pieces;

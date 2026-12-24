@@ -14,7 +14,7 @@ import s from './WalletSeats.module.css';
 type State = { at: 'idle' } | { at: 'busy' } | { at: 'done'; who: string; r: Standing } | { at: 'error'; why: string };
 
 /** The seats of the live demo's model a wallet holds, on whatever machine it runs them. */
-type Mine = { who: string; seats: number[]; calls: number };
+type Mine = { who: string; seats: number[]; calls: number; paid: number };
 
 const n = (v: number) => v.toLocaleString('en-US');
 const FILL_MS = 1100;
@@ -102,7 +102,7 @@ export function WalletSeats({ mint, ticker }: { mint: string; ticker: string }) 
       const h = list?.holders.find((x) => x.wallet === who);
       if (!h || ask.current !== ctl) return;
       const map = bytes(h.map);
-      setMine({ who, seats: [...Array(list!.seats).keys()].filter((i) => hasSeat(map, i)), calls: Number(h.calls) });
+      setMine({ who, seats: [...Array(list!.seats).keys()].filter((i) => hasSeat(map, i)), calls: Number(h.calls), paid: Number(h.cashedMicro) });
     }, () => {});
     try {
       const r = await standing(key, mint, ctl.signal);
@@ -152,6 +152,6 @@ export function WalletSeats({ mint, ticker }: { mint: string; ticker: string }) 
         </figcaption>
       </figure>
     </div>
-    {r && mine && shown && <SeatPicture key={mine.who} className={`panel ${s.pic}`} seats={mine.seats} calls={mine.calls} />}
+    {r && mine && shown && <SeatPicture key={mine.who} className={`panel ${s.pic}`} seats={mine.seats} calls={mine.calls} paid={mine.paid} />}
   </>);
 }

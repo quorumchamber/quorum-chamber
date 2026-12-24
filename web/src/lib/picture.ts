@@ -89,20 +89,24 @@ export function drawTwo(c: HTMLCanvasElement, two: [Told, Told], face: string): 
   sign(`OLMoE 7B, an open AI on ${two[1].machines} machines`, 70);
 }
 
-export type Held = { model: string; layers: number; experts: number; seats: number[]; calls: number };
+/** `paid`: micro USDC the program has sent to the wallet, 0 before the first payout. */
+export type Held = { model: string; layers: number; experts: number; seats: number[]; calls: number; paid: number };
+
+/** Micro USDC as people write money, with the smaller digits only when there are any. */
+export const money = (micro: number) => `$${(micro / 1e6).toFixed(micro < 1_000_000 && micro % 10_000 ? 4 : 2)}`;
 
 /** A holder's part of the model. It names no wallet, so it can be posted by somebody who would rather not say. */
 export function drawSeats(c: HTMLCanvasElement, t: Held, face: string): void {
   const { g, say, row, sign } = card(c, face), all = t.layers * t.experts, mine = new Set(t.seats), count = mine.size;
   drawRing(g, orbit(450, H / 2, 396, t.layers, t.experts), (id, room) => (mine.has(id) ? { r: room * (count > 48 ? 1.12 : 1.6), color: spectrumRgba((id % t.experts) / (t.experts - 1)) } : { r: Math.min(2, room * 0.6), color: 'rgba(146, 164, 190, 0.5)' }));
-  say(n(count), 450, 466, `500 104px ${face}`, '#edf1f7', 'center');
-  say(count === 1 ? 'seat is mine' : 'seats are mine', 450, 510, `400 26px ${face}`, '#a7b1c0', 'center');
+  say(t.paid ? money(t.paid) : n(count), 450, 466, `500 104px ${face}`, '#edf1f7', 'center');
+  say(t.paid ? 'paid in USDC' : count === 1 ? 'seat is mine' : 'seats are mine', 450, 510, `400 26px ${face}`, '#a7b1c0', 'center');
   let y = 156;
   g.font = `500 64px ${face}`;
-  for (const l of fold('My computer runs part of an open AI.', RIGHT - LEFT, 4, (s) => g.measureText(s).width)) { say(l, LEFT, y, `500 64px ${face}`, '#edf1f7'); y += 72; }
+  for (const l of fold(t.paid ? 'My computer got paid to check an AI.' : 'My computer runs part of an open AI.', RIGHT - LEFT, 4, (s) => g.measureText(s).width)) { say(l, LEFT, y, `500 64px ${face}`, '#edf1f7'); y += 72; }
   y += 10;
   g.font = `400 26px ${face}`;
-  for (const l of fold(`${t.model} is split into ${n(all)} small experts. Somebody has to sit down and run each of them.`, RIGHT - LEFT, 4, (s) => g.measureText(s).width)) { say(l, LEFT, y, `400 26px ${face}`, '#a7b1c0'); y += 38; }
+  for (const l of fold(t.paid ? `${t.model} is an open model split into ${n(all)} small experts. I run ${n(count)} of them.` : `${t.model} is split into ${n(all)} small experts. Somebody has to sit down and run each of them.`, RIGHT - LEFT, 4, (s) => g.measureText(s).width)) { say(l, LEFT, y, `400 26px ${face}`, '#a7b1c0'); y += 38; }
   row('My part of the model', `${((count / all) * 100).toFixed(count / all < 0.01 ? 2 : 1)}%`, 640);
   const [name, where] = inLayers(t.seats, t.layers, t.experts);
   row(name, where, 686);
