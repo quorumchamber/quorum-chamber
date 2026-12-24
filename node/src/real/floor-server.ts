@@ -455,6 +455,9 @@ export class FloorServer {
     }
     // Named an event stream because what stands between us and the terminal holds plain text back until there is a page of it.
     res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+    // It also keeps the first ten kilobytes or so of any answer until they are full, and "2 in line before you" is forty bytes.
+    // These say "plain text from here" over and over, which a terminal obeys without showing anything.
+    res.write('\x1b[0m'.repeat(4096));
     const leave = this.join({ ...job, out: termOut(res, this.o.c), gone: false, app: true, terminal: true });
     res.on('close', () => { if (!res.writableFinished) leave(); });
   }

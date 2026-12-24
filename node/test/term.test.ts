@@ -68,6 +68,8 @@ test('ten terminals are answered or in line, one after the other, and an elevent
   assert.equal(all.filter((r) => r.status === 200).length, 10);
   assert.ok(all.some((r) => /You are next/.test(r.body)) && all.some((r) => /\d in line before you/.test(r.body)));
   all.forEach((r) => { if (r.status !== 200) { assert.equal(r.status, 429); assert.match(r.body, /Try again in a minute/); } });
+  // Enough goes out before the first visible letter to get "in line" past whatever holds a short answer back.
+  all.forEach((r) => { if (r.status === 200) assert.ok(r.body.startsWith('\x1b[0m'.repeat(4096))); });
   assert.equal((await curl('/ask/again')).status, 200);
 });
 
