@@ -92,6 +92,10 @@ A seat could answer with garbage to save memory. Three things make that a losing
 
 Experts the floor has checked stay in its cache, so every floor slowly becomes an auditor for the seats it uses most.
 
+**Why two machines can be compared at all.** Computers usually add in fractions of 32 bits, and every addition rounds. Two machines that add the same numbers in a different order can end a hair apart, and nobody could tell a different processor from a cheat. A seat adds whole numbers instead: each weight is packed to four bits, each input to twelve, and the largest sum a row can reach still fits exactly. Nothing rounds, so an honest machine returns the same bytes on any processor, and one byte off is an answer to throw away.
+
+<!-- fig:order -->
+
 <!-- fig:honest -->
 
 ## 6. What the program does, exactly
@@ -141,3 +145,4 @@ Program tests (LiteSVM, 17 + 2 unit) and node tests (14) cover the rest.
 |---|---|---|
 | 2026-12-10 | Quorum | §3 Reaching a seat: relay path for machines without a public address |
 | 2026-12-23 | Quorum | §1 floor 10 GB → 18.5 GB (measured on the real weights), §2 speed now includes the floor's own 0.44 s |
+| 2026-12-24 | Quorum | §5 why answers from different machines can be compared: whole-number sums, with a figure that adds one real neuron in any order |

@@ -117,3 +117,18 @@
   .statLabel { margin-top: 0; }
 }
 .statBig em :global(.rs) i, .callout em :global(.rs) i { background-image: var(--spectrum); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+
+/* Fig 6: one neuron's sum, in any order */
+.sums { min-width: 0; }
+.sums .sub { margin-bottom: 4px; }
+.said { margin: 0 0 var(--s4); font-size: 14px; line-height: 1.5; color: var(--text-3); text-wrap: pretty; }
+.sums ol { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.sums li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 1.5; color: var(--text-3); }
+.sums li b { font-family: var(--mono); font-weight: 400; font-size: 16px; color: var(--text); white-space: nowrap; }
+.sums li em { font-style: normal; color: var(--amber); }
+.sumsSay { margin: var(--s4) 0 0; font-size: 15px; color: var(--text-2); }
+.sums .sumsSay strong { font-weight: 500; color: var(--amber); }
+.sums[data-same] .sumsSay strong { color: var(--ok); }
+@media (min-width: 721px) and (max-width: 1180px) { .said { min-height: 3em; } }
+.again { margin-top: var(--s5); }
+@media (max-width: 400px) { .sums li b { font-size: 14px; } }

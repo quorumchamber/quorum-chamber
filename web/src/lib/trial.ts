@@ -48,7 +48,7 @@ type Matrix = { w: number; s: number; unit: Float32Array; rows: number; cols: nu
 export type Held = { gate: Matrix; up: Matrix; down: Matrix };
 
 /** Twelve-bit integers and one scale, the width the kernel's exact sums are built for. */
-function squeeze(x: ArrayLike<number>): { q: Int16Array; scale: number } {
+export function squeeze(x: ArrayLike<number>): { q: Int16Array; scale: number } {
   const q = new Int16Array(x.length);
   let m = 0;
   for (let i = 0; i < x.length; i++) m = Math.max(m, Math.abs(x[i]));

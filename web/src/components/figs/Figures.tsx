@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import rehearsal from '@/data/rehearsal.json';
 import reference from '@/data/reference.json';
 import { Roll } from '../Roll';
+import { AnyOrder } from './AnyOrder';
 import { LiveAudit } from './LiveAudit';
 import { SeatGrid } from './SeatGrid';
 import s from './figs.module.css';
@@ -239,10 +240,18 @@ function Tally() {
   );
 }
 
+function Order() {
+  return (
+    <Fig n={6} title="Add it in any order" note={<>One neuron of a real expert: the 6,144 published gate weights of the first neuron in GLM-5.2&rsquo;s seat 0, each times one number of a made-up input. This page adds them up itself. A seat turns the whole number back into a fraction once, at the end, with two scales every machine shares. The packing to four bits is what costs a little accuracy, and it costs every machine the same.</>}>
+      <AnyOrder />
+    </Fig>
+  );
+}
+
 function Honest() {
   const leaves = ['0', '1', '2', '3', '4', '…', '19,198', '19,199'];
   return (
-    <Fig n={6} title="Checked, not trusted">
+    <Fig n={7} title="Checked, not trusted">
       <div className={s.cols}>
         <div>
           <p className={s.sub}>Every expert hashes to one root</p>
@@ -281,7 +290,7 @@ function Program() {
     { name: 'Node wallet', seeds: 'the holder’s own token account', per: 'paid', fields: ['USDC lands here on redeem', 'only if the wallet still holds its seats'], money: true },
   ];
   return (
-    <Fig n={7} title="The program’s accounts" note="Anchor 1.2, built for SBPF v3. The admin can tune bounded parameters; it cannot pay a deposit to anyone.">
+    <Fig n={8} title="The program’s accounts" note="Anchor 1.2, built for SBPF v3. The admin can tune bounded parameters; it cannot pay a deposit to anyone.">
       <div className={s.accts} data-kids="">
         {accts.map((a) => (
           <div key={a.name} className={`${s.acct} ${a.money ? s.acctMoney : ''}`}>
@@ -302,6 +311,7 @@ export const figures: Record<string, () => ReactNode> = {
   speed: Speed,
   holders: Holders,
   tally: Tally,
+  order: Order,
   honest: Honest,
   program: Program,
 };
