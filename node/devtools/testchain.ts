@@ -61,9 +61,10 @@ export async function testChain(dollarsPerMCalls = 2_000n) {
   return { conn, admin, holder, pay, usdc, stop };
 }
 
-/** `quorum join` in a terminal of its own, with an empty home. */
-export function joinTerminal(home: string, relay: string) {
-  const p = spawn(join(here, '../node_modules/.bin/tsx'), [join(here, '../src/cli.ts'), 'join', '--relay', relay, '--every', '2'], { env: { ...process.env, HOME: home, QUORUM_RPC: RPC, QUORUM_HOME: join(home, '.quorum') } });
+/** `quorum join` in a terminal of its own, with an empty home. QUORUM_BIN names an installed one to run instead of the source. */
+export function joinTerminal(home: string, relay: string, ...more: string[]) {
+  const bin = process.env.QUORUM_BIN, args = ['join', '--relay', relay, '--every', '2', ...more];
+  const p = spawn(bin ?? join(here, '../node_modules/.bin/tsx'), bin ? args : [join(here, '../src/cli.ts'), ...args], { env: { ...process.env, HOME: home, QUORUM_RPC: RPC, QUORUM_HOME: join(home, '.quorum') } });
   let out = '';
   p.stdout.on('data', (d) => (out += d));
   p.stderr.on('data', (d) => (out += d));
