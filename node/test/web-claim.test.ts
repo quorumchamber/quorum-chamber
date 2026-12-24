@@ -9,6 +9,7 @@ import { RELAY_URL, relayEndpoint } from '../src/relay/relay.ts';
 const site = (file: string) => import(new URL(`../../web/src/lib/${file}`, import.meta.url).href);
 const { b58encode } = await site('b58.ts'), { unsigned } = await site('tx.ts');
 const { claimIxs, pick, places, prepare, relayAddress, seatBits } = await site('claim.ts');
+const { takenBy } = await site('floor.ts');
 
 const MODEL = 2, mint = Keypair.generate().publicKey, blockhash = Keypair.generate().publicKey.toBase58();
 
@@ -90,6 +91,12 @@ test('seats are picked in a row off the front bench, and a big holder may take t
   assert.deepEqual(pick(has, new Uint8Array(32), 2, 50), [0, 50]);
   assert.deepEqual(pick(s, new Uint8Array(32), 3, null, [61, 9, 44, 20]), [9, 44, 61], 'the keenest seats of a subject come first');
   assert.deepEqual(pick(s, new Uint8Array(32), 6, null, [61, 9]), [9, 61, ...pick(s, new Uint8Array(32), 4)].sort((a, b) => a - b), 'and the row fills the rest');
+  const taken = new Set([0, 1, 2, 44]);
+  assert.deepEqual(pick(s, new Uint8Array(32), 3, null, [], taken), [3, 4, 5], 'a seat nobody holds comes before one that would be shared');
+  assert.deepEqual(pick(s, new Uint8Array(32), 3, null, [61, 44, 9, 20], taken), [9, 20, 61], 'in a subject too');
+  assert.deepEqual(pick(s, new Uint8Array(32), 2, 1, [], taken), [1, 3], 'unless it was asked for by number');
+  assert.deepEqual(pick(has, new Uint8Array(32), 3, null, [], taken), [0, 1, 40], 'and a wallet keeps what it has');
+  assert.equal(pick(s, new Uint8Array(32), 500, null, [], taken).length, 77, 'shared seats are still there when the free ones run out');
   assert.ok(!pick(s, new Uint8Array(32), 5, null, [10, 11, 12, 9]).some((x: number) => x >= 10 && x <= 12), 'the front bench stays shut to a wallet that is short of it');
 });
 
@@ -126,4 +133,11 @@ test('a wallet short of SOL still gets its seats: the node key is left what the 
   assert.deepEqual([little.fee, little.cost], [0n, 1_105_000], 'too little to give: the seats alone');
   assert.equal(read(little.tx).back.instructions.length, 2);
   for (const none of [1_200_000, 0]) await assert.rejects(claim(none), /does not have enough SOL/);
+});
+
+test('the seats that have a holder are read out of the floor\'s bitmaps', () => {
+  const bits = (...on: number[]) => { const b = Buffer.alloc(2); for (const i of on) b[i >> 3] |= 1 << (i & 7); return b.toString('base64'); };
+  const h = { seats: 16, holders: [{ wallet: 'a', map: bits(0, 9) }, { wallet: 'b', map: bits(9, 15) }] };
+  assert.deepEqual([...takenBy(h)].sort((a, b) => a - b), [0, 9, 15]);
+  assert.deepEqual([...takenBy(h, 'a')], [9, 15], 'a wallet is not in its own way');
 });

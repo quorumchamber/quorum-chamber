@@ -7,7 +7,7 @@ import { brand, tradeUrl } from '@/lib/brand';
 import { inWallet } from '@/lib/byPhone';
 import { DEMO_MODEL, OPEN_MODEL, walletKey } from '@/lib/chain';
 import { allowed, ENOUGH, landed, most, pick, places, prepare, standing, type Places, type Standing } from '@/lib/claim';
-import { getHolders } from '@/lib/floor';
+import { getHolders, takenBy, type Holders } from '@/lib/floor';
 import { seatXY, type Geometry } from '@/lib/hemi';
 import { OFF, collect, resume, serving } from '@/lib/serving';
 import { spectrumRgba } from '@/lib/spectrum';
@@ -44,14 +44,16 @@ function ranges(seats: number[]): string {
 
 const declined = (e: unknown) => /reject|declin|denied|cancel/i.test((e as Error)?.message ?? '') || (e as { code?: number })?.code === 4001;
 
-function Map({ st, mine, fans, model }: { st: Standing | null; mine: number[]; fans: number[]; model: number }) {
+const QUIET = 'rgba(206, 224, 255, 0.17)', TAKEN = 'rgba(206, 224, 255, 0.62)';
+
+function Map({ st, mine, fans, taken, model }: { st: Standing | null; mine: number[]; fans: number[]; taken: ReadonlySet<number>; model: number }) {
   const demo = model === DEMO_MODEL, perRing = st?.perRing ?? (demo ? 64 : 16), rings = (st?.total ?? (demo ? 1024 : 80)) / perRing, lit = new Set(mine), warm = new Set(fans), r = rings > 8 ? 2.6 : 5;
   const g: Geometry = { cx: 300, cy: 292, r0: rings > 8 ? 128 : 136, r1: rings > 8 ? 290 : 284, rings, perRing };
   return (
-    <svg viewBox="0 0 600 306" role="img" aria-label={mine.length ? `${mine.length} of ${st?.total} seats chosen: ${ranges(mine)}` : `${rings * perRing} seats, none chosen`}>
+    <svg viewBox="0 0 600 306" role="img" aria-label={mine.length ? `${mine.length} of ${st?.total} seats chosen: ${ranges(mine)}` : `${rings * perRing} seats, ${taken.size ? `${taken.size} of them taken, ` : ''}none chosen`}>
       {Array.from({ length: rings * perRing }, (_, i) => {
         const [x, y] = seatXY(g, Math.floor(i / perRing), i % perRing), on = lit.has(i), hue = (i % perRing) / (perRing - 1);
-        return <circle key={i} cx={x.toFixed(2)} cy={y.toFixed(2)} r={on ? r * 1.5 : warm.has(i) ? r * 1.25 : r} style={{ fill: on ? spectrumRgba(hue) : warm.has(i) ? spectrumRgba(hue, 0.75) : 'rgba(206, 224, 255, 0.17)' }} />;
+        return <circle key={i} cx={x.toFixed(2)} cy={y.toFixed(2)} r={on ? r * 1.5 : warm.has(i) ? r * 1.25 : r} style={{ fill: on ? spectrumRgba(hue) : warm.has(i) ? spectrumRgba(hue, 0.75) : taken.has(i) ? TAKEN : QUIET }} />;
       })}
     </svg>
   );
@@ -86,6 +88,8 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   const [is, setIs] = useState<Subjects | null>(null);
   /** Whether the node on the other machine can serve the live demo's model. Its own link says so. */
   const [demoThere, setDemoThere] = useState(brand.nodeDemo);
+  /** Who sits where in the live demo's model, from the floor. Without it the page still claims. */
+  const [room, setRoom] = useState<Holders | null>(null);
   const at = useRef<Places | null>(null);
   /** A signature that failed says why until something is changed: the price is worked out again right after it. */
   const failed = useRef(false);
@@ -97,6 +101,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
     if (/^\d{1,4}$/.test(seat) && Number(seat) < 1024) setAsked(Number(seat));
     setLike(q.get('subject') ?? '');
     getSubjects().then(setIs, () => {});
+    getHolders('', AbortSignal.timeout(12_000)).then(setRoom, () => {});
     setLink(window.location.href);
     setPhone(window.matchMedia('(pointer: coarse)').matches);
     setDemoThere(demo);
@@ -115,7 +120,8 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   const first = model === DEMO_MODEL ? asked : null, shut = first !== null && !!st && !allowed(st).includes(first);
   const subject = model === DEMO_MODEL && is ? is.names.findIndex((v) => slug(v) === like) : -1;
   const fans = useMemo(() => (is && subject >= 0 ? leaning(is, subject) : []), [is, subject]);
-  const seats = useMemo(() => (st && who && can > 0 ? pick(st, who.account.publicKey, Math.min(count, can), first, fans) : []), [st, who, can, count, first, fans]);
+  const taken = useMemo(() => (room && model === DEMO_MODEL ? takenBy(room, who?.account.address) : new Set<number>()), [room, model, who]);
+  const seats = useMemo(() => (st && who && can > 0 ? pick(st, who.account.publicKey, Math.min(count, can), first, fans, taken) : []), [st, who, can, count, first, fans, taken]);
   const keen = fans.length ? seats.filter((x) => fans.includes(x)).length : 0;
   const fee = !st ? 0n : byBrowser && st.fee > TAB_FEE ? TAB_FEE : st.fee;
   const same = !!st?.node && b58encode(st.node.nodeKey) === nodeKey && ranges(st.node.seats) === ranges(seats);
@@ -204,6 +210,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   // Until there is a wallet here, choosing a number and claiming would be dead controls.
   const quiet = scanning || (phone && !who && !wallets.length);
   const lit = done ? done.seats : seats.length ? seats : tab.model === model ? tab.seats : [];
+  const free = !lit.length && !fans.length && !who && room && model === DEMO_MODEL ? room.seats - taken.size : null;
 
   return (
     <section id="claim" ref={box} className={`wrap ${s.block}`}>
@@ -341,11 +348,14 @@ phone ? (
           </>}
         </div>
         <figure className={s.fig}>
-          <Map st={st} mine={lit} fans={done ? [] : fans} model={model} />
+          <div className={s.dial}>
+          <Map st={st} mine={lit} fans={done ? [] : fans} taken={taken} model={model} />
           <figcaption>
-            <b className="num">{lit.length || (is && fans.length) || 0}</b>
-            <span>{!lit.length && is && fans.length ? `seats for ${spoken(is.names[subject])}` : `of ${n(st?.total ?? (model === DEMO_MODEL ? 1024 : 80))} seats`}</span>
+            <b className="num">{free !== null ? n(free) : lit.length || (is && fans.length) || 0}</b>
+            <span>{!lit.length && is && fans.length ? `seats for ${spoken(is.names[subject])}` : `of ${n(st?.total ?? (model === DEMO_MODEL ? 1024 : 80))} seats${free !== null ? ' open' : ''}`}</span>
           </figcaption>
+          </div>
+          {taken.size > 0 && <p className={s.legend}><i />{n(taken.size)} already {taken.size === 1 ? 'has' : 'have'} a holder</p>}
         </figure>
       </div>
       {elsewhere && !done && <p className={`note ${s.after}`}>This browser answers for one model at a time. Claiming here makes it leave its {n(tab.seats.length)} seats of the other one, which stay yours on Solana.</p>}

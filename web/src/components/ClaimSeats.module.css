@@ -80,12 +80,15 @@
 .done { margin: 0; font-size: 15px; line-height: 1.6; color: var(--text-2); }
 .done b { display: block; font-size: 20px; font-weight: 500; letter-spacing: -0.02em; color: var(--text); }
 
-.fig { position: relative; margin: 0; min-width: 0; }
+.fig { margin: 0; min-width: 0; }
+.dial { position: relative; }
 .fig svg { display: block; width: 100%; height: auto; }
 .fig circle { transition: r 420ms var(--ease), fill 420ms var(--ease); }
 .fig figcaption { position: absolute; left: 0; right: 0; bottom: 2%; display: flex; flex-direction: column; align-items: center; text-align: center; pointer-events: none; }
 .fig b { font-weight: 500; letter-spacing: -0.04em; font-size: clamp(34px, 3.6vw, 54px); line-height: 1; }
 .fig span { margin-top: var(--s1); font-size: 13px; color: var(--text-2); }
+.legend { display: flex; align-items: center; justify-content: center; gap: var(--s2); margin: var(--s4) 0 0; font-size: 13px; color: var(--text-3); }
+.legend i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: rgba(206, 224, 255, 0.62); }
 .after { margin: var(--s4) 0 0; }
 
 @media (prefers-reduced-motion: reduce) { .fig circle { transition: none; } }

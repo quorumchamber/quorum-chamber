@@ -99,6 +99,12 @@ export async function getHolders(wallet: string, signal?: AbortSignal): Promise<
   return res.json();
 }
 
+/** The seats that have a holder, leaving out `wallet`'s own. */
+export const takenBy = (h: Holders, wallet = ''): Set<number> => new Set(h.holders.filter((x) => x.wallet !== wallet).flatMap(({ map }) => {
+  const bits = Uint8Array.from(atob(map), (c) => c.charCodeAt(0));
+  return Array.from({ length: h.seats }, (_, i) => i).filter((i) => bits[i >> 3] & (1 << (i & 7)));
+}));
+
 export type ChatBody = { messages?: { role: 'user' | 'assistant'; content: string }[]; proof?: string; maxTokens?: number; temperature?: number; seed?: string };
 
 /** POST a chat and dispatch the server-sent events as they arrive. Resolves when the stream ends. */
