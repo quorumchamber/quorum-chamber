@@ -453,7 +453,8 @@ export class FloorServer {
     } catch (e) {
       return say(400, `\n  ${(e as Error).message}\n\n`);
     }
-    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+    // Named an event stream because what stands between us and the terminal holds plain text back until there is a page of it.
+    res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
     const leave = this.join({ ...job, out: termOut(res, this.o.c), gone: false, app: true, terminal: true });
     res.on('close', () => { if (!res.writableFinished) leave(); });
   }

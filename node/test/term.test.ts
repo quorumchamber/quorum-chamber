@@ -39,7 +39,7 @@ const curl = (path: string, headers: Record<string, string> = { accept: '*/*', '
 test('a question typed after /ask/ comes back as one drawing with the answer under it', async () => {
   const res = await curl('/ask/hello+chamber');
   assert.equal(res.status, 200);
-  assert.match(res.headers['content-type']!, /^text\/plain/);
+  assert.match(res.headers['content-type']!, /^text\/event-stream/);
   const got = screen(res.body), seats = got.filter((l) => l.includes('▀'));
   assert.deepEqual(seats, Array(C.layers / 2).fill(`  ${'▀'.repeat(C.experts)}`), 'drawn once, not once a word');
   assert.match(got[1], /^ {2}random-moe, 64 experts\. Lit/);
