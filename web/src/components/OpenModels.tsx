@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { lastWordRoute } from '@/lib/firstWord';
-import { ROOMS, sampleWord, shelve, type Room } from '@/lib/openModels';
+import { ROOMS, SHELF, sampleWord, shelve, type Room } from '@/lib/openModels';
 import s from './OpenModels.module.css';
 
 const OURS = 'zai-org/GLM-5.2';
@@ -63,7 +63,7 @@ function Plan({ room, tone = 'plain' }: { room: Room; tone?: 'plain' | 'ours' | 
 
 export function OpenModels() {
   return (
-    <div className={s.plans} role="group" aria-label={`${ROOMS.length} open models, each drawn as one dot for every expert`}>
+    <div className={s.plans} style={{ ['--shelf' as string]: SHELF }} role="group" aria-label={`${ROOMS.length} open models, each drawn as one dot for every expert`}>
       {SHELVES.map((row) => (
         <div key={row[0].id} className={s.shelf}>
           {row.map((r) => <Plan key={r.id} room={r} tone={r.id === OURS ? 'ours' : 'plain'} />)}

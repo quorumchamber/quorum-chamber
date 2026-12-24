@@ -21,12 +21,13 @@ test('names read the way people say them', async () => {
   assert.equal(plainName('moonshotai/Kimi-K3'), 'Kimi K3');
 });
 
-test('shelves hold every room once and never run past the widest', async () => {
-  const { ROOMS, shelve } = await import(lib);
+test('shelves hold every room once, none overfull, with GLM-5.2 beside the widest', async () => {
+  const { ROOMS, SHELF, shelve } = await import(lib);
   const rows = shelve(ROOMS) as { id: string; per: number }[][];
   assert.equal(new Set(rows.flat().map((r) => r.id)).size, ROOMS.length);
-  const width = Math.max(...ROOMS.map((r: { per: number }) => r.per));
-  for (const row of rows) assert.ok(row.length <= 3 && row.reduce((n, r) => n + r.per, 0) <= width);
+  assert.ok(ROOMS.every((r: { per: number }) => r.per <= SHELF));
+  for (const row of rows) assert.ok(row.length <= 4 && row.reduce((n, r) => n + r.per, 0) <= SHELF);
+  assert.ok(rows[0].some((r) => r.id === 'zai-org/GLM-5.2'));
 });
 
 test('a word wakes the right number of experts in every layer, the same ones each time', async () => {

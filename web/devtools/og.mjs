@@ -111,11 +111,12 @@ const make = {
   },
   async models() {
     const p = await open('/models/', 1160, 1300);
+    await p.addStyleTag({ content: '.nav { display: none !important; }' });
     await p.waitForTimeout(1200);
     const src = `data:image/png;base64,${(await p.locator('[role=group][aria-label$="for every expert"]').screenshot()).toString('base64')}`;
     await p.setViewportSize({ width: 1200, height: 630 });
     await p.addStyleTag({ content: CSS });
-    await card(p, ['28 big open', 'models.', 'All made of', 'experts.'], [{ src, css: 'left:500px;top:-330px;width:700px' }]);
+    await card(p, ['28 big open', 'models.', 'All made of', 'experts.'], [{ src, css: 'left:490px;top:66px;width:690px' }]);
     await relight(p);
     await p.waitForTimeout(300);
     await save(p, 'og-models');

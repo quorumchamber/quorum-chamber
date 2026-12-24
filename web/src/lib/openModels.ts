@@ -26,9 +26,11 @@ export function sampleWord(room: Room): number[][] {
   });
 }
 
-/** Rooms side by side, widest first, as many to a row as fit under the widest one. */
-export function shelve(rooms: Room[], most = 3): Room[][] {
-  const width = Math.max(...rooms.map((r) => r.per));
+/** How many experts wide a shelf is: the widest room and a GLM-5.2 beside it. */
+export const SHELF = 896 + 256;
+
+/** Rooms side by side, widest first, each on the first shelf with space left. */
+export function shelve(rooms: Room[], width = SHELF, most = 4): Room[][] {
   const rows: Room[][] = [];
   for (const r of [...rooms].sort((a, b) => b.per - a.per || b.rows - a.rows)) {
     const row = rows.find((x) => x.length < most && x.reduce((n, y) => n + y.per, r.per) <= width);
