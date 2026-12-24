@@ -88,7 +88,8 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   const box = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    const q = new URLSearchParams(window.location.search), given = q.get('node') ?? '', byTab = !!given && q.has('tab'), seat = q.get('seat') ?? '', demo = brand.nodeDemo || (!!given && q.get('model') === String(DEMO_MODEL));
+    const q = new URLSearchParams(window.location.search), given = q.get('node') ?? '', byTab = !!given && q.has('tab'), seat = q.get('seat') ?? '', demo = given ? q.get('model') === String(DEMO_MODEL) : brand.nodeDemo;
+    // A link with no model in it comes from a node before 0.1.6, which only looks for seats of the practice model.
     if (/^\d{1,4}$/.test(seat) && Number(seat) < 1024) setAsked(Number(seat));
     setLink(window.location.href);
     setPhone(window.matchMedia('(pointer: coarse)').matches);
@@ -232,8 +233,8 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
             </fieldset>}
             <p className="note">
               {model === DEMO_MODEL
-                ? <>OLMoE 7B, the model that answers on <Link href="/live/">the live page</Link>. Our machines answer first, then a quarter of the work goes to holders of the same seats, who have to get the same bytes. We pay for that second look, up to $1 a day in all.</>
-                : here || demoThere ? 'toy-moe-80, 80 very small seats that run the whole path. Our own machine answers for it too, and nobody pays for calls to it yet.' : 'toy-moe-80, 80 very small seats that run the whole path. Seats of the live demo’s model on a machine of your own come with the next release of the node.'}
+                ? <>OLMoE 7B, the model that answers on <Link href="/live/">the live page</Link>. Our machines answer first, then a quarter of the work goes to holders of the same seats, who have to get the same bytes. We pay for that second look, up to $1 a day in all.{!byBrowser && ' The node on the other computer has to be 0.1.6 or newer.'}</>
+                : here || demoThere ? 'toy-moe-80, 80 very small seats that run the whole path. Our own machine answers for it too, and nobody pays for calls to it yet.' : 'toy-moe-80, 80 very small seats that run the whole path. The node that made this link holds only these. For the live demo’s model, run npm install -g quorumchamber on that computer and then quorum join again.'}
             </p>
             {first !== null && !done && (
               <p className={s.first}>
