@@ -4,12 +4,13 @@
 import { Keypair, type PublicKey } from '@solana/web3.js';
 import { bitmapLen, bitsOf } from '../chain/program.ts';
 import type { ChainReader } from '../chain/reader.ts';
-import { recallCalls } from '../floor/carry.ts';
+import { keepCalls, recallCalls } from '../floor/carry.ts';
 import { SeatPool, type Replica } from '../floor/pool.ts';
 import { signer } from '../keys.ts';
 import { holderRateBp, owedMicro } from '../pricing.ts';
 import { Arena, type QBatch } from './arena.ts';
 import { moeVector, moeWire, type MoeRuntime } from './holder.ts';
+import type { History } from './history.ts';
 import { LocalExperts, seatCount, type ExpertJob, type MoeConfig } from './moe.ts';
 import type { TensorSource } from './source.ts';
 
@@ -120,6 +121,8 @@ export type HouseOptions = Pick<SecondOptions, 'share' | 'dailyMicro' | 'onTroub
   creditMicro?: bigint;
   /** Micro USDC per million calls, when the house pays more than the program's price. Changing it needs a new tab. */
   pricePerMCalls?: bigint;
+  /** What an earlier floor signed on this tab, for the machines that are away when this one starts. */
+  before?: History['second'];
 };
 
 /** The second look on a real tab: finds the holders of the demo's model on chain, and goes on from what it signed before. */
@@ -138,11 +141,16 @@ export async function openSecond(o: HouseOptions) {
   };
   // A cent is left over, for the calls that are under way when the tab runs out.
   let limit = account.deposit - 10_000n, cashed = new Map<string, bigint>(), left = account.paid;
+  const before = o.before?.tab === tab.toBase58() ? o.before : undefined;
   const look = new SecondLook({ pool, truth, share: o.share, dailyMicro: o.dailyMicro, limitMicro: () => limit, onTrouble: o.onTrouble });
+  if (before) { look.asked = before.asked; look.same = before.same; }
   const meet = async () => {
     const t = await reader.tab(tab);
     limit = t && t.closingAt === 0n ? t.deposit - 10_000n : 0n;
-    await pool.meet(reader, model, (fresh) => recallCalls(fresh, tab, key.publicKey, (r, calls) => pool.owed(r, calls)));
+    await pool.meet(reader, model, async (fresh) => {
+      await recallCalls(fresh, tab, key.publicKey, (r, calls) => pool.owed(r, calls));
+      keepCalls(fresh, before?.calls, (r, calls) => pool.owed(r, calls));
+    });
     const some = pool.replicas.filter((r) => r.paid > 0n), sums = await reader.cashed(tab, some.map((r) => r.address), key.publicKey);
     cashed = new Map(some.map((r, i) => [r.address.toBase58(), sums[i]]));
     if (t) left = t.paid;

@@ -16,12 +16,14 @@ import { SeatLine } from './SeatLine';
 const LAYERS = 16, EXPERTS = 64, SEATS = LAYERS * EXPERTS;
 const n = (v: number) => v.toLocaleString('en-US');
 const pct = (v: number) => (v > 0 && v < 0.01 ? 'under 1%' : `${Math.round(v * 100)}%`);
+const dayOf = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
 const short = (k: string) => `${k.slice(0, 4)}…${k.slice(-4)}`;
 
 /** The live demo's model: how often each seat was called, counted by the floor, who holds it, read from Solana, and what kind
  *  of text calls it. */
 export function AtlasLive({ seat, choose, clear }: Side & { clear: () => void }) {
   const [calls, setCalls] = useState<NonNullable<Status['seatCalls']> | null>(null);
+  const [since, setSince] = useState('the server last started');
   const [held, setHeld] = useState<Holders | null>(null);
   const [down, setDown] = useState(false);
   const [is, setIs] = useState<Subjects | null>(null);
@@ -31,7 +33,7 @@ export function AtlasLive({ seat, choose, clear }: Side & { clear: () => void })
     let alive = true;
     const pull = () => {
       if (document.hidden) return;
-      getStatus(AbortSignal.timeout(8000)).then((v) => { if (alive) { setDown(!v.seatCalls); if (v.seatCalls) setCalls(v.seatCalls); } }, () => { if (alive) setDown(true); });
+      getStatus(AbortSignal.timeout(8000)).then((v) => { if (alive) { setDown(!v.seatCalls); if (v.seatCalls) setCalls(v.seatCalls); if (v.since) setSince(dayOf(v.since)); } }, () => { if (alive) setDown(true); });
       getHolders('', AbortSignal.timeout(8000)).then((v) => { if (alive && v) setHeld(v); }, () => {});
     };
     pull();
@@ -100,7 +102,7 @@ export function AtlasLive({ seat, choose, clear }: Side & { clear: () => void })
           ) : seat === null ? (
             <>
               <h3>The seats answering on our site</h3>
-              <p>This is OLMoE 7B, the open model on the <Link href="/live/">live page</Link>. A bigger dot was called more often, counted since the server last started. A dot in color has a holder.</p>
+              <p>This is OLMoE 7B, the open model on the <Link href="/live/">live page</Link>. A bigger dot was called more often, counted since {since}. A dot in color has a holder.</p>
               <dl className={s.meta}>
                 <div><dt>Seats with a holder</dt><dd className="num">{held ? <Roll live value={n(taken)} /> : '…'} of 1,024</dd></div>
                 <div><dt>Calls so far</dt><dd className="num">{calls ? <Roll live value={n(calls.total)} /> : '…'}</dd></div>
@@ -140,7 +142,7 @@ export function AtlasLive({ seat, choose, clear }: Side & { clear: () => void })
           )}
         </aside>
       </div>
-      {calls && calls.total > 0 && <SeatLine counts={calls} holders={holders} choose={choose} />}
+      {calls && calls.total > 0 && <SeatLine counts={calls} since={since} holders={holders} choose={choose} />}
     </>
   );
 }

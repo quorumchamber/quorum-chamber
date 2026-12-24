@@ -24,3 +24,6 @@ export function seatMap(home: Uint8Array): string {
   home.forEach((v, i) => { if (v) bits[i >> 3] |= 1 << (i & 7); });
   return btoa(String.fromCharCode(...bits));
 }
+
+/** Next words the model got right in twelve short texts of ours, 901 words, with that share of the seats empty (docs/olmoe/empty.json). */
+export const GOT_RIGHT: Record<number, number> = { 0: 501, 0.1: 473, 0.25: 390, 0.5: 183 };

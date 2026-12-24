@@ -1,0 +1,758 @@
+{
+ "model": "OLMoE-1B-7B-0125-Instruct",
+ "revision": "b89a7c4bc24fb9e55ce2543c9458ce0ca5c4650e",
+ "seats": 1024,
+ "topK": 8,
+ "rooms": [
+  {
+   "empty": 0,
+   "cope": "next best",
+   "seats": 0,
+   "loss": 2.218388907280488,
+   "same": 901,
+   "right": 501,
+   "words": 901,
+   "by": [
+    {
+     "topic": "Code",
+     "words": 86,
+     "loss": 2.9331189794051595,
+     "same": 86
+    },
+    {
+     "topic": "Math",
+     "words": 76,
+     "loss": 1.6576156124106154,
+     "same": 76
+    },
+    {
+     "topic": "Recipes",
+     "words": 59,
+     "loss": 2.156091541502368,
+     "same": 59
+    },
+    {
+     "topic": "Law",
+     "words": 55,
+     "loss": 2.633807520425537,
+     "same": 55
+    },
+    {
+     "topic": "Medicine",
+     "words": 58,
+     "loss": 1.6884639208015395,
+     "same": 58
+    },
+    {
+     "topic": "Poetry",
+     "words": 66,
+     "loss": 3.3469214741719795,
+     "same": 66
+    },
+    {
+     "topic": "Small talk",
+     "words": 67,
+     "loss": 2.724783732394943,
+     "same": 67
+    },
+    {
+     "topic": "Money",
+     "words": 61,
+     "loss": 2.4155526289639195,
+     "same": 61
+    },
+    {
+     "topic": "Web pages",
+     "words": 105,
+     "loss": 1.485624104256763,
+     "same": 105
+    },
+    {
+     "topic": "Sports",
+     "words": 60,
+     "loss": 2.6404238699960962,
+     "same": 60
+    },
+    {
+     "topic": "Korean",
+     "words": 126,
+     "loss": 1.4793672082408438,
+     "same": 126
+    },
+    {
+     "topic": "Spanish",
+     "words": 82,
+     "loss": 2.4258462877006832,
+     "same": 82
+    }
+   ]
+  },
+  {
+   "empty": 0.05,
+   "cope": "next best",
+   "seats": 51,
+   "loss": 2.307144989718788,
+   "same": 743,
+   "right": 488,
+   "words": 901,
+   "by": [
+    {
+     "topic": "Code",
+     "words": 86,
+     "loss": 2.9129415991611247,
+     "same": 76
+    },
+    {
+     "topic": "Math",
+     "words": 76,
+     "loss": 1.5615360760457093,
+     "same": 71
+    },
+    {
+     "topic": "Recipes",
+     "words": 59,
+     "loss": 2.3920636611131454,
+     "same": 50
+    },
+    {
+     "topic": "Law",
+     "words": 55,
+     "loss": 2.5460411577192064,
+     "same": 47
+    },
+    {
+     "topic": "Medicine",
+     "words": 58,
+     "loss": 2.0186150474064,
+     "same": 47
+    },
+    {
+     "topic": "Poetry",
+     "words": 66,
+     "loss": 3.387744800472843,
+     "same": 51
+    },
+    {
+     "topic": "Small talk",
+     "words": 67,
+     "loss": 2.823545131690951,
+     "same": 55
+    },
+    {
+     "topic": "Money",
+     "words": 61,
+     "loss": 2.483378184909541,
+     "same": 53
+    },
+    {
+     "topic": "Web pages",
+     "words": 105,
+     "loss": 1.5263334116139715,
+     "same": 92
+    },
+    {
+     "topic": "Sports",
+     "words": 60,
+     "loss": 2.723388733355947,
+     "same": 53
+    },
+    {
+     "topic": "Korean",
+     "words": 126,
+     "loss": 1.6634245065732487,
+     "same": 92
+    },
+    {
+     "topic": "Spanish",
+     "words": 82,
+     "loss": 2.6071909026396836,
+     "same": 56
+    }
+   ]
+  },
+  {
+   "empty": 0.1,
+   "cope": "next best",
+   "seats": 102,
+   "loss": 2.4333676437369665,
+   "same": 690,
+   "right": 473,
+   "words": 901,
+   "by": [
+    {
+     "topic": "Code",
+     "words": 86,
+     "loss": 3.3964360627124552,
+     "same": 71
+    },
+    {
+     "topic": "Math",
+     "words": 76,
+     "loss": 1.6476265576522,
+     "same": 66
+    },
+    {
+     "topic": "Recipes",
+     "words": 59,
+     "loss": 2.7163522191064637,
+     "same": 44
+    },
+    {
+     "topic": "Law",
+     "words": 55,
+     "loss": 2.549898282632598,
+     "same": 41
+    },
+    {
+     "topic": "Medicine",
+     "words": 58,
+     "loss": 2.0309062195886893,
+     "same": 47
+    },
+    {
+     "topic": "Poetry",
+     "words": 66,
+     "loss": 3.4204604389202857,
+     "same": 46
+    },
+    {
+     "topic": "Small talk",
+     "words": 67,
+     "loss": 2.899761934956565,
+     "same": 49
+    },
+    {
+     "topic": "Money",
+     "words": 61,
+     "loss": 2.555138092681125,
+     "same": 48
+    },
+    {
+     "topic": "Web pages",
+     "words": 105,
+     "loss": 1.5588656173839188,
+     "same": 90
+    },
+    {
+     "topic": "Sports",
+     "words": 60,
+     "loss": 2.755689164853523,
+     "same": 51
+    },
+    {
+     "topic": "Korean",
+     "words": 126,
+     "loss": 1.8165415033255359,
+     "same": 85
+    },
+    {
+     "topic": "Spanish",
+     "words": 82,
+     "loss": 2.7200615685857397,
+     "same": 52
+    }
+   ]
+  },
+  {
+   "empty": 0.25,
+   "cope": "next best",
+   "seats": 256,
+   "loss": 3.1017887671422275,
+   "same": 535,
+   "right": 390,
+   "words": 901,
+   "by": [
+    {
+     "topic": "Code",
+     "words": 86,
+     "loss": 3.619069495721334,
+     "same": 65
+    },
+    {
+     "topic": "Math",
+     "words": 76,
+     "loss": 1.9687086540022716,
+     "same": 56
+    },
+    {
+     "topic": "Recipes",
+     "words": 59,
+     "loss": 3.621977673834726,
+     "same": 33
+    },
+    {
+     "topic": "Law",
+     "words": 55,
+     "loss": 2.6452845556343703,
+     "same": 32
+    },
+    {
+     "topic": "Medicine",
+     "words": 58,
+     "loss": 2.4405847338999336,
+     "same": 42
+    },
+    {
+     "topic": "Poetry",
+     "words": 66,
+     "loss": 3.9409213736494495,
+     "same": 36
+    },
+    {
+     "topic": "Small talk",
+     "words": 67,
+     "loss": 3.559802426370293,
+     "same": 39
+    },
+    {
+     "topic": "Money",
+     "words": 61,
+     "loss": 3.066151987975792,
+     "same": 38
+    },
+    {
+     "topic": "Web pages",
+     "words": 105,
+     "loss": 2.150163505354923,
+     "same": 71
+    },
+    {
+     "topic": "Sports",
+     "words": 60,
+     "loss": 3.6062885803713542,
+     "same": 34
+    },
+    {
+     "topic": "Korean",
+     "words": 126,
+     "loss": 3.2693464073744503,
+     "same": 50
+    },
+    {
+     "topic": "Spanish",
+     "words": 82,
+     "loss": 3.5778490520570148,
+     "same": 39
+    }
+   ]
+  },
+  {
+   "empty": 0.5,
+   "cope": "next best",
+   "seats": 512,
+   "loss": 5.31402827931918,
+   "same": 228,
+   "right": 183,
+   "words": 901,
+   "by": [
+    {
+     "topic": "Code",
+     "words": 86,
+     "loss": 6.382798484301145,
+     "same": 20
+    },
+    {
+     "topic": "Math",
+     "words": 76,
+     "loss": 4.717132903722816,
+     "same": 20
+    },
+    {
+     "topic": "Recipes",
+     "words": 59,
+     "loss": 5.068580584338042,
+     "same": 15
+    },
+    {
+     "topic": "Law",
+     "words": 55,
+     "loss": 4.2848604465813525,
+     "same": 17
+    },
+    {
+     "topic": "Medicine",
+     "words": 58,
+     "loss": 4.899303701377757,
+     "same": 17
+    },
+    {
+     "topic": "Poetry",
+     "words": 66,
+     "loss": 5.056111250056902,
+     "same": 22
+    },
+    {
+     "topic": "Small talk",
+     "words": 67,
+     "loss": 4.300453972474995,
+     "same": 22
+    },
+    {
+     "topic": "Money",
+     "words": 61,
+     "loss": 4.115151866669723,
+     "same": 19
+    },
+    {
+     "topic": "Web pages",
+     "words": 105,
+     "loss": 4.453976937999526,
+     "same": 41
+    },
+    {
+     "topic": "Sports",
+     "words": 60,
+     "loss": 5.338397564457616,
+     "same": 10
+    },
+    {
+     "topic": "Korean",
+     "words": 126,
+     "loss": 7.7717118571600015,
+     "same": 6
+    },
+    {
+     "topic": "Spanish",
+     "words": 82,
+     "loss": 5.1411995942672615,
+     "same": 19
+    }
+   ]
+  },
+  {
+   "empty": 0.75,
+   "cope": "next best",
+   "seats": 768,
+   "loss": 9.42705936256048,
+   "same": 43,
+   "right": 22,
+   "words": 901,
+   "by": [
+    {
+     "topic": "Code",
+     "words": 86,
+     "loss": 9.841500954872588,
+     "same": 2
+    },
+    {
+     "topic": "Math",
+     "words": 76,
+     "loss": 8.168956455001444,
+     "same": 2
+    },
+    {
+     "topic": "Recipes",
+     "words": 59,
+     "loss": 9.485899460204198,
+     "same": 1
+    },
+    {
+     "topic": "Law",
+     "words": 55,
+     "loss": 8.432956656895502,
+     "same": 7
+    },
+    {
+     "topic": "Medicine",
+     "words": 58,
+     "loss": 8.67854021859024,
+     "same": 6
+    },
+    {
+     "topic": "Poetry",
+     "words": 66,
+     "loss": 8.504309545987502,
+     "same": 3
+    },
+    {
+     "topic": "Small talk",
+     "words": 67,
+     "loss": 7.66392175970508,
+     "same": 6
+    },
+    {
+     "topic": "Money",
+     "words": 61,
+     "loss": 8.436148240500117,
+     "same": 5
+    },
+    {
+     "topic": "Web pages",
+     "words": 105,
+     "loss": 9.993087733412207,
+     "same": 3
+    },
+    {
+     "topic": "Sports",
+     "words": 60,
+     "loss": 8.796532402049701,
+     "same": 6
+    },
+    {
+     "topic": "Korean",
+     "words": 126,
+     "loss": 12.377107966736043,
+     "same": 1
+    },
+    {
+     "topic": "Spanish",
+     "words": 82,
+     "loss": 9.436350066614287,
+     "same": 1
+    }
+   ]
+  },
+  {
+   "empty": 0.05,
+   "cope": "no answer",
+   "seats": 51,
+   "loss": 2.303014973794249,
+   "same": 746,
+   "right": 496,
+   "words": 901,
+   "unanswered": 0.049707352135815994,
+   "by": [
+    {
+     "topic": "Code",
+     "words": 86,
+     "loss": 3.00270101478774,
+     "same": 77
+    },
+    {
+     "topic": "Math",
+     "words": 76,
+     "loss": 1.5290243876642442,
+     "same": 71
+    },
+    {
+     "topic": "Recipes",
+     "words": 59,
+     "loss": 2.352061275373146,
+     "same": 49
+    },
+    {
+     "topic": "Law",
+     "words": 55,
+     "loss": 2.5787622176326117,
+     "same": 46
+    },
+    {
+     "topic": "Medicine",
+     "words": 58,
+     "loss": 2.0800487166071195,
+     "same": 50
+    },
+    {
+     "topic": "Poetry",
+     "words": 66,
+     "loss": 3.303741433231482,
+     "same": 50
+    },
+    {
+     "topic": "Small talk",
+     "words": 67,
+     "loss": 2.85085650781694,
+     "same": 55
+    },
+    {
+     "topic": "Money",
+     "words": 61,
+     "loss": 2.5177287962874457,
+     "same": 51
+    },
+    {
+     "topic": "Web pages",
+     "words": 105,
+     "loss": 1.51581178629166,
+     "same": 94
+    },
+    {
+     "topic": "Sports",
+     "words": 60,
+     "loss": 2.7181971900741204,
+     "same": 53
+    },
+    {
+     "topic": "Korean",
+     "words": 126,
+     "loss": 1.6475447671826946,
+     "same": 91
+    },
+    {
+     "topic": "Spanish",
+     "words": 82,
+     "loss": 2.522603671386952,
+     "same": 59
+    }
+   ]
+  },
+  {
+   "empty": 0.1,
+   "cope": "no answer",
+   "seats": 102,
+   "loss": 2.46156503399279,
+   "same": 696,
+   "right": 470,
+   "words": 901,
+   "unanswered": 0.09744660460021906,
+   "by": [
+    {
+     "topic": "Code",
+     "words": 86,
+     "loss": 3.4930491497818403,
+     "same": 69
+    },
+    {
+     "topic": "Math",
+     "words": 76,
+     "loss": 1.5768514766924255,
+     "same": 68
+    },
+    {
+     "topic": "Recipes",
+     "words": 59,
+     "loss": 2.677501931617,
+     "same": 47
+    },
+    {
+     "topic": "Law",
+     "words": 55,
+     "loss": 2.6066006327712166,
+     "same": 44
+    },
+    {
+     "topic": "Medicine",
+     "words": 58,
+     "loss": 2.064592659977162,
+     "same": 45
+    },
+    {
+     "topic": "Poetry",
+     "words": 66,
+     "loss": 3.366090017470861,
+     "same": 48
+    },
+    {
+     "topic": "Small talk",
+     "words": 67,
+     "loss": 2.981865257495796,
+     "same": 50
+    },
+    {
+     "topic": "Money",
+     "words": 61,
+     "loss": 2.7316093322650947,
+     "same": 48
+    },
+    {
+     "topic": "Web pages",
+     "words": 105,
+     "loss": 1.6066024701747816,
+     "same": 87
+    },
+    {
+     "topic": "Sports",
+     "words": 60,
+     "loss": 2.8852485258642564,
+     "same": 51
+    },
+    {
+     "topic": "Korean",
+     "words": 126,
+     "loss": 1.7902662676620296,
+     "same": 86
+    },
+    {
+     "topic": "Spanish",
+     "words": 82,
+     "loss": 2.69010158722021,
+     "same": 53
+    }
+   ]
+  },
+  {
+   "empty": 0.25,
+   "cope": "no answer",
+   "seats": 256,
+   "loss": 3.0270988140671906,
+   "same": 557,
+   "right": 406,
+   "words": 901,
+   "unanswered": 0.2396032995618839,
+   "by": [
+    {
+     "topic": "Code",
+     "words": 86,
+     "loss": 3.586164780065966,
+     "same": 64
+    },
+    {
+     "topic": "Math",
+     "words": 76,
+     "loss": 1.9453600730717993,
+     "same": 61
+    },
+    {
+     "topic": "Recipes",
+     "words": 59,
+     "loss": 3.7400853891297756,
+     "same": 29
+    },
+    {
+     "topic": "Law",
+     "words": 55,
+     "loss": 2.5008070483890905,
+     "same": 32
+    },
+    {
+     "topic": "Medicine",
+     "words": 58,
+     "loss": 2.4030006728997853,
+     "same": 40
+    },
+    {
+     "topic": "Poetry",
+     "words": 66,
+     "loss": 3.7037365242555436,
+     "same": 42
+    },
+    {
+     "topic": "Small talk",
+     "words": 67,
+     "loss": 3.4007217686931983,
+     "same": 40
+    },
+    {
+     "topic": "Money",
+     "words": 61,
+     "loss": 3.3718330865385564,
+     "same": 37
+    },
+    {
+     "topic": "Web pages",
+     "words": 105,
+     "loss": 2.202533421908164,
+     "same": 78
+    },
+    {
+     "topic": "Sports",
+     "words": 60,
+     "loss": 3.6654001488766226,
+     "same": 34
+    },
+    {
+     "topic": "Korean",
+     "words": 126,
+     "loss": 2.7691066633475,
+     "same": 64
+    },
+    {
+     "topic": "Spanish",
+     "words": 82,
+     "loss": 3.603668109637345,
+     "same": 36
+    }
+   ]
+  }
+ ]
+}

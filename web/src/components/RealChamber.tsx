@@ -6,7 +6,7 @@ import REF from '@/data/reference.json';
 import { takeAsk } from '@/lib/ask';
 import { STARTERS } from '@/lib/questions';
 import { chat, FLOOR, getStatus, short, usd, verifyVoucher, type DoneEv, type StartEv, type Status, type TokenEv, type VoucherEv } from '@/lib/floor';
-import { seatMap, sendHome } from '@/lib/sendHome';
+import { GOT_RIGHT, seatMap, sendHome } from '@/lib/sendHome';
 import { spectrumRgba } from '@/lib/spectrum';
 import { getSubjects, leaning, leansOn, slug, spoken, subjectHue, type Subjects } from '@/lib/subjects';
 import { Decode } from './Decode';
@@ -525,7 +525,7 @@ export function RealChamber() {
               <div role="group" aria-labelledby="home-label">
                 {[0, 0.1, 0.25, 0.5].map((v) => <button key={v} type="button" aria-pressed={share === v} disabled={running} onClick={() => empty(v)}>{v ? `${v * 100}%` : 'None'}</button>)}
               </div>
-              <p>{share ? `${Math.round(share * LAYERS * EXPERTS)} seats are empty now, drawn by lot. Ask something: the model goes to the best experts still in the room.` : 'What if some holders are away? Empty some seats and ask again.'}</p>
+              <p>{share ? `${Math.round(share * LAYERS * EXPERTS)} seats are empty now, drawn by lot, and the model goes to the best experts still in the room. In our test it got ${GOT_RIGHT[share]} next words right this way, against ${GOT_RIGHT[0]} with everyone there.${share === 0.5 ? ' Expect it to ramble.' : ''}` : 'What if some holders are away? Empty some seats and ask again.'}</p>
             </div>
           )}
           <div className={s.legend}>

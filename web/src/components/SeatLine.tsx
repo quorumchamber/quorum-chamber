@@ -9,7 +9,7 @@ const TOP = 14;
 const n = (v: number) => v.toLocaleString('en-US');
 
 /** All 1,024 seats of the live demo in a row, the quietest on the left. Whoever wonders whether a seat sits idle can look it up. */
-export function SeatLine({ counts, holders, choose }: { counts: NonNullable<Status['seatCalls']>; holders: string[][]; choose: (id: number, hold: boolean) => void }) {
+export function SeatLine({ counts, since, holders, choose }: { counts: NonNullable<Status['seatCalls']>; since: string; holders: string[][]; choose: (id: number, hold: boolean) => void }) {
   const cv = useRef<HTMLCanvasElement>(null);
   const [rank, setRank] = useState<number | null>(null);
   const line = useMemo(() => lineUp(counts.calls), [counts]);
@@ -63,7 +63,7 @@ export function SeatLine({ counts, holders, choose }: { counts: NonNullable<Stat
       <div className={s.top}>
         <div>
           <h3 id="line-title">{line.called === N ? 'Every seat gets called' : `${n(line.called)} of ${n(N)} seats called so far`}</h3>
-          <p>All {n(N)} seats in a row, the quietest on the left. The model has read or written {n(Math.round(line.words))} words since our server last started, most of them in our own tests. Ask it other things and the order changes.</p>
+          <p>All {n(N)} seats in a row, the quietest on the left. The model has read or written {n(Math.round(line.words))} words since {since}, most of them in our own tests. Ask it other things and the order changes.</p>
         </div>
         <p className={s.now} aria-live="polite">
           {seat === null ? 'Point at the row to find a seat.' : (

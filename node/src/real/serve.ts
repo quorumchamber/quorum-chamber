@@ -19,6 +19,7 @@ import { ChainReader } from '../chain/reader.ts';
 import { merkleRoot } from '../model/merkle.ts';
 import { Arena } from './arena.ts';
 import { FloorServer, PROOF_PROMPTS, type ProofRun } from './floor-server.ts';
+import { readHistory } from './history.ts';
 import { chatIds, floorBytes, generate, loadFloor, MODELS, seatCount, ShardedExperts } from './moe.ts';
 import { RealSeat, parseSeats } from './seat.ts';
 import { openSecond } from './second.ts';
@@ -46,12 +47,14 @@ if (mode === 'seat') {
   const urls = (env.QUORUM_SEAT_URLS ?? '').split(',').map((u) => u.trim().replace(/\/$/, '')).filter(Boolean);
   if (!urls.length) throw new Error('set QUORUM_SEAT_URLS');
   const threads = Number(env.QUORUM_THREADS ?? 1);
+  const history = env.QUORUM_HISTORY ?? join(here, '../../proof/history.json');
   const second = env.QUORUM_HOUSE_TAB ? () => openSecond({
+    before: readHistory(history, c)?.second,
     c, source, reader: new ChainReader(new Connection(env.QUORUM_RPC!, 'confirmed'), undefined, undefined, { budgetPerMin: 30 }), model: Number(env.QUORUM_HOUSE_MODEL ?? 3),
     tab: new PublicKey(env.QUORUM_HOUSE_TAB!), session: bs58.decode(env.QUORUM_HOUSE_SESSION!), share: Number(env.QUORUM_HOUSE_SHARE ?? 0.25), pricePerMCalls: BigInt(Math.round(Number(env.QUORUM_HOUSE_PRICE ?? 0) * 1e6)), dailyMicro: BigInt(Math.round(Number(env.QUORUM_HOUSE_DAILY ?? 1) * 1e6)),
     onTrouble: (line) => console.log(`second look: ${line}`),
   }) : undefined;
-  const f = new FloorServer({ c, source, seatUrls: urls, pricePerMCalls, creditMicro, host, port, threads, second, atOnce: env.QUORUM_AT_ONCE ? Number(env.QUORUM_AT_ONCE) : undefined, ahead: env.QUORUM_AHEAD ? Number(env.QUORUM_AHEAD) : undefined, reference: env.QUORUM_REFERENCE ?? join(here, '../../proof/reference.json') });
+  const f = new FloorServer({ c, source, seatUrls: urls, pricePerMCalls, creditMicro, host, port, threads, second, atOnce: env.QUORUM_AT_ONCE ? Number(env.QUORUM_AT_ONCE) : undefined, ahead: env.QUORUM_AHEAD ? Number(env.QUORUM_AHEAD) : undefined, reference: env.QUORUM_REFERENCE ?? join(here, '../../proof/reference.json'), history });
   await f.listen();
   console.log(`floor: listening on ${host}:${port}, ${urls.length} seat machines, ${f.a.threads} threads, weights from ${source.label}`);
   await f.boot();

@@ -45,3 +45,11 @@ export async function recallCalls(replicas: Replica[], tab: PublicKey, sessionKe
     } catch { /* away, or not a seat that hands vouchers back: it starts from nothing */ }
   }));
 }
+
+/** Never starts a replica below the calls this side knows it signed for. One that is away can't hand its voucher back, and is owed them all the same. */
+export function keepCalls(replicas: Replica[], signed: CallCounts | undefined, owed: (r: Replica, calls: bigint) => bigint) {
+  for (const r of replicas) {
+    const had = BigInt(signed?.[r.address.toBase58()] ?? '0');
+    if (had > r.calls) { r.calls = had; r.paid = owed(r, had); }
+  }
+}

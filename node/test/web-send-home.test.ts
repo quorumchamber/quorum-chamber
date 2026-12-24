@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { roomFrom } from '../src/real/gone.ts';
 import { OLMOE, seeded } from '../src/real/moe.ts';
 const lib = '../../web/src/lib/sendHome.ts';
-const { seatMap, sendHome } = await import(lib);
+const { GOT_RIGHT, seatMap, sendHome } = await import(lib);
 
 const count = (g: Uint8Array) => g.reduce((n, v) => n + v, 0);
 
@@ -23,4 +24,9 @@ test('no layer is left with fewer experts than the gate calls, whatever the shar
 
 test('nobody sent home is the ordinary room', () => {
   assert.equal(roomFrom(OLMOE, seatMap(sendHome(16, 64, 0))), undefined);
+});
+
+test('the page quotes the measurement as it was written down', () => {
+  const { rooms } = JSON.parse(readFileSync(new URL('../../docs/olmoe/empty.json', import.meta.url), 'utf8')) as { rooms: { empty: number; cope: string; right: number }[] };
+  for (const [share, right] of Object.entries(GOT_RIGHT)) assert.equal(rooms.find((r) => r.cope === 'next best' && r.empty === Number(share))?.right, right);
 });

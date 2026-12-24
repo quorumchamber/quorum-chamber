@@ -44,7 +44,9 @@ export type Status = {
   queue: number;
   served: { chats: number; tokens: number; ms: number };
   tab: string | null;
-  /** How often each seat was called since the server started. */
+  /** When this floor began counting. A new version goes on from the totals of the one before. */
+  since?: string;
+  /** How often each seat was called since then. */
   seatCalls?: { calls: number[]; total: number };
   second?: Second | null;
   /** This floor answers with seats sent home when a question asks for it. */

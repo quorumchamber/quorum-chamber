@@ -6,6 +6,7 @@ import { AHEAD } from '../ahead.ts';
 import { cors, json, readBody, sseOut, type Out } from '../http.ts';
 import { openAi, Refused, type Ask } from '../openai.ts';
 import { roomFrom, sameRoom } from './gone.ts';
+import { readHistory } from './history.ts';
 import { countSeatCalls, seatStats } from './seat-stats.ts';
 import { readFileSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
@@ -82,6 +83,8 @@ export type FloorOptions = {
   ahead?: number;
   /** Holders of the same seats who look at a share of the answers again, paid from a tab on chain. */
   second?: () => Promise<House>;
+  /** A file with the totals an earlier floor had counted (history.ts). */
+  history?: string;
 };
 export type House = Awaited<ReturnType<typeof openSecond>>;
 /** How often the chain is asked who holds seats now. */
@@ -129,8 +132,11 @@ export class FloorServer {
   private meeting: ReturnType<typeof setTimeout> | null = null;
   private met = 0;
   private looking = false;
+  private readonly before: ReturnType<typeof readHistory>;
 
   constructor(readonly o: FloorOptions) {
+    this.before = o.history ? readHistory(o.history, o.c) : null;
+    if (this.before) { this.seatCalls = [...this.before.seatCalls]; this.served = { ...this.served, ...this.before.served }; }
     this.a = new Arena({ threads: o.threads });
     this.atOnce = o.atOnce ?? AT_ONCE;
     if (o.reference) {
@@ -280,11 +286,11 @@ export class FloorServer {
     const ref = this.reference?.runs ?? [];
     return {
       model: { name: this.o.c.name, repo: this.o.c.repo, revision: this.o.c.revision, license: this.o.c.license, layers: this.o.c.layers, experts: this.o.c.experts, topK: this.o.c.topK, seats: this.o.c.layers * this.o.c.experts },
-      phase: this.phase, step: this.step, error: this.error, upSecs: Math.round((Date.now() - this.started) / 1000),
+      phase: this.phase, step: this.step, error: this.error, since: this.before?.since ?? new Date(this.started).toISOString(), upSecs: Math.round((Date.now() - this.started) / 1000),
       floorBytes: this.a.bytes,
       threads: this.a.threads,
       machines: (ch?.machines ?? []).map((m) => machineView(ch!, m)),
-      audit: { seats: this.audit ? [...this.audit.held.keys()] : [], checked: ch?.checked ?? 0, identical: ch?.identical ?? 0 },
+      audit: { seats: this.audit ? [...this.audit.held.keys()] : [], checked: (this.before?.checked ?? 0) + (ch?.checked ?? 0), identical: (this.before?.identical ?? 0) + (ch?.identical ?? 0) },
       proof: this.proof.map((r) => ({ seed: r.seed, prompt: r.prompt, maxNew: r.maxNew, temperature: r.temperature, topP: r.topP, text: r.text, fingerprint: r.fingerprint, ms: r.ms, reference: ref.find((x) => x.seed === r.seed)?.fingerprint ?? null })),
       reference: this.reference ? { machine: this.reference.machine ?? null, weightsRoot: this.reference.weightsRoot ?? null } : null,
       queue: this.queue.length + this.active.length, answering: this.active.length, atOnce: this.atOnce,
