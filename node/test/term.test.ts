@@ -63,8 +63,14 @@ test('browsers and whatever opens links for them go to the page, and cost no ans
   assert.equal(room.floor.served.chats, before);
 });
 
-test('ten terminals are answered or in line, one after the other, and an eleventh is told so', async () => {
-  const all = await Promise.all(Array.from({ length: 13 }, () => curl('/ask/hello+chamber')));
+test('ten terminals are answered or in line, one after the other, and an eleventh is told so', { timeout: 30_000 }, async () => {
+  // The seats hold their answers until three were turned away: on a busy machine the first answer ends before the last question arrives.
+  const chamber = room.floor.chamber!, call = chamber.call;
+  let open = () => {}, away = 0;
+  const gate = new Promise<void>((ok) => (open = ok));
+  chamber.call = async (...a) => { await gate; return call(...a); };
+  const all = await Promise.all(Array.from({ length: 13 }, async () => { const r = await curl('/ask/hello+chamber'); if (r.status === 429 && ++away === 3) open(); return r; }));
+  chamber.call = call;
   assert.equal(all.filter((r) => r.status === 200).length, 10);
   assert.ok(all.some((r) => /You are next/.test(r.body)) && all.some((r) => /\d in line before you/.test(r.body)));
   all.forEach((r) => { if (r.status !== 200) { assert.equal(r.status, 429); assert.match(r.body, /Try again in a minute/); } });
