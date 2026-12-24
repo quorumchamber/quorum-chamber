@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ClaimSeats } from '@/components/ClaimSeats';
+import { Early } from '@/components/Early';
 import { Footer } from '@/components/Footer';
 import { Nav } from '@/components/Nav';
 import { Photo } from '@/components/Photo';
@@ -233,6 +234,7 @@ export default function SeatPage() {
           </section>
         )}
 
+        {brand.mint && <Early />}
         {brand.mint && brand.ticker && <ClaimSeats mint={brand.mint} ticker={token} />}
         {brand.mint && <div id="seated" className="wrap"><Seated /></div>}
 
