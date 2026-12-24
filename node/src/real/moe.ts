@@ -303,7 +303,9 @@ export class Session {
   /** The token at every position read so far. */
   tokens: number[] = [];
   readonly past: Past;
-  constructor(readonly c: MoeConfig) {
+  /** `gone`: seats nobody is sitting in, one entry a seat. The gate chooses among the others. */
+  constructor(readonly c: MoeConfig, readonly gone?: Uint8Array) {
+    if (gone && gone.length !== seatCount(c)) throw new Error(`${gone.length} entries for ${seatCount(c)} seats`);
     this.past = new Past(c);
   }
 
@@ -317,7 +319,7 @@ export class Session {
   /** A new session that starts with a copy of this one's first n positions. */
   copy(n = this.pos): Session {
     if (n > this.pos) throw new Error(`cannot copy ${n} of ${this.pos} positions`);
-    const s = new Session(this.c);
+    const s = new Session(this.c, this.gone);
     s.past.copy(this.past, n);
     s.pos = n;
     s.tokens = this.tokens.slice(0, n);
@@ -337,15 +339,16 @@ export type Route = { seats: number[]; weights: number[] };
 /** `after`: what the model wants after each token, when that was asked for. */
 export type Forward = { logits: Float64Array; routes: Route[][]; after: Float64Array[] };
 
-function route(f: FloorW, x: Float64Array, layer: number): Route {
-  const c = f.c, logits = f.routers.times(layer, x);
+function route(f: FloorW, x: Float64Array, layer: number, gone?: Uint8Array): Route {
+  const c = f.c, logits = f.routers.times(layer, x), here = [...Array(c.experts).keys()].filter((e) => !gone?.[seatOf(c, layer, e)]);
+  if (!here.length) throw new Error(`layer ${layer}: every seat is empty`);
   let max = -Infinity;
-  for (let e = 0; e < c.experts; e++) if (logits[e] > max) max = logits[e];
+  for (const e of here) if (logits[e] > max) max = logits[e];
   let sum = 0;
   const p = new Float64Array(c.experts);
-  for (let e = 0; e < c.experts; e++) sum += p[e] = Math.exp(logits[e] - max);
-  for (let e = 0; e < c.experts; e++) p[e] /= sum;
-  const top = [...p.keys()].sort((a, b) => p[b] - p[a] || a - b).slice(0, c.topK).sort((a, b) => a - b);
+  for (const e of here) sum += p[e] = Math.exp(logits[e] - max);
+  for (const e of here) p[e] /= sum;
+  const top = here.sort((a, b) => p[b] - p[a] || a - b).slice(0, c.topK).sort((a, b) => a - b);
   let norm = 1;
   if (c.normTopK) norm = top.reduce((s, e) => s + p[e], 0);
   return { seats: top.map((e) => seatOf(c, layer, e)), weights: top.map((e) => p[e] / norm) };
@@ -389,7 +392,7 @@ export async function forward(a: Arena, f: FloorW, s: Session, tokens: number[],
     const xn = x.map((v) => rms(v, w.postNorm, c.eps));
     const jobs: ExpertJob[] = [];
     const rs = xn.map((v, i) => {
-      const r = route(f, v, l);
+      const r = route(f, v, l, s.gone);
       routes[i].push(r);
       for (const seat of r.seats) jobs.push({ seat, tok: i });
       return r;
