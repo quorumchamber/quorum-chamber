@@ -50,8 +50,9 @@ export function leanings(is: Subjects, seats: number[]): string {
 const PER_WORD = 128;
 export type Lean = { subject: number; /** the part of the calls that went to that subject's seats */ share: number; /** how many times the part the other subjects' texts give them */ lift: number };
 
-/** The subject whose texts call the seats the way these calls do, or null when none stands clear of the next one. Held-out texts
- *  land on their own subject 35 times of 36, and pieces of twenty words 114 times of 117 (docs/olmoe). */
+/** The subject whose texts call the seats the way these calls do, or null when that is under three times the usual or
+ *  the next subject is about as likely. Before that bar, held-out texts land on their own subject 35 times of 36, and pieces of
+ *  twenty words 114 times of 117 (docs/olmoe). */
 export function leansOn(is: Subjects, calls: ArrayLike<number>): Lean | null {
   const n = is.names.length, like = new Array<number>(n).fill(0), share = [...like], usual = [...like];
   let total = 0;
@@ -64,5 +65,5 @@ export function leansOn(is: Subjects, calls: ArrayLike<number>): Lean | null {
   }
   if (total < 10 * PER_WORD) return null;
   const [first, second] = like.map((_, i) => i).sort((a, b) => like[b] - like[a]), part = share[first] / total, lift = part / (usual[first] / PER_WORD);
-  return (like[first] - like[second]) / total >= 0.05 && lift >= 2.2 ? { subject: first, share: part, lift } : null;
+  return lift >= 3 && (like[first] - like[second]) / total >= 0.03 ? { subject: first, share: part, lift } : null;
 }
