@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { Came } from '@/components/Came';
 import { ClaimSeats } from '@/components/ClaimSeats';
 import { Early } from '@/components/Early';
 import { Footer } from '@/components/Footer';
@@ -121,7 +122,7 @@ const FAQ: [string, string][] = [
   ['What if my machine goes offline?', 'Floors stop calling it, and call another holder of the same seat where there is one. Nothing is taken from you; seats that are away are simply not paid.'],
   ['Do I need a public address or an open port?', 'No. The node opens one connection out to a relay and keeps it open, so a laptop behind a home router can hold seats. The relay only passes bytes: tallies name your node and the program pays your wallet, so the relay cannot take what your seats earn. If your machine has its own public HTTPS address, claim with --endpoint and floors call it directly. Anyone can run another relay with quorum relay.'],
   ...(brand.joinLive ? [['Can I claim with a wallet file instead?', 'Yes. quorum claim --seats 0-7 signs with the wallet the Solana command line keeps, or the one you name with --wallet, and quorum seat serves what it claimed.'] as [string, string]] : []),
-  ['What does this page note about me?', 'Totals, not people. It counts how many visitors reach each step of taking a seat, such as connecting a wallet or signing, and sends only the name of the step. Your wallet’s address is used to read Solana and to tell the demo’s server that you sat down.'],
+  ['What does this page note about me?', 'Totals, not people. It counts how many visitors open the site, ask the demo and reach each step of taking a seat, such as connecting a wallet or signing, and sends only the name of the step. Your wallet’s address is used to read Solana and to tell the demo’s server that you sat down.'],
   ['Is my wallet at risk?', 'The node signs with its own key. Your wallet signs once to claim, and the program pays into your wallet’s own token account.'],
 ];
 
@@ -153,6 +154,7 @@ function Code({ text }: { text: string }) {
 export default function SeatPage() {
   return (
     <>
+      <Came to="seat" />
       <Nav solid />
       <main className={s.page}>
         <header className={s.head}>

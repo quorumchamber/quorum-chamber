@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { CallIt } from '@/components/CallIt';
+import { Came } from '@/components/Came';
 import { Footer } from '@/components/Footer';
 import { Nav } from '@/components/Nav';
 import { RealChamber } from '@/components/RealChamber';
@@ -30,6 +31,7 @@ http://10.0.0.14:10000,http://10.0.0.15:10000,http://10.0.0.16:10000 \\
 export default function LivePage() {
   return (
     <>
+      <Came to="live" />
       <Nav solid />
       <main className={s.page}>
         <div className="wrap">

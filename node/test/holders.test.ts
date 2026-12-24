@@ -66,7 +66,7 @@ test('what a tab has paid each node is read together, and a node that never cash
 test('a step on the way to a seat is answered with nothing, and only the steps there are', async () => {
   const floor = new FloorServer({ c: C, source: new Random(), seatUrls: [], pricePerMCalls: 1n, creditMicro: 1n, host: '127.0.0.1', port: 0 }), url = await floor.listen();
   try {
-    for (const name of ['look', 'look-phone', 'send', 'wallet', 'short', 'sign', 'no', 'fail', 'claimed', 'open']) {
+    for (const name of ['home', 'home-phone', 'live', 'live-phone', 'seat', 'seat-phone', 'ask', 'look', 'look-phone', 'send', 'wallet', 'short', 'sign', 'no', 'fail', 'claimed', 'open']) {
       const r = await fetch(`${url}/v1/step/${name}`);
       assert.deepEqual([r.status, await r.text()], [204, ''], name);
     }

@@ -12,6 +12,7 @@ import { getSubjects, leaning, leansOn, slug, spoken, subjectHue, type Subjects 
 import { Decode } from './Decode';
 import { Roll } from './Roll';
 import { fenced, together } from '@/lib/answer';
+import { step } from '@/lib/step';
 import { AnswerPicture, type Told } from './AnswerPicture';
 import { SecondLook } from './SecondLook';
 import s from './RealChamber.module.css';
@@ -258,6 +259,7 @@ export function RealChamber() {
       map.current.heat = new Float32Array(LAYERS * EXPERTS);
       map.current.recent = [];
       paint();
+      step('ask');
       try {
         await chat(
           body,

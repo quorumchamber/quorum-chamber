@@ -1,3 +1,4 @@
+import { Came } from '@/components/Came';
 import { Close } from '@/components/Close';
 import { Footer } from '@/components/Footer';
 import { Hero } from '@/components/Hero';
@@ -14,6 +15,7 @@ import { What } from '@/components/What';
 export default function Home() {
   return (
     <>
+      <Came to="home" />
       <Nav />
       <main>
         <Hero />

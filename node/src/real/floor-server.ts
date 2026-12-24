@@ -96,8 +96,8 @@ const MEET_MS = 180_000;
 /** While somebody looks at who holds the seats, the chain is read again this often. Sooner when a wallet that just claimed asks for itself. */
 const LOOK_MS = 120_000, CLAIMED_MS = 30_000;
 
-/** How far people get on the way to a seat (web/src/lib/step.ts). Nothing is kept here: the host counts requests by path. */
-const STEPS = new Set(['look', 'look-phone', 'send', 'wallet', 'short', 'sign', 'no', 'fail', 'claimed', 'open'].map((s) => `/v1/step/${s}`));
+/** How far people get, from the first page to a seat (web/src/lib/step.ts). Nothing is kept here: the host counts requests by path. */
+const STEPS = new Set(['home', 'home-phone', 'live', 'live-phone', 'seat', 'seat-phone', 'ask', 'look', 'look-phone', 'send', 'wallet', 'short', 'sign', 'no', 'fail', 'claimed', 'open'].map((s) => `/v1/step/${s}`));
 const AT_ONCE = 4;
 const MAX_QUEUE = 6;
 const MAX_APPS = 2;
