@@ -3,10 +3,18 @@
 .slider { display: flex; align-items: center; gap: var(--s4); margin: var(--s3) 0 var(--s6); }
 .slider input { flex: 1; min-width: 0; }
 .slider output { font-size: 18px; min-width: 80px; text-align: right; }
-.out { margin: 0 0 var(--s4); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--line); }
+.out { margin: 0 0 var(--s4); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.55fr) minmax(0, 0.95fr); border-top: 1px solid var(--line); }
 .out div { padding-top: var(--s4); }
 .out div + div { padding-left: var(--s4); border-left: 1px solid var(--line); }
 .out dt { font-size: 13px; color: var(--text-3); }
-.out dd { margin: var(--s2) 0 0; font-family: var(--display); font-weight: 500; letter-spacing: -0.03em; font-size: clamp(26px, 2.3vw, 36px); line-height: 1; font-variant-numeric: tabular-nums; }
+.out dd { margin: var(--s2) 0 0; font-family: var(--display); font-weight: 500; letter-spacing: -0.03em; font-size: clamp(26px, 2.1vw, 34px); line-height: 1; font-variant-numeric: tabular-nums; }
+.word { margin: var(--s2) 0 var(--s5); padding-top: var(--s4); border-top: 1px solid var(--line); }
+.word p { margin: 0 0 var(--s3); font-size: 13px; color: var(--text-3); }
+.word dl { margin: 0; display: grid; gap: var(--s2); }
+.word dl div { display: flex; justify-content: space-between; align-items: baseline; }
+.word dt { font-size: 15px; color: var(--text-2); }
+.word dd { margin: 0; font-size: 15px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.word b { font-weight: 500; color: var(--text); }
 .calc :global(.note) { margin-top: auto; margin-bottom: 0; }
 @media (max-width: 960px) { .calc { padding: var(--s5); } .out dd { font-size: 24px; } }
+@media (max-width: 480px) { .out dd { font-size: 20px; } .out div { padding-right: var(--s2); } .out div + div { padding-left: var(--s3); } }

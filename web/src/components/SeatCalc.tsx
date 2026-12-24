@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { GLM, seatsForRam } from '@/lib/glm';
+import { CALLS_A_WORD, GLM, callsForSeats, seatsForRam } from '@/lib/glm';
 import { Roll } from './Roll';
 import s from './SeatCalc.module.css';
 
@@ -26,7 +26,15 @@ export function SeatCalc({ className }: { className?: string }) {
         <div><dt>Tokens to back them</dt><dd className="num"><Roll live value={tokens.toLocaleString('en-US')} /></dd></div>
         <div><dt>Share of GLM-5.2</dt><dd className="num"><Roll live value={`${share < 10 ? share.toFixed(1) : Math.round(share)}%`} /></dd></div>
       </dl>
-      <p className="note">At {TOKENS_PER_SEAT.toLocaleString('en-US')} tokens a seat and about {GLM.expertMB} MB of memory per seat. Two 256 GB servers hold the whole model.</p>
+      <div className={s.word}>
+        <p id="calls-a-word">Calls they answer in each word</p>
+        <dl aria-labelledby="calls-a-word">
+          {CALLS_A_WORD.map(({ model, calls }) => (
+            <div key={model}><dt>{model}</dt><dd className="num"><b><Roll live value={callsForSeats(seats, calls)} /></b> of {calls}</dd></div>
+          ))}
+        </dl>
+      </div>
+      <p className="note">At {TOKENS_PER_SEAT.toLocaleString('en-US')} tokens a seat and about {GLM.expertMB} MB of memory per seat. Two 256 GB servers hold the whole model. Calls are an average over all seats; GLM-5.4 has the same seats and walks 28 of the layers twice.</p>
     </div>
   );
 }

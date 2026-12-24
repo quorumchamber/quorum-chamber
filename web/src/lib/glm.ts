@@ -24,3 +24,12 @@ export const GLM = {
 export const secsPerToken = (roundTripMs: number) => (GLM.sparse * roundTripMs) / 1000 + GLM.floorSecs;
 
 export const seatsForRam = (gb: number) => Math.floor((gb * 1000) / GLM.expertMB);
+
+/** Expert calls in one word. GLM-5.4 has the same seats and walks 28 of the layers a second time. */
+export const CALLS_A_WORD = [
+  { model: 'GLM-5.2', calls: GLM.sparse * GLM.topK },
+  { model: 'GLM-5.4', calls: (GLM.sparse + 28) * GLM.topK },
+] as const;
+
+/** How many of a word's calls land on some seats, on average over all seats. */
+export const callsForSeats = (seats: number, calls: number) => Math.round((Math.min(GLM.seats, seats) / GLM.seats) * calls);
