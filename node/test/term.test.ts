@@ -11,21 +11,23 @@ after(async () => { await room.close(); });
 /** The few things a terminal does with what we send it. Anything else is an error. */
 function screen(bytes: string, rows = 24): string[] {
   const lines = [''];
-  let y = 0, x = 0;
+  let y = 0, x = 0, hidden = false;
   for (let i = 0; i < bytes.length; i++) {
     const ch = bytes[i];
     if (ch === '\x1b') {
-      const m = /^\x1b\[([\d;]*)([A-Za-z])/.exec(bytes.slice(i, i + 40));
+      const m = /^\x1b\[(\?25|[\d;]*)([A-Za-z])/.exec(bytes.slice(i, i + 40));
       assert.ok(m, 'a whole escape sequence');
       i += m[0].length - 1;
       if (m[2] === 'A') { const up = Number(m[1] || 1); assert.ok(up < rows && y - up >= 0, 'never above what is still in view'); y -= up; }
       else if (m[2] === 'K') lines[y] = lines[y].slice(0, x);
       else if (m[2] === 'J') { lines[y] = lines[y].slice(0, x); lines.length = y + 1; }
+      else if (m[1] === '?25') hidden = m[2] === 'l';
       else assert.equal(m[2], 'm');
     } else if (ch === '\n') { y++; x = 0; lines[y] ??= ''; }
     else if (ch === '\r') x = 0;
     else { lines[y] = (lines[y].padEnd(x).slice(0, x) + ch + lines[y].slice(x + 1)); x++; }
   }
+  assert.ok(!hidden, 'the cursor is back at the end');
   return lines;
 }
 

@@ -60,11 +60,11 @@ export function termOut(res: ServerResponse, c: { name: string; layers: number; 
   const seats = c.layers * c.experts, calls = new Uint32Array(seats);
   let said = '', now = new Set<number>(), ago = new Set<number>(), row = -1, waited = false, words = 0; // the model's own stop is not a word
   const write = (s: string) => { if (!res.writableEnded && !res.destroyed) res.write(s); };
-  /** The map and the answer under it, over what was drawn before. Leaves the cursor at the end of the last line. */
+  /** The map and the answer under it, over what was drawn before. The cursor hides on the way and ends up after the last word. */
   const draw = (lit: (seat: number) => number, all = false) => {
     const lines = wrap(said), shown = all ? lines : lines.slice(-LINES), high = Math.ceil(c.layers / 2);
     const back = row < 0 ? '' : `\x1b[${row + high + 1}A\r`;
-    write(back + map(c.layers, c.experts, lit).join('\n') + `\n\x1b[K\n` + shown.map((l) => `${MARGIN}${l}\x1b[K`).join('\n') + (all ? '\x1b[J' : ''));
+    write('\x1b[?25l' + back + map(c.layers, c.experts, lit).join('\n') + `\n\x1b[K\n` + shown.map((l) => `${MARGIN}${l}\x1b[K`).join('\n') + (all ? '\x1b[J' : '') + '\x1b[?25h');
     row = shown.length - 1;
   };
   return {
