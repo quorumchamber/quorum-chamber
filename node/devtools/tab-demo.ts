@@ -24,7 +24,7 @@ import { LocalExperts, OLMOE as C, expertLeaf, seatCount } from '../src/real/moe
 import { openSecond } from '../src/real/second.ts';
 import type { TensorSource } from '../src/real/source.ts';
 import { Relay, RELAY_URL } from '../src/relay/relay.ts';
-import { localRelay, localRpc, standIn, testChain } from './testchain.ts';
+import { localRelay, localRpc, standIn, testChain, until } from './testchain.ts';
 
 const SITE = process.env.SITE ?? 'http://localhost:3941', shots = process.argv[2] ?? mkdtempSync(join(tmpdir(), 'quorum-shots-'));
 mkdirSync(shots, { recursive: true });
@@ -95,7 +95,7 @@ async function main() {
   const relay = new Relay(), relayUrl = await relay.listen(), errors: string[] = [];
   // A profile on disk, as people have: Safari's private windows forget what a page kept as soon as it is left.
   const browser = await engine.launchPersistentContext(mkdtempSync(join(tmpdir(), 'quorum-profile-')), { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, reducedMotion: 'reduce' }), page = await browser.newPage();
-  let refuse = true, pieces = 0;
+  let refuse = true, pieces = 0, announced = 0;
   const open = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'range', 'access-control-expose-headers': 'content-range, content-length' };
   /** A page whose chain, relay, model files and list of holders are all in this process. */
   const dress = async (page: any) => {
@@ -104,7 +104,7 @@ async function main() {
     await localRpc(page);
     await localRelay(page, relayUrl);
     await page.route('**/olmoe.prints', (r: any) => r.fulfill({ status: 200, body: Buffer.concat(leaves) }));
-    await page.route('**/v1/holders**', async (r: any) => { await second?.meet(); await r.fulfill({ status: 200, headers: open, contentType: 'application/json', body: JSON.stringify(second ? { ...second.who(), ageMs: 0 } : null) }); });
+    await page.route('**/v1/holders**', async (r: any) => { if (r.request().url().endsWith(`?wallet=${holder.publicKey.toBase58()}`)) announced++; await second?.meet(); await r.fulfill({ status: 200, headers: open, contentType: 'application/json', body: JSON.stringify(second ? { ...second.who(), ageMs: 0 } : null) }); });
     await page.route('https://huggingface.co/**', async (r: any) => {
       const range = /bytes=(\d+)-(\d+)/.exec(r.request().headers().range ?? '');
       if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: open });
@@ -194,6 +194,13 @@ async function main() {
   await second.meet();
   await talk(100, 2);
   assert.equal(second.view().asked, 400);
+
+  // Opened anywhere else on the site, with no list of holders on the page, the tab still tells the floor that it is there.
+  announced = 0;
+  await page.goto(`${SITE}/docs/`);
+  await until('the tab to tell the floor it is there', () => announced > 0, 20);
+  await page.goto(`${SITE}/seat/#claim`);
+  await page.getByText('Your 2 seats are open in this tab').waitFor({ timeout: 20_000 });
 
   // Going over to the practice model pays out what is waiting first.
   await page.getByRole('button', { name: 'Test wallet' }).click();
