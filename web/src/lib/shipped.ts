@@ -28,6 +28,7 @@ export const SHIPPED: { at: string; title: string; proof: string; href: string }
   { at: '2026-12-24T07:39Z', title: '28 big open models to one scale', proof: 'Every one released this year, a dot for each expert', href: '/models/' },
   { at: '2026-12-24T08:33Z', title: 'Every seat in one row', proof: 'All 1,024 have been called, and each one shows how often', href: '/atlas/#live' },
   { at: '2026-12-24T09:04Z', title: 'Send some seats home', proof: 'Empty a tenth of the room, or half, and ask the live model again', href: '/live/' },
+  { at: '2026-12-24T09:49Z', title: 'Ask from a terminal', proof: 'One curl, and 1,024 seats light up while it answers', href: '/live/#api' },
 ];
 
 /** Whole hours after launch. */

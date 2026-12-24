@@ -2,10 +2,12 @@
 
 import { useState } from 'react';
 import { FLOOR } from '@/lib/floor';
+import answer from '@/data/termAnswer.json';
 import s from './CallIt.module.css';
 
 const MODEL = 'OLMoE-1B-7B-0125-Instruct', ASK = 'Why do open models matter?';
 const CODE: Record<string, string> = {
+  Terminal: `curl -N https://quorumchamber.com/ask/${answer.asked}`,
   Python: `from openai import OpenAI
 
 quorum = OpenAI(
@@ -37,7 +39,7 @@ const answer = await quorum.chat.completions.create({
 for await (const piece of answer) {
   process.stdout.write(piece.choices[0].delta.content ?? '');
 }`,
-  curl: `curl ${FLOOR}/v1/chat/completions \\
+  HTTP: `curl ${FLOOR}/v1/chat/completions \\
   -H 'content-type: application/json' \\
   -d '{
     "model": "${MODEL}",
@@ -48,9 +50,33 @@ for await (const piece of answer) {
   }'`,
 };
 
+/** Expert 0 to 63 across, in the colors a terminal has: called a lot for this answer, and called. */
+const OFTEN = ['#af5fff', '#875fff', '#5f5fff', '#5f87ff', '#5fafff', '#00afff', '#00d7ff', '#00d7d7', '#00d7af', '#00d787'];
+const CALLED = ['#5f0087', '#5f0087', '#5f5faf', '#5f5faf', '#005faf', '#005faf', '#0087af', '#008787', '#008787', '#00875f'];
+const SQUARES = Object.entries([...answer.seats].reduce<Record<string, string>>((by, look, i) => {
+  if (look === '0') return by;
+  const x = i % 64, color = (look === '2' ? OFTEN : CALLED)[Math.floor((x / 64) * 10)];
+  by[color] = `${by[color] ?? ''}M${x} ${Math.floor(i / 64)}h1v1h-1z`;
+  return by;
+}, {}));
+
+/** What that command printed when we ran it. */
+function Printed() {
+  return (
+    <div className={s.printed}>
+      <svg viewBox="0 0 64 16" role="img" aria-label="The 1,024 seats as 16 rows of 64. The ones called for this answer are lit.">
+        <rect width="64" height="16" fill="#262626" />
+        {SQUARES.map(([color, d]) => <path key={color} d={d} fill={color} />)}
+      </svg>
+      <p>{answer.said}</p>
+      <p className={s.quiet}>{answer.facts.map((l) => <span key={l}>{l}</span>)}</p>
+    </div>
+  );
+}
+
 /** The same chamber from somebody's own program: the address, and code that runs as it stands. */
 export function CallIt() {
-  const [lang, setLang] = useState('Python'), [copied, setCopied] = useState(false);
+  const [lang, setLang] = useState('Terminal'), [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(CODE[lang]);
@@ -67,14 +93,17 @@ export function CallIt() {
           {Object.keys(CODE).map((k) => (
             <button key={k} type="button" className={s.tab} aria-pressed={k === lang} onClick={() => { setLang(k); setCopied(false); }}>{k}</button>
           ))}
-          <button type="button" className={s.copy} onClick={copy} aria-label={`Copy the ${lang} code`}>{copied ? 'Copied' : 'Copy'}</button>
+          <button type="button" className={s.copy} onClick={copy} aria-label={lang === 'Terminal' ? 'Copy the command' : `Copy the ${lang} code`}>{copied ? 'Copied' : 'Copy'}</button>
         </div>
-        <pre className={s.code} tabIndex={0}><code>{CODE[lang]}</code></pre>
+        {lang === 'Terminal'
+          ? <div className={`${s.code} ${s.shell}`}><code>{CODE.Terminal}</code><Printed /></div>
+          : <pre className={s.code} tabIndex={0}><code>{CODE[lang]}</code></pre>}
       </div>
       <div>
-        <h2 className="display">Call it from your own code.</h2>
-        <p className="lede">The chamber takes OpenAI&rsquo;s chat format. Give a library or an app you already use this address, and the six machines answer it.</p>
+        <h2 className="display">Ask from a terminal, or from your own code.</h2>
+        <p className="lede">Paste the command and the seats light up in your terminal while the answer comes. For code, the chamber takes OpenAI&rsquo;s chat format, so a library or an app you already use only needs this address.</p>
         <ul className={s.facts}>
+          <li><b>Terminal</b>Your question goes after /ask/, with a plus for every space. Four people at a time.</li>
           <li><b>Address</b><span className="mono">{FLOOR.replace('https://', '')}/v1</span></li>
           <li><b>Key</b>Any text will do. There are no accounts.</li>
           <li><b>Room</b>Up to 800 tokens in and 200 out. Two apps wait in line at a time, behind the people asking on this page.</li>

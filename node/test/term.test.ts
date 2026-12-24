@@ -45,7 +45,7 @@ test('a question typed after /ask/ comes back as one drawing with the answer und
   assert.match(got[1], /^ {2}random-moe, 64 experts\. Lit/);
   const foot = got.findIndex((l) => /tokens a second$/.test(l));
   assert.ok(foot > 0);
-  const [, tokens, calls, used] = /([\d,]+) tokens, ([\d,]+) calls to ([\d,]+) seats/.exec(got[foot])!.map((v) => Number(v.replace(/,/g, '')));
+  const [, tokens, calls, used] = /([\d,]+) tokens, ([\d,]+) calls to the ([\d,]+) seats lit above/.exec(got[foot])!.map((v) => Number(v.replace(/,/g, '')));
   assert.equal(calls, tokens * C.layers * C.topK);
   assert.ok(used <= 64 && used >= C.layers * C.topK);
   assert.match(got[foot + 1], /every one the same$/);
