@@ -48,7 +48,7 @@ export function AnyOrder() {
             <li key={t ? t.i : `none-${k}`}>{t ? <><span>{t.i === 0 ? 'As stored' : `Shuffle ${t.i}`}</span><b><Digits value={t[key]} like={totals[0][key]} /></b></> : <span>&nbsp;</span>}</li>
           ))}
         </ol>
-        <p className={s.sumsSay} role="status">{totals.length ? <>Added {totals.length} ways, <strong>{n === 1 ? 'one total' : `${n} totals`}</strong></> : 'Adding'}</p>
+        <p className={s.sumsSay} role="status">{totals.length ? <>Added {totals.length.toLocaleString('en-US')} ways, <strong>{n === 1 ? 'one total' : `${n} totals`}</strong></> : 'Adding'}</p>
       </div>
     );
   };
