@@ -1,7 +1,8 @@
 import { FLOOR } from './floor';
 
-/** home, live, seat: a page was opened. ask: a first question went to the live demo. look, look-phone: the claim box came into view. short: the wallet holds less than one seat's worth. no: declined in the wallet. open: the tab answers. */
-export type Step = `${'home' | 'live' | 'seat'}${'' | '-phone'}` | 'ask' | 'look' | 'look-phone' | 'send' | 'wallet' | 'short' | 'sign' | 'no' | 'fail' | 'claimed' | 'open';
+/** home, live, seat, run: a page was opened. ask: a first question went to the live demo. look, look-phone: the claim box came into view. short: the wallet holds less than one seat's worth. no: declined in the wallet. open: the tab answers. */
+export type Page = 'home' | 'live' | 'seat' | 'run';
+export type Step = `${Page}${'' | '-phone'}` | 'ask' | 'look' | 'look-phone' | 'send' | 'wallet' | 'short' | 'sign' | 'no' | 'fail' | 'claimed' | 'open';
 
 const sent = new Set<Step>();
 

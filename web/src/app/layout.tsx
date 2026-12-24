@@ -18,6 +18,8 @@ export const metadata: Metadata = {
   metadataBase: new URL(brand.site),
   title,
   description,
+  // One address for each page, whatever host or query it was opened with.
+  alternates: { canonical: './' },
   ...preview(`${brand.name} | Big AI doesn't fit on your laptop. It fits on all of ours.`, description, ...HOME_CARD),
 };
 

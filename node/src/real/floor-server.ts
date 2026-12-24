@@ -97,7 +97,7 @@ const MEET_MS = 180_000;
 const LOOK_MS = 120_000, CLAIMED_MS = 30_000;
 
 /** How far people get, from the first page to a seat (web/src/lib/step.ts). Nothing is kept here: the host counts requests by path. */
-const STEPS = new Set(['home', 'home-phone', 'live', 'live-phone', 'seat', 'seat-phone', 'ask', 'look', 'look-phone', 'send', 'wallet', 'short', 'sign', 'no', 'fail', 'claimed', 'open'].map((s) => `/v1/step/${s}`));
+const STEP = /^\/v1\/step\/[a-z]{2,12}(-phone)?$/;
 const AT_ONCE = 4;
 const MAX_QUEUE = 6;
 const MAX_APPS = 2;
@@ -433,7 +433,7 @@ export class FloorServer {
     if (req.method === 'GET' && (url.pathname === '/v1/status' || url.pathname === '/')) return json(res, 200, this.status());
     if (req.method === 'GET' && url.pathname === '/v1/holders') return json(res, 200, this.seated(url.searchParams.get('wallet')));
     if (req.method === 'POST' && url.pathname === '/v1/chat') return this.enqueue(req, res);
-    if (req.method === 'GET' && STEPS.has(url.pathname)) { res.writeHead(204, { 'cache-control': 'no-store' }); return void res.end(); }
+    if (req.method === 'GET' && STEP.test(url.pathname)) { res.writeHead(204, { 'cache-control': 'no-store' }); return void res.end(); }
     if (req.method === 'GET' && /^\/ask(\/|$)/.test(url.pathname)) return this.terminal(req, res, url);
     const [owner, id] = this.o.c.repo.split('/');
     if (await openAi(req, res, url.pathname, { id, owner, since: this.started, take: (ask) => this.takeApp(ask) })) return;

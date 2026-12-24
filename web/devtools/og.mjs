@@ -1,5 +1,5 @@
-// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-shipped, og-poem.
-// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home seat live atlas models shipped poem]
+// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-shipped, og-poem, og-run.
+// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home seat live atlas models shipped poem run]
 // `live` asks the real demo one question and shoots the map while it answers. PLAYWRIGHT_FROM=<dir>/ says where playwright lives.
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -134,6 +134,17 @@ const make = {
     await relight(p);
     await p.waitForTimeout(300);
     await save(p, 'og-shipped');
+  },
+  async run() {
+    const p = await open('/run-glm-5-2/#16gb', 1440, 1300);
+    await p.waitForTimeout(1500);
+    const src = await p.locator('main canvas').evaluate((c) => c.toDataURL('image/png'));
+    await p.setViewportSize({ width: 1200, height: 630 });
+    await p.addStyleTag({ content: `${CSS} #og h1 { top: 92px; transform: none; width: auto; font-size: 84px !important; }` });
+    await card(p, ['Can your computer', 'run GLM-5.2?'], [{ src, css: 'left:48px;top:296px;width:1104px' }]);
+    await relight(p);
+    await p.waitForTimeout(300);
+    await save(p, 'og-run');
   },
   async poem() {
     const p = await open('/poem/', 660, 1300);
