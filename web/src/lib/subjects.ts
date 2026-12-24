@@ -65,5 +65,5 @@ export function leansOn(is: Subjects, calls: ArrayLike<number>): Lean | null {
   }
   if (total < 10 * PER_WORD) return null;
   const [first, second] = like.map((_, i) => i).sort((a, b) => like[b] - like[a]), part = share[first] / total, lift = part / (usual[first] / PER_WORD);
-  return lift >= 3 && (like[first] - like[second]) / total >= 0.03 ? { subject: first, share: part, lift } : null;
+  return lift >= 3 && (like[first] - like[second]) / total >= 0.02 ? { subject: first, share: part, lift } : null;
 }
