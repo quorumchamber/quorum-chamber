@@ -1,4 +1,11 @@
-import { GLM, seatsForRam } from './glm.ts';
+import { CALLS_A_WORD, GLM, seatsForRam } from './glm.ts';
+
+/** The two models with a page that asks whether your computer can run them. Every part of GLM-5.4 has GLM-5.2's size, so the sums below hold for both. */
+export const RUN = {
+  '5.2': { name: 'GLM-5.2', calls: CALLS_A_WORD[0].calls, path: '/run-glm-5-2/', picture: '/og-run.jpg', came: 'run' },
+  '5.4': { name: 'GLM-5.4', calls: CALLS_A_WORD[1].calls, path: '/run-glm-5-4/', picture: '/og-runnew.jpg', came: 'runnew' },
+} as const;
+export type RunModel = (typeof RUN)[keyof typeof RUN];
 
 /** GLM-5.2 packed to 4 bits: its 19,200 experts at 20,094,976 bytes each, and the part all of them share. */
 export const WHOLE_GB = (GLM.seats * 20_094_976) / 1e9 + GLM.floorGB;

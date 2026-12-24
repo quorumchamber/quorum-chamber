@@ -117,7 +117,7 @@ export function FirstWord() {
           : <><b>{run.words[word].trim()}</b> {looped ? <>made <b>{n(each)}</b> calls to <b>{n(shared[word].seats)}</b> seats: 8 in each layer, and 8 more in the middle 28 on the way round again.</> : <>called <b>{n(each)}</b> seats, 8 in each layer.</>} <b>{n(shared[word].shared)}</b> of them also answered for another word.</>}
       </p>
       {laps && <button type="button" className={`btn btn-ghost ${s.both}`} aria-pressed={both} onClick={() => setBoth(!both)}>{both ? 'Show every call' : 'Show who gets called on both laps'}</button>}
-      {looped && <p className={s.kin}>Its 19,200 experts match GLM-5.2’s one for one, each still in the same seat. <Link className="link" href="/atlas/#glm-5.4">See how far each one moved</Link></p>}
+      {looped && <p className={s.kin}>Its 19,200 experts match GLM-5.2’s one for one, each still in the same seat. <Link className="link" href="/atlas/#glm-5.4">See how far each one moved</Link>, or <Link className="link" href="/run-glm-5-4/">how much of it your computer holds</Link>.</p>}
       <dl className={s.facts}>
         {next ? <>
         <div><dt>{pct(next.seats.chance)}</dt><dd>how sure the model was of “{next.seats.word.trim()}” with every expert answered by a seat</dd></div>

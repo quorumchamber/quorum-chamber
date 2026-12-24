@@ -1,7 +1,8 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { fits, MEMORY } from '@/lib/fits';
+import { fits, MEMORY, RUN, type RunModel } from '@/lib/fits';
 import { GLM } from '@/lib/glm';
 import { Roll } from './Roll';
 import s from './CanItRun.module.css';
@@ -15,7 +16,7 @@ function hue(t: number, dim = 1) {
   return `rgb(${SPECTRUM[i].map((c, k) => Math.round((c + (SPECTRUM[i + 1][k] - c) * f) * dim + 16 * (1 - dim))).join(' ')})`;
 }
 
-/** Every expert of GLM-5.2 as a dot, 75 layers of 256, dealt out to computers of one size. The first one is yours, in full color. */
+/** Every expert of the model as a dot, 75 layers of 256, dealt out to computers of one size. The first one is yours, in full color. */
 function Dots({ seats }: { seats: number }) {
   const ref = useRef<HTMLCanvasElement>(null), shown = useRef(seats);
   useEffect(() => {
@@ -49,7 +50,7 @@ function Dots({ seats }: { seats: number }) {
   return <canvas ref={ref} className={s.dots} role="img" aria-label={`${n(seats)} of ${n(GLM.seats)} experts on your computer, the others on computers like it`} />;
 }
 
-export function CanItRun() {
+export function CanItRun({ model }: { model: RunModel }) {
   const [gb, setGb] = useState<number>(16);
   useEffect(() => {
     const read = () => { const v = Number(location.hash.replace(/^#(\d+)gb$/i, '$1')); if ((MEMORY as readonly number[]).includes(v)) setGb(v); };
@@ -60,7 +61,10 @@ export function CanItRun() {
   const choose = (v: number) => { setGb(v); history.replaceState(null, '', `#${v}gb`); };
   const { alone, seats, share, computers } = fits(gb);
   return (
-    <section className={`panel ${s.box}`} aria-label="How much of GLM-5.2 your computer holds">
+    <section className={`panel ${s.box}`} aria-label={`How much of ${model.name} your computer holds`}>
+      <nav className={s.models} aria-label="Model">
+        {Object.values(RUN).map((m) => <Link key={m.name} href={`${m.path}#${gb}gb`} scroll={false} aria-current={m.name === model.name ? 'page' : undefined}>{m.name}</Link>)}
+      </nav>
       <fieldset className={s.pick}>
         <legend>Your computer’s memory</legend>
         <div>
@@ -70,13 +74,13 @@ export function CanItRun() {
         </div>
       </fieldset>
       <div className={s.answer}>
-        <p className={s.big}><b className="num"><Roll value={percent(share)} live /></b><span>{alone ? 'of GLM-5.2 fits. You could hold it alone.' : `of GLM-5.2’s experts fit. With ${n(computers - 1)} more like yours, all of it does.`}</span></p>
+        <p className={s.big}><b className="num"><Roll value={percent(share)} live /></b><span>{alone ? `of ${model.name} fits. You could hold it alone.` : `of ${model.name}’s experts fit. With ${n(computers - 1)} more like yours, all of it does.`}</span></p>
       </div>
       <Dots seats={seats} />
       <dl className={s.sums}>
         <div><dt>Experts you could hold</dt><dd className="num"><Roll value={n(seats)} live /><small> of {n(GLM.seats)}</small></dd></div>
         <div><dt>Computers like yours for all of it</dt><dd className="num"><Roll value={n(computers)} live /></dd></div>
-        <div><dt>Of the {GLM.sparse * GLM.topK} experts a word calls, yours on average</dt><dd className="num"><Roll value={n(Math.round(share * GLM.sparse * GLM.topK))} live /></dd></div>
+        <div><dt>Of the {model.calls} calls a word makes, yours on average</dt><dd className="num"><Roll value={n(Math.round(share * model.calls))} live /></dd></div>
       </dl>
     </section>
   );
