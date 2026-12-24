@@ -6,7 +6,7 @@
 // its fingerprint in docs/glm, sat in the real seat runtime, and asked with the bytes that would cross the network. The
 // original, unpacked experts answer the same sentence next to it, so the two next words can be compared.
 //   npx tsx devtools/glm-word.ts prompt.json state.json out.json      (state.json is written after every layer; run again to go on;
-//                                                                      STOP=9 stops before layer 9)
+//                                                                      STOP=9 stops before layer 9, MINUTES=150 after so long)
 // prompt.json is {"text": "...", "tokens": [...]}. .github/workflows/glm-word.yml runs it: about an hour on a free server for ten words.
 // `page` in the result is what it would have said after each word of the sentence, next to the word that was there.
 import { fork, type ChildProcess } from 'node:child_process';
@@ -67,7 +67,8 @@ async function main([promptFile, stateFile, outFile]: string[]) {
   if (s.loop && st.next > s.loop.before) throw new Error('what the first lap kept is gone, so this has to start again');
   const kept = () => stops.map(() => reading(s, prompt.tokens.length)), byA = kept(), byB = kept();
   let coming = st.next < stop ? FloorLayer.read(source, stops[st.next].layer, s) : null, cameA = seated, cameB = full;
-  for (let i = st.next; i < stop; i++) {
+  const most = Number(process.env.MINUTES || Infinity) * 60_000;
+  for (let i = st.next; i < stop && performance.now() - began < most; i++) {
     const layer = (await coming)!, { layer: l, first, opens, closes } = stops[i], lap = first === undefined ? undefined : 2;
     if (i + 1 < stop) { coming = FloorLayer.read(source, stops[i + 1].layer, s); coming.catch(() => {}); }
     if (opens) { cameA = seated; cameB = full; }
@@ -95,7 +96,7 @@ async function main([promptFile, stateFile, outFile]: string[]) {
     console.log(`layer ${l}${lap ? ' again' : ''}: ${wanted.length} experts, ${calls} seat calls, ${same} of them also the original's pick, last token ${match.toFixed(4)}, ${Math.round((performance.now() - began) / 1000)} s`);
   }
   crew.forEach((c) => c.disconnect());
-  if (stop < stops.length) return console.log(`stopped before layer ${stop}, as asked`);
+  if (st.next < stops.length) return console.log(`stopped before layer ${stops[st.next].layer}, as asked`);
   const T = prompt.tokens.length, said = await nextToken(source, [...seated, ...full], s), byseats = said[T - 1], byfull = said[2 * T - 1];
   // One reading guesses after every word of the sentence, so the words that follow say how well it reads.
   const at = (v: Float64Array, token: number) => { const top = v.reduce((a, b) => Math.max(a, b), -Infinity); return { chance: Math.exp(v[token] - top) / v.reduce((a, x) => a + Math.exp(x - top), 0), rank: v.reduce((k, x) => k + (x > v[token] ? 1 : 0), 1) }; };
