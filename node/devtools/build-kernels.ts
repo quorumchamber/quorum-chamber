@@ -43,3 +43,7 @@ writeFileSync(
     `export const Q4_DOT_WASM = '${dot.toString('base64')}';\n`,
 );
 console.log(`q4.wasm.ts: ${q4.length} bytes, dot ${dot.length} bytes`);
+
+const pack = build('pack4.wat', readFileSync(join(glm, 'pack4.wat'), 'utf8'));
+writeFileSync(join(glm, 'pack4.wasm.ts'), `// Built from pack4.wat by devtools/build-kernels.ts. Do not edit.\nexport const PACK4_WASM = '${pack.toString('base64')}';\n`);
+console.log(`pack4.wasm.ts: ${pack.length} bytes`);

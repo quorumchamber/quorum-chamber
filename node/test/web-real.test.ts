@@ -11,7 +11,7 @@ import { published } from './published.ts';
 const web = new URL('../../web/src/lib/', import.meta.url), node = new URL('../src/glm/', import.meta.url);
 
 test('the site packs and reads with the very files the node uses', () => {
-  for (const f of ['pack4.ts', 'checkpoint.ts']) assert.ok(readFileSync(new URL(f, web)).equals(readFileSync(new URL(f, node))), `run "npm run data" in web/: ${f} differs`);
+  for (const f of ['pack4.ts', 'pack4.wasm.ts', 'checkpoint.ts']) assert.ok(readFileSync(new URL(f, web)).equals(readFileSync(new URL(f, node))), `run "npm run data" in web/: ${f} differs`);
 });
 
 test('a seat made in the page has the fingerprint the node gives it, and a portrait', async () => {
