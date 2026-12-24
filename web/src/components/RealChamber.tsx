@@ -583,7 +583,7 @@ export function RealChamber() {
       </div>
 
       {told && <AnswerPicture told={told} before={before} ask={ready && !running ? (q) => { grid.current?.scrollIntoView({ block: 'start', behavior: reduced() ? 'auto' : 'smooth' }); ask(q); } : null} />}
-      {status?.second && <SecondLook v={status.second} />}
+      {status?.second && <SecondLook v={status.second} reading={status.reading} />}
 
       <section className={s.proof} id="proof">
         <div className={s.proofHead}>

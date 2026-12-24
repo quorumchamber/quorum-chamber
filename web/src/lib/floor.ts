@@ -31,6 +31,9 @@ export type ProofView = {
 /** Holders of the demo's model on Solana, who compute a share of the calls again and are paid for it from our tab. Sums are micro USDC. */
 export type Second = { model: number; tab: string; share: number; pricePerMCalls: string; dailyMicro: string; todayMicro: string; asked: number; same: number; caught: number; holders: number; seats: number; paidMicro: string };
 
+/** The book the demo reads between questions, so that a holder who is there has something to check. `at` is how far it is, 0 to 1. */
+export type Reading = { title: string; at: number; on: boolean; line: string };
+
 export type Status = {
   model: { name: string; repo: string; revision: string; license: string; layers: number; experts: number; topK: number; seats: number };
   phase: 'loading' | 'waiting' | 'proving' | 'ready' | 'error';
@@ -49,6 +52,7 @@ export type Status = {
   /** How often each seat was called since then. */
   seatCalls?: { calls: number[]; total: number };
   second?: Second | null;
+  reading?: Reading | null;
   /** This floor answers with seats sent home when a question asks for it. */
   rooms?: boolean;
 };

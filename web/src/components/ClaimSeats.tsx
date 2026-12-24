@@ -261,7 +261,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
             </fieldset>}
             <p className="note">
               {model === DEMO_MODEL
-                ? <>OLMoE 7B, the model that answers on <Link href="/live/">the live page</Link>. Our machines answer first, then a quarter of the work goes to holders of the same seats, who have to get the same bytes. We pay for that second look, up to $1 a day in all.{!byBrowser && ' The node on the other computer has to be 0.1.6 or newer.'}</>
+                ? <>OLMoE 7B, the model that answers on <Link href="/live/">the live page</Link>. While your seat is on, the calls it gets on our machines come to you too, and you have to get the same bytes. When nobody has a question, the model reads a book, so there is work anyway. We pay for all of it, up to $1 a day for every holder together.{!byBrowser && ' The node on the other computer has to be 0.1.6 or newer.'}</>
                 : here || demoThere ? 'toy-moe-80, 80 very small seats that run the whole path. Our own machine answers for it too, and nobody pays for calls to it yet.' : 'toy-moe-80, 80 very small seats that run the whole path. The node that made this link holds only these. For the live demo’s model, run npm install -g quorumchamber on that computer and then quorum join again.'}
             </p>
             {model === DEMO_MODEL && is && !done && (

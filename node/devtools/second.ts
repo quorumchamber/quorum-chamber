@@ -88,7 +88,7 @@ async function main() {
   await again.floor.house!.meet();
   const { holders, ...list } = await (await fetch(`${again.url}/v1/holders`)).json() as ReturnType<NonNullable<typeof again.floor.house>['who']>, sum = ledger.best!.cumulative.toString();
   assert.deepEqual([list.model, list.seats, list.paidMicro, holders.length], [MODEL, ALL.length, sum, 1]);
-  assert.deepEqual(holders[0], { wallet: wallet.publicKey.toBase58(), node: node.toBase58(), map: bitsOf(seats, bitmapLen(ALL.length)).toString('base64'), count: 32, calls: ledger.calls.toString(), signedMicro: sum, cashedMicro: sum, state: 'here' });
+  assert.deepEqual(holders[0], { wallet: wallet.publicKey.toBase58(), node: node.toBase58(), map: bitsOf(seats, bitmapLen(ALL.length)).toString('base64'), count: 32, calls: ledger.calls.toString(), signedMicro: sum, cashedMicro: sum, state: 'here', quietMs: null });
   console.log(`the list says ${holders[0].count} of ${list.seats} seats are held and $${Number(holders[0].cashedMicro) / 1e6} was cashed in`);
   console.log(`after a restart it went on at call ${v.asked + 1}, and the holder's wallet has ${Number(await money(wallet.publicKey)) / 1e6} USDC for ${ledger.calls} calls`);
   await again.close();

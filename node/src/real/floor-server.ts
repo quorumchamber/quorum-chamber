@@ -12,9 +12,10 @@ import { readFileSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { Arena } from './arena.ts';
 import { maskRpc } from '../chain/reader.ts';
+import { Reader } from './reader.ts';
 import type { openSecond } from './second.ts';
 import { Chamber, CaughtLying, discoverMachines, type Machine } from './chamber.ts';
-import { chatIds, generate, LocalExperts, loadFloor, placeOf, prefill, seatOf, Session, shared, type FloorW, type MoeConfig, type Route } from './moe.ts';
+import { chatIds, generate, LocalExperts, loadFloor, placeOf, prefill, seatCount, seatOf, Session, shared, type FloorW, type MoeConfig, type Route } from './moe.ts';
 import type { TensorSource } from './source.ts';
 import { HOW, MOST_WORDS, questionIn, termOut } from './term.ts';
 import { Tokenizer } from './tokenizer.ts';
@@ -84,6 +85,8 @@ export type FloorOptions = {
   ahead?: number;
   /** Holders of the same seats who look at a share of the answers again, paid from a tab on chain. */
   second?: () => Promise<House>;
+  /** What to read between questions while a holder is there to be paid for checking it (reader.ts). */
+  book?: { title: string; text: string; everyMs?: number };
   /** A file with the totals an earlier floor had counted (history.ts). */
   history?: string;
 };
@@ -132,7 +135,9 @@ export class FloorServer {
   intro: Session | null = null;
   readonly contexts = new Contexts();
   house: House | null = null;
+  reader: Reader | null = null;
   private meeting: ReturnType<typeof setTimeout> | null = null;
+  private reading: ReturnType<typeof setInterval> | null = null;
   private met = 0;
   private looking = false;
   private readonly before: ReturnType<typeof readHistory>;
@@ -202,6 +207,7 @@ export class FloorServer {
       else {
         this.house = await this.o.second!();
         this.chamber!.onAnswers = this.house.look.note;
+        this.open();
       }
     } catch (e) {
       console.error('second look:', maskRpc((e as Error).message));
@@ -209,6 +215,20 @@ export class FloorServer {
     this.looking = false;
     this.meeting = setTimeout(() => void this.meet(), MEET_MS);
     this.meeting.unref();
+  }
+
+  /** Takes the book and reads a little every few seconds. */
+  private open() {
+    const { c, book } = this.o;
+    if (!book || this.reader) return;
+    let mind = new Session(c);
+    this.reader = new Reader({
+      title: book.title, tokens: this.tok!.encode(book.text), say: (t) => this.tok!.decode(t), perToken: c.layers * c.topK, seats: seatCount(c), look: () => this.house?.look ?? null,
+      busy: () => this.active.length + this.queue.length > 0,
+      read: (tokens, first) => { if (first) mind = new Session(c); return prefill(this.a, this.floor!, mind, tokens, this.chamber!.call, 64); },
+    });
+    this.reading = setInterval(() => void this.reader!.turn().catch((e: Error) => console.error('reading:', maskRpc(e.message))), book.everyMs ?? 10_000);
+    this.reading.unref();
   }
 
   /** Who holds the demo's model. Answers with what is known and looks at the chain again behind it. */
@@ -301,6 +321,7 @@ export class FloorServer {
       seatCalls: seatStats(this.seatCallsFor()),
       tab: ch?.tab.toBase58() ?? null,
       second: this.house?.view() ?? null,
+      reading: this.reader?.view() ?? null,
       /** A question may name seats to leave empty. */
       rooms: true,
     };
@@ -520,6 +541,7 @@ export class FloorServer {
 
   close(): Promise<void> {
     if (this.meeting) clearTimeout(this.meeting);
+    if (this.reading) clearInterval(this.reading);
     this.house?.close();
     this.chamber?.close();
     this.server?.closeAllConnections();

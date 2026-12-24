@@ -8,6 +8,13 @@
 .sums dd { margin: var(--s1) 0 0; font-size: clamp(26px, 2.6vw, 36px); font-weight: 500; line-height: 1.15; letter-spacing: -0.03em; }
 .sums small { font-size: 14px; font-weight: 400; letter-spacing: 0; color: var(--text-3); }
 
+.book { max-width: 52ch; margin: 0 0 var(--s5); padding: var(--s4) 0; border-top: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2); }
+.book figcaption { font-size: 14px; color: var(--text-2); }
+.book cite { font-style: normal; color: var(--text); }
+.book figcaption span { margin-left: var(--s3); color: var(--text-3); }
+.text .book p { margin: var(--s2) 0 0; }
+.book blockquote { min-height: 4.8em; margin: var(--s2) 0 0; font-size: 17px; line-height: 1.6; color: var(--text); text-wrap: pretty; }
+
 @media (max-width: 960px) {
   .second { grid-template-columns: minmax(0, 1fr); gap: var(--s5); padding: var(--s5); }
   .sums { gap: var(--s4); }

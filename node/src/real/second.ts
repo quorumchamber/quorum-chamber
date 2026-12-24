@@ -50,7 +50,7 @@ export class SecondLook {
   private day = -1;
   private askedToday = 0n;
 
-  constructor(private readonly o: SecondOptions) {}
+  constructor(readonly o: SecondOptions) {}
 
   private now = () => (this.o.now ?? Date.now)();
   /** True while a machine that didn't answer is left alone. */
@@ -71,6 +71,23 @@ export class SecondLook {
     return this.o.pool.replicas.reduce((n, r) => n + this.o.pool.owed(r), 0n);
   }
 
+  /** Micro USDC a call. */
+  get price(): number {
+    return Number(this.o.pool.o.pricePerMCalls) / 1e6;
+  }
+
+  /** True once the day's money or the tab's is gone. */
+  get spent(): boolean {
+    return this.today >= this.o.dailyMicro || this.signed >= (this.o.limitMicro?.() ?? this.signed + 1n);
+  }
+
+  /** Seats a holder answers for now, and seats whose machine went quiet and may be asked again. */
+  reach(): { here: number; back: number } {
+    const here = new Set<number>(), back = new Set<number>();
+    for (const r of this.o.pool.replicas) if (!r.bad && !r.unseated && !this.away(r)) r.seats.forEach((s) => (this.quietMs(r) === null ? here : back).add(s));
+    return { here: here.size, back: back.size };
+  }
+
   /** Takes note of a finished layer. Costs the conversation a copy of the vectors it picks and nothing else. */
   note = (x: QBatch, jobs: ExpertJob[], outs: Float32Array[]) => {
     const { pool, share, random = Math.random, most = 2_000 } = this.o;
@@ -89,7 +106,7 @@ export class SecondLook {
   private async run() {
     await new Promise((go) => setImmediate(go));
     while (this.line.length) {
-      if (this.today >= this.o.dailyMicro || this.signed >= (this.o.limitMicro?.() ?? this.signed + 1n)) { this.line.length = 0; break; }
+      if (this.spent) { this.line.length = 0; break; }
       const some = this.line.splice(0, AT_ONCE).map((w) => ({ seat: w.seat, x: moeVector(w.x, 0), known: Float64Array.from(w.out) }));
       const r = await this.o.pool.recheck(some, this.o.truth, this.away);
       this.asked += r.asked;
