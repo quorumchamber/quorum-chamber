@@ -1,5 +1,5 @@
-// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-shipped.
-// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home seat live atlas models shipped]
+// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-shipped, og-poem.
+// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home seat live atlas models shipped poem]
 // `live` asks the real demo one question and shoots the map while it answers. PLAYWRIGHT_FROM=<dir>/ says where playwright lives.
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -134,6 +134,19 @@ const make = {
     await relight(p);
     await p.waitForTimeout(300);
     await save(p, 'og-shipped');
+  },
+  async poem() {
+    const p = await open('/poem/', 660, 1300);
+    await p.addStyleTag({ content: '.nav, main header { visibility: hidden !important; } [aria-label^="The poem"] { border: 0 !important; padding: 0 !important; font-size: 47px !important; } button[aria-pressed]::after { display: none !important; }' });
+    await p.waitForTimeout(600);
+    const src = `data:image/png;base64,${(await p.locator('[aria-label^="The poem"]').screenshot()).toString('base64')}`;
+    await p.setViewportSize({ width: 1200, height: 630 });
+    await p.addStyleTag({ content: `${CSS} #og, #og .wordmark { visibility: visible !important; }` });
+    const said = JSON.parse(readFileSync(new URL('../src/data/poem.json', import.meta.url), 'utf8')).words.slice(1).filter((w) => w.word !== '\n');
+    await card(p, ['GLM-5.2', 'read a poem.', 'It saw', `${said.filter((w) => w.seats.rank === 1).length} of ${said.length}`, 'coming.'], [{ src, css: 'left:612px;top:120px;width:560px' }]);
+    await relight(p);
+    await p.waitForTimeout(300);
+    await save(p, 'og-poem');
   },
 };
 await Promise.all((only.length ? only : Object.keys(make)).map((k) => make[k]()));
