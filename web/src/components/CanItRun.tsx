@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef } from 'react';
 import { brand } from '@/lib/brand';
-import { fits, percent, RUN, type RunModel } from '@/lib/fits';
+import { fits, modelsPath, percent, RUN, type RunModel } from '@/lib/fits';
 import { GLM } from '@/lib/glm';
 import { step } from '@/lib/step';
 import { MemoryPick, useMemory } from './MemoryPick';
@@ -75,7 +75,7 @@ export function CanItRun({ model }: { model: RunModel }) {
       </dl>
       <div className={s.post}>
         <a className="btn btn-ghost" href={`https://x.com/intent/post?text=${encodeURIComponent(says)}&url=${encodeURIComponent(`${brand.site}${model.path}#${gb}gb`)}`} target="_blank" rel="noopener noreferrer" onClick={() => step('post')}>Post my result</a>
-        <Link href={`/models/#${gb}gb`}>See it for every big open model this year</Link>
+        <Link href={modelsPath(gb)}>See it for every big open model this year</Link>
       </div>
     </section>
   );

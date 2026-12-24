@@ -25,3 +25,6 @@ export function fits(gb: number) {
 }
 
 export const percent = (x: number) => (x < 0.1 ? `${(x * 100).toFixed(1)}%` : `${Math.round(x * 100)}%`);
+
+/** The page that answers for one amount of memory, or the one that asks. */
+export const modelsPath = (gb: number | null) => (gb ? `/models/${gb}gb/` : '/models/');

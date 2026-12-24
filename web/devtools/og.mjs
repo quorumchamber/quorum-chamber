@@ -1,5 +1,5 @@
 // Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-shipped, og-poem, og-run, og-runnew.
-// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home seat live atlas models shipped poem run runnew]
+// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home seat live atlas models memory shipped poem run runnew]
 // `live` asks the real demo one question and shoots the map while it answers. PLAYWRIGHT_FROM=<dir>/ says where playwright lives.
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -18,8 +18,9 @@ const CSS = `
   #og .wordmark { position: absolute; left: 48px; top: 26px; font-size: 27px; }
   #og img { position: absolute; }
 `;
-async function open(path, w = 1200, h = 630) {
+async function open(path, w = 1200, h = 630, init) {
   const p = await b.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: 2 });
+  if (init) await p.addInitScript(init);
   await p.goto(site + path, { waitUntil: 'load' });
   await p.evaluate(() => document.fonts.ready);
   return p;
@@ -59,6 +60,12 @@ async function runs(path, asks, name) {
   await relight(p);
   await p.waitForTimeout(300);
   await save(p, name);
+}
+
+/** The rooms of /models/, with a margin on the right for the last caption, which is wider than its room. */
+async function rooms(p) {
+  const box = await p.locator('[role=group][aria-label$="for every expert"]').boundingBox();
+  return `data:image/png;base64,${(await p.screenshot({ clip: { ...box, width: box.width + 34 }, fullPage: true })).toString('base64')}`;
 }
 
 const make = {
@@ -126,14 +133,29 @@ const make = {
     const p = await open('/models/', 1160, 1300);
     await p.addStyleTag({ content: '.nav { display: none !important; }' });
     await p.waitForTimeout(1200);
-    const src = `data:image/png;base64,${(await p.locator('[role=group][aria-label$="for every expert"]').screenshot()).toString('base64')}`;
+    const src = await rooms(p);
     await p.setViewportSize({ width: 1200, height: 630 });
     await p.addStyleTag({ content: CSS });
-    await card(p, ['28 big open', 'models.', 'All made of', 'experts.'], [{ src, css: 'left:490px;top:66px;width:690px' }]);
+    await card(p, ['28 big open', 'models.', 'All made of', 'experts.'], [{ src, css: 'left:490px;top:66px;width:710px' }]);
     await relight(p);
     await p.waitForTimeout(300);
     await save(p, 'og-models');
   },
+  /** One for each amount of memory: og-models-8 … og-models-512. */
+  memory: () => Promise.all([8, 16, 24, 32, 48, 64, 96, 128, 256, 512].map(async (gb) => {
+    // The rooms believe the screen has few pixels, and draw solid color where a card this small would only dim it with gaps.
+    const p = await open(`/models/${gb}gb/`, 1160, 1300, () => Object.defineProperty(window, 'devicePixelRatio', { value: 1 }));
+    await p.addStyleTag({ content: '.nav { display: none !important; } [class*="__shelf"] figcaption a { color: #fff !important; }' });
+    await p.waitForTimeout(2500);
+    const src = await rooms(p);
+    const glm = (await p.locator('h1 .lit').innerText()).replace(/^All/, 'all').replace(' GLM', '\nGLM').split('\n');
+    await p.setViewportSize({ width: 1200, height: 630 });
+    await p.addStyleTag({ content: `${CSS} #og h1 { font-size: 88px !important; }` });
+    await card(p, [`${gb} GB`, 'holds', ...glm], [{ src, css: 'left:490px;top:66px;width:710px' }]);
+    await relight(p);
+    await p.waitForTimeout(300);
+    await save(p, `og-models-${gb}`);
+  })),
   async shipped() {
     const p = await open('/shipped/', 1100, 1300);
     await p.addStyleTag({ content: '.nav { display: none !important; }' });

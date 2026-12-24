@@ -6,8 +6,8 @@ import s from './MemoryPick.module.css';
 
 const sizes: readonly number[] = MEMORY;
 
-/** The memory a visitor picked, kept in the address (#16gb) so a link opens on the same answer. */
-export function useMemory<T extends number | null>(first: T) {
+/** The memory a visitor picked, kept in the address so a link opens on the same answer: #16gb, or a page of its own where `page` names one. */
+export function useMemory<T extends number | null>(first: T, page?: (gb: number | null) => string) {
   const [gb, setGb] = useState<number | T>(first);
   useEffect(() => {
     const read = () => { const v = Number(location.hash.replace(/^#(\d+)gb$/i, '$1')); if (sizes.includes(v)) setGb(v); };
@@ -15,7 +15,7 @@ export function useMemory<T extends number | null>(first: T) {
     addEventListener('hashchange', read);
     return () => removeEventListener('hashchange', read);
   }, []);
-  const choose = (v: number | T) => { setGb(v); history.replaceState(null, '', v ? `#${v}gb` : location.pathname + location.search); };
+  const choose = (v: number | T) => { setGb(v); history.replaceState(null, '', page ? page(v) : `#${v}gb`); };
   return [gb, choose] as const;
 }
 

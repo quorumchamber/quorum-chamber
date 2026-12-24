@@ -1,5 +1,6 @@
 import type { MetadataRoute } from 'next';
 import { brand } from '@/lib/brand';
+import { MEMORY, modelsPath } from '@/lib/fits';
 
 export const dynamic = 'force-static';
 
@@ -7,5 +8,5 @@ export const dynamic = 'force-static';
 const PAGES = ['', 'run-glm-5-4/', 'run-glm-5-2/', 'live/', 'seat/', 'models/', 'atlas/', 'docs/', 'poem/', 'shipped/'];
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  return PAGES.map((p) => ({ url: `${brand.site}/${p}` }));
+  return [...PAGES.map((p) => `/${p}`), ...MEMORY.map(modelsPath)].map((p) => ({ url: `${brand.site}${p}` }));
 }

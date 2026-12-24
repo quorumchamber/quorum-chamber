@@ -3,10 +3,11 @@
 import { useEffect, useRef } from 'react';
 import { brand } from '@/lib/brand';
 import { lastWordRoute } from '@/lib/firstWord';
-import { percent } from '@/lib/fits';
+import { modelsPath, percent } from '@/lib/fits';
 import { ROOMS, roomFits, SHELF, sampleWord, shelve, type Room } from '@/lib/openModels';
 import { step } from '@/lib/step';
 import { MemoryPick, useMemory } from './MemoryPick';
+import { Words } from './Words';
 import s from './OpenModels.module.css';
 
 const OURS = 'zai-org/GLM-5.2';
@@ -95,11 +96,19 @@ function result(gb: number) {
   return { says, post };
 }
 
-export function OpenModels() {
-  const [gb, choose] = useMemory<number | null>(null);
-  const told = gb ? result(gb) : null;
+/** The rooms with their heading. A page that starts on an amount of memory asks about it in the title; the other one keeps its own. */
+export function OpenModels({ start = null }: { start?: number | null }) {
+  const [gb, choose] = useMemory<number | null>(start, modelsPath);
+  const told = gb ? result(gb) : null, glm = gb ? roomFits(named('/GLM-5.2'), gb) : null;
+  const title = start && gb && glm ? [`What fits on ${gb} GB?`, `${glm.alone ? 'All' : percent(glm.share)} of GLM-5.2.`] : [`${ROOMS.length} big open models this year.`, `All ${ROOMS.length} are made of experts.`];
   return (
     <>
+      <header className={s.head}>
+        <h1 className="display" data-r=""><Words>{title[0]}</Words><br /><span className="lit"><Words>{title[1]}</Words></span></h1>
+        <p className="lede">{gb
+          ? `Every dot is one expert, a small network inside the model. The colored ones are what ${gb} GB of memory has room for, and the rest can sit on somebody else’s computer. At Quorum, one expert is one seat.`
+          : 'Every dot is one expert, a small network inside the model. The bright ones are what a single word wakes, and the rest sleep. That is why one model can sit on many computers. At Quorum, one expert is one seat.'}</p>
+      </header>
       <div className={s.pick}>
         <MemoryPick legend="How much of each fits on your computer? Pick its memory" gb={gb} choose={choose} />
         <div className={s.told} aria-live="polite">
@@ -107,7 +116,7 @@ export function OpenModels() {
             <>
               <p>{told.says}</p>
               <div className={s.acts}>
-                <a className="btn btn-ghost" href={`https://x.com/intent/post?text=${encodeURIComponent(told.post)}&url=${encodeURIComponent(`${brand.site}/models/#${gb}gb`)}`} target="_blank" rel="noopener noreferrer" onClick={() => step('post')}>Post my result</a>
+                <a className="btn btn-ghost" href={`https://x.com/intent/post?text=${encodeURIComponent(told.post)}&url=${encodeURIComponent(`${brand.site}${modelsPath(gb)}`)}`} target="_blank" rel="noopener noreferrer" onClick={() => step('post')}>Post my result</a>
                 <button type="button" onClick={() => choose(null)}>Back to a single word</button>
               </div>
               <small>Worked out from GLM-5.2, the one we packed to 4 bits ourselves, as if all of the memory were free. &ldquo;Like yours&rdquo; is how many computers with {gb} GB would hold the whole model.</small>
