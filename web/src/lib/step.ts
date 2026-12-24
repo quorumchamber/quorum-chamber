@@ -1,8 +1,8 @@
 import { FLOOR } from './floor';
 
-/** home, live, seat, run, runnew: a page was opened, the last two for GLM-5.2 and GLM-5.4. ask: a first question went to the live demo. look, look-phone: the claim box came into view. short: the wallet holds less than one seat's worth. no: declined in the wallet. open: the tab answers. */
+/** home, live, seat, run, runnew: a page was opened, the last two for GLM-5.2 and GLM-5.4. ask: a first question went to the live demo. post: somebody went to X with what their computer holds. look, look-phone: the claim box came into view. short: the wallet holds less than one seat's worth. no: declined in the wallet. open: the tab answers. */
 export type Page = 'home' | 'live' | 'seat' | 'run' | 'runnew';
-export type Step = `${Page}${'' | '-phone'}` | 'ask' | 'look' | 'look-phone' | 'send' | 'wallet' | 'short' | 'sign' | 'no' | 'fail' | 'claimed' | 'open';
+export type Step = `${Page}${'' | '-phone'}` | 'ask' | 'post' | 'look' | 'look-phone' | 'send' | 'wallet' | 'short' | 'sign' | 'no' | 'fail' | 'claimed' | 'open';
 
 const sent = new Set<Step>();
 

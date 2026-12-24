@@ -2,8 +2,10 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { brand } from '@/lib/brand';
 import { fits, MEMORY, RUN, type RunModel } from '@/lib/fits';
 import { GLM } from '@/lib/glm';
+import { step } from '@/lib/step';
 import { Roll } from './Roll';
 import s from './CanItRun.module.css';
 
@@ -60,6 +62,9 @@ export function CanItRun({ model }: { model: RunModel }) {
   }, []);
   const choose = (v: number) => { setGb(v); history.replaceState(null, '', `#${v}gb`); };
   const { alone, seats, share, computers } = fits(gb);
+  const says = alone
+    ? `All of ${model.name} fits on my computer.\n\nIt has ${gb} GB of memory, and that's every one of its ${n(GLM.seats)} experts. How much fits on yours?`
+    : `${percent(share)} of ${model.name}'s experts fit on my computer.\n\n${gb} GB of memory holds ${n(seats)} of the ${n(GLM.seats)}, and ${n(computers)} computers like mine would hold the whole model. How much fits on yours?`;
   return (
     <section className={`panel ${s.box}`} aria-label={`How much of ${model.name} your computer holds`}>
       <nav className={s.models} aria-label="Model">
@@ -82,6 +87,7 @@ export function CanItRun({ model }: { model: RunModel }) {
         <div><dt>Computers like yours for all of it</dt><dd className="num"><Roll value={n(computers)} live /></dd></div>
         <div><dt>Of the {model.calls} calls a word makes, yours on average</dt><dd className="num"><Roll value={n(Math.round(share * model.calls))} live /></dd></div>
       </dl>
+      <a className={`btn btn-ghost ${s.post}`} href={`https://x.com/intent/post?text=${encodeURIComponent(says)}&url=${encodeURIComponent(`${brand.site}${model.path}#${gb}gb`)}`} target="_blank" rel="noopener noreferrer" onClick={() => step('post')}>Post my result</a>
     </section>
   );
 }
