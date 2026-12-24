@@ -78,7 +78,7 @@ async function weights(model: number, seats: number[], root: Uint8Array, signal:
   return null;
 }
 
-/** The demo's floor reads the chain every ten minutes. A tab that just opened asks for itself, so its calls begin within one. */
+/** The demo's floor reads the chain every few minutes. A tab that just opened asks for itself, so its calls begin within one. */
 async function announce(wallet: string, signal: AbortSignal) {
   for (let k = 0; k < 6 && !signal.aborted; k++) {
     const list = await getHolders(wallet, AbortSignal.timeout(12_000)).catch(() => null);

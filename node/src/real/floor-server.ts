@@ -91,8 +91,8 @@ export type FloorOptions = {
   history?: string;
 };
 export type House = Awaited<ReturnType<typeof openSecond>>;
-/** How often the chain is asked who holds seats now. */
-const MEET_MS = 600_000;
+/** How often the chain is asked who holds seats now, about six reads each time. A seat served from a terminal waits this long at most for its first call. */
+const MEET_MS = 180_000;
 /** While somebody looks at who holds the seats, the chain is read again this often. Sooner when a wallet that just claimed asks for itself. */
 const LOOK_MS = 120_000, CLAIMED_MS = 30_000;
 
