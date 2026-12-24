@@ -26,6 +26,8 @@ export const SHIPPED: { at: string; title: string; proof: string; href: string }
   { at: '2026-12-24T02:30Z', title: 'What each seat gets called for', proof: '12 subjects across 1,024 seats, from code to medicine', href: '/atlas/#live' },
   { at: '2026-12-24T06:08Z', title: 'A seat on your graphics card', proof: 'The same bytes as the processor, tried from the page', href: '/seat/#try' },
   { at: '2026-12-24T07:39Z', title: '28 big open models to one scale', proof: 'Every one released this year, a dot for each expert', href: '/models/' },
+  { at: '2026-12-24T08:33Z', title: 'Every seat in one row', proof: 'All 1,024 have been called, and each one shows how often', href: '/atlas/#live' },
+  { at: '2026-12-24T09:04Z', title: 'Send some seats home', proof: 'Empty a tenth of the room, or half, and ask the live model again', href: '/live/' },
 ];
 
 /** Whole hours after launch. */
