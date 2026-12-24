@@ -1,5 +1,5 @@
-// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models.
-// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home seat live atlas models]
+// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-shipped.
+// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home seat live atlas models shipped]
 // `live` asks the real demo one question and shoots the map while it answers. PLAYWRIGHT_FROM=<dir>/ says where playwright lives.
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -120,6 +120,18 @@ const make = {
     await relight(p);
     await p.waitForTimeout(300);
     await save(p, 'og-models');
+  },
+  async shipped() {
+    const p = await open('/shipped/', 1100, 1300);
+    await p.addStyleTag({ content: '.nav { display: none !important; }' });
+    await p.waitForTimeout(600);
+    const src = `data:image/png;base64,${(await p.locator('[class*="board"]').screenshot()).toString('base64')}`;
+    await p.setViewportSize({ width: 1200, height: 630 });
+    await p.addStyleTag({ content: CSS });
+    await card(p, ['48 hours.', '22 things', 'you can open.'], [{ src, css: 'left:590px;top:96px;width:900px' }]);
+    await relight(p);
+    await p.waitForTimeout(300);
+    await save(p, 'og-shipped');
   },
 };
 await Promise.all((only.length ? only : Object.keys(make)).map((k) => make[k]()));
