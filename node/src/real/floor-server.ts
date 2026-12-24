@@ -16,6 +16,7 @@ import type { openSecond } from './second.ts';
 import { Chamber, CaughtLying, discoverMachines, type Machine } from './chamber.ts';
 import { chatIds, generate, LocalExperts, loadFloor, placeOf, prefill, seatOf, Session, shared, type FloorW, type MoeConfig, type Route } from './moe.ts';
 import type { TensorSource } from './source.ts';
+import { HOW, MOST_WORDS, questionIn, termOut } from './term.ts';
 import { Tokenizer } from './tokenizer.ts';
 
 export type ProofPrompt = { prompt: string; seed: string; maxNew: number; temperature: number; topP: number };
@@ -63,8 +64,8 @@ export class Contexts {
     if (this.items.length > this.max) this.items.shift();
   }
 }
-/** One question in line. `app` marks one that came from somebody's program: it waits behind the people on the page. `empty`: seats the asker sent home. */
-type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; app?: boolean; empty?: Uint8Array };
+/** One question in line. `app` marks one that came from somebody's program or terminal: it waits behind the people on the page. `empty`: seats the asker sent home. */
+type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; app?: boolean; terminal?: boolean; empty?: Uint8Array };
 
 export type FloorOptions = {
   c: MoeConfig;
@@ -95,6 +96,7 @@ const LOOK_MS = 120_000, CLAIMED_MS = 30_000;
 const AT_ONCE = 4;
 const MAX_QUEUE = 6;
 const MAX_APPS = 2;
+const MAX_TERMINALS = 4;
 const MAX_PROMPT = 800;
 const MAX_MESSAGES = 40;
 const DROP_STEP = 4;
@@ -407,6 +409,7 @@ export class FloorServer {
     if (req.method === 'GET' && (url.pathname === '/v1/status' || url.pathname === '/')) return json(res, 200, this.status());
     if (req.method === 'GET' && url.pathname === '/v1/holders') return json(res, 200, this.seated(url.searchParams.get('wallet')));
     if (req.method === 'POST' && url.pathname === '/v1/chat') return this.enqueue(req, res);
+    if (req.method === 'GET' && /^\/ask(\/|$)/.test(url.pathname)) return this.terminal(req, res, url);
     const [owner, id] = this.o.c.repo.split('/');
     if (await openAi(req, res, url.pathname, { id, owner, since: this.started, take: (ask) => this.takeApp(ask) })) return;
     return json(res, 404, { error: 'not found' });
@@ -422,7 +425,7 @@ export class FloorServer {
   private takeApp(ask: Ask) {
     const no = this.refusal();
     if (no) throw no;
-    if ([...this.active, ...this.queue].filter((j) => j.app).length >= MAX_APPS) throw new Refused('two apps are already in line; try again in a moment', 429, 'busy');
+    if ([...this.active, ...this.queue].filter((j) => j.app && !j.terminal).length >= MAX_APPS) throw new Refused('two apps are already in line; try again in a moment', 429, 'busy');
     const job = { messages: ask.turns, proof: null, topP: ask.topP ?? TOP_P, ...asked(ask.most, ask.temperature, ask.seed) };
     try {
       this.promptFor(job);
@@ -430,6 +433,28 @@ export class FloorServer {
       throw new Refused((e as Error).message, 400, 'context_length_exceeded', 'messages');
     }
     return (out: Out) => this.join({ ...job, out, gone: false, app: true });
+  }
+
+  /** A question from somebody's terminal, answered as a drawing. Browsers and whatever follows links for them go to the page instead. */
+  private terminal(req: IncomingMessage, res: ServerResponse, url: URL) {
+    if (req.headers['sec-fetch-mode'] || req.headers.accept?.includes('text/html')) {
+      res.writeHead(302, { location: 'https://quorumchamber.com/live/', 'cache-control': 'no-store' });
+      return void res.end();
+    }
+    const say = (status: number, s: string) => { res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }); res.end(s); };
+    const q = questionIn(url.pathname, url.searchParams), no = this.refusal();
+    if (!q) return say(200, HOW);
+    if (no) return say(no.status, `\n  ${no.message}\n\n`);
+    if ([...this.active, ...this.queue].filter((j) => j.terminal).length >= MAX_TERMINALS) return say(429, '\n  Every line from a terminal is taken right now. Try again in ten seconds.\n\n');
+    const job = { messages: [{ role: 'user' as const, content: q }], proof: null, topP: TOP_P, ...asked(MOST_WORDS, undefined, undefined) };
+    try {
+      this.promptFor(job);
+    } catch (e) {
+      return say(400, `\n  ${(e as Error).message}\n\n`);
+    }
+    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+    const leave = this.join({ ...job, out: termOut(res, this.o.c), gone: false, app: true, terminal: true });
+    res.on('close', () => { if (!res.writableFinished) leave(); });
   }
 
   /** Puts a job in line, people on the page before apps, and gives back what takes it out again. */
