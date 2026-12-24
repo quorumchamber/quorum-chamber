@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import REF from '@/data/reference.json';
 import { takeAsk } from '@/lib/ask';
+import { STARTERS } from '@/lib/questions';
 import { chat, FLOOR, getStatus, short, usd, verifyVoucher, type DoneEv, type StartEv, type Status, type TokenEv, type VoucherEv } from '@/lib/floor';
 import { spectrumRgba } from '@/lib/spectrum';
 import { getSubjects, leaning, leansOn, slug, spoken, subjectHue, type Subjects } from '@/lib/subjects';
@@ -16,11 +17,6 @@ import s from './RealChamber.module.css';
 
 const LAYERS = 16;
 const EXPERTS = 64;
-const SUGGEST = [
-  'How do I center a div in CSS?',
-  'Write a short poem about six computers finishing one sentence together.',
-  'What is Solana, in two sentences?',
-];
 /** An answer that mostly repeats the question, so most of its words can come back together. */
 const EDIT = `Add one comment above the loop in this code. Show the full code.
 
@@ -405,9 +401,6 @@ export function RealChamber() {
             </>
           )}
         </span>
-        <span>
-          <b className="num"><Roll value={status?.served.chats ?? 0} live /></b> {status?.served.chats === 1 ? 'answer' : 'answers'} served
-        </span>
         <a className={s.raw} href={`${FLOOR}/v1/status`} target="_blank" rel="noreferrer">Raw status</a>
       </div>
 
@@ -416,16 +409,19 @@ export function RealChamber() {
           <div className={s.scroll} ref={scroller}>
             {!turns.length && (
               <div className={s.empty}>
-                <p className={s.emptyHead}>Ask the chamber</p>
-                <p className="note">Every word of the answer is written by experts held on six other machines. Click any word afterwards to see which 128 experts wrote it. It is a small 7B model trained on text from a few years ago, so it can be confidently wrong, about Quorum too. This is a public demo: our machines read what you type, and holders who check the work get numbers from inside the model that can give parts of it away. Leave out anything private.</p>
+                <div>
+                  <p className={s.emptyHead}>Ask the chamber</p>
+                  <p className="note">Pick one, or type your own below. Leave out anything private.</p>
+                </div>
                 <div className={s.chips}>
-                  {SUGGEST.map((q) => (
+                  {STARTERS.map(({ q }) => (
                     <button key={q} className={s.chip} onClick={() => ask(q)} disabled={!ready || running}>
                       {q}
                     </button>
                   ))}
                   <button className={s.chip} onClick={() => ask(EDIT, 0)} disabled={!ready || running}>Add a comment to a short piece of code, and see which words come back together</button>
                 </div>
+                <p className="note">Every word of the answer is written by experts held on six other machines. Click any word afterwards to see which 128 experts wrote it. It is a small 7B model trained on text from a few years ago, so it can be confidently wrong, about Quorum too. This is a public demo: our machines read what you type, and holders who check the work get numbers from inside the model that can give parts of it away.</p>
               </div>
             )}
             {turns.map((t, ti) =>

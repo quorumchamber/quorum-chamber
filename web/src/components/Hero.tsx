@@ -97,7 +97,7 @@ export function Hero() {
             <span className={s.val}><Roll live value={mb(moved)} /><span className={s.of}> of {mb(TOKEN_BYTES)} MB</span></span>
           </div>
           <div className={s.cell}>
-            <span className={s.label}>Waiting, at {RTT_MS} ms a trip</span>
+            <span className={s.label}>At {RTT_MS} ms a trip</span>
             <span className={s.val}><Roll live value={((done * RTT_MS) / 1000).toFixed(2)} /><span className={s.of}> of {((GLM.sparse * RTT_MS) / 1000).toFixed(2)} s</span></span>
           </div>
           <div className={`${s.cell} ${s.route}`}>

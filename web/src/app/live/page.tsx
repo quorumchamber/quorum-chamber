@@ -40,7 +40,7 @@ export default function LivePage() {
               <span className="lit"><Words>Ask it anything.</Words></span>
             </h1>
             <p className="lede">
-              OLMoE 7B has 16 layers of 64 experts: 1,024 seats. Six seat machines each hold one band of them. The floor holds the words, attention and the gate that picks experts, and sends every token across the network to the machines that hold its experts. It pays them with signed vouchers as it goes and checks their answers byte for byte.
+              OLMoE 7B has 1,024 experts, held by six machines. Each word of your answer calls 128 of them over the network, and the floor checks their work byte for byte.
             </p>
           </header>
 
@@ -72,7 +72,8 @@ export default function LivePage() {
                 <ul>
                   <li>The model: OLMoE-1B-7B-0125-Instruct by Ai2, Apache-2.0, at a pinned revision. Weights are quantised to 8-bit integers so every machine computes the same bits.</li>
                   <li>Six separate machines in Oregon, 2 GB of memory each. None of them holds the whole model.</li>
-                  <li>Every expert answer crosses the network. The floor checks 32 of the 1,024 seats against its own copy on every token.</li>
+                  <li>A seventh machine, the floor, holds the words, attention and the gate that picks experts. Every expert answer crosses the network to reach it.</li>
+                  <li>The floor checks 32 of the 1,024 seats against its own copy on every token.</li>
                   <li>One machine holding all 1,024 experts produced the same three fingerprints as the six-machine chamber.</li>
                   <li>Seats of this same model are open to holders on Solana. They compute a quarter of the calls again after our machines answered, and we pay them for it.</li>
                 </ul>

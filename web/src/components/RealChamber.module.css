@@ -20,10 +20,10 @@
 }
 .chatCol { display: flex; flex-direction: column; min-height: 640px; max-height: 760px; border-right: 1px solid var(--line); background: var(--deck); }
 .scroll { flex: 1; overflow-y: auto; padding: var(--s5); display: flex; flex-direction: column; gap: var(--s5); }
-.empty { margin: auto 0; display: flex; flex-direction: column; gap: var(--s3); }
-.emptyHead { font-family: var(--sans); font-size: 22px; font-weight: 500; letter-spacing: -0.01em; margin: 0; }
+.empty { display: flex; flex-direction: column; gap: var(--s4); }
+.emptyHead { font-family: var(--sans); font-size: 22px; font-weight: 500; letter-spacing: -0.01em; margin: 0 0 var(--s1); }
 .empty :global(.note) { max-width: 46ch; margin: 0; }
-.chips { display: flex; flex-direction: column; gap: var(--s2); margin-top: var(--s3); }
+.chips { display: flex; flex-direction: column; gap: var(--s2); margin-bottom: var(--s2); }
 .chip {
   text-align: left; padding: var(--s3) var(--s4); border-radius: var(--r); cursor: pointer;
   background: var(--deck-2); border: 1px solid var(--line-2); color: var(--text-2); font-size: 14px; line-height: 1.45;

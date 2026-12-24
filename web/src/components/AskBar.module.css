@@ -12,4 +12,12 @@
 .bar input::placeholder { color: var(--text-2); }
 .bar input:focus { outline: none; }
 .bar :global(.btn) { flex: none; min-width: 84px; border-radius: 9px; }
+.tries { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
+.try {
+  min-height: 36px; padding: 0 var(--s3); border-radius: 9px; cursor: pointer;
+  background: rgba(8, 16, 26, 0.72); border: 1px solid var(--line-2); color: var(--text-2); font: inherit; font-size: 14px;
+  transition: border-color 160ms var(--ease), color 160ms var(--ease);
+}
+.try:hover { border-color: var(--air); color: var(--text); }
+@media (pointer: coarse) { .try { min-height: 44px; } }
 .note { margin: var(--s3) 0 0; padding-left: 2px; font-size: 13px; line-height: 1.5; color: var(--text-3); text-wrap: pretty; }
