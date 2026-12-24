@@ -3,6 +3,7 @@
 // `live` asks the real demo one question and shoots the map while it answers. PLAYWRIGHT_FROM=<dir>/ says where playwright lives.
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
+import { readFileSync } from 'node:fs';
 const { chromium } = createRequire(process.env.PLAYWRIGHT_FROM ?? `${homedir()}/git/still/devtools/`)('playwright');
 const [,, site, out, ...only] = process.argv;
 const b = await chromium.launch({ args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
@@ -128,7 +129,8 @@ const make = {
     const src = `data:image/png;base64,${(await p.locator('[class*="board"]').screenshot()).toString('base64')}`;
     await p.setViewportSize({ width: 1200, height: 630 });
     await p.addStyleTag({ content: CSS });
-    await card(p, ['48 hours.', '22 things', 'you can open.'], [{ src, css: 'left:590px;top:96px;width:900px' }]);
+    const count = readFileSync(new URL('../src/lib/shipped.ts', import.meta.url), 'utf8').match(/^\s*\{ at: '/gm).length;
+    await card(p, ['48 hours.', `${count} things`, 'you can open.'], [{ src, css: 'left:590px;top:96px;width:900px' }]);
     await relight(p);
     await p.waitForTimeout(300);
     await save(p, 'og-shipped');
