@@ -29,6 +29,7 @@ export const SHIPPED: { at: string; title: string; proof: string; href: string }
   { at: '2026-12-24T08:33Z', title: 'Every seat in one row', proof: 'All 1,024 have been called, and each one shows how often', href: '/atlas/#live' },
   { at: '2026-12-24T09:04Z', title: 'Send some seats home', proof: 'Empty a tenth of the room, or half, and ask the live model again', href: '/live/' },
   { at: '2026-12-24T09:49Z', title: 'Ask from a terminal', proof: 'One curl, and 1,024 seats light up while it answers', href: '/live/#api' },
+  { at: '2026-12-24T12:18Z', title: 'A book for the quiet hours', proof: 'The live model reads A Christmas Carol between questions, so a seat that is on has work', href: '/live/' },
 ];
 
 /** Whole hours after launch. */
