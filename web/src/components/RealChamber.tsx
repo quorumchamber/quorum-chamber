@@ -17,7 +17,7 @@ import s from './RealChamber.module.css';
 const LAYERS = 16;
 const EXPERTS = 64;
 const SUGGEST = [
-  'Explain how a mixture-of-experts model picks its experts, in three sentences.',
+  'How do I center a div in CSS?',
   'Write a short poem about six computers finishing one sentence together.',
   'What is Solana, in two sentences?',
 ];
@@ -367,15 +367,20 @@ export function RealChamber() {
   const n = start?.machines.length ?? (machines.length || 6);
   const shown = pinned ? { tok: pinned, i: pin!.tok + 1 } : live;
   const rows = machines.length ? machines : Array.from({ length: 6 }, (_, i) => ({ index: i, label: `seat-${i + 1}`, seats: 0, paidMicro: '0', avgMs: null as number | null, node: '', bad: null }));
-  const told = useMemo<Told | null>(() => {
+  /** The last answer, and the one before it that leaned toward another subject. */
+  const [told, before] = useMemo<[Told | null, Told | null]>(() => {
+    let last: Told | null = null;
     for (let i = turns.length - 1; i > 0; i--) {
       const t = turns[i], q = turns[i - 1];
       if (t.role !== 'assistant' || !t.done || q.role !== 'user' || !t.toks.length) continue;
       const calls = callsOf(t.toks), l = is && leansOn(is, calls);
       const lean = l && is ? { name: is.names[l.subject], hue: subjectHue(l.subject), seats: leaning(is, l.subject), lift: l.lift } : null;
-      return { lean, asked: q.text, said: t.toks.map((k) => k.text).join(''), tokens: t.toks.filter((k) => k.text).length, calls, checked: t.done.checked, identical: t.done.identical, machines: t.done.machines.length, fingerprint: t.done.fingerprint };
+      const one = { lean, asked: q.text, said: t.toks.map((k) => k.text).join(''), tokens: t.toks.filter((k) => k.text).length, calls, checked: t.done.checked, identical: t.done.identical, machines: t.done.machines.length, fingerprint: t.done.fingerprint };
+      if (!last) last = one;
+      else if (last.lean && lean && lean.name !== last.lean.name) return [last, one];
+      if (!last.lean) break;
     }
-    return null;
+    return [last, null];
   }, [turns, is]);
   const proofs = (status?.proof?.length ? status.proof : REF.runs.map((r) => ({ ...r, fingerprint: '', reference: r.fingerprint }))) as Status['proof'];
 
@@ -554,7 +559,7 @@ export function RealChamber() {
         </div>
       </div>
 
-      {told && <AnswerPicture told={told} />}
+      {told && <AnswerPicture told={told} before={before} ask={ready && !running ? (q) => { grid.current?.scrollIntoView({ block: 'start', behavior: reduced() ? 'auto' : 'smooth' }); ask(q); } : null} />}
       {status?.second && <SecondLook v={status.second} />}
 
       <section className={s.proof} id="proof">

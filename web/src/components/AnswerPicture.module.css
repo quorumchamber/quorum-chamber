@@ -4,5 +4,14 @@
 .side p { margin: 0 0 var(--s5); font-size: 15px; line-height: 1.6; color: var(--text-2); text-wrap: pretty; }
 .acts { display: flex; flex-wrap: wrap; gap: var(--s3); }
 .side .note { margin: var(--s4) 0 0; font-size: 13px; line-height: 1.5; color: var(--text-3); }
+.pick { display: inline-flex; margin: 0 0 var(--s5); border: 1px solid var(--line-2); border-radius: var(--r); overflow: hidden; }
+.pick button { padding: 10px var(--s4); border: 0; background: var(--void); color: var(--text-2); font: inherit; font-size: 14px; cursor: pointer; transition: background-color 160ms var(--ease), color 160ms var(--ease); }
+.pick button + button { border-left: 1px solid var(--line-2); }
+.pick button:hover { color: var(--text); }
+.pick button[aria-pressed='true'] { background: var(--deck-3); color: var(--text); }
+.next { display: block; margin: 0 0 var(--s5); padding: var(--s3) var(--s4); border: 1px solid var(--line-2); border-radius: var(--r); background: var(--deck-2); color: var(--text-2); font: inherit; font-size: 14px; line-height: 1.45; text-align: left; cursor: pointer; transition: border-color 160ms var(--ease), color 160ms var(--ease); }
+.next:hover:not([disabled]) { border-color: var(--line-3); color: var(--text); }
+.next[disabled] { opacity: 0.5; cursor: default; }
+.pick button:focus-visible, .next:focus-visible { outline: 2px solid var(--air); outline-offset: 2px; }
 
 @media (max-width: 960px) { .box { grid-template-columns: minmax(0, 1fr); gap: var(--s5); padding: var(--s5); } }

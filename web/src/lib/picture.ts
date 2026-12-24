@@ -2,7 +2,7 @@
 import { spoken } from './subjects';
 import { CX, CY, FLOOR_HEX, SEAT_HEX, SEATS } from '@/components/Mark';
 import { fold, inLayers, plain } from './fold';
-import { drawRing, orbit } from './ring';
+import { drawRing, orbit, type Dot } from './ring';
 import { spectrumRgba } from './spectrum';
 
 export type Told = { asked: string; said: string; tokens: number; calls: number[]; checked: number; identical: number; machines: number; fingerprint: string; lean?: { name: string; hue: string; seats: number[]; lift: number } | null };
@@ -20,15 +20,15 @@ function card(c: HTMLCanvasElement, face: string) {
     say(name, LEFT, at, `400 23px ${face}`, '#7b8596');
     say(value, RIGHT, at, `500 23px ${font}`, '#edf1f7', 'right');
   };
-  const sign = (line: string) => {
+  const sign = (line: string, left = LEFT) => {
     const hex = (x: number, y: number, r: number, color: string) => {
       g.fillStyle = color; g.beginPath();
-      for (let i = 0; i < 6; i++) { const a = (Math.PI / 180) * (30 + 60 * i); g.lineTo(LEFT + (x + r * Math.cos(a)) * 1.7, 826 + (y + r * Math.sin(a)) * 1.7); }
+      for (let i = 0; i < 6; i++) { const a = (Math.PI / 180) * (30 + 60 * i); g.lineTo(left + (x + r * Math.cos(a)) * 1.7, 826 + (y + r * Math.sin(a)) * 1.7); }
       g.fill();
     };
     for (const p of SEATS) hex(p.x, p.y, SEAT_HEX, p.fill);
     hex(CX, CY, FLOOR_HEX, '#edf1f7');
-    say('Quorum', LEFT + 68, 855, `500 30px ${face}`, '#edf1f7');
+    say('Quorum', left + 68, 855, `500 30px ${face}`, '#edf1f7');
     say(line, RIGHT, 854, `400 21px ${face}`, '#7b8596', 'right');
   };
   g.fillStyle = '#05070d'; g.fillRect(0, 0, W, H);
@@ -36,14 +36,21 @@ function card(c: HTMLCanvasElement, face: string) {
   return { g, say, row, sign };
 }
 
-export function drawAnswer(c: HTMLCanvasElement, t: Told, face: string, mono: string): void {
-  const { g, say, row, sign } = card(c, face), o = orbit(450, H / 2, 396, LAYERS, EXPERTS), max = Math.max(1, ...t.calls), total = t.calls.reduce((a, b) => a + b, 0), fans = new Set(t.lean?.seats);
-  drawRing(g, o, (id, room) => {
+/** A dot for every seat, bigger when this answer called it more. With a subject, only that subject's seats keep a color. */
+function dots(t: Told): Dot {
+  const max = Math.max(1, ...t.calls), fans = new Set(t.lean?.seats);
+  return (id, room) => {
     const size = Math.sqrt(t.calls[id] / max);
     if (t.lean && t.calls[id]) return fans.has(id) ? { r: 2.4 + (room * 1.25 - 2.4) * size, color: t.lean.hue } : { r: 1.4 + (room - 1.4) * size * 0.8, color: `rgba(146, 164, 190, ${0.22 + 0.3 * size})` };
     return t.calls[id] ? { r: 1.4 + (room - 1.4) * size, color: spectrumRgba((id % EXPERTS) / (EXPERTS - 1), 0.42 + 0.58 * size) } : { r: 1.2, color: 'rgba(146, 164, 190, 0.35)' };
-  });
-  say(n(total), 450, 462, `500 74px ${face}`, '#edf1f7', 'center');
+  };
+}
+const callsOf = (t: Told) => t.calls.reduce((a, b) => a + b, 0);
+
+export function drawAnswer(c: HTMLCanvasElement, t: Told, face: string, mono: string): void {
+  const { g, say, row, sign } = card(c, face);
+  drawRing(g, orbit(450, H / 2, 396, LAYERS, EXPERTS), dots(t));
+  say(n(callsOf(t)), 450, 462, `500 74px ${face}`, '#edf1f7', 'center');
   say('calls to its experts', 450, 502, `400 24px ${face}`, '#a7b1c0', 'center');
 
   let y = 118;
@@ -62,6 +69,24 @@ export function drawAnswer(c: HTMLCanvasElement, t: Told, face: string, mono: st
   ];
   rows.forEach(([name, value, font], i) => row(name, value, 640 + i * 46, font));
   sign(`OLMoE 7B, an open AI on ${t.machines} machines`);
+}
+
+/** Two answers next to each other: the same experts, and who each question woke. */
+export function drawTwo(c: HTMLCanvasElement, two: [Told, Told], face: string): void {
+  const { g, say, sign } = card(c, face);
+  two.forEach((t, i) => {
+    const x = 400 + 800 * i, left = x - 330;
+    drawRing(g, orbit(x, 338, 292, LAYERS, EXPERTS), dots(t));
+    say(n(callsOf(t)), x, 344, `500 54px ${face}`, '#edf1f7', 'center');
+    say('calls to its experts', x, 374, `400 19px ${face}`, '#a7b1c0', 'center');
+    g.font = `500 36px ${face}`;
+    fold(plain(t.asked), 660, 2, (s) => g.measureText(s).width).forEach((l, k) => say(l, left, 698 + 42 * k, `500 36px ${face}`, '#edf1f7'));
+    if (!t.lean) return;
+    g.fillStyle = t.lean.hue; g.beginPath(); g.arc(left + 8, 778, 8, 0, Math.PI * 2); g.fill();
+    say(`Leaned toward ${spoken(t.lean.name)}, ${t.lean.lift.toFixed(1)}× the usual`, left + 28, 786, `400 24px ${face}`, '#a7b1c0');
+  });
+  g.fillStyle = 'rgba(232, 238, 246, 0.14)'; g.fillRect(800, 46, 1, 744);
+  sign(`OLMoE 7B, an open AI on ${two[1].machines} machines`, 70);
 }
 
 export type Held = { model: string; layers: number; experts: number; seats: number[]; calls: number };
