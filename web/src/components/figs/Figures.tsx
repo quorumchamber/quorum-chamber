@@ -3,6 +3,7 @@ import rehearsal from '@/data/rehearsal.json';
 import reference from '@/data/reference.json';
 import { Roll } from '../Roll';
 import { AnyOrder } from './AnyOrder';
+import { Awake } from './Awake';
 import { LiveAudit } from './LiveAudit';
 import { SeatGrid } from './SeatGrid';
 import s from './figs.module.css';
@@ -206,6 +207,14 @@ const SEG = [
   { name: 'Usage hash', n: 32, color: '#7ff0c4', bg: 'rgba(63,224,164,0.14)' },
 ];
 
+function Asleep() {
+  return (
+    <Fig n={5} title="How many can be asleep" note={<>One layer of GLM-5.2, 256 seats. The arithmetic takes machines to go off at random; if everybody on a seat closes up at the same midnight, it needs more of them. The words come from OLMoE, the model behind our demo, asked for 901 next words with 0, 5, 10, 25, 50 and 75% of its seats empty, and a straight line in between. We haven&rsquo;t measured GLM-5.2 this way yet.</>}>
+      <Awake />
+    </Fig>
+  );
+}
+
 function Tally() {
   const T = rehearsal.sampleTally;
   const bytes = T.message.match(/../g) ?? [];
@@ -215,7 +224,7 @@ function Tally() {
   const short = (x: string, n = 6) => `${x.slice(0, n)}…${x.slice(-n)}`;
   const values = ['quorum/voucher/1', short(T.tab), `${short(T.nodeAddress)} (${T.node})`, `${Number(T.cumulative).toLocaleString('en-US')} units`, short(T.usageHash, 8)];
   return (
-    <Fig n={5} title="A tally, byte by byte" note={<>The last tally the rehearsal&rsquo;s session key signed for {T.node}: these 120 bytes and a 64-byte signature are all a seat needs to get paid. The program checked this signature on chain when {T.node} redeemed.</>}>
+    <Fig n={6} title="A tally, byte by byte" note={<>The last tally the rehearsal&rsquo;s session key signed for {T.node}: these 120 bytes and a 64-byte signature are all a seat needs to get paid. The program checked this signature on chain when {T.node} redeemed.</>}>
       <div className={s.bytes} aria-label="120 bytes in hexadecimal, coloured by field">
         {bytes.map((b, i) => {
           const g = segOf(i);
@@ -242,7 +251,7 @@ function Tally() {
 
 function Order() {
   return (
-    <Fig n={6} title="Add it in any order" note={<>One neuron of a real expert: the 6,144 published gate weights of the first neuron in GLM-5.2&rsquo;s seat 0, each times one number of a made-up input. This page adds them up itself. A seat turns the whole number back into a fraction once, at the end, with two scales every machine shares. The packing to four bits is what costs a little accuracy, and it costs every machine the same.</>}>
+    <Fig n={7} title="Add it in any order" note={<>One neuron of a real expert: the 6,144 published gate weights of the first neuron in GLM-5.2&rsquo;s seat 0, each times one number of a made-up input. This page adds them up itself. A seat turns the whole number back into a fraction once, at the end, with two scales every machine shares. The packing to four bits is what costs a little accuracy, and it costs every machine the same.</>}>
       <AnyOrder />
     </Fig>
   );
@@ -251,7 +260,7 @@ function Order() {
 function Honest() {
   const leaves = ['0', '1', '2', '3', '4', '…', '19,198', '19,199'];
   return (
-    <Fig n={7} title="Checked, not trusted">
+    <Fig n={8} title="Checked, not trusted">
       <div className={s.cols}>
         <div>
           <p className={s.sub}>Every expert hashes to one root</p>
@@ -290,7 +299,7 @@ function Program() {
     { name: 'Node wallet', seeds: 'the holder’s own token account', per: 'paid', fields: ['USDC lands here on redeem', 'only if the wallet still holds its seats'], money: true },
   ];
   return (
-    <Fig n={8} title="The program’s accounts" note="Anchor 1.2, built for SBPF v3. The admin can tune bounded parameters; it cannot pay a deposit to anyone.">
+    <Fig n={9} title="The program’s accounts" note="Anchor 1.2, built for SBPF v3. The admin can tune bounded parameters; it cannot pay a deposit to anyone.">
       <div className={s.accts} data-kids="">
         {accts.map((a) => (
           <div key={a.name} className={`${s.acct} ${a.money ? s.acctMoney : ''}`}>
@@ -310,6 +319,7 @@ export const figures: Record<string, () => ReactNode> = {
   token: Token,
   speed: Speed,
   holders: Holders,
+  asleep: Asleep,
   tally: Tally,
   order: Order,
   honest: Honest,

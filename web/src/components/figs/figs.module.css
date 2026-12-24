@@ -68,7 +68,7 @@
 .strip i { aspect-ratio: 1 / 2.4; border-radius: 1px; background: rgba(206, 224, 255, 0.12); }
 .strip i.hot { background: var(--sp-1); }
 
-/* Fig 5: the tally, byte by byte */
+/* The tally, byte by byte */
 .bytes { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 3px; font-family: var(--mono); font-size: 14px; }
 .bytes span { text-align: center; padding: 6px 0; border-radius: 3px; background: var(--seg-bg); color: var(--seg); }
 @media (max-width: 720px) { .bytes { grid-template-columns: repeat(12, minmax(0, 1fr)); font-size: 12px; } }
@@ -84,7 +84,7 @@
 .flow li::before { content: counter(flow); position: absolute; right: var(--s3); top: var(--s3); font-family: var(--mono); font-size: 13px; color: var(--text-3); }
 .flow li:last-child { border-color: rgba(63, 224, 164, 0.45); }
 
-/* Fig 6 */
+/* The live audit */
 .live { display: flex; flex-direction: column; gap: var(--s4); }
 .liveTop { display: flex; align-items: center; gap: var(--s2); font-size: 13px; color: var(--text-2); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px rgba(63, 224, 164, 0.16); }
@@ -95,7 +95,7 @@
 @media (max-width: 520px) { .machines { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .root { font-family: var(--mono); font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
 
-/* Fig 7: accounts */
+/* Accounts */
 .accts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5) var(--s6); position: relative; }
 @media (max-width: 760px) { .accts { grid-template-columns: minmax(0, 1fr); } }
 .acct { position: relative; border: 1px solid var(--line-2); border-radius: var(--r); padding: var(--s4); background: rgba(5, 8, 14, 0.45); min-width: 0; }
@@ -118,7 +118,7 @@
 }
 .statBig em :global(.rs) i, .callout em :global(.rs) i { background-image: var(--spectrum); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
 
-/* Fig 6: one neuron's sum, in any order */
+/* One neuron's sum, in any order */
 .sums { min-width: 0; }
 .sums .sub { margin-bottom: 4px; }
 .said { margin: 0 0 var(--s4); font-size: 14px; line-height: 1.5; color: var(--text-3); text-wrap: pretty; }
@@ -132,3 +132,22 @@
 @media (min-width: 721px) and (max-width: 1180px) { .said { min-height: 3em; } }
 .again { margin-top: var(--s5); }
 @media (max-width: 400px) { .sums li b { font-size: 14px; } }
+
+/* How many can be asleep: every seat a cell, every holder a stripe of it */
+.awakeSet { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s4) var(--s6); align-items: end; margin-bottom: var(--s5); font-size: 14px; color: var(--text-2); }
+.awakeRange { display: flex; align-items: center; gap: var(--s4); height: 38px; margin-top: var(--s2); }
+.awakeRange input { flex: 1; min-width: 0; }
+.awakeRange output { min-width: 4ch; font-size: 18px; text-align: right; color: var(--text); }
+.eachLabel { display: block; }
+.each { display: inline-flex; margin-top: var(--s2); border: 1px solid var(--line-2); border-radius: var(--r); padding: 3px; background: var(--deck); }
+.each button { width: 40px; height: 30px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--text-2); font: inherit; font-size: 14px; cursor: pointer; }
+.each button:hover { color: var(--text); }
+.each button[aria-pressed='true'] { background: var(--deck-3); color: var(--text); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+.awake { display: block; width: 100%; }
+.awakeKey { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); margin: var(--s4) 0 0; font-size: 13px; color: var(--text-3); }
+.awakeKey span { display: inline-flex; align-items: center; gap: var(--s2); }
+.awakeKey i { width: 10px; height: 14px; }
+.keyOn { background: var(--spectrum); }
+.keyOff { background: rgba(206, 224, 255, 0.16); }
+.keyNone { border: 1.5px solid var(--amber); }
+@media (max-width: 720px) { .awakeSet { grid-template-columns: minmax(0, 1fr); } }

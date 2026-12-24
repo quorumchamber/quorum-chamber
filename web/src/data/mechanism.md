@@ -64,6 +64,12 @@ Nothing is locked and nothing is slashed. The program reads the wallet. A wallet
 
 <!-- fig:holders -->
 
+**When laptops close.** Seats are held by people, and people shut their laptops. So a seat isn't one machine: any number of wallets can hold the same one, and when one of them goes quiet the floor asks the next instead of waiting. That turns the odds around. If half of all machines are off at a given moment, one holder to a seat leaves half the seats empty, and four to a seat leave one in sixteen.
+
+A model can live with a few empty seats. We took seats away from the model behind our demo and asked it for 901 next words: it got 501 right with every seat filled, 473 with a tenth of them empty and 183 with half. We'd like nine seats in ten filled before GLM-5.2 opens, and we'll measure it the same way first. The [live demo](/live/) has the buttons to try this yourself.
+
+<!-- fig:asleep -->
+
 **The map.** Every seat, the layer and expert it is, how often it is called, and the wallets that hold it are public on chain. The site draws it as a chamber.
 
 ## 4. Paying seats: one tab, many seats
@@ -149,3 +155,4 @@ Program tests (LiteSVM, 17 + 2 unit) and node tests (14) cover the rest.
 | 2026-12-23 | Quorum | §1 floor 10 GB → 18.5 GB (measured on the real weights), §2 speed now includes the floor's own 0.44 s |
 | 2026-12-24 | Quorum | §5 why answers from different machines can be compared: whole-number sums, with a figure that adds one real neuron in any order |
 | 2026-12-24 | Quorum | §5 a graphics card gives the same bytes; the seat page tries it on the reader's own |
+| 2026-12-24 | Quorum | §3 when laptops close: several holders on a seat, what empty seats cost (measured on OLMoE), with a figure to try |
