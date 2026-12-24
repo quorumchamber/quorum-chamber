@@ -126,6 +126,16 @@ async function main() {
   await page.getByRole('button', { name: 'Test wallet' }).click();
   await page.getByText(/^Costs /).waitFor();
   assert.equal(await page.locator('#claim-count').getAttribute('max'), '64', 'a tab takes 64 seats of this model at most');
+  if (process.env.PICTURE) {
+    // The box a holder fills in, for a post: PICTURE=64 npx tsx devtools/tab-demo.ts <dir>
+    await page.addStyleTag({ content: 'header { position: static !important; }' });
+    await page.locator('#claim-count').fill(process.env.PICTURE);
+    await page.getByRole('button', { name: `Claim ${process.env.PICTURE} seats` }).waitFor();
+    await page.getByText(/^Costs /).waitFor();
+    await page.waitForTimeout(900);
+    await page.locator('#claim .panel').last().screenshot({ path: join(shots, 'guide-claim.png') });
+    await browser.close(); stop(); process.exit(0);
+  }
   await page.locator('#claim-count').fill('2');
   await page.getByRole('button', { name: 'Claim 2 seats' }).waitFor();
   await page.getByText(/^Costs /).waitFor();
