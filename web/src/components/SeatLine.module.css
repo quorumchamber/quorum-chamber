@@ -1,0 +1,24 @@
+.line { margin-top: var(--s5); padding: var(--s6); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--deck-2); }
+.top { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--s6); align-items: start; margin-bottom: var(--s5); }
+.top p { margin: 0; color: var(--text-2); font-size: 14px; line-height: 1.6; max-width: 64ch; }
+.top .now { min-height: 48px; font-variant-numeric: tabular-nums; }
+.now b { font-weight: 500; color: var(--text); margin-right: var(--s2); }
+.now span { display: block; }
+.now a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-3); }
+.now a:hover { text-decoration-color: currentColor; }
+.plot { position: relative; height: 260px; border-bottom: 1px solid var(--line-3); }
+.plot canvas { display: block; width: 100%; height: 100%; font-family: var(--sans); }
+.plot input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: crosshair; touch-action: pan-y; }
+.plot:focus-within { outline: 2px solid var(--air); outline-offset: 4px; border-radius: 2px; }
+.plot:has(input:not(:focus-visible)) { outline: 0; }
+.ends { display: grid; grid-template-columns: repeat(3, 1fr); margin: var(--s4) 0 0; font-size: 14px; }
+.ends div:nth-child(2) { text-align: center; }
+.ends div:nth-child(3) { text-align: right; }
+.ends dt { color: var(--text-3); }
+.ends dd { margin: 0; color: var(--text-2); }
+.ends button { padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 500; cursor: pointer; }
+.ends button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.key { display: flex; align-items: center; gap: var(--s2); margin: var(--s4) 0 0; font-size: 13px; color: var(--text-3); }
+.key i { width: 3px; height: 14px; background: var(--air); }
+@media (max-width: 960px) { .top { grid-template-columns: minmax(0, 1fr); gap: var(--s4); } }
+@media (max-width: 520px) { .line { padding: var(--s5) var(--s4); } .plot { height: 200px; } .ends dd span { display: block; } }

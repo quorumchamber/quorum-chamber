@@ -11,6 +11,7 @@ import type { Side } from './Atlas';
 import s from './Atlas.module.css';
 import { AtlasRing } from './AtlasRing';
 import { Roll } from './Roll';
+import { SeatLine } from './SeatLine';
 
 const LAYERS = 16, EXPERTS = 64, SEATS = LAYERS * EXPERTS;
 const n = (v: number) => v.toLocaleString('en-US');
@@ -77,66 +78,69 @@ export function AtlasLive({ seat, choose, clear }: Side & { clear: () => void })
     </div>
   );
   return (
-    <div className={s.grid}>
-      <AtlasRing rings={LAYERS} per={EXPERTS} seat={seat} choose={choose} dot={dot} label={is && about && subject !== null ? `The live demo’s 1,024 seats. ${about.fans.length} light up: the ones called mostly for ${is.names[subject].toLowerCase()}.` : `The live demo’s 1,024 seats, sized by how often each was called. ${n(taken)} have a holder.`} />
-      <aside className={s.panel} aria-live="polite">
-        {seat === null && is && about && subject !== null ? (
-          <>
-            <h3>{about.fans.length} seats lean toward {spoken(is.names[subject])}</h3>
-            <p>We had the model read short texts on twelve subjects and counted which seats it called. These light up for {spoken(is.names[subject])} and stay mostly quiet for the rest. Nobody assigned that. The model worked it out while it was trained.</p>
-            {chips}
-            <dl className={`${s.meta} ${s.after}`}>
-              <div><dt>Keenest seat</dt><dd className="num">{n(about.first)}</dd></div>
-              <div><dt>Called by</dt><dd className="num">{pct(is.rate(about.first, subject))} of the words</dd></div>
-              <div><dt>On other subjects</dt><dd className="num">{pct(elsewhere(is, about.first, subject))}</dd></div>
-            </dl>
-            <div className={s.acts}>
-              <a href={`/seat/?subject=${slug(is.names[subject])}#claim`} className="btn btn-primary">Take some of these</a>
-              <button type="button" className="btn btn-ghost" onClick={() => choose(about.first, true)}>See seat {n(about.first)}</button>
-            </div>
-          </>
-        ) : seat === null ? (
-          <>
-            <h3>The seats answering on our site</h3>
-            <p>This is OLMoE 7B, the open model on the <Link href="/live/">live page</Link>. A bigger dot was called more often, counted since the server last started. A dot in color has a holder.</p>
-            <dl className={s.meta}>
-              <div><dt>Seats with a holder</dt><dd className="num">{held ? <Roll live value={n(taken)} /> : '…'} of 1,024</dd></div>
-              <div><dt>Calls so far</dt><dd className="num">{calls ? <Roll live value={n(calls.total)} /> : '…'}</dd></div>
-              <div><dt>Busiest seat</dt><dd className="num">{calls ? `${n(most)}, called ${n(calls.calls[most])} times` : '…'}</dd></div>
-            </dl>
-            {chips && <><p className={s.label}>Which seats does a subject call?</p>{chips}</>}
-            <div className={`${s.acts} ${s.after}`}>
-              <button type="button" className="btn btn-ghost" onClick={() => choose(most, true)} disabled={!calls}>Busiest seat</button>
-              <Link href="/seat/#claim" className="btn btn-ghost">Take a seat</Link>
-            </div>
-            <p className={s.quiet}>{down ? 'The live count can’t be read right now.' : 'Point at a dot to see its seat. Click to keep it.'}</p>
-          </>
-        ) : (
-          <>
-            <p className={s.seatNo}>Seat <Roll live value={n(seat)} /></p>
-            <dl className={s.meta}>
-              <div><dt>Layer</dt><dd className="mono"><Roll live value={Math.floor(seat / EXPERTS) + 1} /></dd></div>
-              <div><dt>Expert</dt><dd className="mono"><Roll live value={(seat % EXPERTS) + 1} /></dd></div>
-              <div><dt>Called</dt><dd className="num">{calls ? <><Roll live value={n(mine)} /> times</> : '…'}</dd></div>
-              <div><dt>Busier than</dt><dd className="num">{calls ? `${Math.floor(quieter * 100)}% of seats` : '…'}</dd></div>
-              <div><dt>Held by</dt><dd>{by.length ? by.slice(0, 3).map((w, i) => <span key={w}>{i ? ', ' : ''}<a className="mono" href={`https://solscan.io/account/${w}`} target="_blank" rel="noreferrer">{short(w)}</a></span>) : 'nobody yet'}{by.length > 3 && ` and ${by.length - 3} more`}</dd></div>
-            </dl>
-            {is && (
-              <>
-                <p className={s.label}>{favorite === null ? 'Called for a bit of everything' : <>Mostly called for <b style={{ color: subjectHue(favorite) }}>{spoken(is.names[favorite])}</b></>}</p>
-                <ul className={s.rates}>
-                  {ranked.map((v) => <li key={v.name}><span>{v.name}</span><i><b style={{ width: `${v.rate * 100}%`, background: favorite === v.i ? subjectHue(v.i) : undefined }} /></i><em className="num">{pct(v.rate)}</em></li>)}
-                </ul>
-                <p className={`${s.quiet} ${s.tight}`}>The part of a subject’s words that called this seat, in our test texts.</p>
-              </>
-            )}
-            <div className={s.acts}>
-              <a href={`/seat/?seat=${seat}#claim`} className="btn btn-primary">Take this seat</a>
-              <button type="button" className="btn btn-ghost" onClick={clear}>{subject === null ? 'All seats' : 'Back to the map'}</button>
-            </div>
-          </>
-        )}
-      </aside>
-    </div>
+    <>
+      <div className={s.grid}>
+        <AtlasRing rings={LAYERS} per={EXPERTS} seat={seat} choose={choose} dot={dot} label={is && about && subject !== null ? `The live demo’s 1,024 seats. ${about.fans.length} light up: the ones called mostly for ${is.names[subject].toLowerCase()}.` : `The live demo’s 1,024 seats, sized by how often each was called. ${n(taken)} have a holder.`} />
+        <aside className={s.panel} aria-live="polite">
+          {seat === null && is && about && subject !== null ? (
+            <>
+              <h3>{about.fans.length} seats lean toward {spoken(is.names[subject])}</h3>
+              <p>We had the model read short texts on twelve subjects and counted which seats it called. These light up for {spoken(is.names[subject])} and stay mostly quiet for the rest. Nobody assigned that. The model worked it out while it was trained.</p>
+              {chips}
+              <dl className={`${s.meta} ${s.after}`}>
+                <div><dt>Keenest seat</dt><dd className="num">{n(about.first)}</dd></div>
+                <div><dt>Called by</dt><dd className="num">{pct(is.rate(about.first, subject))} of the words</dd></div>
+                <div><dt>On other subjects</dt><dd className="num">{pct(elsewhere(is, about.first, subject))}</dd></div>
+              </dl>
+              <div className={s.acts}>
+                <a href={`/seat/?subject=${slug(is.names[subject])}#claim`} className="btn btn-primary">Take some of these</a>
+                <button type="button" className="btn btn-ghost" onClick={() => choose(about.first, true)}>See seat {n(about.first)}</button>
+              </div>
+            </>
+          ) : seat === null ? (
+            <>
+              <h3>The seats answering on our site</h3>
+              <p>This is OLMoE 7B, the open model on the <Link href="/live/">live page</Link>. A bigger dot was called more often, counted since the server last started. A dot in color has a holder.</p>
+              <dl className={s.meta}>
+                <div><dt>Seats with a holder</dt><dd className="num">{held ? <Roll live value={n(taken)} /> : '…'} of 1,024</dd></div>
+                <div><dt>Calls so far</dt><dd className="num">{calls ? <Roll live value={n(calls.total)} /> : '…'}</dd></div>
+                <div><dt>Busiest seat</dt><dd className="num">{calls ? `${n(most)}, called ${n(calls.calls[most])} times` : '…'}</dd></div>
+              </dl>
+              {chips && <><p className={s.label}>Which seats does a subject call?</p>{chips}</>}
+              <div className={`${s.acts} ${s.after}`}>
+                <button type="button" className="btn btn-ghost" onClick={() => choose(most, true)} disabled={!calls}>Busiest seat</button>
+                <Link href="/seat/#claim" className="btn btn-ghost">Take a seat</Link>
+              </div>
+              <p className={s.quiet}>{down ? 'The live count can’t be read right now.' : 'Point at a dot to see its seat. Click to keep it.'}</p>
+            </>
+          ) : (
+            <>
+              <p className={s.seatNo}>Seat <Roll live value={n(seat)} /></p>
+              <dl className={s.meta}>
+                <div><dt>Layer</dt><dd className="mono"><Roll live value={Math.floor(seat / EXPERTS) + 1} /></dd></div>
+                <div><dt>Expert</dt><dd className="mono"><Roll live value={(seat % EXPERTS) + 1} /></dd></div>
+                <div><dt>Called</dt><dd className="num">{calls ? <><Roll live value={n(mine)} /> times</> : '…'}</dd></div>
+                <div><dt>Busier than</dt><dd className="num">{calls ? `${Math.floor(quieter * 100)}% of seats` : '…'}</dd></div>
+                <div><dt>Held by</dt><dd>{by.length ? by.slice(0, 3).map((w, i) => <span key={w}>{i ? ', ' : ''}<a className="mono" href={`https://solscan.io/account/${w}`} target="_blank" rel="noreferrer">{short(w)}</a></span>) : 'nobody yet'}{by.length > 3 && ` and ${by.length - 3} more`}</dd></div>
+              </dl>
+              {is && (
+                <>
+                  <p className={s.label}>{favorite === null ? 'Called for a bit of everything' : <>Mostly called for <b style={{ color: subjectHue(favorite) }}>{spoken(is.names[favorite])}</b></>}</p>
+                  <ul className={s.rates}>
+                    {ranked.map((v) => <li key={v.name}><span>{v.name}</span><i><b style={{ width: `${v.rate * 100}%`, background: favorite === v.i ? subjectHue(v.i) : undefined }} /></i><em className="num">{pct(v.rate)}</em></li>)}
+                  </ul>
+                  <p className={`${s.quiet} ${s.tight}`}>The part of a subject’s words that called this seat, in our test texts.</p>
+                </>
+              )}
+              <div className={s.acts}>
+                <a href={`/seat/?seat=${seat}#claim`} className="btn btn-primary">Take this seat</a>
+                <button type="button" className="btn btn-ghost" onClick={clear}>{subject === null ? 'All seats' : 'Back to the map'}</button>
+              </div>
+            </>
+          )}
+        </aside>
+      </div>
+      {calls && calls.total > 0 && <SeatLine counts={calls} holders={holders} choose={choose} />}
+    </>
   );
 }
