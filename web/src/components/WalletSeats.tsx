@@ -1,14 +1,20 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { standing, walletKey, type Standing } from '@/lib/chain';
+import { bytes, standing, walletKey, type Standing } from '@/lib/chain';
+import { hasSeat } from '@/lib/claim';
+import { getHolders } from '@/lib/floor';
 import { GLM } from '@/lib/glm';
 import { seatXY, type Geometry } from '@/lib/hemi';
 import { reducedMotion } from '@/lib/seen';
 import { spectrumRgba } from '@/lib/spectrum';
+import { SeatPicture } from './SeatPicture';
 import s from './WalletSeats.module.css';
 
 type State = { at: 'idle' } | { at: 'busy' } | { at: 'done'; who: string; r: Standing } | { at: 'error'; why: string };
+
+/** The seats of the live demo's model a wallet holds, on whatever machine it runs them. */
+type Mine = { who: string; seats: number[]; calls: number };
 
 const n = (v: number) => v.toLocaleString('en-US');
 const FILL_MS = 1100;
@@ -49,6 +55,8 @@ export function WalletSeats({ mint, ticker }: { mint: string; ticker: string }) 
   const ask = useRef<AbortController | null>(null);
   const [text, setText] = useState('');
   const [st, setSt] = useState<State>({ at: 'idle' });
+  const [mine, setMine] = useState<Mine | null>(null);
+  const [shown, setShown] = useState(false);
 
   const fillTo = useCallback((to: number) => {
     cancelAnimationFrame(frame.current);
@@ -80,6 +88,8 @@ export function WalletSeats({ mint, ticker }: { mint: string; ticker: string }) 
   const check = async (e: React.FormEvent) => {
     e.preventDefault();
     const who = text.trim();
+    setMine(null);
+    setShown(false);
     const key = walletKey(who);
     if (!key) { setSt({ at: 'error', why: 'That is not a Solana wallet address. It is 32 to 44 letters and digits.' }); fillTo(0); return; }
     ask.current?.abort();
@@ -87,6 +97,13 @@ export function WalletSeats({ mint, ticker }: { mint: string; ticker: string }) 
     ask.current = ctl;
     const timer = setTimeout(() => ctl.abort(), 12_000);
     setSt({ at: 'busy' });
+    // Only for the picture, so nothing is said when the demo's server is busy.
+    void getHolders(who, ctl.signal).then((list) => {
+      const h = list?.holders.find((x) => x.wallet === who);
+      if (!h || ask.current !== ctl) return;
+      const map = bytes(h.map);
+      setMine({ who, seats: [...Array(list!.seats).keys()].filter((i) => hasSeat(map, i)), calls: Number(h.calls) });
+    }, () => {});
     try {
       const r = await standing(key, mint, ctl.signal);
       if (ask.current !== ctl) return;
@@ -104,7 +121,7 @@ export function WalletSeats({ mint, ticker }: { mint: string; ticker: string }) 
   const seats = Math.min(GLM.seats, backs);
   const gb = (seats * GLM.expertMB) / 1000;
 
-  return (
+  return (<>
     <div className={`panel ${s.box}`}>
       <div className={s.left}>
         <form onSubmit={check} className={s.form}>
@@ -120,6 +137,7 @@ export function WalletSeats({ mint, ticker }: { mint: string; ticker: string }) 
           <div><dt>Front bench minimum</dt><dd className={s.word}>{r ? (r.held >= r.frontMin ? 'Cleared' : `${n(r.frontMin - r.held)} short`) : <span className={s.none}>Not checked</span>}</dd></div>
           <div><dt>Seats held today</dt><dd className={s.word}>{r ? (r.seated ? `${n(r.seated)} ${r.seated === 1 ? 'seat' : 'seats'}` : 'None claimed yet') : <span className={s.none}>Not checked</span>}</dd></div>
         </dl>
+        {r && mine && <button type="button" className={`btn btn-ghost ${s.show}`} aria-expanded={shown} onClick={() => setShown(!shown)}>{shown ? 'Put the picture away' : 'Show off your seats'}</button>}
         <p id="wallet-note" className={`note ${s.note} ${st.at === 'error' ? s.bad : ''}`} role={st.at === 'error' ? 'alert' : undefined}>
           {st.at === 'error'
             ? st.why
@@ -134,5 +152,6 @@ export function WalletSeats({ mint, ticker }: { mint: string; ticker: string }) 
         </figcaption>
       </figure>
     </div>
-  );
+    {r && mine && shown && <SeatPicture key={mine.who} className={`panel ${s.pic}`} seats={mine.seats} calls={mine.calls} />}
+  </>);
 }

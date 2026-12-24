@@ -20,6 +20,8 @@
 .facts dd { margin: var(--s2) 0 0; font-weight: 500; letter-spacing: -0.03em; font-size: clamp(24px, 1.9vw, 30px); line-height: 1.15; font-variant-numeric: tabular-nums; }
 .facts .word { font-size: 18px; letter-spacing: -0.01em; line-height: 1.5; }
 .none { color: var(--text-3); }
+.show { align-self: flex-start; margin-bottom: var(--s5); }
+.pic { margin-top: var(--s5); }
 .note { margin: auto 0 0; max-width: 52ch; }
 .bad { color: var(--amber); }
 
