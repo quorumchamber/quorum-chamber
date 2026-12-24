@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { Connection } from '@solana/web3.js';
 import { seatCount } from '../src/chain/program.ts';
 import { ChainReader } from '../src/chain/reader.ts';
+import { ACT_MAX } from '../src/real/arena.ts';
 import { DEMO_MODEL } from '../src/seat/join.ts';
 import { openSeats } from '../src/seat/open.ts';
 
@@ -23,10 +24,10 @@ const open = async (what: string) => {
 await open('first start');
 const rt = await open('second start');
 
-// One vector, scale first and then 16-bit numbers, put to every seat: what a floor sends.
+// One vector, its scale and then whole numbers of 12 bits, put to every seat: what a floor sends.
 const x = Buffer.alloc(rt.vector!);
-x.writeDoubleLE(1 / 32767, 0);
-for (let j = 8, r = 1; j < x.length; j += 2) x.writeInt16LE(((r = (r * 48271) % 2147483647) % 65535) - 32767, j);
+x.writeDoubleLE(1 / ACT_MAX, 0);
+for (let j = 8, r = 1; j < x.length; j += 2) x.writeInt16LE(((r = (r * 48271) % 2147483647) % (2 * ACT_MAX + 1)) - ACT_MAX, j);
 const ask = () => Buffer.from(rt.answer(seats, x) ?? []);
 const at = performance.now(), a = ask(), ms = performance.now() - at, b = ask();
 if (!a.equals(b)) throw new Error('the same question got two answers');
