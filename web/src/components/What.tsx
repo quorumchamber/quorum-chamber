@@ -34,7 +34,7 @@ export function What() {
         <div className={s.top}>
           <h2 className="display"><Words>Run by its holders.</Words><br /><span className="lit"><Words>Paid to its holders.</Words></span></h2>
           <p className="lede">
-            Big AI usually lives in one company&rsquo;s data center, and everything you pay for it goes there. Quorum keeps the model in the spare memory of the people who hold the token, 20 MB at a time, and what you pay for an answer goes to the holders whose seats did the work.
+            Big AI usually lives in one company&rsquo;s data center, and everything you pay for it goes there. Quorum is built the other way round: the model sits in the spare memory of the people who hold the token, 20 MB at a time, and what an answer costs goes to the holders whose seats did the work.
           </p>
         </div>
 
@@ -52,7 +52,7 @@ export function What() {
         <p className={s.now}>
           <span className={s.dot} aria-hidden="true" />
           <span>
-            Running now: OLMoE 7B, a smaller model built the same way, split across six team machines with every answer checked. GLM-5.2 is the top of the <Link href="#road" className="link">roadmap</Link>.
+            Running now: OLMoE 7B, a smaller model built the same way, on six team machines, with part of every answer computed twice to check it. Its seats are open to holders, and until the people asking pay for the work, we do. GLM-5.2 is the top of the <Link href="#road" className="link">roadmap</Link>.
           </span>
           <Link href="/live/" className={s.ask}>Ask it <span aria-hidden="true">→</span></Link>
         </p>

@@ -68,7 +68,7 @@ export function Hero() {
           <span className={`${s.second} lit`}><Words>It fits on all of ours.</Words></span>
         </h1>
         <p className={s.sub} data-r="" style={{ ['--rd' as string]: '520ms' }}>
-          Quorum splits GLM-5.2, a 744B open AI model, across the computers of the people who hold the token. You ask from any laptop. Every time a holder’s machine helps answer, that holder is paid in USDC on Solana.
+          Quorum cuts GLM-5.2, a 744B open AI model, into 19,200 seats small enough for ordinary computers. Hold the token, take seats, and every time your machine helps answer you’re paid in USDC on Solana.
         </p>
         <div className={s.ask} data-r="" style={{ ['--rd' as string]: '660ms' }}><AskBar /></div>
         <div className={s.ctas} data-r="" style={{ ['--rd' as string]: '760ms' }}>

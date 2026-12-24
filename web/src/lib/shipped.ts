@@ -16,7 +16,7 @@ export const SHIPPED: { at: string; title: string; proof: string; href: string }
   { at: '2026-12-23T06:38Z', title: 'Words that come back together', proof: 'The model tries a few ahead and keeps the ones it agrees with', href: '/live/' },
   { at: '2026-12-23T10:23Z', title: 'Make a real GLM-5.2 seat in a tab', proof: '75.5 MB of open weights in, a 20.1 MB seat out, checked against its fingerprint', href: '/seat/#real' },
   { at: '2026-12-23T11:36Z', title: 'Seats in a browser tab', proof: 'One signature, nothing to install', href: '/seat/#claim' },
-  { at: '2026-12-23T12:37Z', title: '1,024 seats open to holders', proof: 'They work a quarter of the live model’s calls again, and we pay for it', href: '/seat/#seated' },
+  { at: '2026-12-23T12:37Z', title: '1,024 seats open to holders', proof: 'They work the live model’s calls again, and we pay for it', href: '/seat/#seated' },
   { at: '2026-12-23T13:29Z', title: 'Ask from the front page', proof: 'The question goes straight to the live model', href: '/' },
   { at: '2026-12-23T16:00Z', title: 'Qwen3 30B says its first sentence', proof: '3,472 different experts, packed the way a holder would keep them', href: '/#road' },
   { at: '2026-12-23T16:12Z', title: 'The first outside holder sits down', proof: '64 seats, 121 answers, all 121 the same as ours', href: '/seat/#seated' },
