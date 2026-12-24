@@ -64,7 +64,13 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   const [where, setWhere] = useState<'here' | 'other'>('here');
   const [model, setModel] = useState<number>(DEMO_MODEL);
   const [able, setAble] = useState<boolean | null>(null);
-  const [phone, setPhone] = useState(false);
+  const [phone, setPhone] = useState(false), [sent, setSent] = useState(false);
+  /** The phone's own share sheet reaches a computer by AirDrop, mail or a note to oneself. Without one, the address is copied. */
+  const toComputer = async () => {
+    const url = `${location.origin}/seat/#claim`;
+    if (navigator.share) return void navigator.share({ url }).catch(() => {});
+    await navigator.clipboard.writeText(url).then(() => { setSent(true); window.setTimeout(() => setSent(false), 1800); }, () => {});
+  };
   /** The machine this page claims for is a tab that showed its code. */
   const [forTab, setForTab] = useState(false);
   /** Wallets answer at once or a moment later. After that, a computer without one offers the phone. */
@@ -241,9 +247,10 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
                 <label key={v}><input type="radio" name="claim-where" checked={where === v} disabled={v === 'here' && able === false} onChange={() => { setWhere(v); if (v === 'other' && !demoThere) setModel(OPEN_MODEL); setPhase({ at: 'idle' }); if (v === 'here' && who) void ownKey().then((k) => setOwn(k.address)); }} />{name}</label>
               ))}
             </fieldset>
-            {here ? (
+            {here ? (<>
               <p className="note">{phone ? 'On a phone, seats answer only while this page is on screen. For seats that stay on, open this page on a computer and scan its code with this phone.' : 'Your seats answer while this tab stays open. It signs with a key of its own, made in this browser, and is never given your wallet’s.'}</p>
-            ) : (<>
+              {phone && <button type="button" className={`btn btn-ghost ${s.send}`} onClick={() => void toComputer()}>{sent ? 'Link copied' : 'Send this page to my computer'}</button>}
+            </>) : (<>
             {able === false && <p className="note">This browser can’t keep a signing key, so it can’t hold seats itself. A current Chrome, Safari or Firefox can.</p>}
             <label htmlFor="claim-node" className={s.second}>Your machine’s key</label>
             <input id="claim-node" value={machine} onChange={(e) => { setMachine(e.target.value); setPhase({ at: 'idle' }); }} placeholder="The address quorum join prints" autoComplete="off" autoCapitalize="none" spellCheck={false} disabled={busy} aria-describedby="claim-node-note" />

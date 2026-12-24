@@ -25,6 +25,7 @@
 .where label:has(input:focus-visible) { outline: 2px solid var(--air); outline-offset: -2px; }
 .where input[type='radio'] { position: absolute; opacity: 0; pointer-events: none; width: 1px; height: 1px; }
 .part .second { margin-top: var(--s5); }
+.part .send { width: 100%; margin-top: var(--s4); }
 .key { white-space: nowrap; color: var(--text-2); }
 .left a { color: var(--text); text-decoration: underline; text-decoration-color: var(--line-3); text-underline-offset: 3px; }
 .left a:hover { text-decoration-color: currentColor; }
