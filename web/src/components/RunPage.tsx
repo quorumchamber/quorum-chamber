@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { WHOLE_GB, type RunModel } from '@/lib/fits';
 import { GLM } from '@/lib/glm';
 import { preview } from '@/lib/preview';
+import { Behind } from './Behind';
 import { Came } from './Came';
 import { CanItRun } from './CanItRun';
 import { Footer } from './Footer';
@@ -34,6 +35,7 @@ export function RunPage({ model, asked }: { model: RunModel; asked: [string, str
           </header>
           <CanItRun model={model} />
           <p className={`note ${s.note}`}>If all of that memory were free, with the model packed to 4 bits. Every dot is one expert. The bright ones are on your computer, and each darker stripe is another one like it. The {GLM.floorGB} GB that every word goes through isn’t drawn, but it is counted.</p>
+          <Behind />
           <div className={s.next}>
             <h2 className="display"><Words>So we’re splitting it.</Words></h2>
             <div>
