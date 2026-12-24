@@ -143,6 +143,8 @@ Until the network token is set on chain, anyone can claim and be paid without it
 
 With no `--endpoint`, your seats get an address on the relay and `quorum seat` keeps one connection open out to it, so a laptop behind a home router can serve. The relay passes calls and nothing else: tallies name your node and the program pays your wallet, so it cannot take what your seats earn. A machine with its own HTTPS address can skip it:
 
+Seats answer only while their computer is awake. While it is plugged in and its lid is open, `join` and `seat` keep a Mac from falling asleep, and stop the moment they end. `--let-sleep` leaves it alone. On Windows and Linux, turn sleep off in the system's power settings.
+
 ```bash
 quorum claim --model 2 --seats 0-79 --wallet id.json --node-key node.json \
   --endpoint https://seat.example.com

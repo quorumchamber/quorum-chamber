@@ -12,6 +12,7 @@ import { programError, sendIxs } from './chain/send.ts';
 import { holderRateBp, seated } from './pricing.ts';
 import { TOY, encode, floorWeights, show } from './model/toy.ts';
 import { Seat } from './seat/server.ts';
+import { stayAwake } from './seat/awake.ts';
 import { DEMO_MODEL, PRACTICE_MODEL, claimLink, holderAmong, keepHolder, keptHolder } from './seat/join.ts';
 import { narrate } from './seat/narrate.ts';
 import { openSeats, seatFolder } from './seat/open.ts';
@@ -91,7 +92,7 @@ const HELP = `${NAME} ${VERSION}: one mixture-of-experts model, held seat by sea
   ${CLI} expert [seat]           make one real GLM-5.2 expert into a seat here, and time it
 
   ${CLI} claim  --seats 0-7 [--wallet <keypair.json>] [--node-key <keypair.json>] [--endpoint https://… | --relay https://…]
-  ${CLI} seat   [--authority <wallet address>] [--node-key <keypair.json>] [--redeem-every 600] [--rpc-budget 60]
+  ${CLI} seat   [--authority <wallet address>] [--node-key <keypair.json>] [--redeem-every 600] [--rpc-budget 60] [--let-sleep]
   ${CLI} tab    open --deposit 1 --wallet <keypair.json> | close --id <n> --wallet <keypair.json>
   ${CLI} ask    "prompt" --model 2 --tab <n> --wallet <keypair.json> [--tokens 32]
   ${CLI} relay  [--host 127.0.0.1] [--port 7400]  pass calls to seats that have no public address
@@ -101,6 +102,9 @@ Run join again after a restart and it goes straight back to serving.
 
 claim and seat use the Solana command line's wallet (~/.config/solana/id.json) unless --wallet or --authority names
 another, and a node key that claim makes in ~/.quorum/node.json unless --node-key does.
+
+Seats answer only while their computer is awake. join and seat keep a Mac from falling asleep while it is plugged in and
+its lid is open, and stop doing that when they end; --let-sleep leaves it alone.
 
 Without --endpoint, claim gives the seat an address on the relay (${RELAY_URL} unless --relay says otherwise) and
 seat connects out to it, so a machine behind a home router can hold seats. With --endpoint, seat listens on
@@ -295,6 +299,8 @@ async function serve(f: Flags) {
     attach({ relay, hear: (...call) => seat.hear(...call), key: nodeKey.publicKey, sign: signer(nodeKey.secretKey), onState: (m) => console.log(m) });
     console.log(`serving ${seats.length} seats through ${relay}`);
   } else console.log(`serving ${seats.length} seats at ${await seat.listen()}`);
+  if (f['let-sleep'] !== undefined) console.log('its seats answer only while this computer is awake');
+  else console.log(stayAwake() ? 'this Mac stays awake for its seats while it is plugged in and open (--let-sleep turns that off)' : 'keep this computer from going to sleep: its seats answer only while it is awake');
   narrate(seat, (line) => console.log(line), usd);
   const every = Number(str(f, 'redeem-every', '600')) * 1000;
   setInterval(async () => {
