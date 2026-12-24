@@ -47,6 +47,8 @@ export type Status = {
   /** How often each seat was called since the server started. */
   seatCalls?: { calls: number[]; total: number };
   second?: Second | null;
+  /** This floor answers with seats sent home when a question asks for it. */
+  rooms?: boolean;
 };
 
 export type StartEv = { promptTokens: number; reused?: number; seed: string; temperature: number; topP: number; maxNew: number; proof: string | null; tab: string; machines: { index: number; label: string; node: string; seats: number }[] };
@@ -105,7 +107,7 @@ export const takenBy = (h: Holders, wallet = ''): Set<number> => new Set(h.holde
   return Array.from({ length: h.seats }, (_, i) => i).filter((i) => bits[i >> 3] & (1 << (i & 7)));
 }));
 
-export type ChatBody = { messages?: { role: 'user' | 'assistant'; content: string }[]; proof?: string; maxTokens?: number; temperature?: number; seed?: string };
+export type ChatBody = { messages?: { role: 'user' | 'assistant'; content: string }[]; proof?: string; maxTokens?: number; temperature?: number; seed?: string; /** Seats to leave empty: base64, one bit a seat. */ empty?: string };
 
 /** POST a chat and dispatch the server-sent events as they arrive. Resolves when the stream ends. */
 export async function chat(body: ChatBody, on: Handlers, signal?: AbortSignal): Promise<void> {

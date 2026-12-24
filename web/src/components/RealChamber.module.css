@@ -69,11 +69,20 @@
 .mapTitle { font-size: 15px; font-weight: 500; }
 .mapHead :global(.note) { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .canvas { width: 100%; height: 300px; }
+.home { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); font-size: 14px; }
+.home > div { display: inline-flex; border: 1px solid var(--line-2); border-radius: var(--r); padding: 3px; background: var(--deck); }
+.home button { height: 30px; padding: 0 var(--s3); border: 0; border-radius: 7px; background: none; color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer; }
+.home button:hover:not([disabled]) { color: var(--text); }
+.home button[aria-pressed='true'] { background: var(--deck-3); color: var(--text); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+.home button[disabled] { cursor: default; opacity: 0.6; }
+.home p { flex-basis: 100%; margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-3); }
+.sent { color: var(--text-2); }
 .legend { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); font-size: 12px; color: var(--text-3); }
 .legend span { display: inline-flex; align-items: center; gap: var(--s2); }
 .legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
 .lgBand { background: var(--spectrum); opacity: 0.45; }
 .lgLit { background: var(--spectrum); }
+.lgHome { box-shadow: inset 0 0 0 1px var(--line-3); }
 .lgCopy { width: 4px !important; height: 4px !important; background: var(--text); border-radius: 0 !important; }
 .lanes th { font-size: 12px; }
 .lanes td { font-size: 13px; padding-top: 10px; padding-bottom: 10px; }

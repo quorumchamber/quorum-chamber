@@ -6,6 +6,7 @@ import REF from '@/data/reference.json';
 import { takeAsk } from '@/lib/ask';
 import { STARTERS } from '@/lib/questions';
 import { chat, FLOOR, getStatus, short, usd, verifyVoucher, type DoneEv, type StartEv, type Status, type TokenEv, type VoucherEv } from '@/lib/floor';
+import { seatMap, sendHome } from '@/lib/sendHome';
 import { spectrumRgba } from '@/lib/spectrum';
 import { getSubjects, leaning, leansOn, slug, spoken, subjectHue, type Subjects } from '@/lib/subjects';
 import { Decode } from './Decode';
@@ -32,7 +33,7 @@ type Tok = { text: string; e: number[][]; m: number[][]; ms: number; pass?: [num
 /** How long a word took, or that it came with others. */
 const took = ({ ms, pass }: Tok) => (pass?.[0] ? 'same trip as the word before' : pass && pass[1] > 1 ? `${ms} ms for ${pass[1]} words` : `${ms} ms`);
 type UserTurn = { role: 'user'; text: string };
-type BotTurn = { role: 'assistant'; toks: Tok[]; queue: number | null; prefillMs: number | null; done: DoneEv | null; error: string | null };
+type BotTurn = { role: 'assistant'; toks: Tok[]; queue: number | null; prefillMs: number | null; done: DoneEv | null; error: string | null; /** Seats left empty for this answer. */ home: number };
 type Turn = UserTurn | BotTurn;
 type Lane = { calls: number; vouchers: number; verified: number; noCrypto: boolean; last: VoucherEv | null };
 type Pin = { turn: number; tok: number } | null;
@@ -88,7 +89,7 @@ const Parts = ({ parts }: { parts: { text: string; bold: boolean }[] }) => (
 
 const reduced = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-type MapState = { n: number; heat: Float32Array; recent: { seats: number[]; at: number }[]; pinned: number[] | null; audit: Set<number> };
+type MapState = { n: number; heat: Float32Array; recent: { seats: number[]; at: number }[]; pinned: number[] | null; audit: Set<number>; home: Uint8Array | null };
 
 function drawMap(c: HTMLCanvasElement, st: MapState, now: number): boolean {
   const rect = c.getBoundingClientRect();
@@ -146,7 +147,12 @@ function drawMap(c: HTMLCanvasElement, st: MapState, now: number): boolean {
       const x = left + e * cw + gap / 2, y = top + l * ch + gap / 2;
       const w = cw - gap, h = ch - gap;
       const heat = max ? Math.sqrt(st.heat[seat] / max) : 0;
-      g.fillStyle = spectrumRgba(t, 0.07 + 0.38 * heat * (st.pinned ? 0.6 : 1));
+      if (st.home?.[seat]) {
+        g.strokeStyle = 'rgba(206, 224, 255, 0.13)';
+        g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+        continue;
+      }
+      g.fillStyle = spectrumRgba(t, (st.home ? 0.26 : 0.07) + 0.38 * heat * (st.pinned ? 0.6 : 1));
       g.fillRect(x, y, w, h);
       const b = bright[seat];
       if (b > 0) {
@@ -180,10 +186,11 @@ export function RealChamber() {
   const [live, setLive] = useState<{ tok: Tok; i: number } | null>(null);
   const [replay, setReplay] = useState<Replay | null>(null);
   const [is, setIs] = useState<Subjects | null>(null);
+  const [share, setShare] = useState(0);
   useEffect(() => { getSubjects().then(setIs, () => {}); }, []);
   const abort = useRef<AbortController | null>(null);
   const cv = useRef<HTMLCanvasElement>(null);
-  const map = useRef<MapState>({ n: 6, heat: new Float32Array(LAYERS * EXPERTS), recent: [], pinned: null, audit: new Set() });
+  const map = useRef<MapState>({ n: 6, heat: new Float32Array(LAYERS * EXPERTS), recent: [], pinned: null, audit: new Set(), home: null });
   const raf = useRef(0);
   const scroller = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLDivElement>(null);
@@ -312,12 +319,12 @@ export function RealChamber() {
       .map((t) => (t.role === 'user' ? { role: 'user' as const, content: t.text } : { role: 'assistant' as const, content: t.toks.map((x) => x.text).join('') }))
       .filter((m) => m.content)
       .slice(-20);
-    const at = turns.length + 1;
-    setTurns((ts) => [...ts, { role: 'user', text: q }, { role: 'assistant', toks: [], queue: null, prefillMs: null, done: null, error: null }]);
+    const at = turns.length + 1, home = map.current.home;
+    setTurns((ts) => [...ts, { role: 'user', text: q }, { role: 'assistant', toks: [], queue: null, prefillMs: null, done: null, error: null, home: home ? home.reduce((a, b) => a + b, 0) : 0 }]);
     setDraft('');
     const patch = (p: Partial<BotTurn>) => setTurns((ts) => ts.map((t, i) => (i === at && t.role === 'assistant' ? { ...t, ...p } : t)));
     run(
-      { messages: [...history, { role: 'user', content: q }], maxTokens: 160, temperature },
+      { messages: [...history, { role: 'user', content: q }], maxTokens: 160, temperature, ...(home ? { empty: seatMap(home) } : {}) },
       {
         tok: (t) => setTurns((ts) => ts.map((x, i) => (i === at && x.role === 'assistant' ? { ...x, toks: [...x.toks, t] } : x))),
         meta: patch,
@@ -325,6 +332,15 @@ export function RealChamber() {
         error: (m) => patch({ error: m }),
       },
     );
+  };
+
+  const empty = (to: number) => {
+    map.current.home = to ? sendHome(LAYERS, EXPERTS, to) : null;
+    map.current.heat = new Float32Array(LAYERS * EXPERTS);
+    map.current.recent = [];
+    setShare(to);
+    setPin(null);
+    paint();
   };
 
   // A question brought from the front page is asked as soon as the chamber can take it, unless it is changed first.
@@ -450,6 +466,7 @@ export function RealChamber() {
                       <span className={t.done.identical === t.done.checked ? s.good : s.bad}>
                         {t.done.identical}/{t.done.checked} checked answers identical
                       </span>
+                      {t.home > 0 && <span className={s.sent}>answered with {t.home} seats empty</span>}
                       <span title={t.done.fingerprint}>fingerprint {t.done.fingerprint.slice(0, 12)}</span>
                       {is && <Leaned toks={t.toks} is={is} />}
                       {ti === turns.length - 1 && <a href="#picture">See this answer as a picture</a>}
@@ -502,9 +519,19 @@ export function RealChamber() {
             </span>
           </div>
           <canvas ref={cv} className={s.canvas} aria-label="A grid of 16 layers by 64 experts, colored by the seat machine that holds each one, lit when an expert answers" />
+          {status?.rooms && (
+            <div className={s.home}>
+              <span id="home-label">Send seats home</span>
+              <div role="group" aria-labelledby="home-label">
+                {[0, 0.1, 0.25, 0.5].map((v) => <button key={v} type="button" aria-pressed={share === v} disabled={running} onClick={() => empty(v)}>{v ? `${v * 100}%` : 'None'}</button>)}
+              </div>
+              <p>{share ? `${Math.round(share * LAYERS * EXPERTS)} seats are empty now, drawn by lot. Ask something: the model goes to the best experts still in the room.` : 'What if some holders are away? Empty some seats and ask again.'}</p>
+            </div>
+          )}
           <div className={s.legend}>
             <span><i className={s.lgBand} />Seat machine holding the expert</span>
             <span><i className={s.lgLit} />Answering this word</span>
+            {share > 0 && <span><i className={s.lgHome} />Empty seat</span>}
             <span><i className={s.lgCopy} />Floor keeps its own copy and checks every answer</span>
           </div>
           <div className="table-scroll">

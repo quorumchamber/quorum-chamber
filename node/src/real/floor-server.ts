@@ -292,6 +292,8 @@ export class FloorServer {
       seatCalls: seatStats(this.seatCallsFor()),
       tab: ch?.tab.toBase58() ?? null,
       second: this.house?.view() ?? null,
+      /** A question may name seats to leave empty. */
+      rooms: true,
     };
   }
 
