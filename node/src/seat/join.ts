@@ -5,21 +5,31 @@ import type { PublicKey } from '@solana/web3.js';
 import type { NodeAccount } from '../chain/program.ts';
 
 export const CLAIM_PAGE = 'https://quorumchamber.com/seat/';
-export const claimLink = (nodeKey: PublicKey) => `${CLAIM_PAGE}?node=${nodeKey.toBase58()}#claim`;
+/** The live demo's model, which pays holders for a second look, and the small one that runs the whole path for practice. */
+export const DEMO_MODEL = 3;
+export const PRACTICE_MODEL = 2;
+/** The page picks the model this link names, and offers the demo's only to a node that says it can serve it. */
+export const claimLink = (nodeKey: PublicKey, model = DEMO_MODEL) => `${CLAIM_PAGE}?node=${nodeKey.toBase58()}${model === DEMO_MODEL ? `&model=${model}` : ''}#claim`;
 
 type Named = { node: NodeAccount };
+export type NodesOf<T> = { model: number; nodes: T[] };
 
 /**
  * The wallet this machine serves for: the one whose node names this key and holds seats. Anybody can write this key into
  * a node of their own once it is public, so the wallet that joined first is kept and wins, and two strangers are never
  * chosen between. A wallet named with --authority is the only one looked for.
+ * With several models, best first, a wallet kept for any of them beats a stranger in all of them.
  */
-export function holderFor<T extends Named>(nodes: T[], nodeKey: PublicKey, want: { only?: string; kept?: string | null }): T | null {
-  const mine = nodes.filter((n) => n.node.nodeKey.equals(nodeKey) && n.node.seatCount > 0), by = (w?: string | null) => mine.find((n) => n.node.authority.toBase58() === w) ?? null;
+export function holderAmong<T extends Named>(sets: NodesOf<T>[], nodeKey: PublicKey, want: { only?: string; kept?: (string | null)[] }): { model: number; node: T } | null {
+  const mine = sets.flatMap(({ model, nodes }) => nodes.filter((n) => n.node.nodeKey.equals(nodeKey) && n.node.seatCount > 0).map((node) => ({ model, node })));
+  const by = (w: string | null) => mine.find((m) => m.node.node.authority.toBase58() === w) ?? null;
   if (want.only) return by(want.only);
-  const known = by(want.kept);
-  if (known) return known;
-  if (mine.length > 1) throw new Error(`${mine.length} wallets name this machine's key: say which is yours with --authority <wallet address>`);
+  for (const w of want.kept ?? []) {
+    const known = by(w);
+    if (known) return known;
+  }
+  const wallets = new Set(mine.map((m) => m.node.node.authority.toBase58())).size;
+  if (wallets > 1) throw new Error(`${wallets} wallets name this machine's key: say which is yours with --authority <wallet address>`);
   return mine[0] ?? null;
 }
 

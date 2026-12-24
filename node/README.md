@@ -37,7 +37,7 @@ Works on macOS, Linux and Windows. On Windows, type the commands in Command Prom
 
 ## Take a seat in a minute
 
-The toy chamber is listed on Solana mainnet and open to anyone. It runs every part of the path with real USDC: tabs, signed tallies, payouts and wrong-answer checks.
+Two models are open to claim on Solana mainnet. The one to start with is OLMoE 7B, the model that answers on [the live page](https://quorumchamber.com/live/): 1,024 seats. Our own machines answer first, then a share of the calls goes to holders of the same seats, who have to get the same bytes. We pay for that second look in USDC, up to $1 a day for everybody together.
 
 Hold 1,000 $QRM for each seat in your wallet, then run one command on the machine that will stay on:
 
@@ -49,14 +49,16 @@ quorum join
 this machine  <machine key>
 
 open this where your wallet is, and claim its seats there:
-https://quorumchamber.com/seat/?node=<machine key>#claim
+https://quorumchamber.com/seat/?node=<machine key>&model=3#claim
 
 waiting for the claim. Leave this running: it starts serving by itself.
 claimed: 8 seats held by <your wallet>
+seat 53: read and packed, matches the chain (1 of 8)
+...
 serving 8 seats through https://relay.quorumchamber.com
 ```
 
-Open the link in the browser that has Phantom, Solflare or Backpack, or on your phone. The wallet signs once: that registers the machine, writes the seats and leaves the machine's key up to 0.01 SOL for payout fees. The wallet's own key is never on the serving machine. After a restart, `quorum join` goes straight back to serving.
+Open the link in the browser that has Phantom, Solflare or Backpack, or on your phone. The wallet signs once: that registers the machine, writes the seats and leaves the machine's key up to 0.01 SOL for payout fees. The wallet's own key is never on the serving machine. Your machine then reads each seat's weights from the model maker's own files, 12.6 MB a seat, checks them against the root on Solana and keeps 6.3 MB of each. After a restart, `quorum join` finds them on disk and goes straight back to serving.
 
 ### With a wallet file
 
@@ -69,7 +71,7 @@ quorum seat
 made a node key in ~/.quorum/node.json
 send <node key> a little SOL: it pays the fee on each payout
 registered <node address> at https://relay.quorumchamber.com/k/<node key>
-holding 8 seats of toy-moe-80
+holding 8 seats of OLMoE-1B-7B-0125-Instruct
 
 connecting to https://relay.quorumchamber.com
 serving 8 seats through https://relay.quorumchamber.com
@@ -109,8 +111,9 @@ GLM-5.2's seats are not open to claim yet. This shows what one weighs and what y
 
 ## What runs today
 
-- **toy-moe-80 · model 2 · 80 seats.** Listed on mainnet and open to claim. Seeded random weights: 6 layers, the first dense, 16 experts in each of the other five, top-2. Its words read as noise; it exists to run the payment and checking path end to end.
-- **GLM-5.2 · model 1 · 19,200 seats.** Not listed yet. 744B parameters, 256 experts in each of 75 expert layers. This version of the node serves the toy chamber only.
+- **OLMoE 7B · model 3 · 1,024 seats.** Listed on mainnet and open to claim, and what every command uses unless `--model` says otherwise. 16 layers of 64 experts, 8 picked for each word. It answers on the live page, and a share of those calls is put to holders a second time.
+- **toy-moe-80 · model 2 · 80 seats.** For practice, with `--model 2`. Seeded random weights: 6 layers, the first dense, 16 experts in each of the other five, top-2. Its words read as noise; it exists to run the payment and checking path end to end.
+- **GLM-5.2 · model 1 · 19,200 seats.** Not listed yet. 744B parameters, 256 experts in each of 75 expert layers. This version can hold its seats once it is listed.
 
 A real model already runs split across machines at [quorumchamber.com/live](https://quorumchamber.com/live/): OLMoE, an open 7B mixture-of-experts model from the Allen Institute for AI, with its 1,024 experts spread over six team machines. Ask it anything. Each word lights the experts that wrote it, each machine's signed vouchers are checked again in your browser, and the floor checks a share of every machine's answers against its own copy.
 

@@ -6,13 +6,13 @@ import { join } from 'node:path';
 import { Connection, Keypair, PublicKey } from '@solana/web3.js';
 import { CLI, HOME_DIR, NAME, VERSION } from './brand.ts';
 import { keypairFor, loadKeypair, ownKeypair, signer } from './keys.ts';
-import { bitmapLen, bitsOf, hasBit, ins, pda, seatCount } from './chain/program.ts';
+import { bitmapLen, bitsOf, hasBit, ins, pda, seatCount, type ConfigAccount, type ModelAccount, type NodeAccount } from './chain/program.ts';
 import { ChainReader, maskRpc } from './chain/reader.ts';
 import { programError, sendIxs } from './chain/send.ts';
 import { holderRateBp, seated } from './pricing.ts';
 import { TOY, encode, floorWeights, show } from './model/toy.ts';
 import { Seat } from './seat/server.ts';
-import { claimLink, holderFor, keepHolder, keptHolder } from './seat/join.ts';
+import { DEMO_MODEL, PRACTICE_MODEL, claimLink, holderAmong, keepHolder, keptHolder } from './seat/join.ts';
 import { narrate } from './seat/narrate.ts';
 import { openSeats, seatFolder } from './seat/open.ts';
 import { redeemAll } from './seat/redeem.ts';
@@ -48,8 +48,11 @@ const need = (f: Flags, k: string) => {
   return v;
 };
 
-/** The model whose seats are open today, used when --model is left out. */
-const OPEN_MODEL = '2';
+/** The models whose seats are open today. The first is used when --model is left out, unless the wallet holds only the other. */
+const OPEN = [DEMO_MODEL, PRACTICE_MODEL];
+const named = (f: Flags) => (str(f, 'model') === undefined ? null : Number(str(f, 'model')));
+const nodesOf = (reader: ChainReader, ids: number[]) => Promise.all(ids.map(async (model) => ({ model, nodes: await reader.nodes(model) })));
+const keptFor = (key: PublicKey, ids: number[]) => ids.map((id) => keptHolder(JOINED, key, id));
 const SOLANA_WALLET = join(homedir(), '.config', 'solana', 'id.json');
 const NODE_KEY = join(HOME_DIR, 'node.json');
 const JOINED = join(HOME_DIR, 'joined.json');
@@ -97,7 +100,7 @@ join prints a link. The wallet opens it anywhere, picks seats and signs once; th
 Run join again after a restart and it goes straight back to serving.
 
 claim and seat use the Solana command line's wallet (~/.config/solana/id.json) unless --wallet or --authority names
-another, and a node key that claim makes in ~/.quorum/node.json unless --node-key does. --model is 2 unless given.
+another, and a node key that claim makes in ~/.quorum/node.json unless --node-key does.
 
 Without --endpoint, claim gives the seat an address on the relay (${RELAY_URL} unless --relay says otherwise) and
 seat connects out to it, so a machine behind a home router can hold seats. With --endpoint, seat listens on
@@ -109,9 +112,13 @@ for sending in bulk. The node key pays the fee for each redeem, so give it a lit
 expert reads about 75 MB of GLM-5.2 from the model's own published files, packs it to 20 MB and compares its answers
 with the original's. It needs no wallet and signs nothing. Seats are 0-19199; without one it picks from layer 3.
 
-v${VERSION} serves the toy chamber, model 2 (${TOY.name}). It can hold GLM-5.2 seats too, once that model is listed as
-model 1: seat reads each one from the published files (75 MB), packs it to 20 MB and checks it against the chain.
-Nothing calls those seats before a live GLM-5.2 floor exists. More at https://quorumchamber.com/seat/`;
+Two models have seats open today, and --model picks one:
+  3  OLMoE 7B, 1,024 seats, used unless --model says otherwise. It answers on https://quorumchamber.com/live/, and a
+     share of its calls goes to holders for a second look. A seat reads 12.6 MB once and keeps 6.3 MB of it.
+  2  ${TOY.name}, 80 very small seats that run the whole path for practice. ask uses this one.
+
+GLM-5.2 is not open to claim yet. This version can hold its seats once it is listed as model 1: 75 MB read for each,
+20 MB kept, checked against the chain. More at https://quorumchamber.com/seat/`;
 
 /** The address floors will use: --endpoint as given, or this node key's path on a relay that is answering. */
 async function endpointFor(f: Flags, nodeKey: PublicKey): Promise<string> {
@@ -125,7 +132,7 @@ async function endpointFor(f: Flags, nodeKey: PublicKey): Promise<string> {
 
 async function atlas(f: Flags) {
   const reader = new ChainReader(rpc(f));
-  const id = Number(str(f, 'model', OPEN_MODEL));
+  const id = named(f) ?? DEMO_MODEL;
   const [cfg, model, nodes] = await Promise.all([reader.config(), reader.model(id), reader.nodes(id)]);
   const total = seatCount(model);
   const covered = new Set<number>();
@@ -140,24 +147,30 @@ async function atlas(f: Flags) {
 }
 
 /** The wallet asked about: the one named, else the one this machine serves for, else the Solana command line's. */
-function whose(f: Flags, model: number, nodes: Awaited<ReturnType<ChainReader['nodes']>>): PublicKey | null {
-  const named = str(f, 'authority');
-  if (named) return new PublicKey(named);
+function whose(f: Flags, sets: Awaited<ReturnType<typeof nodesOf>>): PublicKey | null {
+  const asked = str(f, 'authority');
+  if (asked) return new PublicKey(asked);
   if (!str(f, 'wallet') && existsSync(NODE_KEY)) {
-    const key = loadKeypair(NODE_KEY).publicKey, mine = holderFor(nodes, key, { kept: keptHolder(JOINED, key, model) });
-    if (mine) return mine.node.authority;
+    const key = loadKeypair(NODE_KEY).publicKey, mine = holderAmong(sets, key, { kept: keptFor(key, sets.map((s) => s.model)) });
+    if (mine) return mine.node.node.authority;
   }
   return str(f, 'wallet') || existsSync(SOLANA_WALLET) ? loadKeypair(walletFile(f)).publicKey : null;
 }
 
 async function mySeats(f: Flags) {
   const conn = rpc(f), reader = new ChainReader(conn);
-  const id = Number(str(f, 'model', OPEN_MODEL));
-  const [cfg, model, nodes] = await Promise.all([reader.config(), reader.model(id), reader.nodes(id)]);
-  const wallet = whose(f, id, nodes);
-  if (!wallet) return console.log(`this machine holds no seats of ${model.name} yet: ${CLI} join`);
-  const node = nodes.find((n) => n.node.authority.equals(wallet))?.node;
-  if (!node) return console.log(`${wallet.toBase58()} holds no seats of ${model.name} yet: ${CLI} claim --seats 0-7`);
+  const one = named(f), [cfg, sets] = await Promise.all([reader.config(), nodesOf(reader, one === null ? OPEN : [one])]);
+  const wallet = whose(f, sets);
+  if (!wallet) return console.log(`this machine holds no seats yet: ${CLI} join`);
+  const mine = sets.flatMap(({ model, nodes }) => nodes.filter((n) => n.node.authority.equals(wallet) && (one !== null || n.node.seatCount > 0)).map(({ node }) => ({ id: model, node })));
+  if (!mine.length) return console.log(`${wallet.toBase58()} holds no seats${one === null ? '' : ` of ${(await reader.model(one)).name}`} yet: ${CLI} claim --seats 0-7`);
+  for (const [i, { id, node }] of mine.entries()) {
+    if (i) console.log('');
+    await report(conn, reader, cfg, wallet, await reader.model(id), node);
+  }
+}
+
+async function report(conn: Connection, reader: ChainReader, cfg: ConfigAccount, wallet: PublicKey, model: ModelAccount, node: NodeAccount) {
   const [held, keyLamports, reachable, decimals] = await Promise.all([
     reader.holding(wallet),
     conn.getBalance(node.nodeKey),
@@ -189,7 +202,7 @@ async function claim(f: Flags) {
   const conn = rpc(f);
   const reader = new ChainReader(conn);
   const wallet = loadKeypair(walletFile(f));
-  const id = Number(str(f, 'model', OPEN_MODEL));
+  const id = named(f) ?? DEMO_MODEL;
   const model = await reader.model(id);
   const seats = parseSeats(need(f, 'seats'), seatCount(model));
   const cfg = await reader.config();
@@ -219,33 +232,34 @@ async function claim(f: Flags) {
 
 /** Seats claimed from a browser wallet: this machine shows its key, waits for a wallet to name it, then serves. */
 async function join_(f: Flags) {
-  const id = Number(str(f, 'model', OPEN_MODEL)), kept = JOINED;
+  // The wallet may take the other model on the page, so both are watched and --model only says which one the link opens with.
+  const first = named(f) ?? DEMO_MODEL, ids = OPEN.includes(first) ? [first, ...OPEN.filter((m) => m !== first)] : [first];
   const own = str(f, 'node-key') ? { key: loadKeypair(need(f, 'node-key')), made: false } : ownKeypair(NODE_KEY);
   const key = own.key.publicKey, reader = new ChainReader(rpc(f));
   if (own.made) console.log(`made this machine's key in ${NODE_KEY}`);
   let shown = false, said = '';
   for (;;) {
-    let nodes: Awaited<ReturnType<ChainReader['nodes']>> | null = null;
+    let sets: Awaited<ReturnType<typeof nodesOf>> | null = null;
     try {
       reader.forget('nodes');
-      nodes = await reader.nodes(id);
+      sets = await nodesOf(reader, ids);
       said = '';
     } catch (e) {
       const why = maskRpc((e as Error).message);
       if (why !== said) console.log(`Solana did not answer, trying again: ${(said = why)}`);
     }
-    const mine = nodes && holderFor(nodes, key, { only: str(f, 'authority'), kept: keptHolder(kept, key, id) });
+    const mine = sets && holderAmong(sets, key, { only: str(f, 'authority'), kept: keptFor(key, ids) });
     if (mine) {
-      const wallet = mine.node.authority;
+      const { model: id, node: { node } } = mine, wallet = node.authority;
       mkdirSync(HOME_DIR, { recursive: true, mode: 0o700 });
-      keepHolder(kept, key, id, wallet);
-      console.log(`${shown ? 'claimed: ' : ''}${mine.node.seatCount} ${mine.node.seatCount === 1 ? 'seat' : 'seats'} held by ${wallet.toBase58()}`);
-      return serve({ ...f, authority: wallet.toBase58() });
+      keepHolder(JOINED, key, id, wallet);
+      console.log(`${shown ? 'claimed: ' : ''}${node.seatCount} ${node.seatCount === 1 ? 'seat' : 'seats'} held by ${wallet.toBase58()}`);
+      return serve({ ...f, model: String(id), authority: wallet.toBase58() });
     }
-    if (nodes && !shown) {
+    if (sets && !shown) {
       shown = true;
       await endpointFor({}, key);
-      console.log(`\nthis machine  ${key.toBase58()}\n\nopen this where your wallet is, and claim its seats there:\n${claimLink(key)}\n\nwaiting for the claim. Leave this running: it starts serving by itself.`);
+      console.log(`\nthis machine  ${key.toBase58()}\n\nopen this where your wallet is, and claim its seats there:\n${claimLink(key, first)}\n\nwaiting for the claim. Leave this running: it starts serving by itself.`);
     }
     await new Promise((done) => setTimeout(done, Number(str(f, 'every', '10')) * 1000));
   }
@@ -255,12 +269,13 @@ async function serve(f: Flags) {
   const conn = rpc(f);
   const budgetPerMin = Number(str(f, 'rpc-budget', process.env.QUORUM_RPC_BUDGET ?? '60'));
   const reader = new ChainReader(conn, undefined, undefined, { budgetPerMin });
-  const id = Number(str(f, 'model', OPEN_MODEL));
   const wallet = new PublicKey(str(f, 'authority') ?? loadKeypair(walletFile(f)).publicKey);
-  const [cfg, model] = await Promise.all([reader.config(), reader.model(id)]);
-  const address = pda.node(pda.model(id), wallet);
-  const node = (await reader.nodes(id)).find((n) => n.address.equals(address))?.node;
-  if (!node) throw new Error('no node for this wallet: run claim first');
+  const one = named(f), [cfg, sets] = await Promise.all([reader.config(), nodesOf(reader, one === null ? OPEN : [one])]);
+  const held = sets.flatMap(({ model, nodes }) => nodes.filter((n) => n.address.equals(pda.node(pda.model(model), wallet))).map((n) => ({ ...n, id: model })));
+  const { id, address, node } = held.find((n) => n.node.seatCount > 0) ?? held[0] ?? {};
+  if (id === undefined || !address || !node) throw new Error('no node for this wallet: run claim first');
+  const model = await reader.model(id), other = held.find((n) => n.id !== id && n.node.seatCount > 0);
+  if (other) console.log(`serving ${model.name}. This wallet also holds ${other.node.seatCount} seats of model ${other.id}: ${CLI} seat --model ${other.id} serves those`);
   const nodeKey = str(f, 'node-key') ? loadKeypair(need(f, 'node-key')) : keypairFor(node.nodeKey, [NODE_KEY, ...(str(f, 'authority') ? [] : [walletFile(f)])]);
   if (!nodeKey) throw new Error(`this node signs with ${node.nodeKey.toBase58()}: pass --node-key with its keypair file`);
   const seats = [...Array(seatCount(model)).keys()].filter((s) => hasBit(node.seats, s));
@@ -345,7 +360,7 @@ async function tab(f: Flags, sub: string) {
 async function ask(f: Flags, prompt: string) {
   const conn = rpc(f);
   const reader = new ChainReader(conn);
-  const id = Number(str(f, 'model', OPEN_MODEL));
+  const id = named(f) ?? PRACTICE_MODEL;
   const wallet = loadKeypair(need(f, 'wallet'));
   const saved = loadTabs().find((t) => t.id === need(f, 'tab') && t.payer === wallet.publicKey.toBase58());
   if (!saved) throw new Error('no saved session for that tab on this machine');

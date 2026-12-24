@@ -5,9 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Keypair, type PublicKey } from '@solana/web3.js';
 import type { NodeAccount } from '../src/chain/program.ts';
-import { claimLink, holderFor, keepHolder, keptHolder } from '../src/seat/join.ts';
+import { DEMO_MODEL, PRACTICE_MODEL, claimLink, holderAmong, keepHolder, keptHolder } from '../src/seat/join.ts';
 
 const key = () => Keypair.generate().publicKey;
+const holderFor = <T extends { node: NodeAccount }>(nodes: T[], nodeKey: PublicKey, want: { only?: string; kept?: string }) =>
+  holderAmong([{ model: 2, nodes }], nodeKey, { only: want.only, kept: [want.kept ?? null] })?.node ?? null;
 const node = (authority: PublicKey, nodeKey: PublicKey, seatCount = 8) => ({ node: { authority, nodeKey, seatCount } as NodeAccount });
 
 test('a machine serves for the wallet that names its key', () => {
@@ -31,6 +33,23 @@ test('a wallet that gave its seats back can be followed by another', () => {
   assert.equal(holderFor([node(before, me, 0), next], me, { kept: before.toBase58() }), next);
 });
 
+test('with two models watched, the wallet decides which one this machine serves', () => {
+  const [me, wallet, stranger] = [key(), key(), key()], w = wallet.toBase58();
+  const at = (demo: ReturnType<typeof node>[], practice: ReturnType<typeof node>[]) => [{ model: DEMO_MODEL, nodes: demo }, { model: PRACTICE_MODEL, nodes: practice }];
+  assert.equal(holderAmong(at([], []), me, {}), null);
+  assert.equal(holderAmong(at([node(wallet, me)], []), me, {})!.model, DEMO_MODEL);
+  assert.equal(holderAmong(at([], [node(wallet, me)]), me, {})!.model, PRACTICE_MODEL, 'seats of the practice model are found with no flag');
+  assert.equal(holderAmong(at([node(wallet, me)], [node(wallet, me)]), me, {})!.model, DEMO_MODEL, 'one wallet in both is not two strangers');
+  assert.equal(holderAmong(at([node(wallet, me, 0)], [node(wallet, me)]), me, {})!.model, PRACTICE_MODEL, 'seats given back do not count');
+
+  const theirs = at([node(stranger, me)], [node(wallet, me)]);
+  assert.throws(() => holderAmong(theirs, me, {}), /2 wallets name this machine's key/);
+  const kept = holderAmong(theirs, me, { kept: [null, w] })!;
+  assert.deepEqual([kept.model, kept.node.node.authority.toBase58()], [PRACTICE_MODEL, w], 'a stranger in the first model does not take a machine kept in the second');
+  assert.equal(holderAmong(at([node(wallet, me)], [node(wallet, me)]), me, { kept: [null, w] })!.model, DEMO_MODEL, 'the kept wallet moved to the demo model');
+  assert.equal(holderAmong(theirs, me, { only: w })!.model, PRACTICE_MODEL);
+});
+
 test('the kept wallet is per key and per model, and a broken file is only forgotten', () => {
   const dir = mkdtempSync(join(tmpdir(), 'quorum-join-')), path = join(dir, 'joined.json'), [a, b, w, v] = [key(), key(), key(), key()];
   assert.equal(keptHolder(path, a, 2), null);
@@ -43,7 +62,8 @@ test('the kept wallet is per key and per model, and a broken file is only forgot
   rmSync(dir, { recursive: true });
 });
 
-test('the link carries the public key and nothing else', () => {
+test('the link carries the public key, the model and nothing else', () => {
   const k = key();
-  assert.equal(claimLink(k), `https://quorumchamber.com/seat/?node=${k.toBase58()}#claim`);
+  assert.equal(claimLink(k), `https://quorumchamber.com/seat/?node=${k.toBase58()}&model=3#claim`);
+  assert.equal(claimLink(k, PRACTICE_MODEL), `https://quorumchamber.com/seat/?node=${k.toBase58()}#claim`, 'the page reads a link with no model as the practice one');
 });

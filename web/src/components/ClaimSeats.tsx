@@ -80,19 +80,21 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   const [link, setLink] = useState('');
   /** A seat of the live demo's model picked on the map. */
   const [asked, setAsked] = useState<number | null>(null);
+  /** Whether the node on the other machine can serve the live demo's model. Its own link says so. */
+  const [demoThere, setDemoThere] = useState(brand.nodeDemo);
   const at = useRef<Places | null>(null);
   /** A signature that failed says why until something is changed: the price is worked out again right after it. */
   const failed = useRef(false);
   const box = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    const q = new URLSearchParams(window.location.search), given = q.get('node') ?? '', byTab = !!given && q.has('tab'), seat = q.get('seat') ?? '';
+    const q = new URLSearchParams(window.location.search), given = q.get('node') ?? '', byTab = !!given && q.has('tab'), seat = q.get('seat') ?? '', demo = brand.nodeDemo || (!!given && q.get('model') === String(DEMO_MODEL));
     if (/^\d{1,4}$/.test(seat) && Number(seat) < 1024) setAsked(Number(seat));
     setLink(window.location.href);
     setPhone(window.matchMedia('(pointer: coarse)').matches);
-    // A machine of its own holds the practice model until the next release of the node.
-    if (given) { setMachine(given); setWhere('other'); setForTab(byTab); if (!byTab) setModel(OPEN_MODEL); setOpen(true); }
-    void canServe().then((ok) => { setAble(ok); if (byTab) return; if (!ok) { setWhere('other'); setModel(OPEN_MODEL); } else if (serving.get().at === 'off') void resume(mint); });
+    setDemoThere(demo);
+    if (given) { setMachine(given); setWhere('other'); setForTab(byTab); if (!byTab && !demo) setModel(OPEN_MODEL); setOpen(true); }
+    void canServe().then((ok) => { setAble(ok); if (byTab) return; if (!ok) { setWhere('other'); if (!demo) setModel(OPEN_MODEL); } else if (serving.get().at === 'off') void resume(mint); });
     const timer = setTimeout(() => setLooked(true), 700), stop = watchWallets(setWallets);
     return () => { clearTimeout(timer); stop(); };
   }, [mint]);
@@ -207,7 +209,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
             <fieldset className={s.where} disabled={busy}>
               <legend className={s.label}>Where the seats run</legend>
               {([['here', 'This browser'], ['other', 'Another computer']] as const).map(([v, name]) => (
-                <label key={v}><input type="radio" name="claim-where" checked={where === v} disabled={v === 'here' && able === false} onChange={() => { setWhere(v); if (v === 'other') setModel(OPEN_MODEL); setPhase({ at: 'idle' }); if (v === 'here' && who) void ownKey().then((k) => setOwn(k.address)); }} />{name}</label>
+                <label key={v}><input type="radio" name="claim-where" checked={where === v} disabled={v === 'here' && able === false} onChange={() => { setWhere(v); if (v === 'other' && !demoThere) setModel(OPEN_MODEL); setPhase({ at: 'idle' }); if (v === 'here' && who) void ownKey().then((k) => setOwn(k.address)); }} />{name}</label>
               ))}
             </fieldset>
             {here ? (
@@ -225,13 +227,13 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
             {forTab ? <><p className={s.label}>Model</p><p className={s.run}>Live demo model</p></> : <fieldset className={s.where} disabled={busy}>
               <legend className={s.label}>Model</legend>
               {MODELS.map(([v, name]) => (
-                <label key={v}><input type="radio" name="claim-model" checked={model === v} disabled={v === DEMO_MODEL && !here} onChange={() => { setSt(null); setModel(v); setPhase({ at: 'idle' }); }} />{name}</label>
+                <label key={v}><input type="radio" name="claim-model" checked={model === v} disabled={v === DEMO_MODEL && !here && !demoThere} onChange={() => { setSt(null); setModel(v); setPhase({ at: 'idle' }); }} />{name}</label>
               ))}
             </fieldset>}
             <p className="note">
               {model === DEMO_MODEL
                 ? <>OLMoE 7B, the model that answers on <Link href="/live/">the live page</Link>. Our machines answer first, then a quarter of the work goes to holders of the same seats, who have to get the same bytes. We pay for that second look, up to $1 a day in all.</>
-                : here ? 'toy-moe-80, 80 very small seats that run the whole path. Our own machine answers for it too, and nobody pays for calls to it yet.' : 'toy-moe-80, 80 very small seats that run the whole path. Seats of the live demo’s model on a machine of your own come with the next release of the node.'}
+                : here || demoThere ? 'toy-moe-80, 80 very small seats that run the whole path. Our own machine answers for it too, and nobody pays for calls to it yet.' : 'toy-moe-80, 80 very small seats that run the whole path. Seats of the live demo’s model on a machine of your own come with the next release of the node.'}
             </p>
             {first !== null && !done && (
               <p className={s.first}>
@@ -282,7 +284,7 @@ phone ? (
             <p className="note">
               {!st ? 'One seat for every 1,000 held. The tokens stay in your wallet.'
                 : can === 0 ? <>One seat needs {n(st.perSeat)} {ticker}, and this wallet holds {n(st.held)}. <a href={tradeUrl(mint)}>Get {ticker}</a></>
-                  : `Seats ${ranges(seats)}, backed by ${n(seats.length * st.perSeat)} ${ticker} that stay in your wallet.${byBrowser && model === DEMO_MODEL ? ` ${here ? 'This browser' : 'Your computer'} reads ${n(Math.round(seats.length * 12.6))} MB once and keeps half of it.` : ''}`}
+                  : `Seats ${ranges(seats)}, backed by ${n(seats.length * st.perSeat)} ${ticker} that stay in your wallet.${model === DEMO_MODEL ? ` ${here ? 'This browser' : 'Your computer'} reads ${n(Math.round(seats.length * 12.6))} MB once and keeps half of it.` : ''}`}
             </p>
           </div>
 
@@ -290,7 +292,7 @@ phone ? (
             {done ? (
               <p className={s.done}>
                 <b>{done.seats.length === 1 ? 'The seat is yours.' : `${n(done.seats.length)} seats are yours.`}</b>
-                {here ? (model === DEMO_MODEL ? 'This tab reads their weights and then answers for them. Keep it open. ' : 'This tab is answering for them now. Keep it open. ') : forTab ? 'Your computer reads their weights and starts answering within a minute. You can put the phone away. ' : 'Your terminal starts serving them in about ten seconds. '}<a href={`https://explorer.solana.com/tx/${done.sig}`}>See the claim on Solana</a>
+                {here ? (model === DEMO_MODEL ? 'This tab reads their weights and then answers for them. Keep it open. ' : 'This tab is answering for them now. Keep it open. ') : forTab ? 'Your computer reads their weights and starts answering within a minute. You can put the phone away. ' : model === DEMO_MODEL ? 'Your terminal reads their weights and starts serving them by itself. ' : 'Your terminal starts serving them in about ten seconds. '}<a href={`https://explorer.solana.com/tx/${done.sig}`}>See the claim on Solana</a>
               </p>
             ) : (
               <>

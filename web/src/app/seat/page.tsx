@@ -41,7 +41,9 @@ const BY_WALLET: Step[] = [
   },
   {
     title: 'Claim from your wallet',
-    body: 'Open the link where your wallet lives, on this computer or on your phone. Choose how many seats, sign once, and the program writes them on chain against your balance. A machine of its own holds seats of toy-moe-80 today: 80 small ones that run the whole path, from claim to payout. Seats of the live demo’s model run in a browser tab, and come to the node with its next release.',
+    body: 'Open the link where your wallet lives, on this computer or on your phone. Choose how many seats, sign once, and the program writes them on chain against your balance. ' + (brand.nodeDemo
+      ? 'Pick the live demo’s model, and your machine reads each seat’s weights once, 12.6 MB, checks them against the chain and keeps half of that. The practice model has 80 very small seats and nobody pays for calls to it yet.'
+      : 'A machine of its own holds seats of toy-moe-80 today: 80 small ones that run the whole path, from claim to payout. Seats of the live demo’s model run in a browser tab, and come to the node with its next release.'),
     code: ['# back in the terminal, by itself', 'claimed: 8 seats held by <your wallet>', 'serving 8 seats through relay.quorumchamber.com'].join('\n'),
   },
 ];

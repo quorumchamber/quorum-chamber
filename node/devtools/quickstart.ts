@@ -1,5 +1,5 @@
-// The guide, run exactly as a holder types it, on a local validator (127.0.0.1 only): `quorum claim --seats …`, then
-// `quorum seat`, with no other flags. Somebody opens a tab and asks, and the holder's wallet has to end up with USDC.
+// The guide, run exactly as a holder types it, on a local validator (127.0.0.1 only): `quorum claim --seats …` for the
+// practice model, then `quorum seat`, which finds by itself which model the wallet holds. Somebody opens a tab and asks, and the holder's wallet has to end up with USDC.
 //
 //   npx tsx devtools/quickstart.ts      (needs `anchor build --arch v2` in ../program first; about a minute)
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -81,13 +81,13 @@ async function main() {
   await give(usdc, asker.key.publicKey, 5n * U);
 
   // The two commands of the guide. --relay only points them at the local relay instead of the public one.
-  const first = await run(holder.dir, ['claim', '--seats', '0-7', '--relay', relayUrl]);
+  const first = await run(holder.dir, ['claim', '--model', '2', '--seats', '0-7', '--relay', relayUrl]);
   assert.match(first, /made a node key/);
   assert.match(first, /holding 8 seats of toy-moe-80/);
   const nodeKeyFile = join(holder.dir, '.quorum/node.json');
   assert.equal(statSync(nodeKeyFile).mode & 0o777, 0o600);
   await air(loadKeypair(nodeKeyFile).publicKey, 0.05);
-  const second = await run(holder.dir, ['claim', '--seats', '0-79']);
+  const second = await run(holder.dir, ['claim', '--model', '2', '--seats', '0-79']);
   assert.doesNotMatch(second, /made a node key/);
   assert.match(second, /holding 80 seats of toy-moe-80/);
 
