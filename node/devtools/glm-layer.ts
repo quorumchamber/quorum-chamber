@@ -3,6 +3,7 @@
 // The work splits by expert, so several processes share a layer and `merge` puts the pieces together:
 //   npx tsx devtools/glm-layer.ts part 3 0 64 out/a.json     (experts 0-63 of layer 3)
 //   npx tsx devtools/glm-layer.ts merge out/*.json       (OUT=layer-3.json also writes the record kept in docs/glm)
+import './github-only.ts';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Checkpoint, FIRST, PER } from '../src/glm/checkpoint.ts';
 import { cosine, expertWeights, original as answerOf, randomInputs, relative, times } from '../src/glm/trial.ts';

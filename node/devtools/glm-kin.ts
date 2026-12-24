@@ -3,6 +3,7 @@
 //   npx tsx devtools/glm-kin.ts layers 3 41 out/a.json
 //   npx tsx devtools/glm-kin.ts experts "0 9600 19199"
 //   npx tsx devtools/glm-kin.ts merge out/a.json out/b.json
+import './github-only.ts';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Checkpoint, FIRST, GLM54_REPO, GLM_REPO, LAYERS, PER } from '../src/glm/checkpoint.ts';
 import { cosine, expertWeights, original, randomInputs } from '../src/glm/trial.ts';

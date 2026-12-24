@@ -13,6 +13,7 @@ import { MODELS, chatIds, floorBytes, generate, loadFloor, seatCount, type GenSt
 import { OnDemandExperts } from '../src/real/ondemand.ts';
 import { FolderSource, HubSource } from '../src/real/source.ts';
 import { Tokenizer } from '../src/real/tokenizer.ts';
+if (!process.env.FOLDER) await import('./github-only.ts');
 
 const [question, outFile] = process.argv.slice(2), env = (k: string, d: number) => Number(process.env[k] ?? d);
 if (!question || !outFile) throw new Error('usage: qwen-word.ts "a question" out.json');

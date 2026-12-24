@@ -3,6 +3,7 @@
 // GitHub: gh workflow run olmoe-seat.yml
 //
 //   npx tsx devtools/olmoe-seat.ts "0 53 1023"
+import './github-only.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { totalmem, tmpdir } from 'node:os';
 import { join } from 'node:path';

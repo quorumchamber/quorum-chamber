@@ -14,6 +14,7 @@ mkdirSync(shots, { recursive: true });
 const engine = createRequire(process.env.PLAYWRIGHT ?? `${homedir()}/git/still/devtools/`)('playwright')[process.env.ENGINE ?? 'chromium'];
 
 async function main() {
+  if (live) await import('./github-only.ts');
   const browser = await engine.launch(), errors: string[] = [], phone = process.env.PHONE === '1';
   const page = await browser.newPage(phone ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 } : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
   page.on('pageerror', (e: Error) => errors.push(e.message));

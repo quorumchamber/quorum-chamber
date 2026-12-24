@@ -5,6 +5,7 @@
 //   npx tsx devtools/glm-real.ts 0 9600 19199
 // MODEL=5.4 reads GLM-5.4 instead, whose experts have the same shape under other names.
 // PAIRS=9600 also prints that seat's first answer next to the original's, 6,144 numbers each, for a figure.
+import './github-only.ts';
 import { createHash } from 'node:crypto';
 import { cpus } from 'node:os';
 import { Checkpoint, FIRST, GLM54_REPO, GLM_REPO, LAYERS, PER } from '../src/glm/checkpoint.ts';

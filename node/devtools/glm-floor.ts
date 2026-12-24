@@ -10,6 +10,7 @@ import { FloorThreads } from '../src/glm/floor-threads.ts';
 import { packed, widest } from '../src/glm/packed.ts';
 import { matrixBytes, packPasses, unpackMatrix, type Passes } from '../src/glm/q4.ts';
 import { cosine, relative } from '../src/glm/trial.ts';
+if (!process.env.BASE) await import('./github-only.ts');
 
 const s: FloorShape = process.env.SHAPE ? JSON.parse(readFileSync(process.env.SHAPE, 'utf8')).shape : GLM_FLOOR;
 const from = new Checkpoint(process.env.BASE ?? GLM_REPO), [outFile, ...states] = process.argv.slice(2);

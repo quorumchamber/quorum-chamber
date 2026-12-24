@@ -17,6 +17,7 @@ import { packExpert } from '../src/glm/q4.ts';
 import { GlmRuntime, decodeOutput, encodeInput, vectorBytes } from '../src/glm/runtime.ts';
 import { cosine, original } from '../src/glm/trial.ts';
 import { leafHash, merkleTree } from '../src/model/merkle.ts';
+if (!process.env.BASE) await import('./github-only.ts');
 
 const NEWER = process.env.MODEL === '5.4', NAME = NEWER ? 'GLM-5.4' : 'GLM-5.2';
 const s: FloorShape = process.env.SHAPE ? JSON.parse(readFileSync(process.env.SHAPE, 'utf8')).shape : NEWER ? GLM54_FLOOR : GLM_FLOOR;

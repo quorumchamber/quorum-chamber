@@ -2,6 +2,7 @@
 // only) that lists the live demo's model with its real root, a terminal shows its key, a wallet claims eight seats for it,
 // the terminal reads them from the model maker's files, answers for them, and is paid. Then it is stopped and started
 // again. Reads real weights, so it runs on GitHub: gh workflow run olmoe-seat.yml
+import './github-only.ts';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
