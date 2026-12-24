@@ -50,10 +50,10 @@ test('a file that is not there, broken, or about another model counts for nothin
 
 test('what was signed for a holder is kept, and never taken below what the holder itself can show', () => {
   const away = Keypair.generate().publicKey, here = Keypair.generate().publicKey, fresh = Keypair.generate().publicKey;
-  const h = historyOf({ model: { name: C.name }, upSecs: 60, audit: { checked: 1, identical: 1 }, served: good0, seatCalls: { calls: [] }, second: { tab: 't', asked: 121, same: 121 } },
+  const h = historyOf({ model: { name: C.name }, upSecs: 60, audit: { checked: 1, identical: 1 }, served: good0, seatCalls: { calls: [] }, second: { tab: 't', asked: 121, same: 121, todayMicro: '242' } },
     { holders: [{ node: away.toBase58(), calls: '121' }, { node: here.toBase58(), calls: '50' }, { node: fresh.toBase58(), calls: '0' }] }, Date.UTC(2026, 11, 24, 10));
   assert.equal(h.since, '2026-12-24T09:59:00.000Z');
-  assert.deepEqual(h.second, { tab: 't', asked: 121, same: 121, calls: { [away.toBase58()]: '121', [here.toBase58()]: '50' } });
+  assert.deepEqual(h.second, { tab: 't', asked: 121, same: 121, calls: { [away.toBase58()]: '121', [here.toBase58()]: '50' }, today: { day: Date.UTC(2026, 11, 24) / 86_400_000, micro: '242' } });
   const rs = [{ address: away, calls: 0n, paid: 0n }, { address: here, calls: 70n, paid: 140n }, { address: fresh, calls: 0n, paid: 0n }] as Replica[];
   keepCalls(rs, h.second!.calls, (_, calls) => calls * 2n);
   assert.deepEqual(rs.map((r) => [r.calls, r.paid]), [[121n, 242n], [70n, 140n], [0n, 0n]]);

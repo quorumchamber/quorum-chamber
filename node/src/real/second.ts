@@ -22,6 +22,10 @@ export type SecondOptions = {
   truth: (seat: number, x: Float64Array) => Promise<Float64Array>;
   /** The most the holders may be paid in a day, in millionths of a dollar. */
   dailyMicro: bigint;
+  /** What an earlier process already paid today, so a restart doesn't start the day's money over. */
+  earlierMicro?: bigint;
+  /** For a process that can start again at any hour: at least the part of the day that is over counts as spent. */
+  midday?: boolean;
   /** The most that may be signed for in all: what the tab was filled with. */
   limitMicro?: () => bigint;
   /** Calls kept waiting at most, 12 KB each. What doesn't fit is let go. */
@@ -47,10 +51,18 @@ export class SecondLook {
   /** Machines that didn't answer: when to ask again, when it began, and how many answers they had given by then. */
   private readonly quiet = new Map<Replica, { until: number; since: number; answers: number }>();
   private running: Promise<void> | null = null;
-  private day = -1;
+  private day: number;
   private askedToday = 0n;
+  /** Paid today before this process, and what counts as gone for it. Both last until midnight UTC. */
+  private earlier: bigint;
+  private gone: bigint;
 
-  constructor(readonly o: SecondOptions) {}
+  constructor(readonly o: SecondOptions) {
+    const now = this.now(), over = o.midday ? (o.dailyMicro * BigInt(now % DAY)) / BigInt(DAY) : 0n;
+    this.day = Math.floor(now / DAY);
+    this.earlier = o.earlierMicro ?? 0n;
+    this.gone = over > this.earlier ? over : this.earlier;
+  }
 
   private now = () => (this.o.now ?? Date.now)();
   /** True while a machine that didn't answer is left alone. */
@@ -58,12 +70,17 @@ export class SecondLook {
   /** How long a machine has been out of reach, in ms. It is asked again every minute, and stays on this list until it answers. */
   quietMs = (r: Replica) => { const q = this.quiet.get(r); return q && q.answers === (r.checked ?? 0) ? this.now() - q.since : null; };
 
-  /** What the holders earned since midnight UTC. */
-  get today(): bigint {
+  /** What the holders earned today from this process alone. */
+  private get here(): bigint {
     const day = Math.floor(this.now() / DAY);
-    if (day !== this.day) { this.day = day; this.askedToday = 0n; }
+    if (day !== this.day) { this.day = day; this.askedToday = this.earlier = this.gone = 0n; }
     const { pricePerMCalls, rateBp } = this.o.pool.o;
     return owedMicro(this.askedToday, pricePerMCalls, rateBp);
+  }
+
+  /** What the holders earned since midnight UTC. */
+  get today(): bigint {
+    return this.here + this.earlier;
   }
 
   /** What the holders earned on this tab in all. */
@@ -78,7 +95,7 @@ export class SecondLook {
 
   /** True once the day's money or the tab's is gone. */
   get spent(): boolean {
-    return this.today >= this.o.dailyMicro || this.signed >= (this.o.limitMicro?.() ?? this.signed + 1n);
+    return this.here + this.gone >= this.o.dailyMicro || this.signed >= (this.o.limitMicro?.() ?? this.signed + 1n);
   }
 
   /** Seats a holder answers for now, and seats whose machine went quiet and may be asked again. */
@@ -126,7 +143,7 @@ export class SecondLook {
   }
 }
 
-export type HouseOptions = Pick<SecondOptions, 'share' | 'dailyMicro' | 'onTrouble'> & {
+export type HouseOptions = Pick<SecondOptions, 'share' | 'dailyMicro' | 'midday' | 'onTrouble'> & {
   c: MoeConfig;
   source: TensorSource;
   reader: ChainReader;
@@ -159,7 +176,8 @@ export async function openSecond(o: HouseOptions) {
   // A cent is left over, for the calls that are under way when the tab runs out.
   let limit = account.deposit - 10_000n, cashed = new Map<string, bigint>(), left = account.paid;
   const before = o.before?.tab === tab.toBase58() ? o.before : undefined;
-  const look = new SecondLook({ pool, truth, share: o.share, dailyMicro: o.dailyMicro, limitMicro: () => limit, onTrouble: o.onTrouble });
+  const paidToday = before?.today?.day === Math.floor(Date.now() / DAY) ? BigInt(before.today.micro) : 0n;
+  const look = new SecondLook({ pool, truth, share: o.share, dailyMicro: o.dailyMicro, midday: o.midday, earlierMicro: paidToday, limitMicro: () => limit, onTrouble: o.onTrouble });
   if (before) { look.asked = before.asked; look.same = before.same; }
   const meet = async () => {
     const t = await reader.tab(tab);

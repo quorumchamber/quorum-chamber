@@ -142,6 +142,24 @@ test('a holder that went away rests, and the day has an end', async () => {
   assert.ok(dry.second.signed >= 200n && dry.second.signed < 200n + 2n * 64n, `the tab ran dry at ${dry.second.signed}`);
 });
 
+test('a restart does not start the day\'s money over', async () => {
+  const DAY = 86_400_000, evening = 5 * DAY + DAY * 3 / 4, one = async (s: Keypair, t: PublicKey) => [await holder(await sit(ALL), s, t, 'one')];
+  // 800 a day, and three quarters of it are over: 200 are left, whatever the process before this one paid out.
+  const late = await look(one, { dailyMicro: 800n, midday: true, now: () => evening });
+  assert.ok(late.second.today >= 200n && late.second.today < 200n + 2n * 64n, `${late.second.today}`);
+  // Unless it is known to have paid more: then less is left, and the day's sum has both parts.
+  const known = await look(one, { dailyMicro: 800n, midday: true, earlierMicro: 700n, now: () => evening });
+  assert.ok(known.second.today >= 800n && known.second.today < 800n + 2n * 64n, `${known.second.today}`);
+  const over = await look(one, { dailyMicro: 800n, earlierMicro: 800n, now: () => evening });
+  assert.deepEqual([over.second.asked, over.second.spent], [0, true]);
+  // At midnight all of it is there again.
+  let now = evening;
+  const fresh = new SecondLook({ pool: over.second.o.pool, share: 1, dailyMicro: 800n, midday: true, earlierMicro: 800n, now: () => now, truth: async () => assert.fail('nothing is asked') });
+  assert.ok(fresh.spent);
+  now = 6 * DAY;
+  assert.deepEqual([fresh.today, fresh.spent], [0n, false]);
+});
+
 test('a machine that stopped answering counts as away until it answers, however often it is asked', async () => {
   const session = Keypair.generate(), tab = Keypair.generate().publicKey, h = await holder(await sit([3]), session, tab, 'tab'), there = h.replica.endpoint, trouble: string[] = [];
   const pool = new SeatPool<MoeRuntime>({ wire: moeWire(C), tab, sign: signer(session.secretKey), pricePerMCalls: PRICE, rateBp: 0, creditMicro: 100n, replicas: [h.replica] });

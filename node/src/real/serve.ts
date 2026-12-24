@@ -53,7 +53,7 @@ if (mode === 'seat') {
     before: readHistory(history, c)?.second,
     c, source, reader: new ChainReader(new Connection(env.QUORUM_RPC!, 'confirmed'), undefined, undefined, { budgetPerMin: 30 }), model: Number(env.QUORUM_HOUSE_MODEL ?? 3),
     tab: new PublicKey(env.QUORUM_HOUSE_TAB!), session: bs58.decode(env.QUORUM_HOUSE_SESSION!), share: Number(env.QUORUM_HOUSE_SHARE ?? 0.25), pricePerMCalls: BigInt(Math.round(Number(env.QUORUM_HOUSE_PRICE ?? 0) * 1e6)), dailyMicro: BigInt(Math.round(Number(env.QUORUM_HOUSE_DAILY ?? 1) * 1e6)),
-    onTrouble: (line) => console.log(`second look: ${line}`),
+    midday: true, onTrouble: (line) => console.log(`second look: ${line}`),
   }) : undefined;
   const book = second && env.QUORUM_BOOK !== 'none' ? { title: 'A Christmas Carol', text: readFileSync(join(here, 'carol.txt'), 'utf8') } : undefined;
   const f = new FloorServer({ book, c, source, seatUrls: urls, pricePerMCalls, creditMicro, host, port, threads, second, atOnce: env.QUORUM_AT_ONCE ? Number(env.QUORUM_AT_ONCE) : undefined, ahead: env.QUORUM_AHEAD ? Number(env.QUORUM_AHEAD) : undefined, reference: env.QUORUM_REFERENCE ?? join(here, '../../proof/reference.json'), history });

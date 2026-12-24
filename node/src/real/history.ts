@@ -14,7 +14,7 @@ export type History = {
   identical: number;
   served: Served;
   /** The second look: answers asked for and found the same, and how many calls each holder's machine was signed for, by node, on that tab. */
-  second?: { tab: string; asked: number; same: number; calls: Record<string, string> };
+  second?: { tab: string; asked: number; same: number; calls: Record<string, string>; /** Micro USDC earned on that day (days since 1970, UTC). */ today?: { day: number; micro: string } };
 };
 
 const whole = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
@@ -30,7 +30,7 @@ export function readHistory(path: string, c: MoeConfig): History | null {
   }
 }
 
-type Counted = { model: { name: string }; upSecs: number; since?: string; audit: { checked: number; identical: number }; served: Served; seatCalls: { calls: number[] }; second: { tab: string; asked: number; same: number } | null };
+type Counted = { model: { name: string }; upSecs: number; since?: string; audit: { checked: number; identical: number }; served: Served; seatCalls: { calls: number[] }; second: { tab: string; asked: number; same: number; todayMicro?: string } | null };
 type Seated = { holders: { node: string; calls: string }[] } | null;
 
 /** The totals of a running floor, from what it says about itself. */
@@ -38,6 +38,7 @@ export function historyOf(s: Counted, who: Seated, now = Date.now()): History {
   return {
     model: s.model.name, since: s.since ?? new Date(now - s.upSecs * 1000).toISOString(), read: new Date(now).toISOString(),
     seatCalls: s.seatCalls.calls, checked: s.audit.checked, identical: s.audit.identical, served: s.served,
-    ...(s.second ? { second: { tab: s.second.tab, asked: s.second.asked, same: s.second.same, calls: Object.fromEntries((who?.holders ?? []).filter((h) => h.calls !== '0').map((h) => [h.node, h.calls])) } } : {}),
+    ...(s.second ? { second: { tab: s.second.tab, asked: s.second.asked, same: s.second.same, calls: Object.fromEntries((who?.holders ?? []).filter((h) => h.calls !== '0').map((h) => [h.node, h.calls])),
+      ...(s.second.todayMicro ? { today: { day: Math.floor(now / 86_400_000), micro: s.second.todayMicro } } : {}) } } : {}),
   };
 }
