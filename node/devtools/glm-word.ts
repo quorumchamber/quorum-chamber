@@ -7,7 +7,8 @@
 // original, unpacked experts answer the same sentence next to it, so the two next words can be compared.
 //   npx tsx devtools/glm-word.ts prompt.json state.json out.json      (state.json is written after every layer; run again to go on;
 //                                                                      STOP=9 stops before layer 9)
-// prompt.json is {"text": "...", "tokens": [...]}. .github/workflows/glm-word.yml runs it: about an hour and a half on a free server.
+// prompt.json is {"text": "...", "tokens": [...]}. .github/workflows/glm-word.yml runs it: about an hour on a free server for ten words.
+// `page` in the result is what it would have said after each word of the sentence, next to the word that was there.
 import { fork, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -95,8 +96,13 @@ async function main([promptFile, stateFile, outFile]: string[]) {
   }
   crew.forEach((c) => c.disconnect());
   if (stop < stops.length) return console.log(`stopped before layer ${stop}, as asked`);
-  const [byseats, byfull] = await nextToken(source, [seated.at(-1)!, full.at(-1)!], s), rows = st.rows.filter((r) => r.calls), sum = (k: 'calls' | 'same') => rows.reduce((n, r) => n + r[k], 0), distinct = new Set(rows.flatMap((r) => r.picks.flat().map(([e]) => (r.layer - s.dense) * s.experts + e))).size;
-  const out = { model: process.env.SHAPE ? 'small test model' : `zai-org/${NAME}`, text: prompt.text, tokens: prompt.tokens, seats: { next: chances(byseats) }, original: { next: chances(byfull) }, distinctSeats: distinct, seatCalls: sum('calls'), samePicks: sum('same'), checked: st.checked, seatMsPerCall: +(st.seatMs / sum('calls')).toFixed(2), logitCosine: +cosine(byfull, byseats).toFixed(5), run: process.env.RUN ?? null, layers: st.rows };
+  const T = prompt.tokens.length, said = await nextToken(source, [...seated, ...full], s), byseats = said[T - 1], byfull = said[2 * T - 1];
+  // One reading guesses after every word of the sentence, so the words that follow say how well it reads.
+  const at = (v: Float64Array, token: number) => { const top = v.reduce((a, b) => Math.max(a, b), -Infinity); return { chance: Math.exp(v[token] - top) / v.reduce((a, x) => a + Math.exp(x - top), 0), rank: v.reduce((k, x) => k + (x > v[token] ? 1 : 0), 1) }; };
+  const guess = (v: Float64Array, token: number) => ({ next: chances(v, 3), real: at(v, token) });
+  const page = prompt.tokens.slice(1, -1).map((_, i) => ({ token: prompt.tokens[i + 2], seats: guess(said[i + 1], prompt.tokens[i + 2]), original: guess(said[T + i + 1], prompt.tokens[i + 2]) }));
+  const rows = st.rows.filter((r) => r.calls), sum = (k: 'calls' | 'same') => rows.reduce((n, r) => n + r[k], 0), distinct = new Set(rows.flatMap((r) => r.picks.flat().map(([e]) => (r.layer - s.dense) * s.experts + e))).size;
+  const out = { model: process.env.SHAPE ? 'small test model' : `zai-org/${NAME}`, text: prompt.text, tokens: prompt.tokens, seats: { next: chances(byseats) }, original: { next: chances(byfull) }, distinctSeats: distinct, seatCalls: sum('calls'), samePicks: sum('same'), checked: st.checked, seatMsPerCall: +(st.seatMs / sum('calls')).toFixed(2), logitCosine: +cosine(byfull, byseats).toFixed(5), page, run: process.env.RUN ?? null, layers: st.rows };
   writeFileSync(outFile, JSON.stringify(out));
-  console.log(JSON.stringify({ ...out, layers: undefined }, null, 1));
+  console.log(JSON.stringify({ ...out, layers: undefined, page: undefined }, null, 1));
 }
