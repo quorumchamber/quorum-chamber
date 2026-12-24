@@ -4,6 +4,7 @@ import { b58decode, b58encode } from './b58';
 import { DEMO_MODEL, OPEN_MODEL } from './chain';
 import { RELAY, places, standing, type Places, type Standing } from './claim';
 import { getHolders } from './floor';
+import { step } from './step';
 import { WORTH, balance, chainReads, empty, payOut, terms, type Signer } from './payout';
 import { keptKey, readNotes, saveNotes, serveFor, signWith, type Kept } from './tabKey';
 import { TabSeat, link, toySeats, type TabRuntime } from './tabSeat';
@@ -122,7 +123,7 @@ async function hold(kept: Kept, mint: string, signal: AbortSignal, fresh: boolea
   let told = false;
   set({ seats: node.seats, paid: node.settled, at: 'connecting' });
   tally();
-  const l = link({ relay: RELAY, address: kept.address, sign: by.sign, hear: (...call) => seat.hear(...call), onReach: (r) => { if (signal.aborted) return; set({ at: r }); if (r === 'open' && model === DEMO_MODEL && !told) { told = true; void announce(kept.wallet!, signal); } } });
+  const l = link({ relay: RELAY, address: kept.address, sign: by.sign, hear: (...call) => seat.hear(...call), onReach: (r) => { if (signal.aborted) return; set({ at: r }); if (r === 'open' && model === DEMO_MODEL && !told) { told = true; step('open'); void announce(kept.wallet!, signal); } } });
   const look = () => { if (document.visibilityState === 'visible') l.look(); };
   const timers = [setInterval(tally, 1000), setInterval(() => void pay(), PAY_MS), setInterval(() => void mine().then((n) => {
     if (signal.aborted) return;

@@ -96,6 +96,8 @@ const MEET_MS = 180_000;
 /** While somebody looks at who holds the seats, the chain is read again this often. Sooner when a wallet that just claimed asks for itself. */
 const LOOK_MS = 120_000, CLAIMED_MS = 30_000;
 
+/** How far people get on the way to a seat (web/src/lib/step.ts). Nothing is kept here: the host counts requests by path. */
+const STEPS = new Set(['look', 'look-phone', 'send', 'wallet', 'short', 'sign', 'no', 'fail', 'claimed', 'open'].map((s) => `/v1/step/${s}`));
 const AT_ONCE = 4;
 const MAX_QUEUE = 6;
 const MAX_APPS = 2;
@@ -431,6 +433,7 @@ export class FloorServer {
     if (req.method === 'GET' && (url.pathname === '/v1/status' || url.pathname === '/')) return json(res, 200, this.status());
     if (req.method === 'GET' && url.pathname === '/v1/holders') return json(res, 200, this.seated(url.searchParams.get('wallet')));
     if (req.method === 'POST' && url.pathname === '/v1/chat') return this.enqueue(req, res);
+    if (req.method === 'GET' && STEPS.has(url.pathname)) { res.writeHead(204, { 'cache-control': 'no-store' }); return void res.end(); }
     if (req.method === 'GET' && /^\/ask(\/|$)/.test(url.pathname)) return this.terminal(req, res, url);
     const [owner, id] = this.o.c.repo.split('/');
     if (await openAi(req, res, url.pathname, { id, owner, since: this.started, take: (ask) => this.takeApp(ask) })) return;

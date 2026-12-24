@@ -10,6 +10,7 @@ import { allowed, ENOUGH, landed, most, pick, places, prepare, standing, type Pl
 import { getHolders, takenBy, type Holders } from '@/lib/floor';
 import { seatXY, type Geometry } from '@/lib/hemi';
 import { OFF, collect, resume, serving } from '@/lib/serving';
+import { step } from '@/lib/step';
 import { spectrumRgba } from '@/lib/spectrum';
 import { getSubjects, leaning, slug, spoken, type Subjects } from '@/lib/subjects';
 import { canServe, ownKey, serveFor } from '@/lib/tabKey';
@@ -68,6 +69,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   /** The phone's own share sheet reaches a computer by AirDrop, mail or a note to oneself. Without one, the address is copied. */
   const toComputer = async () => {
     const url = `${location.origin}/seat/#claim`;
+    step('send');
     if (navigator.share) return void navigator.share({ url }).catch(() => {});
     await navigator.clipboard.writeText(url).then(() => { setSent(true); window.setTimeout(() => setSent(false), 1800); }, () => {});
   };
@@ -118,6 +120,12 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   }, [mint]);
   // The section is drawn after the page, so the browser's own jump to #claim finds nothing.
   useEffect(() => { if (open && window.location.hash === '#claim') box.current?.scrollIntoView(); }, [open]);
+  useEffect(() => {
+    if (!open || !box.current) return;
+    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { step(window.matchMedia('(pointer: coarse)').matches ? 'look-phone' : 'look'); io.disconnect(); } }, { rootMargin: '-30% 0px' });
+    io.observe(box.current);
+    return () => io.disconnect();
+  }, [open]);
 
   const here = where === 'here', byBrowser = here || forTab, address = here ? own : machine;
   const key = useMemo(() => walletKey(address), [address]);
@@ -139,6 +147,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
       at.current = await places(c.account.publicKey, mint, model);
       const now = await standing(c.account.publicKey, k, at.current);
       setSt(now);
+      if (most(now) === 0) step('short');
       setCount((v) => Math.max(1, Math.min(now.node?.seats.length || v, most(now), TAB_MOST)));
     } catch {
       setWhy('Solana did not answer just now. Try again in a moment.');
@@ -166,6 +175,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
       const c = await connect(w);
       if (here && !own) setOwn((await ownKey()).address);
       setWho(c);
+      step('wallet');
     } catch (e) {
       setWhy(declined(e) ? `${w.name} was not connected. Nothing was signed.` : `${w.name} did not connect. Unlock it and try again.`);
     }
@@ -176,6 +186,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   const claim = async () => {
     if (!st || !who || !key) return;
     const want = seats;
+    step('sign');
     failed.current = false;
     setWhy('');
     setPhase({ at: 'sign' });
@@ -190,9 +201,11 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
       // The floor looks for the new holder now, so the computer that waits hears of it sooner.
       if (forTab) void getHolders(who.account.address).catch(() => {});
       setPhase({ at: 'done', sig, seats: want });
+      step('claimed');
     } catch (e) {
       failed.current = true;
       setPhase({ at: 'idle' });
+      step(declined(e) ? 'no' : 'fail');
       setWhy(declined(e) ? 'You declined it, so nothing was sent.' : (e as Error).message);
     }
   };
