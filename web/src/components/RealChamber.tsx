@@ -577,7 +577,7 @@ export function RealChamber() {
             </table>
           </div>
           <p className="note">
-            Checked during this answer: <span className="num">{audit[1]}/{audit[0]}</span> identical. A voucher is a promise to pay, signed by the floor&apos;s session key: each machine checks it before answering past its credit, and this page checks it again with your browser&apos;s own Ed25519. Demo tab at $1 per million expert calls; nothing in this table settles on chain.
+            Checked during this answer: <span className="num">{audit[1]}/{audit[0]}</span> identical. A voucher is a promise to pay, signed by the floor&apos;s session key: each machine checks it before answering past its credit, and this page checks it again with your browser&apos;s own Ed25519. These machines are ours, so nothing in this table settles on chain. A holder&apos;s vouchers cash in on Solana.
           </p>
         </div>
       </div>

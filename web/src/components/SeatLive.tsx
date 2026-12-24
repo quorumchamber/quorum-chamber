@@ -66,7 +66,7 @@ export function SeatLive() {
           </tfoot>
         </table>
       </div>
-      <p className="note">Live from the floor, every 10 seconds. These six machines are run by the team on the public chamber. The demo tab pays $1 per million expert calls: each voucher is signed by the asker&rsquo;s session key and checked by the machine, and nothing settles on chain yet.</p>
+      <p className="note">Live from the floor, every 10 seconds. These six machines are ours, so their vouchers are never cashed in. A holder&rsquo;s seat gets the same calls, and its vouchers cash in on Solana, in USDC, once a cent is waiting. <a href="#claim">Take one</a>.</p>
     </div>
   );
 }
