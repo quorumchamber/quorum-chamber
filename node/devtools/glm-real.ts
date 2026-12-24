@@ -5,6 +5,7 @@
 //   npx tsx devtools/glm-real.ts 0 9600 19199
 // MODEL=5.4 reads GLM-5.4 instead, whose experts have the same shape under other names.
 // PAIRS=9600 also prints that seat's first answer next to the original's, 6,144 numbers each, for a figure.
+// ROW=0:17 also prints neuron 17's published gate weights of seat 0, 6,144 of them at their own 16 bits, for a figure.
 import './github-only.ts';
 import { createHash } from 'node:crypto';
 import { cpus } from 'node:os';
@@ -29,6 +30,12 @@ const rows = await Promise.all(seats.map(async (seat) => {
 const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
 const out = [];
 for (const { seat, layer, expert, g, u, d } of rows) {
+  const [of, neuron] = (process.env.ROW || '').split(':').map(Number);
+  if (of === seat && Number.isInteger(neuron)) {
+    const row = g.subarray(neuron * hidden, (neuron + 1) * hidden), bits = new Uint32Array(Float32Array.from(row).buffer);
+    if (row.length !== hidden || bits.some((b) => b & 0xffff)) throw new Error('that row is not 6,144 weights of 16 bits');
+    console.log(`ROW ${JSON.stringify({ seat, neuron, weights: Buffer.from(Uint16Array.from(bits, (b) => b >>> 16).buffer).toString('base64') })}`);
+  }
   const full = xs.map((x) => original({ g, u, d }, x));
   const score = (blob: Uint8Array, show = false) => {
     const mem = new SeatMemory(1), e = seatExpert(mem, blob), cos: number[] = [], err: number[] = [], ms: number[] = [];
