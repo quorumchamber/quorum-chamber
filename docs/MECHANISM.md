@@ -96,6 +96,8 @@ Experts the floor has checked stay in its cache, so every floor slowly becomes a
 
 <!-- fig:order -->
 
+A graphics card is the hardest case, because its thousands of small cores finish in no fixed order. We run a full-size seat with made-up weights on one through the browser, and its answers are the processor's, byte for byte. [Run a seat](/seat/#try) does it on the machine you are reading this on. The node itself uses the processor for now.
+
 <!-- fig:honest -->
 
 ## 6. What the program does, exactly
@@ -146,3 +148,4 @@ Program tests (LiteSVM, 17 + 2 unit) and node tests (14) cover the rest.
 | 2026-12-10 | Quorum | §3 Reaching a seat: relay path for machines without a public address |
 | 2026-12-23 | Quorum | §1 floor 10 GB → 18.5 GB (measured on the real weights), §2 speed now includes the floor's own 0.44 s |
 | 2026-12-24 | Quorum | §5 why answers from different machines can be compared: whole-number sums, with a figure that adds one real neuron in any order |
+| 2026-12-24 | Quorum | §5 a graphics card gives the same bytes; the seat page tries it on the reader's own |

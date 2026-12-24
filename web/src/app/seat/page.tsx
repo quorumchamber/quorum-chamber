@@ -114,7 +114,7 @@ const FAQ: [string, string][] = [
   ] as [string, string][] : []),
   ['Do more holders make answers faster?', 'Not a single answer. A word passes through the model’s layers one after another, and each layer’s calls already go out at once. More holders mean more seats covered, spare copies of the busy seats, and more people served at the same time.'],
   ['Can my laptop hold a seat?', 'Yes, while it stays on. A seat is about 20 MB of memory, so 8 GB to spare holds around 400. A machine that sleeps is not called, and is not paid while it sleeps.'],
-  ['Do I need a GPU?', 'No. A seat is integer arithmetic on a CPU, and the live seats above reply in about 3 ms, network included. You can time a GLM-5.2 size seat on your own computer further up this page, without installing anything.'],
+  ['Do I need a GPU?', 'No. A seat is integer arithmetic on a CPU, and the live seats above reply in about 3 ms, network included. A graphics card works too and gives the same bytes. You can time a GLM-5.2 size seat on both further up this page, without installing anything.'],
   ['What does a seat earn?', 'It depends on how often the seat is called and on the price of a call. Today the calls that pay are second looks at the live demo’s answers, which we pay for ourselves, up to $1 a day for everybody together. How many there were is on the live page. We do not estimate earnings.'],
   ['Is GLM-5.2 running today?', 'Not yet. The live chamber runs OLMoE 7B, a smaller model built the same way, on six team machines. The GLM-5.2 seat runtime is the top of the roadmap.'],
   ['What if my machine goes offline?', 'Floors stop calling it, and call another holder of the same seat where there is one. Nothing is taken from you; seats that are away are simply not paid.'],
@@ -217,7 +217,7 @@ export default function SeatPage() {
           <div className={s.intro}>
             <p className="kicker">Try it here</p>
             <h2 className="display"><Words>Run one seat</Words> <span className="lit"><Words>in this tab.</Words></span></h2>
-            <p className="lede">Press the button and the computer you are reading this on does the work of a GLM-5.2 seat for a few seconds. Nothing to install, no wallet, and nothing leaves this page.</p>
+            <p className="lede">Press the button and the computer you are reading this on does the work of a GLM-5.2 seat for a few seconds. If it has a graphics card, that takes a turn too, and has to give the same bytes. Nothing to install, no wallet, and nothing leaves this page.</p>
           </div>
         </section>
         <div className="wrap"><RealSeat /></div>

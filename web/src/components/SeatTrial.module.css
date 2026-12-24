@@ -6,9 +6,10 @@
 .bar { height: 4px; margin: var(--s5) 0 var(--s3); border-radius: 2px; background: var(--line); overflow: hidden; }
 .bar i { display: block; height: 100%; background: var(--spectrum); transform-origin: 0 50%; transition: transform 160ms linear; }
 .says { margin: 0 0 var(--s5); font-size: 14px; color: var(--text-2); }
-.out { margin: 0 0 var(--s5); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--line); }
-.out div { padding-top: var(--s4); }
-.out div + div { padding-left: var(--s4); border-left: 1px solid var(--line); }
+.out { margin: 0 0 var(--s5); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--line); }
+.out div { padding: var(--s4) 0; }
+.out div:nth-child(even) { padding-left: var(--s4); border-left: 1px solid var(--line); }
+.out div:nth-child(n + 3) { border-top: 1px solid var(--line); }
 .out dt { font-size: 13px; color: var(--text-3); }
 .out dd { margin: var(--s2) 0 0; font-family: var(--display); font-weight: 500; letter-spacing: -0.03em; font-size: clamp(26px, 2.3vw, 36px); line-height: 1; font-variant-numeric: tabular-nums; }
 .out dd.print { font-family: var(--mono); font-weight: 400; letter-spacing: 0; font-size: 18px; line-height: 1; min-height: clamp(26px, 2.3vw, 36px); display: flex; align-items: center; }
@@ -18,7 +19,6 @@
 .trial :global(.note) { margin: auto 0 0; }
 @media (max-width: 960px) {
   .trial { padding: var(--s5); }
-  .out { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .out dd { font-size: 24px; }
-  .out div:last-child { grid-column: 1 / -1; margin-top: var(--s4); padding-left: 0; border-left: 0; border-top: 1px solid var(--line); }
+  .out dd.print { font-size: 16px; }
 }

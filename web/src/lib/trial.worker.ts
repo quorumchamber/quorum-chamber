@@ -1,9 +1,10 @@
 // One core's worth of the try-a-seat test. Loads its own copies of the seat, says which kernel it settled on, then
-// answers calls for as long as it is told to and reports how many.
+// answers calls for as long as it is told to and reports how many. One worker may do the same on the graphics card.
+import { Card } from './gpu.ts';
 import { madeUpInput, madeUpSeat, print, runnable, TrialSeat, type Held, type Kernel } from './trial.ts';
 
-export type Ask = { do: 'load'; copies: number; kernel?: Kernel; blob?: Uint8Array<ArrayBuffer> } | { do: 'run'; ms: number };
-export type Tell = { at: 'ready'; kernel: Kernel; print: string } | { at: 'running'; calls: number; ms: number } | { at: 'ran'; calls: number; ms: number };
+export type Ask = { do: 'load'; copies: number; kernel?: Kernel; blob?: Uint8Array<ArrayBuffer> } | { do: 'run'; ms: number } | { do: 'card'; ms: number };
+export type Tell = { at: 'ready'; kernel: Kernel; print: string } | { at: 'running'; calls: number; ms: number } | { at: 'ran'; calls: number; ms: number; print?: string } | { at: 'none' };
 
 const page = self as unknown as { postMessage(m: Tell): void; onmessage: ((e: MessageEvent<Ask>) => void) | null };
 const input = madeUpInput();
@@ -28,7 +29,31 @@ function quickest(blob: Uint8Array): Kernel {
   return best;
 }
 
+/** A card is slow to start and quick once busy, so it gets as many calls at once as it can answer in a blink. */
+async function onCard(ms: number) {
+  const MOST = 64, BLINK = 40, card = await Card.open(MOST);
+  if (!card) return page.postMessage({ at: 'none' });
+  const seat = card.hold(madeUpSeat()), first = await print((await card.answer(seat, [input]))[0]);
+  let some = 8;
+  for (;;) {
+    const from = performance.now();
+    await card.answer(seat, Array(some).fill(input));
+    if (some === MOST || performance.now() - from > BLINK / 2) break;
+    some *= 2;
+  }
+  const from = performance.now();
+  let calls = 0, told = from, last = first;
+  for (let now = from; now - from < ms; now = performance.now()) {
+    const got = await card.answer(seat, Array(some).fill(input));
+    calls += some;
+    if (now - told > 100) { told = now; page.postMessage({ at: 'running', calls, ms: now - from }); last = await print(got[some - 1]); if (last !== first) break; }
+  }
+  page.postMessage({ at: 'ran', calls, ms: performance.now() - from, print: last });
+  card.gpu.destroy();
+}
+
 page.onmessage = async ({ data }) => {
+  if (data.do === 'card') return void onCard(data.ms).catch(() => page.postMessage({ at: 'none' }));
   if (data.do === 'load') {
     const blob = data.blob ?? madeUpSeat(), kernel = data.kernel ?? quickest(blob);
     seat = new TrialSeat(kernel);
