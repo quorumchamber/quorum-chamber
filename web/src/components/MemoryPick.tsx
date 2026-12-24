@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { MEMORY } from '@/lib/fits';
+import { step } from '@/lib/step';
 import s from './MemoryPick.module.css';
 
 const sizes: readonly number[] = MEMORY;
@@ -25,7 +26,7 @@ export function MemoryPick({ legend, gb, choose }: { legend: string; gb: number 
       <legend>{legend}</legend>
       <div>
         {MEMORY.map((v) => (
-          <label key={v}><input type="radio" name="memory" value={v} checked={v === gb} onChange={() => choose(v)} /><span className="num">{v} GB</span></label>
+          <label key={v}><input type="radio" name="memory" value={v} checked={v === gb} onChange={() => { step('pick'); choose(v); }} /><span className="num">{v} GB</span></label>
         ))}
       </div>
     </fieldset>

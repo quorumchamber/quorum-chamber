@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { READ } from '@/lib/openModels';
+import { Came } from './Came';
 import { Footer } from './Footer';
 import { Nav } from './Nav';
 import { OpenModels } from './OpenModels';
@@ -10,6 +11,7 @@ const day = new Date(`${READ}T00:00:00Z`).toLocaleDateString('en-US', { month: '
 export function ModelsPage({ start }: { start?: number }) {
   return (
     <>
+      <Came to="models" />
       <Nav solid />
       <main className={s.page}>
         <div className="wrap">
