@@ -23,6 +23,15 @@ export function getSubjects(): Promise<Subjects> {
 /** The twelfth of the color wheel a subject has on the map, in a chip and in a bar. */
 export const subjectHue = (i: number, alpha = 1) => `hsla(${[205, 262, 28, 224, 348, 292, 48, 142, 186, 12, 168, 320][i % 12]}, 92%, 68%, ${alpha})`;
 
+export const slug = (name: string) => name.toLowerCase().replace(/ /g, '-');
+/** How often the other subjects call a seat, on average. */
+export const elsewhere = (is: Subjects, seat: number, subject: number) => is.names.reduce((a, _, i) => (i === subject ? a : a + is.rate(seat, i)), 0) / (is.names.length - 1);
+/** The seats that lean toward a subject, keenest first. */
+export function leaning(is: Subjects, subject: number, seats = 1024): number[] {
+  const lift = (s: number) => is.rate(s, subject) / (elsewhere(is, s, subject) + 0.01);
+  return Array.from({ length: seats }, (_, i) => i).filter((i) => is.favorite(i) === subject).sort((a, b) => lift(b) - lift(a) || a - b);
+}
+
 /** A subject's name in the middle of a sentence. Languages keep their capital. */
 export const spoken = (name: string) => (/Korean|Spanish/.test(name) ? name : name.toLowerCase());
 

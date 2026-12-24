@@ -6,7 +6,7 @@ import { hasSeat } from '@/lib/claim';
 import { getHolders, getStatus, type Holders, type Status } from '@/lib/floor';
 import type { Dot } from '@/lib/ring';
 import { spectrumRgba } from '@/lib/spectrum';
-import { getSubjects, spoken, subjectHue, type Subjects } from '@/lib/subjects';
+import { elsewhere, getSubjects, leaning, slug, spoken, subjectHue, type Subjects } from '@/lib/subjects';
 import type { Side } from './Atlas';
 import s from './Atlas.module.css';
 import { AtlasRing } from './AtlasRing';
@@ -15,8 +15,6 @@ import { Roll } from './Roll';
 const LAYERS = 16, EXPERTS = 64, SEATS = LAYERS * EXPERTS;
 const n = (v: number) => v.toLocaleString('en-US');
 const pct = (v: number) => (v > 0 && v < 0.01 ? 'under 1%' : `${Math.round(v * 100)}%`);
-const slug = (name: string) => name.toLowerCase().replace(/ /g, '-');
-const elsewhere = (is: Subjects, seat: number, subject: number) => is.names.reduce((a, _, i) => (i === subject ? a : a + is.rate(seat, i)), 0) / (is.names.length - 1);
 const short = (k: string) => `${k.slice(0, 4)}…${k.slice(-4)}`;
 
 /** The live demo's model: how often each seat was called, counted by the floor, who holds it, read from Solana, and what kind
@@ -55,9 +53,8 @@ export function AtlasLive({ seat, choose, clear }: Side & { clear: () => void })
   const most = useMemo(() => (calls ? calls.calls.reduce((best, c, i) => (c > calls.calls[best] ? i : best), 0) : 0), [calls]);
   const about = useMemo(() => {
     if (!is || subject === null) return null;
-    const seats = Array.from({ length: SEATS }, (_, i) => i), fans = seats.filter((i) => is.favorite(i) === subject);
-    const lift = (i: number) => is.rate(i, subject) / (elsewhere(is, i, subject) + 0.01);
-    return { fans, first: fans.reduce((best, i) => (lift(i) > lift(best) ? i : best), fans[0]) };
+    const fans = leaning(is, subject, SEATS);
+    return { fans, first: fans[0] };
   }, [is, subject]);
   const pick = (i: number | null) => { setSubject(i); clear(); history.replaceState(null, '', i === null || !is ? '#live' : `#live/${slug(is.names[i])}`); };
   const dot = useCallback<Dot>((id, room) => {
@@ -75,6 +72,7 @@ export function AtlasLive({ seat, choose, clear }: Side & { clear: () => void })
   const ranked = seat === null || !is ? [] : is.names.map((name, i) => ({ name, i, rate: is.rate(seat, i) })).sort((a, b) => b.rate - a.rate).slice(0, 5);
   const chips = is && (
     <div className={s.subjects} role="group" aria-label="Show the seats one subject calls">
+      {subject !== null && <button type="button" onClick={() => pick(null)}>All</button>}
       {is.names.map((name, i) => <button key={name} type="button" aria-pressed={subject === i} className={subject === i ? s.picked : ''} style={{ ['--hue' as string]: subjectHue(i) }} onClick={() => pick(subject === i ? null : i)}>{name}</button>)}
     </div>
   );
@@ -93,8 +91,8 @@ export function AtlasLive({ seat, choose, clear }: Side & { clear: () => void })
               <div><dt>On other subjects</dt><dd className="num">{pct(elsewhere(is, about.first, subject))}</dd></div>
             </dl>
             <div className={s.acts}>
-              <button type="button" className="btn btn-primary" onClick={() => choose(about.first, true)}>See seat {n(about.first)}</button>
-              <button type="button" className="btn btn-ghost" onClick={() => pick(null)}>All subjects</button>
+              <a href={`/seat/?subject=${slug(is.names[subject])}#claim`} className="btn btn-primary">Take some of these</a>
+              <button type="button" className="btn btn-ghost" onClick={() => choose(about.first, true)}>See seat {n(about.first)}</button>
             </div>
           </>
         ) : seat === null ? (

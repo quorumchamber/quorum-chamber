@@ -6,7 +6,7 @@ import { accounts } from './chain';
 import { getHolders } from './floor';
 
 /** `seat`: one that was asked for on this page, so the phone starts from it too. */
-export const phoneLink = (key: string, seat: number | null = null) => `${window.location.origin}/seat/?node=${key}&tab=1${seat === null ? '' : `&seat=${seat}`}#claim`;
+export const phoneLink = (key: string, seat: number | null = null, subject = '') => `${window.location.origin}/seat/?node=${key}&tab=1${seat === null ? '' : `&seat=${seat}`}${subject && `&subject=${subject}`}#claim`;
 
 /** Pages opened inside a wallet's own browser, where the wallet is. */
 export const inWallet = (url: string, site: string) => {

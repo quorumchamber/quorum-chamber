@@ -20,7 +20,7 @@ function Code({ text }: { text: string }) {
 }
 
 /** Seats for this tab, signed for by a wallet on a phone. It shows this browser's key and waits for the chain to name it. */
-export function ScanToSign({ mint, tab, seat, back }: { mint: string; tab: Serving; seat: number | null; back: (() => void) | null }) {
+export function ScanToSign({ mint, tab, seat, subject, back }: { mint: string; tab: Serving; seat: number | null; subject: string; back: (() => void) | null }) {
   const [key, setKey] = useState(''), [left, setLeft] = useState(''), [copied, setCopied] = useState(false);
   const idle = tab.at === 'off' || tab.at === 'moved';
   useEffect(() => { void ownKey().then((k) => setKey(k.address)); }, []);
@@ -46,7 +46,7 @@ export function ScanToSign({ mint, tab, seat, back }: { mint: string; tab: Servi
   }, [key, idle, mint]);
 
   if (!key) return null;
-  const link = phoneLink(key, seat);
+  const link = phoneLink(key, seat, subject);
   return (
     <div className={s.scan}>
       <Code text={link} />

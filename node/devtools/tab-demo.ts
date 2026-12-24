@@ -130,6 +130,16 @@ async function main() {
   await page.getByRole('button', { name: 'Claim 2 seats' }).waitFor();
   await page.getByText(/^Costs /).waitFor();
   await shot('demo-1-ready');
+  // A subject from the atlas: the two seats picked are the ones the model called most for it.
+  await page.locator('#claim-like').selectOption('medicine');
+  await page.getByText(/^Seats [\d, ]+, all called most for medicine, backed by/).waitFor();
+  const chosen = (await page.getByText(/^Seats [\d, ]+, all called most for medicine/).textContent())!.match(/\d+/g)!.slice(0, 2).map(Number);
+  assert.ok(chosen.includes(418), `the keenest seat is among ${chosen}`);
+  assert.ok(new URL(page.url()).searchParams.get('subject') === 'medicine', 'the address follows the choice');
+  await page.getByText(/^Costs /).waitFor();
+  await shot('demo-1-medicine');
+  await page.locator('#claim-like').selectOption('');
+  await page.getByText(/^Costs /).waitFor();
   await page.getByRole('button', { name: 'Claim 2 seats' }).click();
   await page.getByText('You declined it, so nothing was sent.').waitFor();
   await page.waitForTimeout(1200);
@@ -177,7 +187,7 @@ async function main() {
 
   // Going over to the practice model pays out what is waiting first.
   await page.getByRole('button', { name: 'Test wallet' }).click();
-  await page.getByText('Practice model').click();
+  await page.getByText('Practice model', { exact: true }).click();
   await page.getByText('This browser answers for one model at a time').waitFor();
   await page.locator('#claim-count').fill('8');
   await page.getByRole('button', { name: 'Claim 8 seats' }).waitFor();

@@ -33,7 +33,7 @@ async function main() {
     await localRelay(page, relayUrl);
     await standIn(page, conn, holder, 'Test wallet', () => { asked++; });
     await page.goto(`${SITE}/seat/#claim`);
-    await page.getByText('Practice model').click();
+    await page.getByText('Practice model', { exact: true }).click();
     return page;
   };
   const shot = async (page: any, name: string) => { await page.waitForTimeout(500); await page.locator('#claim').screenshot({ path: join(shots, `${name}.png`) }); };

@@ -11,6 +11,7 @@ import { getHolders } from '@/lib/floor';
 import { seatXY, type Geometry } from '@/lib/hemi';
 import { OFF, collect, resume, serving } from '@/lib/serving';
 import { spectrumRgba } from '@/lib/spectrum';
+import { getSubjects, leaning, slug, spoken, type Subjects } from '@/lib/subjects';
 import { canServe, ownKey, serveFor } from '@/lib/tabKey';
 import { connect, signAndSend, watchWallets, type Connected, type Wallet } from '@/lib/wallets';
 import { ScanToSign } from './ScanToSign';
@@ -43,14 +44,14 @@ function ranges(seats: number[]): string {
 
 const declined = (e: unknown) => /reject|declin|denied|cancel/i.test((e as Error)?.message ?? '') || (e as { code?: number })?.code === 4001;
 
-function Map({ st, mine, model }: { st: Standing | null; mine: number[]; model: number }) {
-  const demo = model === DEMO_MODEL, perRing = st?.perRing ?? (demo ? 64 : 16), rings = (st?.total ?? (demo ? 1024 : 80)) / perRing, lit = new Set(mine), r = rings > 8 ? 2.6 : 5;
+function Map({ st, mine, fans, model }: { st: Standing | null; mine: number[]; fans: number[]; model: number }) {
+  const demo = model === DEMO_MODEL, perRing = st?.perRing ?? (demo ? 64 : 16), rings = (st?.total ?? (demo ? 1024 : 80)) / perRing, lit = new Set(mine), warm = new Set(fans), r = rings > 8 ? 2.6 : 5;
   const g: Geometry = { cx: 300, cy: 292, r0: rings > 8 ? 128 : 136, r1: rings > 8 ? 290 : 284, rings, perRing };
   return (
     <svg viewBox="0 0 600 306" role="img" aria-label={mine.length ? `${mine.length} of ${st?.total} seats chosen: ${ranges(mine)}` : `${rings * perRing} seats, none chosen`}>
       {Array.from({ length: rings * perRing }, (_, i) => {
-        const [x, y] = seatXY(g, Math.floor(i / perRing), i % perRing), on = lit.has(i);
-        return <circle key={i} cx={x.toFixed(2)} cy={y.toFixed(2)} r={on ? r * 1.5 : r} style={{ fill: on ? spectrumRgba((i % perRing) / (perRing - 1)) : 'rgba(206, 224, 255, 0.17)' }} />;
+        const [x, y] = seatXY(g, Math.floor(i / perRing), i % perRing), on = lit.has(i), hue = (i % perRing) / (perRing - 1);
+        return <circle key={i} cx={x.toFixed(2)} cy={y.toFixed(2)} r={on ? r * 1.5 : warm.has(i) ? r * 1.25 : r} style={{ fill: on ? spectrumRgba(hue) : warm.has(i) ? spectrumRgba(hue, 0.75) : 'rgba(206, 224, 255, 0.17)' }} />;
       })}
     </svg>
   );
@@ -80,6 +81,9 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   const [link, setLink] = useState('');
   /** A seat of the live demo's model picked on the map. */
   const [asked, setAsked] = useState<number | null>(null);
+  /** What the seats should be called for, by the subject's name in a link. */
+  const [like, setLike] = useState('');
+  const [is, setIs] = useState<Subjects | null>(null);
   /** Whether the node on the other machine can serve the live demo's model. Its own link says so. */
   const [demoThere, setDemoThere] = useState(brand.nodeDemo);
   const at = useRef<Places | null>(null);
@@ -91,6 +95,8 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
     const q = new URLSearchParams(window.location.search), given = q.get('node') ?? '', byTab = !!given && q.has('tab'), seat = q.get('seat') ?? '', demo = given ? q.get('model') === String(DEMO_MODEL) : brand.nodeDemo;
     // A link with no model in it comes from a node before 0.1.6, which only looks for seats of the practice model.
     if (/^\d{1,4}$/.test(seat) && Number(seat) < 1024) setAsked(Number(seat));
+    setLike(q.get('subject') ?? '');
+    getSubjects().then(setIs, () => {});
     setLink(window.location.href);
     setPhone(window.matchMedia('(pointer: coarse)').matches);
     setDemoThere(demo);
@@ -107,7 +113,10 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   const nodeKey = key ? address.trim() : '';
   const can = st ? Math.min(most(st), byBrowser && model === DEMO_MODEL ? TAB_MOST : Infinity) : 0;
   const first = model === DEMO_MODEL ? asked : null, shut = first !== null && !!st && !allowed(st).includes(first);
-  const seats = useMemo(() => (st && who && can > 0 ? pick(st, who.account.publicKey, Math.min(count, can), first) : []), [st, who, can, count, first]);
+  const subject = model === DEMO_MODEL && is ? is.names.findIndex((v) => slug(v) === like) : -1;
+  const fans = useMemo(() => (is && subject >= 0 ? leaning(is, subject) : []), [is, subject]);
+  const seats = useMemo(() => (st && who && can > 0 ? pick(st, who.account.publicKey, Math.min(count, can), first, fans) : []), [st, who, can, count, first, fans]);
+  const keen = fans.length ? seats.filter((x) => fans.includes(x)).length : 0;
   const fee = !st ? 0n : byBrowser && st.fee > TAB_FEE ? TAB_FEE : st.fee;
   const same = !!st?.node && b58encode(st.node.nodeKey) === nodeKey && ranges(st.node.seats) === ranges(seats);
 
@@ -176,6 +185,18 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
     }
   };
 
+  /** The address follows the choice, so a phone or a wallet's own browser opens on the same seats. */
+  const lean = (to: string) => {
+    const u = new URL(window.location.href);
+    u.searchParams.delete('seat');
+    if (to) u.searchParams.set('subject', to); else u.searchParams.delete('subject');
+    history.replaceState(null, '', u);
+    setLink(u.href);
+    setLike(to);
+    setAsked(null);
+    setPhase({ at: 'idle' });
+  };
+
   if (!open) return null;
   const busy = phase.at === 'sign' || phase.at === 'wait', done = phase.at === 'done' ? phase : null;
   const apps = inWallet(link, brand.site);
@@ -236,6 +257,15 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
                 ? <>OLMoE 7B, the model that answers on <Link href="/live/">the live page</Link>. Our machines answer first, then a quarter of the work goes to holders of the same seats, who have to get the same bytes. We pay for that second look, up to $1 a day in all.{!byBrowser && ' The node on the other computer has to be 0.1.6 or newer.'}</>
                 : here || demoThere ? 'toy-moe-80, 80 very small seats that run the whole path. Our own machine answers for it too, and nobody pays for calls to it yet.' : 'toy-moe-80, 80 very small seats that run the whole path. The node that made this link holds only these. For the live demo’s model, run npm install -g quorumchamber on that computer and then quorum join again.'}
             </p>
+            {model === DEMO_MODEL && is && !done && (
+              <div className={s.like}>
+                <label htmlFor="claim-like">Seats that lean toward</label>
+                <select id="claim-like" value={subject >= 0 ? like : ''} onChange={(e) => lean(e.target.value)} disabled={busy}>
+                  <option value="">Anything</option>
+                  {is.names.map((v) => <option key={v} value={slug(v)}>{v}</option>)}
+                </select>
+              </div>
+            )}
             {first !== null && !done && (
               <p className={s.first}>
                 <span>{shut ? `Seat ${n(first)} is on the front bench, which needs ${n(st!.frontMin)} ${ticker}.` : <>Starting with seat <b className="num">{n(first)}</b>, the one you picked.</>}</span>
@@ -254,7 +284,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
                 <button type="button" onClick={() => { setWho(null); setPhase({ at: 'idle' }); }} disabled={busy}>Change</button>
               </p>
             ) : scanning ? (
-              <ScanToSign mint={mint} tab={tab} seat={first} back={wallets.length ? () => setScan(false) : null} />
+              <ScanToSign mint={mint} tab={tab} seat={first} subject={subject >= 0 ? like : ''} back={wallets.length ? () => setScan(false) : null} />
             ) : wallets.length ? (
               <div className={s.wallets}>
                 {wallets.map((w) => (
@@ -285,7 +315,7 @@ phone ? (
             <p className="note">
               {!st ? 'One seat for every 1,000 held. The tokens stay in your wallet.'
                 : can === 0 ? <>One seat needs {n(st.perSeat)} {ticker}, and this wallet holds {n(st.held)}. <a href={tradeUrl(mint)}>Get {ticker}</a></>
-                  : `Seats ${ranges(seats)}, backed by ${n(seats.length * st.perSeat)} ${ticker} that stay in your wallet.${model === DEMO_MODEL ? ` ${here ? 'This browser' : 'Your computer'} reads ${n(Math.round(seats.length * 12.6))} MB once and keeps half of it.` : ''}`}
+                  : `Seats ${ranges(seats)}${keen && is ? `, ${keen < seats.length ? `${n(keen)} of them ` : keen > 1 ? 'all ' : ''}called most for ${spoken(is.names[subject])}` : ''}, backed by ${n(seats.length * st.perSeat)} ${ticker} that stay in your wallet.${model === DEMO_MODEL ? ` ${here ? 'This browser' : 'Your computer'} reads ${n(Math.round(seats.length * 12.6))} MB once and keeps half of it.` : ''}`}
             </p>
           </div>
 
@@ -311,10 +341,10 @@ phone ? (
           </>}
         </div>
         <figure className={s.fig}>
-          <Map st={st} mine={lit} model={model} />
+          <Map st={st} mine={lit} fans={done ? [] : fans} model={model} />
           <figcaption>
-            <b className="num">{lit.length}</b>
-            <span>of {n(st?.total ?? (model === DEMO_MODEL ? 1024 : 80))} seats</span>
+            <b className="num">{lit.length || (is && fans.length) || 0}</b>
+            <span>{!lit.length && is && fans.length ? `seats for ${spoken(is.names[subject])}` : `of ${n(st?.total ?? (model === DEMO_MODEL ? 1024 : 80))} seats`}</span>
           </figcaption>
         </figure>
       </div>
