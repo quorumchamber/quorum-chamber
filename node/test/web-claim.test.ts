@@ -137,7 +137,9 @@ test('a wallet short of SOL still gets its seats: the node key is left what the 
 
 test('the seats that have a holder are read out of the floor\'s bitmaps', () => {
   const bits = (...on: number[]) => { const b = Buffer.alloc(2); for (const i of on) b[i >> 3] |= 1 << (i & 7); return b.toString('base64'); };
-  const h = { seats: 16, holders: [{ wallet: 'a', map: bits(0, 9) }, { wallet: 'b', map: bits(9, 15) }] };
+  const h = { seats: 16, holders: [{ wallet: 'a', map: bits(0, 9), state: 'here' }, { wallet: 'b', map: bits(9, 15), state: 'away' }] };
   assert.deepEqual([...takenBy(h)].sort((a, b) => a - b), [0, 9, 15]);
   assert.deepEqual([...takenBy(h, 'a')], [9, 15], 'a wallet is not in its own way');
+  h.holders[1] = { ...h.holders[1], state: 'short' };
+  assert.deepEqual([...takenBy(h)], [0, 9], 'seats are free again once their wallet has too few tokens');
 });

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { DEMO_MODEL } from '@/lib/chain';
 import { hasSeat } from '@/lib/claim';
-import { getHolders, type Holders } from '@/lib/floor';
+import { getHolders, sitting, type Holders } from '@/lib/floor';
 import { OFF, serving } from '@/lib/serving';
 import { spectrumRgba } from '@/lib/spectrum';
 import { Roll } from './Roll';
@@ -58,19 +58,20 @@ export function Seated() {
     return () => { alive = false; clearInterval(t); io.disconnect(); };
   }, [wallet]);
 
+  const holders = useMemo(() => [...(v?.holders ?? [])].sort((a, b) => Number(sitting(b)) - Number(sitting(a))), [v]);
   const taken = useMemo<Taken>(() => {
-    const maps = (v?.holders ?? []).map((h) => Uint8Array.from(atob(h.map), (c) => c.charCodeAt(0)));
+    const maps = holders.map((h) => (sitting(h) ? Uint8Array.from(atob(h.map), (c) => c.charCodeAt(0)) : new Uint8Array(SEATS / 8)));
     return Array.from({ length: SEATS }, (_, i) => maps.flatMap((m, r) => (hasSeat(m, i) ? [r] : [])));
-  }, [v]);
+  }, [holders]);
   const count = useMemo(() => taken.filter((t) => t.length).length, [taken]);
-  const holders = v?.holders ?? [], mine = holders.findIndex((h) => h.wallet === wallet);
+  const mine = holders.findIndex((h) => h.wallet === wallet);
   const by = seat === null ? [] : taken[seat];
   const point = (e: React.PointerEvent) => { const at = (e.target as HTMLElement).dataset.seat; setSeat(at === undefined ? null : Number(at)); };
 
   return (
     <section ref={box} className={`panel ${s.box}`} aria-label="Who holds the live demo’s seats">
       <div className={s.head}>
-        <p className={s.count}><b className="num"><Roll value={n(count)} live /></b><span>of 1,024 seats taken</span></p>
+        <p className={s.count}>{v && !count ? <><b className="num">{n(SEATS)}</b><span>seats, all open right now</span></> : <><b className="num"><Roll value={n(count)} live /></b><span>of 1,024 seats taken</span></>}</p>
         <p className={s.paid}><b className="num"><Roll value={usd(v?.paidMicro ?? '0')} live /></b><span>paid out to holders{v && <>, <a href={`https://solscan.io/account/${v.tab}`} target="_blank" rel="noreferrer">on Solana</a></>}</span></p>
       </div>
       <div className={s.plan} role="img" aria-label={`${n(count)} of 1,024 seats taken`} onPointerMove={point} onPointerDown={point} onPointerLeave={() => setSeat(null)}>
@@ -85,15 +86,15 @@ export function Seated() {
       {holders.length > 0 ? (
         <div className="table-scroll">
           <table className={`table ${s.table}`}>
-            <thead><tr><th>Wallet</th><th className="r">Seats</th><th className="r">Calls answered</th><th className="r">Earned</th><th className="r">Paid out</th><th>Now</th></tr></thead>
+            <thead><tr><th>Wallet</th><th className="r">Seats</th><th className={`r ${s.wide}`}>Calls answered</th><th className="r">Earned</th><th className={`r ${s.wide}`}>Paid out</th><th>Now</th></tr></thead>
             <tbody>
               {holders.slice(0, SHOWN).map((h, i) => (
                 <tr key={h.node} onPointerEnter={() => setRow(i)} onPointerLeave={() => setRow(null)}>
                   <td className="nw mono"><a href={`https://solscan.io/account/${h.wallet}`} target="_blank" rel="noreferrer">{short(h.wallet)}</a>{i === mine && <span className={s.you}>You</span>}</td>
                   <td className="r mono">{n(h.count)}</td>
-                  <td className="r mono">{n(Number(h.calls))}</td>
+                  <td className={`r mono ${s.wide}`}>{n(Number(h.calls))}</td>
                   <td className="r mono">{usd(h.signedMicro)}</td>
-                  <td className="r mono">{usd(h.cashedMicro)}</td>
+                  <td className={`r mono ${s.wide}`}>{usd(h.cashedMicro)}</td>
                   <td className={`nw ${h.state === 'here' ? s.here : s.away}`}>{STATE[h.state]}{h.state === 'away' && since(h.quietMs ?? 0)}</td>
                 </tr>
               ))}

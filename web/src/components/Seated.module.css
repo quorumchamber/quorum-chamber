@@ -34,4 +34,11 @@
   .head { flex-direction: column; margin-bottom: var(--s5); }
   .count { flex-wrap: wrap; }
 }
+/* A phone keeps the columns that say who, how many, how much and whether they answer. */
+@media (max-width: 560px) {
+  .table .wide { display: none; }
+  .table th, .table td { padding-inline: 6px; }
+  .table th:first-child, .table td:first-child { padding-left: 0; }
+  .table th:last-child, .table td:last-child { padding-right: 0; }
+}
 @media (prefers-reduced-motion: reduce) { .side i { transition: none; } }

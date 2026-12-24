@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { hasSeat } from '@/lib/claim';
-import { getHolders, getStatus, type Holders, type Status } from '@/lib/floor';
+import { getHolders, getStatus, sitting, type Holders, type Status } from '@/lib/floor';
 import type { Dot } from '@/lib/ring';
 import { spectrumRgba } from '@/lib/spectrum';
 import { elsewhere, getSubjects, leaning, slug, spoken, subjectHue, type Subjects } from '@/lib/subjects';
@@ -49,7 +49,7 @@ export function AtlasLive({ seat, choose, clear }: Side & { clear: () => void })
   }, [is]);
 
   const holders = useMemo(() => {
-    const maps = (held?.holders ?? []).map((h) => ({ wallet: h.wallet, map: Uint8Array.from(atob(h.map), (c) => c.charCodeAt(0)) }));
+    const maps = (held?.holders ?? []).filter(sitting).map((h) => ({ wallet: h.wallet, map: Uint8Array.from(atob(h.map), (c) => c.charCodeAt(0)) }));
     return Array.from({ length: SEATS }, (_, i) => maps.flatMap((m) => (hasSeat(m.map, i) ? [m.wallet] : [])));
   }, [held]);
   const taken = useMemo(() => holders.filter((h) => h.length).length, [holders]);

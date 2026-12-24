@@ -107,8 +107,11 @@ export async function getHolders(wallet: string, signal?: AbortSignal): Promise<
   return res.json();
 }
 
+/** A wallet without the $QRM for its seats is asked nothing, so its seats are free for the next one. */
+export const sitting = (h: Pick<Holders['holders'][number], 'state'>): boolean => h.state !== 'short';
+
 /** The seats that have a holder, leaving out `wallet`'s own. */
-export const takenBy = (h: Holders, wallet = ''): Set<number> => new Set(h.holders.filter((x) => x.wallet !== wallet).flatMap(({ map }) => {
+export const takenBy = (h: Holders, wallet = ''): Set<number> => new Set(h.holders.filter((x) => sitting(x) && x.wallet !== wallet).flatMap(({ map }) => {
   const bits = Uint8Array.from(atob(map), (c) => c.charCodeAt(0));
   return Array.from({ length: h.seats }, (_, i) => i).filter((i) => bits[i >> 3] & (1 << (i & 7)));
 }));
