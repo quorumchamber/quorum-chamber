@@ -1,0 +1,38 @@
+import data from '../data/open-models.json';
+
+/** An open model as a room of seats: `rows` layers that carry experts, `per` experts in each, `topK` of them called for a word. */
+export type Room = { id: string; name: string; rows: number; per: number; topK: number; seats: number; opened: string };
+
+/** What people call it: the repository name without the maker, the size of the active part or the hyphens. */
+export function plainName(id: string): string {
+  const n = id.slice(id.indexOf('/') + 1).replace(/-A\d+B$/, '');
+  return n.startsWith('GLM-') ? n.replace(/^(GLM-[\d.]+)-/, '$1 ') : n.replace(/-/g, ' ');
+}
+
+export const READ = data.read;
+export const ROOMS: Room[] = data.models.map((m) => ({
+  id: m.id, name: plainName(m.id), rows: m.expertLayers, per: m.experts, topK: m.topK, seats: m.expertLayers * m.experts, opened: m.opened,
+}));
+
+/** As many seats in each layer as one word calls, picked by a fixed shuffle: how many wake is the model's, which ones is not. */
+export function sampleWord(room: Room): number[][] {
+  let x = 2166136261;
+  for (const c of room.id) x = Math.imul(x ^ c.charCodeAt(0), 16777619);
+  const next = () => { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; return (x >>> 0) / 2 ** 32; };
+  return Array.from({ length: room.rows }, () => {
+    const on = new Set<number>();
+    while (on.size < room.topK) on.add(Math.floor(next() * room.per));
+    return [...on];
+  });
+}
+
+/** Rooms side by side, widest first, as many to a row as fit under the widest one. */
+export function shelve(rooms: Room[], most = 3): Room[][] {
+  const width = Math.max(...rooms.map((r) => r.per));
+  const rows: Room[][] = [];
+  for (const r of [...rooms].sort((a, b) => b.per - a.per || b.rows - a.rows)) {
+    const row = rows.find((x) => x.length < most && x.reduce((n, y) => n + y.per, r.per) <= width);
+    if (row) row.push(r); else rows.push([r]);
+  }
+  return rows;
+}

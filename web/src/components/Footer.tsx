@@ -18,6 +18,7 @@ export function Footer() {
             <Link href="/docs/">Mechanism</Link>
             <Link href="/seat/">Take a seat</Link>
             <Link href="/atlas/">Atlas</Link>
+            <Link href="/models/">Open models</Link>
             <Link href="/#record">Rehearsal record</Link>
           </div>
           <div>

@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+const lib = '../../web/src/lib/openModels';
+
+test('every listed model is made of experts, and GLM-5.2 has the seats the program sells', async () => {
+  const { ROOMS } = await import(lib);
+  assert.equal(ROOMS.length, 28);
+  for (const r of ROOMS) {
+    assert.ok(r.rows > 0 && r.per > 1 && r.topK > 0 && r.topK < r.per, r.id);
+    assert.equal(r.seats, r.rows * r.per);
+  }
+  const glm = ROOMS.find((r: { id: string }) => r.id === 'zai-org/GLM-5.2');
+  assert.deepEqual([glm.rows, glm.per, glm.topK, glm.seats], [75, 256, 8, 19_200]);
+});
+
+test('names read the way people say them', async () => {
+  const { plainName } = await import(lib);
+  assert.equal(plainName('zai-org/GLM-5.3-Flash'), 'GLM-5.3 Flash');
+  assert.equal(plainName('Qwen/Qwen3.8-2.4T-A95B'), 'Qwen3.8 2.4T');
+  assert.equal(plainName('moonshotai/Kimi-K3'), 'Kimi K3');
+});
+
+test('shelves hold every room once and never run past the widest', async () => {
+  const { ROOMS, shelve } = await import(lib);
+  const rows = shelve(ROOMS) as { id: string; per: number }[][];
+  assert.equal(new Set(rows.flat().map((r) => r.id)).size, ROOMS.length);
+  const width = Math.max(...ROOMS.map((r: { per: number }) => r.per));
+  for (const row of rows) assert.ok(row.length <= 3 && row.reduce((n, r) => n + r.per, 0) <= width);
+});
+
+test('a word wakes the right number of experts in every layer, the same ones each time', async () => {
+  const { ROOMS, sampleWord } = await import(lib);
+  for (const r of ROOMS) {
+    const word = sampleWord(r) as number[][];
+    assert.equal(word.length, r.rows);
+    for (const layer of word) {
+      assert.equal(new Set(layer).size, r.topK);
+      assert.ok(layer.every((e) => e >= 0 && e < r.per));
+    }
+    assert.deepEqual(sampleWord(r), word);
+  }
+});
