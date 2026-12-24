@@ -52,11 +52,11 @@ const BY_WALLET: Step[] = [
 const BY_FILE: Step[] = [
   {
     title: 'Claim your seats',
-    body: 'The model open on mainnet today is number 2, toy-moe-80: 80 small seats that run the whole path, from claim to payout. The claim is written on chain as a bitmap and checked against your balance, and your seats get an address on the relay. The command uses the wallet the Solana command line keeps, or the one you name with --wallet. GLM-5.2 takes the same command with its own number once it is listed.',
+    body: 'The command takes seats of the live demo’s model unless --model 2 asks for the practice one. The claim is written on chain as a bitmap and checked against your balance, and your seats get an address on the relay. The command uses the wallet the Solana command line keeps, or the one you name with --wallet. GLM-5.2 takes the same command with its own number once it is listed.',
     code: [
       '$ quorum claim --seats 0-7',
       'registered <node address> at relay.quorumchamber.com/k/<node key>',
-      'holding 8 seats of toy-moe-80',
+      'holding 8 seats of OLMoE-1B-7B-0125-Instruct',
     ].join('\n'),
   },
   {
