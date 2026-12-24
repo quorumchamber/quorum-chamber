@@ -45,3 +45,24 @@ export function leanings(is: Subjects, seats: number[]): string {
   const parts = top.map(([k, name], i) => (i ? `${k} toward ${name}` : `${k} of them ${k === '1' ? 'leans' : 'lean'} toward ${name}`));
   return `${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0]}.`;
 }
+
+/** Calls a word makes: 16 layers, 8 experts each. */
+const PER_WORD = 128;
+export type Lean = { subject: number; /** the part of the calls that went to that subject's seats */ share: number; /** how many times the part the other subjects' texts give them */ lift: number };
+
+/** The subject whose texts call the seats the way these calls do, or null when none stands clear of the next one. Held-out texts
+ *  land on their own subject 35 times of 36, and pieces of twenty words 114 times of 117 (docs/olmoe). */
+export function leansOn(is: Subjects, calls: ArrayLike<number>): Lean | null {
+  const n = is.names.length, like = new Array<number>(n).fill(0), share = [...like], usual = [...like];
+  let total = 0;
+  for (let s = 0; s < calls.length; s++) {
+    const c = calls[s], f = is.favorite(s);
+    if (f !== null) { share[f] += c; usual[f] += elsewhere(is, s, f); }
+    if (!c) continue;
+    total += c;
+    for (let i = 0; i < n; i++) like[i] += c * Math.log(is.rate(s, i) + 0.01);
+  }
+  if (total < 10 * PER_WORD) return null;
+  const [first, second] = like.map((_, i) => i).sort((a, b) => like[b] - like[a]), part = share[first] / total, lift = part / (usual[first] / PER_WORD);
+  return (like[first] - like[second]) / total >= 0.05 && lift >= 2.2 ? { subject: first, share: part, lift } : null;
+}

@@ -1,10 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import REF from '@/data/reference.json';
 import { takeAsk } from '@/lib/ask';
 import { chat, FLOOR, getStatus, short, usd, verifyVoucher, type DoneEv, type StartEv, type Status, type TokenEv, type VoucherEv } from '@/lib/floor';
 import { spectrumRgba } from '@/lib/spectrum';
+import { getSubjects, leaning, leansOn, slug, spoken, subjectHue, type Subjects } from '@/lib/subjects';
 import { Decode } from './Decode';
 import { Roll } from './Roll';
 import { fenced, together } from '@/lib/answer';
@@ -46,6 +48,19 @@ const bandOf = (e: number, n: number) => {
 };
 const hueT = (i: number, n: number) => (n <= 1 ? 0.5 : i / (n - 1));
 const seatsOf = (t: Tok) => t.e.flatMap((row, l) => row.map((e) => l * EXPERTS + e));
+/** How often each seat was called for these words. */
+const callsOf = (toks: Tok[]) => {
+  const calls = new Array<number>(LAYERS * EXPERTS).fill(0);
+  for (const k of toks) for (const seat of seatsOf(k)) calls[seat]++;
+  return calls;
+};
+/** "leaned toward medicine, 4.5× the usual", when one subject stands clear. */
+const Leaned = memo(function Leaned({ toks, is }: { toks: Tok[]; is: Subjects }) {
+  const l = leansOn(is, callsOf(toks));
+  if (!l) return null;
+  const name = is.names[l.subject];
+  return <Link href={`/atlas/#live/${slug(name)}`} title={`${Math.round(l.share * 100)}% of the calls went to seats the model calls most for ${spoken(name)}`}><i className={s.lean} style={{ background: subjectHue(l.subject) }} />leaned toward {spoken(name)}, {l.lift.toFixed(1)}× the usual</Link>;
+});
 /** Show **bold** the way the model meant it, across token boundaries, without changing which token is which. */
 function boldParts(texts: string[]): { text: string; bold: boolean }[][] {
   let on = false;
@@ -168,6 +183,8 @@ export function RealChamber() {
   const [pin, setPin] = useState<Pin>(null);
   const [live, setLive] = useState<{ tok: Tok; i: number } | null>(null);
   const [replay, setReplay] = useState<Replay | null>(null);
+  const [is, setIs] = useState<Subjects | null>(null);
+  useEffect(() => { getSubjects().then(setIs, () => {}); }, []);
   const abort = useRef<AbortController | null>(null);
   const cv = useRef<HTMLCanvasElement>(null);
   const map = useRef<MapState>({ n: 6, heat: new Float32Array(LAYERS * EXPERTS), recent: [], pinned: null, audit: new Set() });
@@ -354,12 +371,12 @@ export function RealChamber() {
     for (let i = turns.length - 1; i > 0; i--) {
       const t = turns[i], q = turns[i - 1];
       if (t.role !== 'assistant' || !t.done || q.role !== 'user' || !t.toks.length) continue;
-      const calls = new Array<number>(LAYERS * EXPERTS).fill(0);
-      for (const k of t.toks) for (const seat of seatsOf(k)) calls[seat]++;
-      return { asked: q.text, said: t.toks.map((k) => k.text).join(''), tokens: t.toks.filter((k) => k.text).length, calls, checked: t.done.checked, identical: t.done.identical, machines: t.done.machines.length, fingerprint: t.done.fingerprint };
+      const calls = callsOf(t.toks), l = is && leansOn(is, calls);
+      const lean = l && is ? { name: is.names[l.subject], hue: subjectHue(l.subject), seats: leaning(is, l.subject), lift: l.lift } : null;
+      return { lean, asked: q.text, said: t.toks.map((k) => k.text).join(''), tokens: t.toks.filter((k) => k.text).length, calls, checked: t.done.checked, identical: t.done.identical, machines: t.done.machines.length, fingerprint: t.done.fingerprint };
     }
     return null;
-  }, [turns]);
+  }, [turns, is]);
   const proofs = (status?.proof?.length ? status.proof : REF.runs.map((r) => ({ ...r, fingerprint: '', reference: r.fingerprint }))) as Status['proof'];
 
   return (
@@ -433,6 +450,7 @@ export function RealChamber() {
                         {t.done.identical}/{t.done.checked} checked answers identical
                       </span>
                       <span title={t.done.fingerprint}>fingerprint {t.done.fingerprint.slice(0, 12)}</span>
+                      {is && <Leaned toks={t.toks} is={is} />}
                       {ti === turns.length - 1 && <a href="#picture">See this answer as a picture</a>}
                     </p>
                   )}

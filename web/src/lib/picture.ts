@@ -1,10 +1,11 @@
 // Pictures to keep, drawn at 1600 × 900: an answer as the seats it called, and a holder's seats as their part of the model.
+import { spoken } from './subjects';
 import { CX, CY, FLOOR_HEX, SEAT_HEX, SEATS } from '@/components/Mark';
 import { fold, inLayers, plain } from './fold';
 import { drawRing, orbit } from './ring';
 import { spectrumRgba } from './spectrum';
 
-export type Told = { asked: string; said: string; tokens: number; calls: number[]; checked: number; identical: number; machines: number; fingerprint: string };
+export type Told = { asked: string; said: string; tokens: number; calls: number[]; checked: number; identical: number; machines: number; fingerprint: string; lean?: { name: string; hue: string; seats: number[]; lift: number } | null };
 
 const LAYERS = 16, EXPERTS = 64, W = 1600, H = 900, LEFT = 930, RIGHT = 1530;
 const n = (v: number) => v.toLocaleString('en-US');
@@ -36,9 +37,10 @@ function card(c: HTMLCanvasElement, face: string) {
 }
 
 export function drawAnswer(c: HTMLCanvasElement, t: Told, face: string, mono: string): void {
-  const { g, say, row, sign } = card(c, face), o = orbit(450, H / 2, 396, LAYERS, EXPERTS), max = Math.max(1, ...t.calls), total = t.calls.reduce((a, b) => a + b, 0);
+  const { g, say, row, sign } = card(c, face), o = orbit(450, H / 2, 396, LAYERS, EXPERTS), max = Math.max(1, ...t.calls), total = t.calls.reduce((a, b) => a + b, 0), fans = new Set(t.lean?.seats);
   drawRing(g, o, (id, room) => {
     const size = Math.sqrt(t.calls[id] / max);
+    if (t.lean && t.calls[id]) return fans.has(id) ? { r: 2.4 + (room * 1.25 - 2.4) * size, color: t.lean.hue } : { r: 1.4 + (room - 1.4) * size * 0.8, color: `rgba(146, 164, 190, ${0.22 + 0.3 * size})` };
     return t.calls[id] ? { r: 1.4 + (room - 1.4) * size, color: spectrumRgba((id % EXPERTS) / (EXPERTS - 1), 0.42 + 0.58 * size) } : { r: 1.2, color: 'rgba(146, 164, 190, 0.35)' };
   });
   say(n(total), 450, 462, `500 74px ${face}`, '#edf1f7', 'center');
@@ -53,7 +55,7 @@ export function drawAnswer(c: HTMLCanvasElement, t: Told, face: string, mono: st
 
   const used = t.calls.filter((v) => v > 0).length;
   const rows: [string, string, string?][] = [
-    ['Tokens written', n(t.tokens)],
+    t.lean ? [`Seats for ${spoken(t.lean.name)}, in color`, `${t.lean.lift.toFixed(1)} times the usual`] : ['Tokens written', n(t.tokens)],
     ['Seats that worked on it', `${n(used)} of ${n(t.calls.length)}`],
     ['Checked again', t.identical === t.checked ? `${n(t.checked)}, all identical` : `${n(t.identical)} of ${n(t.checked)} identical`],
     ['Fingerprint', t.fingerprint.slice(0, 16), mono],
