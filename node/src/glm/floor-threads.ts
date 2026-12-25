@@ -10,8 +10,8 @@
 import { extname } from 'node:path';
 import { Worker, isMainThread, parentPort, receiveMessageOnPort, workerData } from 'node:worker_threads';
 import type { QBatch } from '../real/arena.ts';
-import { loadNative } from '../native.ts';
-import { Past, pastOn, type PastShape } from '../real/past.ts';
+import { loadNative, type Native } from '../native.ts';
+import { Past, pastOn, placeOf, type PastShape, type Share } from '../real/past.ts';
 import { seatWork, type SeatDesk } from './hall.ts';
 import { BLOCK, matrixBytes, packPasses, type ExpertShape, type Passes } from './q4.ts';
 import { Hands, SharedWeights, TOGETHER, type Place } from './shared.ts';
@@ -30,10 +30,14 @@ type Packing = { w: SharedArrayBuffer; out: SharedArrayBuffer; rows: number; col
  */
 const GO = 0, LEFT = 1, WHICH = 2, FAILED = 3, AT = 4, WORDS = 5, FIRST = 6, FROM = 7;
 const NEXT = 8, PIECES = 9, STEP = 10, VECTORS = 11, ROWS = 12, COLS = 13, COPIES = 14, WHERE = 16, CTL_BYTES = 128;
-const MATRIX = 0, SEATS = 1, MAIL = 2, LOOK = -1;
+const MATRIX = 0, SEATS = 1, MAIL = 2, JOB = 3, LOOK = -1;
+/** One of native.c's jobs: its kind and its twelve numbers. For one of those the counters below NEXT are how many pieces there are and how many a thread takes at once. */
+const NUMBERS = 13;
+/** A job of fewer multiplications than this isn't worth waking anybody for. */
+const JOB_WORK = 2 ** 16;
 /** A piece of a matrix worth going back to the counter for, in weights. */
 const PIECE = 2 ** 17;
-const pageBytes = (widest: number) => TOGETHER * (8 + widest * 10) + widest * 24;
+const pageBytes = (widest: number) => TOGETHER * (8 + widest * 10) + widest * 24 + NUMBERS * 8;
 /** Turns a thread watches the counter for before it sleeps: long enough to last from one product to the next. */
 const SPIN = 60_000, PATIENCE = 60_000;
 
@@ -68,6 +72,13 @@ function rowsWork(ctl: Int32Array, hands: Hands, { q, scale, out }: Page) {
       }
     }
   }
+}
+
+/** One thread's part of a job in C: pieces nobody has taken yet. */
+function jobWork(ctl: Int32Array, native: Native, { more: m }: Page) {
+  const pieces = ctl[PIECES], step = ctl[STEP];
+  for (let a = Atomics.add(ctl, NEXT, step); a < pieces; a = Atomics.add(ctl, NEXT, step))
+    native.job(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], a, Math.min(pieces, a + step));
 }
 
 /** One thread's heads of every conversation being read. */
@@ -116,10 +127,22 @@ export class FloorThreads {
   private readonly page: Page;
   private desk: SeatDesk | null = null;
   private pasts = 0;
+  private readonly native: Native | null;
+  /** Has one of native.c's jobs done between the threads. Only where the kernel is compiled for this chip. */
+  readonly job?: Share;
 
   private constructor(private readonly crew: Worker[], setup: Setup, expect: number) {
     this.hands = new Hands(0, setup.widest, setup.native);
-    if (setup.native) pastOn(loadNative(setup.native));
+    const native = this.native = setup.native ? loadNative(setup.native) : null;
+    if (native) {
+      pastOn(native);
+      this.job = (kind, w, pieces, work) => {
+        const { ctl, page: { more } } = this;
+        more.fill(0); more[0] = kind; more.set(w, 1);
+        ctl[NEXT] = 0; ctl[PIECES] = pieces; ctl[STEP] = Math.max(1, Math.floor(pieces / (this.size * 8)));
+        if (work < JOB_WORK || pieces < 2) jobWork(ctl, native, this.page); else this.together(JOB, () => jobWork(ctl, native, this.page));
+      };
+    }
     this.weights = new SharedWeights(setup.threads, setup.widest, expect, (mem) => { this.mail(() => ({ block: mem }), () => this.hands.add(mem)); });
     this.ctl = new Int32Array(setup.ctl);
     this.page = pageOf(setup);
@@ -153,12 +176,15 @@ export class FloorThreads {
     return { place, into: this.weights.bytes(place, bytes) };
   }
 
-  /** Takes a matrix packed once or more (the passes add up), and gives back how to multiply up to `TOGETHER` vectors by it: [vector][row]. */
-  place(parts: Uint8Array[], rows: number, cols: number): (x: QBatch) => Float64Array {
+  /** Where a view lies, for a job. */
+  at(view: ArrayBufferView): number { return placeOf(this.native!, view); }
+
+  /** Takes a matrix packed once or more (the passes add up), and gives back how to multiply up to `TOGETHER` vectors by it: [vector][row]. For jobs in C it says where each pass lies. */
+  place(parts: Uint8Array[], rows: number, cols: number): ((x: QBatch) => Float64Array) & { lies: number[] } {
     const { page: { out, q, scale, wide }, ctl } = this;
     if (rows > wide || cols > wide) throw new Error(`a ${rows}x${cols} matrix is wider than these threads were opened for`);
-    const at = parts.map((b) => { const { place, into } = this.room(b.length); into.set(b); return place; });
-    return (x) => {
+    const lies: number[] = [], at = parts.map((b) => { const { place, into } = this.room(b.length); into.set(b); if (this.native) lies.push(this.at(into)); return place; });
+    return Object.assign((x: QBatch) => {
       if (x.t < 1 || x.t > TOGETHER || x.n !== cols) throw new Error(`this matrix takes 1 to ${TOGETHER} vectors of ${cols} values`);
       q.set(x.q); scale.set(x.scale);
       const pieces = Math.max(1, Math.min(rows >> 1, this.size * 4, Math.ceil((rows * cols * parts.length * x.t) / PIECE)));
@@ -166,7 +192,7 @@ export class FloorThreads {
       at.forEach((p, i) => { ctl[WHERE + 2 * i] = p.block; ctl[WHERE + 2 * i + 1] = p.at; });
       this.together(MATRIX, () => rowsWork(ctl, this.hands, this.page));
       return out.slice(0, x.t * rows);
-    };
+    }, { lies });
   }
 
   /** A desk for questions to seats (src/glm/hall.ts): every thread gets it, and `seats` sets them all to what is on it. */
@@ -185,7 +211,11 @@ export class FloorThreads {
     return Buffer.from(new Uint8Array(out));
   }
 
-  /** Room for one layer of a conversation, its heads shared out. */
+  /** Room for one layer of a conversation. With jobs in C every thread reads it where it lies; without, its heads are shared out. `twice` for a layer that is walked more than once. */
+  keep(shape: PastShape, twice = false): SplitPast | Past {
+    return this.job && !twice ? new Past(shape, this.job) : this.past(shape);
+  }
+  /** The same, its heads shared out. */
   past(shape: PastShape): SplitPast {
     const n = this.crew.length + 1, id = this.pasts++, cut = (i: number) => Math.floor((shape.heads * i) / n), widest = this.page.wide;
     if (shape.heads * Math.max(shape.headDim, shape.valueDim ?? 0) > widest) throw new Error('these heads are wider than these threads were opened for');
@@ -224,11 +254,12 @@ export class FloorThreads {
 type Page = ReturnType<typeof pageOf>;
 function pageOf({ page, widest }: Setup) {
   const long = (at: number, n: number) => new Float64Array(page, at * 8, n), T = TOGETHER, sums = T + T * widest;
-  return { wide: widest, scale: long(0, T), out: long(T, T * widest), key: long(sums, widest), value: long(sums + widest, widest), asked: long(sums + 2 * widest, widest), q: new Int16Array(page, (sums + 3 * widest) * 8, T * widest) };
+  return { wide: widest, scale: long(0, T), out: long(T, T * widest), key: long(sums, widest), value: long(sums + widest, widest), asked: long(sums + 2 * widest, widest), more: long(sums + 3 * widest, NUMBERS), q: new Int16Array(page, (sums + 3 * widest + NUMBERS) * 8, T * widest) };
 }
 
 function work(setup: Setup): never {
-  if (setup.native) pastOn(loadNative(setup.native));
+  const native = setup.native ? loadNative(setup.native) : null;
+  pastOn(native);
   const ctl = new Int32Array(setup.ctl), page = pageOf(setup), hands = new Hands(setup.thread, setup.widest, setup.native), heads = new OwnHeads(), failed = () => !!Atomics.load(ctl, FAILED);
   let seen = 0, desk: SeatDesk | null = null;
   parentPort!.postMessage('here');
@@ -238,6 +269,7 @@ function work(setup: Setup): never {
     try {
       const which = ctl[WHICH];
       if (which === MATRIX) rowsWork(ctl, hands, page);
+      else if (which === JOB) jobWork(ctl, native!, page);
       else if (which === SEATS) seatWork(desk!, hands, failed);
       else if (which === MAIL) {
         const m = receiveMessageOnPort(parentPort!)!.message as Block | Packing | Heads | { desk: SeatDesk };

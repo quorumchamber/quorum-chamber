@@ -11,6 +11,9 @@ import { BLOCK, matrixBytes, packMatrix } from './pack4.ts';
 
 export { BLOCK, matrixBytes, packMatrix };
 
+/** Vectors one product may take at once. The weights are read once for all of them. */
+export const TOGETHER = 8;
+
 export const GLM_EXPERT = { hidden: 6144, inter: 2048 } as const;
 /** `first` and `per` say where a seat is in the published files: the first layer with experts, and how many each has. GLM-5.2's when left out. */
 export type ExpertShape = { hidden: number; inter: number; first?: number; per?: number; layers?: number };

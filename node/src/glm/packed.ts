@@ -81,6 +81,6 @@ export function packed(from: Source, { passes = 2, dir, shape: s = GLM_FLOOR, th
       }
       return out;
     };
-    return { times: (x) => many([x])[0], many };
+    return { times: (x) => many([x])[0], many, lies: on.job && wide === cols ? { on, at: times.lies, rows: n, cols } : undefined };
   };
 }

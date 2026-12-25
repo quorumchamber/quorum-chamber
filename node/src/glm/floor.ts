@@ -7,6 +7,7 @@
 import { Past, type PastShape } from '../real/past.ts';
 import type { Checkpoint } from './checkpoint.ts';
 import type { ExpertShape } from './q4.ts';
+import { MOST, Stretch, type Lies } from './stretch.ts';
 
 export const GLM_FLOOR = {
   hidden: 6144, heads: 64, qRank: 2048, kvRank: 512, nope: 192, rope: 64, value: 256, theta: 8e6, eps: 1e-5, wide: 12288,
@@ -42,8 +43,8 @@ export function way({ layers, loop }: FloorShape): Stop[] {
 }
 
 export type Source = Pick<Checkpoint, 'vector' | 'rows'>;
-/** A matrix the floor can multiply by, however its weights are kept. `many` gives what `times` would for each, reading the weights fewer times. */
-export type Mat = { times(x: Float64Array): Float64Array; many?(xs: Float64Array[]): Float64Array[] };
+/** A matrix the floor can multiply by, however its weights are kept. `many` gives what `times` would for each, reading the weights fewer times. `lies` is where a job in C finds it. */
+export type Mat = { times(x: Float64Array): Float64Array; many?(xs: Float64Array[]): Float64Array[]; lies?: Lies };
 export const each = (m: Mat, xs: Float64Array[]) => (m.many ? m.many(xs) : xs.map((x) => m.times(x)));
 /** Rows `a` to `b` of a named matrix, or all of them. */
 export type Mats = (name: string, rows: number, cols: number, a?: number, b?: number) => Promise<Mat>;
@@ -51,11 +52,11 @@ type Mlp = { g: Mat; u: Mat; d: Mat };
 /** What one layer keeps of the tokens so far: a key and a value each, 131 kB a token in GLM-5.2. Tokens after `count` are forgotten. */
 export type Reading = { count: number; room: number; past: { look(position: number, key: Float64Array, value: Float64Array, query: Float64Array, count: number, inv: number, over?: { first: unknown; from: number }): Float64Array; copy(from: unknown, count: number): void; close?(): void } };
 /** Threads that can keep a conversation between them (src/glm/floor-threads.ts). */
-export type Keepers = { past(shape: PastShape): Reading['past'] };
+export type Keepers = { keep(shape: PastShape, twice?: boolean): Reading['past'] };
 /** Room for `longest` tokens. It is taken up as they come. Kept by `on` when given, and then it has to be closed. */
 export function reading(s: FloorShape, longest: number, on?: Keepers): Reading {
   const shape = { layers: 1, heads: s.heads, headDim: s.nope + s.rope, valueDim: s.value, maxCtx: longest };
-  return { count: 0, room: longest, past: on ? on.past(shape) : new Past(shape) as Reading['past'] };
+  return { count: 0, room: longest, past: on ? on.keep(shape, !!s.loop) : new Past(shape) as Reading['past'] };
 }
 /**
  * The first `count` tokens of `from` again, with room for `longest`, so two conversations can go on from one start. With
@@ -125,13 +126,22 @@ function turn(v: Float64Array, at: number, by: Float64Array, out: Float64Array, 
 
 const sum = (x: Float64Array, y: Float64Array) => { const out = new Float64Array(x.length); for (let i = 0; i < out.length; i++) out[i] = x[i] + y[i]; return out; };
 
+/** What a stretch of work in C needs of a layer, when all of it lies in one crew's memory. */
+type InC = { on: Stretch; a: Parameters<Stretch['attend']>[0]; own: Parameters<Stretch['expert']>[0]; before: Float64Array; after: Float64Array; w: Float32Array | null };
+
 type Attention = { qa: Mat; qn: Float32Array; qb: Mat; ka: Mat; kn: Float32Array; kb: Mat; o: Mat };
 
 export class FloorLayer {
   private constructor(
     readonly layer: number, readonly s: FloorShape, private readonly before: Float32Array, private readonly after: Float32Array,
-    private readonly a: Attention, private readonly own: Mlp, private readonly gate: { w: Mat; bias: Float32Array } | null,
-  ) {}
+    private readonly a: Attention, private readonly own: Mlp, private readonly gate: { w: Mat; rows: Float32Array; bias: Float32Array } | null,
+  ) {
+    const { qa, qb, ka, kb, o, qn, kn } = a, { g, u, d } = own, all = [qa, qb, ka, kb, o, g, u, d].map((m) => m.lies), on = all[0]?.on;
+    if (!on || all.some((l) => l?.on !== on)) return;
+    const [la, lb, lka, lkb, lo, lg, lu, ld] = all as Lies[], shared = (w: Float32Array) => { const v = new Float64Array(new SharedArrayBuffer(w.length * 8)); v.set(w); return v; };
+    this.c = { on: Stretch.on(on), a: { qa: la, qb: lb, ka: lka, kb: lkb, o: lo, qn: shared(qn), kn: shared(kn) }, own: { g: lg, u: lu, d: ld }, before: shared(before), after: shared(after), w: gate?.rows ?? null };
+  }
+  private readonly c?: InC;
 
   /**
    * Everything of one layer except its experts: 409 MB of GLM-5.2's published weights. The gate is always kept as published:
@@ -146,9 +156,9 @@ export class FloorLayer {
       mats(at('self_attn.kv_a_proj_with_mqa'), s.kvRank + s.rope, s.hidden), from.vector(at('self_attn.kv_a_layernorm'), s.kvRank), mats(at('self_attn.kv_b_proj'), s.heads * (s.nope + s.value), s.kvRank),
       mats(at('self_attn.o_proj'), s.hidden, s.heads * s.value),
       mats(at(`${own}.gate_proj`), inter, s.hidden), mats(at(`${own}.up_proj`), inter, s.hidden), mats(at(`${own}.down_proj`), s.hidden, inter),
-      sparse ? asPublished(from)(at('mlp.gate'), s.experts, s.hidden) : null, sparse ? from.vector(`model.layers.${layer}.mlp.gate.e_score_correction_bias`, s.experts) : null,
+      sparse ? from.rows(at('mlp.gate'), 0, s.experts, s.experts, s.hidden) : null, sparse ? from.vector(`model.layers.${layer}.mlp.gate.e_score_correction_bias`, s.experts) : null,
     ]);
-    return new FloorLayer(layer, s, before, after, { qa, qn, qb, ka, kn, kb, o }, { g, u, d }, w && bias ? { w, bias } : null);
+    return new FloorLayer(layer, s, before, after, { qa, qn, qb, ka, kn, kb, o }, { g, u, d }, w && bias ? { w: { times: (x) => product(w, s.experts, s.hidden, x) }, rows: w, bias } : null);
   }
 
   get seated() {
@@ -163,6 +173,11 @@ export class FloorLayer {
     const { heads, nope, rope, value, kvRank, theta, window, loop, innerEps = INNER_EPS } = this.s, q = nope + rope, { a } = this;
     if ((kept?.count ?? 0) + xs.length > window) throw new Error(`this floor reads ${window} tokens at most`);
     const r = kept ?? reading(this.s, xs.length);
+    if (this.c && !first && r.past instanceof Past && r.past.native) {
+      const { on, a, before } = this.c, found: Float64Array[] = [];
+      for (let i = 0; i < xs.length; i += MOST) { const some = xs.slice(i, i + MOST); found.push(...on.attend(a, this.s, before, innerEps, some, r.past, r.count)); r.count += some.length; }
+      return found;
+    }
     const hs = xs.map((x) => rmsNorm(x, this.before, this.s.eps)), queries = each(a.qb, each(a.qa, hs).map((v) => rmsNorm(v, a.qn, innerEps)));
     const short = each(a.ka, hs), pairs = each(a.kb, short.map((v) => rmsNorm(v.slice(0, kvRank), a.kn, innerEps)));
     // One token after another: each looks at the ones before it.
@@ -182,14 +197,30 @@ export class FloorLayer {
   /** What a token shows the layer's experts, and which of them the gate calls. Null for the first layers, which have none. */
   route(x: Float64Array): { shown: Float64Array; picks: Picks | null } {
     const shown = rmsNorm(x, this.after, this.s.eps);
-    if (!this.gate) return { shown, picks: null };
-    const { called, scale } = this.s, { w, bias } = this.gate, score = w.times(shown).map((v) => 1 / (1 + Math.exp(-v)));
-    const top = [...score.keys()].sort((a, b) => score[b] + bias[b] - score[a] - bias[a] || a - b).slice(0, called), all = top.reduce((a, i) => a + score[i], 0);
-    return { shown, picks: new Map(top.map((i) => [i, (score[i] / all) * scale])) };
+    return { shown, picks: this.gate && this.pick(this.gate.w.times(shown)) };
+  }
+  /** The same for several tokens. */
+  routes(xs: Float64Array[]): ReturnType<FloorLayer['route']>[] {
+    if (!this.c?.w) return xs.map((x) => this.route(x));
+    return this.c.on.gate(xs, this.c.after, this.s.eps, this.c.w, this.s.experts).map(({ shown, score }) => ({ shown, picks: this.pick(score) }));
+  }
+
+  private pick(wants: Float64Array): Picks {
+    const { called, scale } = this.s, { bias } = this.gate!, score = wants.map((v) => 1 / (1 + Math.exp(-v)));
+    // The most wanted first, and of two wanted alike the one with the lower number.
+    const top: number[] = [], over = score.map((v, i) => v + bias[i]);
+    for (let i = 0; i < over.length; i++) {
+      if (top.length === called && !(over[i] > over[top[called - 1]])) continue;
+      let at = Math.min(top.length, called - 1);
+      for (; at > 0 && over[i] > over[top[at - 1]]; at--) top[at] = top[at - 1];
+      top[at] = i;
+    }
+    const all = top.reduce((a, i) => a + score[i], 0);
+    return new Map(top.map((i) => [i, (score[i] / all) * scale]));
   }
 
   /** What the floor's own expert says to these tokens. */
-  share(shown: Float64Array[]): Float64Array[] { return mlp(this.own, shown); }
+  share(shown: Float64Array[]): Float64Array[] { return this.c ? this.c.on.expert(this.c.own, shown) : mlp(this.own, shown); }
 
   /** The token leaves the layer: itself, plus the floor's own expert, plus every seat's answer by its share. */
   finish(x: Float64Array, shown: Float64Array, picks: Picks | null, answers: Map<number, ArrayLike<number>>, own = this.share([shown])[0]): Float64Array {
@@ -240,12 +271,13 @@ export async function nextToken(from: Source, xs: Float64Array[], s: FloorShape 
 
 /** The same, off a thought. */
 export async function wanted(from: Source, hs: Float64Array[], s: FloorShape = GLM_FLOOR, step = HEAD_STEP, mats: Mats = asPublished(from)): Promise<Float64Array[]> {
-  const out = hs.map(() => new Float64Array(s.vocab));
+  const out = hs.map(() => new Float64Array(s.vocab)), parts: Mat[] = [];
   for (let r = 0; r < s.vocab; r += step) {
-    const to = Math.min(s.vocab, r + step), w = await mats('lm_head.weight', s.vocab, s.hidden, r, to);
+    const w = await mats('lm_head.weight', s.vocab, s.hidden, r, Math.min(s.vocab, r + step));
+    if (w.lies) { parts.push(w); continue; }
     each(w, hs).forEach((v, i) => out[i].set(v, r));
   }
-  return out;
+  return parts.length ? Stretch.on(parts[0].lies!.on).rows(parts.map((p) => p.lies!), hs) : out;
 }
 
 /** The words the model wants most. */

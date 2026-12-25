@@ -38,11 +38,9 @@
 
 // Lays t vectors out for `row`, where they lie: each 64 integers become 64 low parts and 64 high ones, in the order the
 // weights unpack in. fix[block][vector] is what the 8 added to every weight has to be taken off again.
-static void take(int16_t *x, uint32_t t, uint32_t cols, int64_t *fix) {
+static void take1(int16_t *x, uint32_t cols, int64_t *fix, uint32_t k) {
   static const int from[4] = {0, 32, 16, 48};
-  uint32_t blocks = cols / 64;
-  for (uint32_t b = 0; b < blocks; b++) for (uint32_t k = t; k < 8; k++) fix[b * 8 + k] = 0;
-  for (uint32_t k = 0; k < t; k++) for (uint32_t b = 0; b < blocks; b++) {
+  for (uint32_t b = 0; b < cols / 64; b++) {
     int16_t v[64], *at = x + (size_t)k * cols + b * 64;
     int8_t *out = (int8_t *)at;
     int32_t sum = 0;
@@ -54,6 +52,11 @@ static void take(int16_t *x, uint32_t t, uint32_t cols, int64_t *fix) {
     }
     fix[b * 8 + k] = -8 * (int64_t)sum + WRONG;
   }
+}
+static void none(uint32_t cols, int64_t *fix, uint32_t t) { for (uint32_t b = 0; b < cols / 64; b++) for (uint32_t k = t; k < 8; k++) fix[b * 8 + k] = 0; }
+static void take(int16_t *x, uint32_t t, uint32_t cols, int64_t *fix) {
+  none(cols, fix, t);
+  for (uint32_t k = 0; k < t; k++) take1(x, cols, fix, k);
 }
 
 #if defined(__AVX512VNNI__) && defined(__AVX512BW__)
@@ -485,6 +488,78 @@ static void turned(double *x, uint32_t heads, uint32_t n, const double *cos, con
   }
 }
 
+// GLM's floor (glm/stretch.ts), whose matrices are 4-bit ones.
+// Word i of t, evened out or not, made integers and laid out for `row`: eight words lie together, and so do their fixes.
+static void ready(const double *x, uint32_t n, uint32_t i, uint32_t t, int16_t *q, int64_t *fix, double *scales) {
+  int16_t *eight = q + (size_t)(i & ~7u) * n;
+  int64_t *off = fix + (size_t)(i & ~7u) * (n / 64);
+  scales[i] = narrowed(x, n, eight + (size_t)(i & 7) * n);
+  take1(eight, n, off, i & 7);
+  if (i == t - 1) none(n, off, (i & 7) + 1);
+}
+// Rows of a matrix packed once or twice, times up to eight words: 0 its first piece, 1 rows, 2 columns, 3 the words, 4 their fixes, 5 how many,
+// 6 their scales, 7 out, 8 the first packing, 9 the second or 0, 10 rows to a piece
+static void piece(const double *v, uint32_t i) {
+  const uint32_t rows = (uint32_t)v[1], cols = (uint32_t)v[2], t = (uint32_t)v[5], step = (uint32_t)v[10], a = (i - (uint32_t)v[0]) * step, b = a + step < rows ? a + step : rows, n = b - a, blocks = cols / 64;
+  const double *by = (const double *)(uintptr_t)v[6];
+  double sums[(size_t)n * t];
+  float unit[n];
+  for (int c = 0; c < 2 && v[8 + c] != 0; c++) {
+    const uint8_t *w = (const uint8_t *)(uintptr_t)v[8 + c], *s = w + (size_t)rows * (cols / 2);
+    matmul(w + (size_t)a * (cols / 2), s + (size_t)a * blocks * 2, n, cols, (const uint8_t *)(uintptr_t)v[3], t, sums, (const int64_t *)(uintptr_t)v[4]);
+    memcpy(unit, s + (size_t)rows * blocks * 2 + (size_t)a * 4, sizeof unit);
+    for (uint32_t k = 0; k < t; k++) {
+      const double *sk = sums + (size_t)k * n, scale = by[k];
+      double *y = (double *)(uintptr_t)v[7] + (size_t)k * rows + a;
+      if (c == 0) for (uint32_t r = 0; r < n; r++) y[r] = sk[r] * unit[r] * scale;
+      else for (uint32_t r = 0; r < n; r++) y[r] += sk[r] * unit[r] * scale;
+    }
+  }
+}
+// Neighbours turned by the angles of a word's place, cosines first; the firsts of all pairs come out before the seconds.
+static void pairs(const double *x, uint32_t rope, const double *by, double *y) {
+  const uint32_t half = rope / 2;
+  for (uint32_t i = 0; i < half; i++) {
+    const double cos = by[i], sin = by[half + i], a = x[2 * i], b = x[2 * i + 1];
+    y[i] = a * cos - b * sin;
+    y[half + i] = b * cos + a * sin;
+  }
+}
+// One head keeps its keys and values of t new words, and each of them looks back. The numbers are those of job 12.
+static void turn_of(const double *v, uint32_t h) {
+  const uint32_t nope = (uint32_t)v[8], rope = (uint32_t)v[9], wide = (uint32_t)v[10], heads = (uint32_t)v[11], t = (uint32_t)v[12], first = (uint32_t)v[13], n = nope + rope;
+  const double *queries = (const double *)(uintptr_t)v[0], *both = (const double *)(uintptr_t)v[1], *tails = (const double *)(uintptr_t)v[2], *angles = (const double *)(uintptr_t)v[4];
+  float *keys = (float *)(uintptr_t)v[5] + (size_t)h * (size_t)v[6], *values = keys + (size_t)v[7];
+  double asked[(size_t)t * n], key[n], *out = (double *)(uintptr_t)v[15] + (size_t)h * wide;
+  for (uint32_t i = 0; i < t; i++) {
+    const uint32_t at = first + i;
+    const double *q = queries + ((size_t)i * heads + h) * n, *kv = both + ((size_t)i * heads + h) * (nope + wide), *by = angles + (size_t)i * rope;
+    float *lane = keys + (size_t)(at >> 3) * 8 * n + (at & 7), *kept = values + (size_t)at * wide;
+    memcpy(key, kv, nope * sizeof *key);
+    pairs(tails + (size_t)i * (size_t)v[3], rope, by, key + nope);
+    for (uint32_t d = 0; d < n; d++) lane[8 * d] = (float)key[d];
+    for (uint32_t d = 0; d < wide; d++) kept[d] = (float)kv[nope + d];
+    memcpy(asked + (size_t)i * n, q, nope * sizeof *q);
+    pairs(q + nope, rope, by, asked + (size_t)i * n + nope);
+    memset(out + (size_t)i * heads * wide, 0, wide * sizeof *out);
+  }
+  look(asked, n, keys, values, n, wide, t, first + 1, v[14], out, (size_t)heads * wide);
+}
+// Rows of published weights times one word, in the four sums floor.ts's `product` keeps.
+INLINE void sums4(const float *w, uint32_t n, const double *x, const int R, double *out) {
+  double a[4][4] = {{0}};
+  uint32_t i = 0;
+  for (; i + 4 <= n; i += 4)
+#pragma GCC unroll 4
+    for (int r = 0; r < R; r++)
+#pragma GCC unroll 4
+      for (int j = 0; j < 4; j++) a[r][j] += w[(size_t)r * n + i + j] * x[i + j];
+  for (int r = 0; r < R; r++) {
+    for (uint32_t j = i; j < n; j++) a[r][0] += w[(size_t)r * n + j] * x[j];
+    out[r] = a[r][0] + a[r][1] + a[r][2] + a[r][3];
+  }
+}
+
 // Node's side. These few declarations are Node-API's own, which keeps them the same from version to version; written out, no
 // headers have to be there where this is compiled.
 typedef struct napi_env__ *napi_env;
@@ -630,6 +705,51 @@ static napi_value node_job(napi_env env, napi_callback_info info) {
     // Rows in blocks of eight times words: 1 words, 2 width, 3 rows, 4 blocks, 5 out
     const uint32_t n = U(2), blocks = U(4);
     for (uint32_t i = from; i < to; i++) score(P(double, 1) + (size_t)i * n, P(float, 3), n, blocks, P(double, 5) + (size_t)i * 8 * blocks);
+  } else if (v[0] == 10) {
+    // Pieces of several 4-bit products: 1 the eleven numbers of each, 2 how many
+    const double *each = P(double, 1), *p = each + (U(2) - 1) * 11;
+    for (uint32_t i = to; i-- > from;) { while (p > each && i < p[0]) p -= 11; piece(p, i); }
+  } else if (v[0] == 11) {
+    // Words for a 4-bit product: 1 x, 2 numbers from one word to the next, 3 width, 4 weights to even them out with or 0, 5 eps, 6 where the evened ones stay or 0,
+    // 7 integers, 8 fixes, 9 scales, 10 words
+    const uint32_t n = U(3);
+    double own[n];
+    for (uint32_t i = from; i < to; i++) {
+      const double *x = P(double, 1) + (size_t)i * (size_t)v[2];
+      if (v[4] != 0) { double *y = v[6] != 0 ? P(double, 6) + (size_t)i * n : own; evened(x, P(double, 4), n, n, v[5], y); x = y; }
+      ready(x, n, i, U(10), P(int16_t, 7), P(int64_t, 8), P(double, 9));
+    }
+  } else if (v[0] == 12) {
+    // Heads take new words in and look back, 1 sixteen numbers: 0 queries, 1 keys and values, 2 the part of the keys all heads share, 3 numbers from one word's to the next,
+    // 4 angles, 5 the first head's keys, 6 floats from one head to the next, 7 its values after its keys, 8 and 9 a key's two parts, 10 a value's width, 11 heads,
+    // 12 words, 13 the first one's place, 14 inv, 15 the answers
+    for (uint32_t h = from; h < to; h++) turn_of(P(double, 1), h);
+  } else if (v[0] == 13) {
+    // Published rows times words: 1 words, 2 width, 3 rows, 4 how many rows, 5 out
+    const uint32_t n = U(2), rows = U(4);
+    for (uint32_t i = from; i < to; i++) {
+      const double *x = P(double, 1) + (size_t)i * n;
+      double *y = P(double, 5) + (size_t)i * rows;
+      uint32_t r = 0;
+      for (; r + 4 <= rows; r += 4) sums4(P(float, 3) + (size_t)r * n, n, x, 4, y + r);
+      for (; r < rows; r++) sums4(P(float, 3) + (size_t)r * n, n, x, 1, y + r);
+    }
+  } else if (v[0] == 14) {
+    // The middle of an expert for a 4-bit product: 1 gate, 2 up, 3 width, 4 integers, 5 fixes, 6 scales, 7 words
+    const uint32_t n = U(3);
+    double h[n];
+    for (uint32_t i = from; i < to; i++) {
+      gated(P(double, 1) + (size_t)i * n, P(double, 2) + (size_t)i * n, n, h);
+      ready(h, n, i, U(7), P(int16_t, 4), P(int64_t, 5), P(double, 6));
+    }
+  } else if (v[0] == 15) {
+    // A conversation's heads copied: 1 and 2 the first head's keys, to and from, 3 and 4 floats from one head to the next, 5 and 6 its values after its keys, 7 floats of keys, 8 of values
+    for (uint32_t h = from; h < to; h++) {
+      float *a = P(float, 1) + (size_t)h * (size_t)v[3];
+      const float *b = P(float, 2) + (size_t)h * (size_t)v[4];
+      memcpy(a, b, (size_t)v[7] * sizeof *a);
+      memcpy(a + (size_t)v[5], b + (size_t)v[6], (size_t)v[8] * sizeof *a);
+    }
   }
   return NULL;
 }

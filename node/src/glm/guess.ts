@@ -41,7 +41,7 @@ export class Guesser {
     }));
     steps.forEach(({ kept }, i) => sharing.set(kept, [...(sharing.get(kept) ?? []), i]));
     for (const [kept, at] of sharing) this.layer.attend(at.map((i) => xs[i]), kept).forEach((x, k) => { looked[at[k]] = x; });
-    const came = looked.map((x) => ({ x, ...this.layer.route(x), answers: new Map<number, ArrayLike<number>>() })), own = this.layer.share(came.map((c) => c.shown));
+    const told = this.layer.routes(looked), came = looked.map((x, i) => ({ x, ...told[i], answers: new Map<number, ArrayLike<number>>() })), own = this.layer.share(came.map((c) => c.shown));
     const callers = new Map<number, typeof came>();
     for (const c of came) for (const e of c.picks!.keys()) callers.set(e, [...(callers.get(e) ?? []), c]);
     await Promise.all([...callers].map(async ([e, by]) => (await ask(e, by.map((c) => c.shown))).forEach((y, i) => by[i].answers.set(e, y))));

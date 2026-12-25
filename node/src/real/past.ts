@@ -62,7 +62,8 @@ export class Past {
   private readonly start: number;
   private readonly own = own;
 
-  constructor(readonly c: PastShape) {
+  /** `job` has a copy of it made by several threads. */
+  constructor(readonly c: PastShape, private readonly job?: Share) {
     this.wide = c.valueDim ?? c.headDim;
     if (this.wide % 2) throw new Error('a head must have an even width');
     this.kept = c.kvHeads ?? c.heads;
@@ -84,6 +85,10 @@ export class Past {
   private at(layer: number, head: number) {
     return this.head * (layer * this.kept + head);
   }
+  /** Whether a job in C can read it. */
+  get native() { return !!this.own; }
+  /** For a job: where the first head's keys lie, the floats from one head to the next, and its values after its keys. */
+  get lies() { return { at: placeOf(this.own!, this.f32), head: this.head, keys: this.keys }; }
 
   put(layer: number, pos: number, key: Float64Array, value: Float64Array) {
     if (pos >= this.c.maxCtx) throw new Error(`there is room for ${this.c.maxCtx} words`);
@@ -176,6 +181,10 @@ export class Past {
   copy(from: Past, count: number) {
     if (count > this.c.maxCtx) throw new Error(`there is room for ${this.c.maxCtx} words`);
     const { layers, headDim: n } = this.c, keys = Math.ceil(count / 8) * 8 * n;
+    if (this.job && from.own) {
+      const a = this.lies, b = from.lies, heads = layers * this.kept, values = count * this.wide;
+      return this.job(15, [a.at, b.at, a.head, b.head, a.keys, b.keys, keys, values], heads, heads * (keys + values));
+    }
     for (let l = 0; l < layers; l++) for (let h = 0; h < this.kept; h++) {
       const at = this.at(l, h), was = from.at(l, h);
       this.f32.set(from.f32.subarray(was, was + keys), at);
