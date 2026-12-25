@@ -65,7 +65,7 @@ export class Random implements TensorSource {
 /** Starts it and waits until it has proved itself. */
 export async function randomChamber(more: Partial<FloorOptions> = {}) {
   const c = more.c ?? C, source = new Random(c), price = { pricePerMCalls: 2_000_000n, creditMicro: 3_000n };
-  const seats = [0, 1, 2].map((i) => new RealSeat({ c, seats: bandSeats(c, i, 3), source, label: `seat-${i + 1}`, ...price }));
+  const seats = [0, 1, 2].map((i) => new RealSeat({ c, seats: bandSeats(c, i, 3), source, label: `seat-${i + 1}`, native: more.native, ...price }));
   const seatUrls = await Promise.all(seats.map((s) => s.listen()));
   await Promise.all(seats.map((s) => s.load()));
   const floor = new FloorServer({ c, source, seatUrls, ...price, host: '127.0.0.1', port: 0, ...more }), url = await floor.listen();

@@ -9,7 +9,6 @@ import { hardest, hardestInputs } from './glm/q4.ts';
 import { ACT_MAX, W_MAX, type RowsKernel } from './real/arena.ts';
 
 export type Native = RowsKernel & {
-  name: string;
   take(base: number, x: number, t: number, cols: number, fix: number): void;
   matmul(base: number, w: number, s: number, rows: number, cols: number, x: number, t: number, out: number, fix: number): void;
 };

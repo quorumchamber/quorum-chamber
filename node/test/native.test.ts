@@ -6,6 +6,7 @@ import { after, test } from 'node:test';
 import { FloorThreads } from '../src/glm/floor-threads.ts';
 import { buildNative, loadNative, sumsNative } from '../src/native.ts';
 import { SeatMemory, hardest, hardestInputs, packMatrix, placeMatrix, sumsJs } from '../src/glm/q4.ts';
+import { randomChamber } from './random-moe.ts';
 import { ACT_MAX, Arena, matmul, quantBatch, quantMatrix } from '../src/real/arena.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'kernel-'));
@@ -60,6 +61,17 @@ test('8-bit weights too: one thread or three, rows split anywhere, and after the
       }
     } finally { await a.close(); }
   }
+});
+
+test('a chamber on compiled kernels, floor and seats, says what one on WebAssembly says', async (t) => {
+  if (!built[0].file) return t.skip('no compiler here');
+  const prints: string[][] = [];
+  for (const file of [null, ...built.map((b) => b.file)]) {
+    const room = await randomChamber({ threads: 3, native: file ? loadNative(file) : null });
+    try { prints.push(room.floor.proof.map((p) => p.fingerprint)); } finally { await room.close(); }
+  }
+  assert.ok(prints[0].length > 1);
+  for (const p of prints) assert.deepEqual(p, prints[0]);
 });
 
 test('without a compiler, or with a kernel that adds up wrong, there is no kernel and the reason is said', () => {

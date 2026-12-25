@@ -37,6 +37,7 @@
     "!dist/glm/table.js",
     "!dist/mcp.js",
     "!dist/model/weights.js",
+    "!dist/native.js",
     "!dist/real/again.js",
     "!dist/real/agent.js",
     "!dist/real/chamber.js",

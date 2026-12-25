@@ -8,7 +8,7 @@ import { Keypair, PublicKey } from '@solana/web3.js';
 import { acceptLines, type Reply } from '../line.ts';
 import { decodeVoucher, verifyVoucher, type Voucher } from '../chain/voucher.ts';
 import { owedMicro } from '../pricing.ts';
-import { Arena } from './arena.ts';
+import { Arena, type RowsKernel } from './arena.ts';
 import { expertBytes, expertLeaf, LocalExperts, type MoeConfig } from './moe.ts';
 import type { TensorSource } from './source.ts';
 import { decodeCall, encodeOutputs } from './wire.ts';
@@ -23,6 +23,8 @@ export type RealSeatOptions = {
   host?: string;
   port?: number;
   lie?: boolean;
+  /** A kernel compiled for this machine (src/native.ts). WebAssembly when left out. */
+  native?: RowsKernel | null;
   keypair?: Keypair;
 };
 
@@ -85,7 +87,7 @@ export class RealSeat {
   private lines: { close(): void } | null = null;
 
   constructor(readonly o: RealSeatOptions) {
-    this.a = new Arena();
+    this.a = new Arena({ native: o.native });
     this.a.reserve(o.seats.length * expertBytes(o.c) + (1 << 20));
     this.experts = new LocalExperts(this.a, o.c);
     this.node = o.keypair ?? Keypair.generate();

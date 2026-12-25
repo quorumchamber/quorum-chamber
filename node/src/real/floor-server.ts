@@ -15,7 +15,7 @@ import { readHistory } from './history.ts';
 import { countSeatCalls, seatStats } from './seat-stats.ts';
 import { readFileSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
-import { Arena } from './arena.ts';
+import { Arena, type RowsKernel } from './arena.ts';
 import { maskRpc } from '../chain/reader.ts';
 import { payDoor } from './pay.ts';
 import { Reader } from './reader.ts';
@@ -88,6 +88,8 @@ export type FloorOptions = {
   reference?: string;
   /** Threads for the floor's own matmuls (attention, output head, audit copies). One when unset. */
   threads?: number;
+  /** A kernel compiled for this machine (src/native.ts). WebAssembly when left out. */
+  native?: RowsKernel | null;
   /** Conversations answered at the same time. The rest wait in line. */
   atOnce?: number;
   /** Words tried in one pass when the conversation repeats itself; 0 tries none. */
@@ -170,7 +172,7 @@ export class FloorServer {
     if (this.before) { this.seatCalls = [...this.before.seatCalls]; this.served = { ...this.served, ...this.before.served }; }
     this.till = o.till?.(this.before?.till) ?? null;
     this.telegram = o.telegram ? new Telegram({ ...o.telegram, before: this.before?.telegram, room: this.forTelegram() }) : null;
-    this.a = new Arena({ threads: o.threads });
+    this.a = new Arena({ threads: o.threads, native: o.native });
     this.atOnce = o.atOnce ?? AT_ONCE;
     this.lane = new SeatLane({ of: seatCount(o.c), tokensADay: o.tokensADay ?? TOKENS_A_DAY, held: (machine) => this.rounds.behind(machine) });
     if (o.reference) {
@@ -324,7 +326,7 @@ export class FloorServer {
       model: { name: this.o.c.name, repo: this.o.c.repo, revision: this.o.c.revision, license: this.o.c.license, layers: this.o.c.layers, experts: this.o.c.experts, topK: this.o.c.topK, seats: this.o.c.layers * this.o.c.experts },
       phase: this.phase, step: this.step, error: this.error, since: this.before?.since ?? new Date(this.started).toISOString(), upSecs: Math.round((Date.now() - this.started) / 1000),
       floorBytes: this.a.bytes,
-      threads: this.a.threads,
+      threads: this.a.threads, kernel: this.o.native?.name ?? 'wasm',
       machines: (ch?.machines ?? []).map((m) => machineView(ch!, m)),
       audit: { seats: this.audit ? [...this.audit.held.keys()] : [], checked: (this.before?.checked ?? 0) + (ch?.checked ?? 0), identical: (this.before?.identical ?? 0) + (ch?.identical ?? 0) },
       proof: this.proof.map((r) => ({ seed: r.seed, prompt: r.prompt, maxNew: r.maxNew, temperature: r.temperature, topP: r.topP, text: r.text, fingerprint: r.fingerprint, ms: r.ms, reference: ref.find((x) => x.seed === r.seed)?.fingerprint ?? null })),

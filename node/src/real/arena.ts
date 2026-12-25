@@ -21,6 +21,7 @@ type Kernels = {
 
 /** Rows of a product on a kernel compiled for this machine's chip (src/native.ts): on our own servers, never on a holder's. */
 export type RowsKernel = {
+  name: string;
   /** What a thread loads it from. */
   file: string;
   /** Where a view's memory is. It must outlive every use of the number. */
