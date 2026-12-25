@@ -218,6 +218,11 @@ test('a model that thinks first has its thoughts told apart from its answer, als
   const whole = JSON.parse(await ask(honest.url, {})), pieces = (await ask(honest.url, { stream: true })).split('\n\n').filter((l) => l.startsWith('data: {')).map((l) => JSON.parse(l.slice(6)).choices[0].delta);
   assert.deepEqual(whole.choices[0].message, { role: 'assistant', content: answer, reasoning_content: thought });
   assert.deepEqual(['reasoning_content', 'content'].map((k) => pieces.map((d) => d[k] ?? '').join('')), [thought, answer]);
+  // Through the site's own name the same answer comes in pieces its host sends on one by one.
+  const bySite = await (await fetch(`${honest.url}/site/v1/chat/completions`, { method: 'POST', body: JSON.stringify({ model: 'glm-5.4', messages: [{ role: 'user', content: ASK.prompt }], max_tokens: 14, stream: true }) })).text();
+  const padded = bySite.split(/(?<=data: [^\n]*\n\n)/).filter(Boolean);
+  assert.equal(padded.flatMap((x) => x.split('\n').filter((l) => l.startsWith('data: {'))).map((l) => JSON.parse(l.slice(6)).choices[0].delta.content ?? '').join(''), answer);
+  for (const x of padded) assert.ok(Buffer.byteLength(x) >= 4096, x.slice(0, 40));
   assert.equal(honest.server.status().model, 'GLM-5.4');
 });
 

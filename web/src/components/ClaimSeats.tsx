@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { b58encode } from '@/lib/b58';
 import { brand, tradeUrl } from '@/lib/brand';
 import { inWallet } from '@/lib/byPhone';
+import { LIVE, liveOf } from '@/lib/live';
 import { mayLight } from '@/lib/lit';
 import { DEMO_MODEL, OPEN_MODEL, walletKey } from '@/lib/chain';
 import { allowed, ENOUGH, landed, most, pick, places, prepare, standing, type Places, type Standing } from '@/lib/claim';
@@ -13,7 +14,6 @@ import { seatXY, type Geometry } from '@/lib/hemi';
 import { OFF, collect, resume, serving } from '@/lib/serving';
 import { step } from '@/lib/step';
 import { spectrumRgba } from '@/lib/spectrum';
-import { TOKENS_A_DAY } from '@/lib/seatKey';
 import { getSubjects, leaning, slug, spoken, type Subjects } from '@/lib/subjects';
 import { canServe, ownKey, serveFor } from '@/lib/tabKey';
 import { connect, signAndSend, watchWallets, type Connected, type Wallet } from '@/lib/wallets';
@@ -26,11 +26,12 @@ const n = (v: number) => v.toLocaleString('en-US');
 const sol = (lamports: number) => (lamports < 100_000 ? 'under 0.0001 SOL' : `${(lamports / 1e9).toFixed(4)} SOL`);
 const short = (k: string) => `${k.slice(0, 4)}…${k.slice(-4)}`;
 const START = 8;
-/** A seat of the demo's model is read once, 12.6 MB each, and 6.3 MB of it stays in the browser. More than this is work for a machine of its own. */
-const TAB_MOST = 64;
-/** A phone has less memory to spare and may be paying for the 12.6 MB a seat. */
-const PHONE_MOST = 32;
-const MODELS = [[DEMO_MODEL, 'Live demo model'], [OPEN_MODEL, 'Practice model']] as const;
+/** More than a tab holds is work for a machine of its own: lib/live.ts says how much that is for each model. */
+const TAB_MOST = Math.max(...LIVE.map((m) => m.tab));
+const THREE = LIVE.length > 1;
+const MODELS: readonly (readonly [number, string])[] = [...LIVE.map((m) => [m.id, m.label] as const), [OPEN_MODEL, THREE ? 'Practice' : 'Practice model']];
+/** The model a link asks for, if it answers on a floor of ours. */
+const asks = (q: URLSearchParams) => liveOf(Number(q.get('model') ?? NaN));
 /** A key that lives in a browser gets no more SOL than its first payouts need: it goes with the browser's data. */
 const TAB_FEE = BigInt(ENOUGH);
 
@@ -52,8 +53,8 @@ const declined = (e: unknown) => /reject|declin|denied|cancel/i.test((e as Error
 const QUIET = 'rgba(206, 224, 255, 0.17)', TAKEN = 'rgba(206, 224, 255, 0.62)';
 
 function Map({ st, mine, fans, taken, model }: { st: Standing | null; mine: number[]; fans: number[]; taken: ReadonlySet<number>; model: number }) {
-  const demo = model === DEMO_MODEL, perRing = st?.perRing ?? (demo ? 64 : 16), rings = (st?.total ?? (demo ? 1024 : 80)) / perRing, lit = new Set(mine), warm = new Set(fans), r = rings > 8 ? 2.6 : 5;
-  const g: Geometry = { cx: 300, cy: 292, r0: rings > 8 ? 128 : 136, r1: rings > 8 ? 290 : 284, rings, perRing };
+  const live = liveOf(model), perRing = st?.perRing ?? live?.perRing ?? 16, rings = (st?.total ?? live?.seats ?? 80) / perRing, lit = new Set(mine), warm = new Set(fans), r = rings > 32 ? 1.35 : rings > 8 ? 2.6 : 5;
+  const g: Geometry = { cx: 300, cy: 292, r0: rings > 32 ? 122 : rings > 8 ? 128 : 136, r1: rings > 8 ? 290 : 284, rings, perRing };
   return (
     <svg viewBox="0 0 600 306" role="img" aria-label={mine.length ? `${mine.length} of ${st?.total} seats chosen: ${ranges(mine)}` : `${rings * perRing} seats, ${taken.size ? `${taken.size} of them taken, ` : ''}none chosen`}>
       {Array.from({ length: rings * perRing }, (_, i) => {
@@ -68,6 +69,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   const [open, setOpen] = useState(brand.joinLive);
   const [where, setWhere] = useState<'here' | 'other'>('here');
   const [model, setModel] = useState<number>(DEMO_MODEL);
+  const live = liveOf(model);
   const [able, setAble] = useState<boolean | null>(null);
   const [phone, setPhone] = useState(false), [sent, setSent] = useState(false);
   /** The phone's own share sheet reaches a computer by AirDrop, mail or a note to oneself. Without one, the address is copied. */
@@ -108,12 +110,12 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   const box = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    const q = new URLSearchParams(window.location.search), given = q.get('node') ?? '', byTab = !!given && q.has('tab'), seat = q.get('seat') ?? '', demo = given ? q.get('model') === String(DEMO_MODEL) : brand.nodeDemo;
+    const q = new URLSearchParams(window.location.search), given = q.get('node') ?? '', byTab = !!given && q.has('tab'), seat = q.get('seat') ?? '', wants = asks(q), demo = given ? !!wants : brand.nodeDemo;
     // A link with no model in it comes from a node before 0.1.6, which only looks for seats of the practice model.
     if (/^\d{1,4}$/.test(seat) && Number(seat) < 1024) setAsked(Number(seat));
     setLike(q.get('subject') ?? '');
     getSubjects().then(setIs, () => {});
-    getHolders('', AbortSignal.timeout(12_000)).then(setRoom, () => {});
+    if (wants) setModel(wants.id);
     setLink(window.location.href);
     setPhone(window.matchMedia('(pointer: coarse)').matches);
     setDemoThere(demo);
@@ -122,6 +124,13 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
     const timer = setTimeout(() => setLooked(true), 700), stop = watchWallets(setWallets);
     return () => { clearTimeout(timer); stop(); };
   }, [mint]);
+  useEffect(() => {
+    setRoom(null);
+    if (!live) return;
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 12_000);
+    getHolders('', ctl.signal, live.floor).then((r) => { if (!ctl.signal.aborted) setRoom(r); }, () => {});
+    return () => { clearTimeout(timer); ctl.abort(); };
+  }, [live]);
   // The section is drawn after the page, so the browser's own jump to #claim finds nothing.
   useEffect(() => { if (open && window.location.hash === '#claim') box.current?.scrollIntoView(); }, [open]);
   useEffect(() => {
@@ -134,11 +143,11 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   const here = where === 'here', byBrowser = here || forTab, address = here ? own : machine;
   const key = useMemo(() => walletKey(address), [address]);
   const nodeKey = key ? address.trim() : '';
-  const can = st ? Math.min(most(st), byBrowser && model === DEMO_MODEL ? (here && phone ? PHONE_MOST : TAB_MOST) : Infinity) : 0;
+  const can = st ? Math.min(most(st), byBrowser && live ? (here && phone ? live.phone : live.tab) : Infinity) : 0;
   const first = model === DEMO_MODEL ? asked : null, shut = first !== null && !!st && !allowed(st).includes(first);
   const subject = model === DEMO_MODEL && is ? is.names.findIndex((v) => slug(v) === like) : -1;
   const fans = useMemo(() => (is && subject >= 0 ? leaning(is, subject) : []), [is, subject]);
-  const taken = useMemo(() => (room && model === DEMO_MODEL ? takenBy(room, who?.account.address) : new Set<number>()), [room, model, who]);
+  const taken = useMemo(() => (room && live ? takenBy(room, who?.account.address) : new Set<number>()), [room, live, who]);
   const seats = useMemo(() => (st && who && can > 0 ? pick(st, who.account.publicKey, Math.min(count, can), first, fans, taken) : []), [st, who, can, count, first, fans, taken]);
   const keen = fans.length ? seats.filter((x) => fans.includes(x)).length : 0;
   const fee = !st ? 0n : byBrowser && st.fee > TAB_FEE ? TAB_FEE : st.fee;
@@ -205,7 +214,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
       const sig = await landed(sent);
       if (here) { await serveFor(who.account.address, model); void resume(mint, true); }
       // The floor looks for the new holder now, so the computer that waits hears of it sooner.
-      if (forTab) void getHolders(who.account.address).catch(() => {});
+      if (forTab && live) void getHolders(who.account.address, undefined, live.floor).catch(() => {});
       setPhase({ at: 'done', sig, seats: want });
       // On a phone the box that shows the seats at work is above the screen by now.
       if (here && phone) window.setTimeout(() => box.current?.querySelector('[data-at]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 900);
@@ -216,6 +225,14 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
       step(declined(e) ? 'no' : 'fail');
       setWhy(declined(e) ? 'You declined it, so nothing was sent.' : (e as Error).message);
     }
+  };
+
+  /** The address follows the model too. The live demo's needs no word: it is what the page opens on. */
+  const turn = (to: number) => {
+    const u = new URL(window.location.href);
+    if (liveOf(to) && to !== DEMO_MODEL) u.searchParams.set('model', String(to)); else if (!u.searchParams.has('node')) u.searchParams.delete('model');
+    history.replaceState(null, '', u);
+    setLink(u.href);
   };
 
   /** The address follows the choice, so a phone or a wallet's own browser opens on the same seats. */
@@ -233,11 +250,11 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   if (!open) return null;
   const busy = phase.at === 'sign' || phase.at === 'wait', done = phase.at === 'done' ? phase : null;
   const apps = inWallet(link, brand.site);
-  const canScan = here && able === true && !phone && model === DEMO_MODEL && !who, scanning = canScan && (scan || (looked && !wallets.length));
+  const canScan = here && able === true && !phone && !!live && !who, scanning = canScan && (scan || (looked && !wallets.length));
   // Until there is a wallet here, choosing a number and claiming would be dead controls.
   const quiet = scanning || (phone && !who && !wallets.length);
   const lit = done ? done.seats : seats.length ? seats : tab.model === model ? tab.seats : [];
-  const free = !lit.length && !fans.length && !who && room && model === DEMO_MODEL ? room.seats - taken.size : null;
+  const free = !lit.length && !fans.length && !who && room && live ? room.seats - taken.size : null;
 
   return (
     <section id="claim" ref={box} className={`wrap ${s.block}`}>
@@ -281,15 +298,15 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
           )}
 
           <div className={s.part}>
-            {forTab ? <><p className={s.label}>Model</p><p className={s.run}>Live demo model</p></> : <fieldset className={s.where} disabled={busy}>
+            {forTab ? <><p className={s.label}>Model</p><p className={s.run}>{live?.label}</p></> : <fieldset className={`${s.where} ${THREE ? s.three : ''}`} disabled={busy}>
               <legend className={s.label}>Model</legend>
               {MODELS.map(([v, name]) => (
-                <label key={v}><input type="radio" name="claim-model" checked={model === v} disabled={v === DEMO_MODEL && !here && !demoThere} onChange={() => { setSt(null); setModel(v); setPhase({ at: 'idle' }); }} />{name}</label>
+                <label key={v}><input type="radio" name="claim-model" checked={model === v} disabled={v !== OPEN_MODEL && !here && !demoThere} onChange={() => { setSt(null); setModel(v); turn(v); setPhase({ at: 'idle' }); }} />{name}</label>
               ))}
             </fieldset>}
             <p className="note">
-              {model === DEMO_MODEL
-                ? <>OLMoE 7B, the model that answers on <Link href="/live/">the live page</Link>. While your seat is on, the calls it gets on our machines come to you too, and you have to get the same bytes. When nobody has a question, the model reads a book, so there is work anyway. We pay for all of it, up to $1 a day for every holder together.{!byBrowser && ' The node on the other computer has to be 0.1.6 or newer.'}</>
+              {live
+                ? <>{model === DEMO_MODEL ? <>OLMoE 7B, the model that answers on <Link href="/live/">the live page</Link>.</> : `Z.ai’s open model, in ${n(live.seats)} seats.`} While your seat is on, the calls it gets on our machines come to you too, and you have to get the same bytes.{live.reads && ' When nobody has a question, the model reads a book, so there is work anyway.'} We pay for all of it, up to {live.daily} a day for every holder together.{!byBrowser && ` The node on the other computer has to be ${live.since} or newer.`}</>
                 : here || demoThere ? 'toy-moe-80, 80 very small seats that run the whole path. Our own machine answers for it too, and nobody pays for calls to it yet.' : 'toy-moe-80, 80 very small seats that run the whole path. The node that made this link holds only these. For the live demo’s model, run npm install -g quorumchamber on that computer and then quorum join again.'}
             </p>
             {model === DEMO_MODEL && is && !done && (
@@ -320,7 +337,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
                 <button type="button" onClick={() => { setWho(null); setPhase({ at: 'idle' }); }} disabled={busy}>Change</button>
               </p>
             ) : scanning ? (
-              <ScanToSign mint={mint} tab={tab} seat={first} subject={subject >= 0 ? like : ''} back={wallets.length ? () => setScan(false) : null} />
+              <ScanToSign mint={mint} tab={tab} live={live!} seat={first} subject={subject >= 0 ? like : ''} back={wallets.length ? () => setScan(false) : null} />
             ) : wallets.length ? (
               <div className={s.wallets}>
                 {wallets.map((w) => (
@@ -351,16 +368,16 @@ phone ? (
             <p className="note">
               {!st ? 'One seat for every 1,000 held. The tokens stay in your wallet.'
                 : can === 0 ? <>One seat needs {n(st.perSeat)} {ticker}, and this wallet holds {n(st.held)}. <a href={tradeUrl(mint)}>Get {ticker}</a></>
-                  : `Seats ${ranges(seats)}${keen && is ? `, ${keen < seats.length ? `${n(keen)} of them ` : keen > 1 ? 'all ' : ''}called most for ${spoken(is.names[subject])}` : ''}, backed by ${n(seats.length * st.perSeat)} ${ticker} that stay in your wallet.${model === DEMO_MODEL ? ` ${here ? 'This browser' : 'Your computer'} reads ${n(Math.round(seats.length * 12.6))} MB once and keeps half of it.` : ''}`}
+                  : `Seats ${ranges(seats)}${keen && is ? `, ${keen < seats.length ? `${n(keen)} of them ` : keen > 1 ? 'all ' : ''}called most for ${spoken(is.names[subject])}` : ''}, backed by ${n(seats.length * st.perSeat)} ${ticker} that stay in your wallet.${live ? ` ${here ? 'This browser' : 'Your computer'} reads ${n(Math.round(seats.length * live.readMB))} MB once and keeps ${live.kept} of it.` : ''}`}
             </p>
-            {model === DEMO_MODEL && st && seats.length > 0 && <p className={s.yours}>Use {seats.length === 1 ? 'it' : 'them'} yourself: <b className="num">{n(Math.floor((TOKENS_A_DAY * seats.length) / st.total))} tokens a day</b> in your own apps, ahead of everybody without a seat.</p>}
+            {!!live?.aDay && st && seats.length > 0 && <p className={s.yours}>Use {seats.length === 1 ? 'it' : 'them'} yourself: <b className="num">{n(Math.floor((live.aDay * seats.length) / st.total))} tokens a day</b> in your own apps, ahead of everybody without a seat.</p>}
           </div>
 
           <div className={s.end} aria-live="polite">
             {done ? (
               <p className={s.done}>
                 <b>{done.seats.length === 1 ? 'The seat is yours.' : `${n(done.seats.length)} seats are yours.`}</b>
-                {here ? (model === DEMO_MODEL ? 'This tab reads their weights and then answers for them. Keep it open. ' : 'This tab is answering for them now. Keep it open. ') : forTab ? 'Your computer reads their weights and starts answering within a minute. You can put the phone away. ' : model === DEMO_MODEL ? 'Your terminal reads their weights and starts serving them by itself. ' : 'Your terminal starts serving them in about ten seconds. '}<a href={`https://explorer.solana.com/tx/${done.sig}`}>See the claim on Solana</a>
+                {here ? (live ? 'This tab reads their weights and then answers for them. Keep it open. ' : 'This tab is answering for them now. Keep it open. ') : forTab ? 'Your computer reads their weights and starts answering within a minute. You can put the phone away. ' : live ? 'Your terminal reads their weights and starts serving them by itself. ' : 'Your terminal starts serving them in about ten seconds. '}<a href={`https://explorer.solana.com/tx/${done.sig}`}>See the claim on Solana</a>
               </p>
             ) : (
               <>
@@ -382,7 +399,7 @@ phone ? (
           <Map st={st} mine={lit} fans={done ? [] : fans} taken={taken} model={model} />
           <figcaption>
             <b className="num">{free !== null ? n(free) : lit.length || (is && fans.length) || 0}</b>
-            <span>{!lit.length && is && fans.length ? `seats for ${spoken(is.names[subject])}` : `of ${n(st?.total ?? (model === DEMO_MODEL ? 1024 : 80))} seats${free !== null ? ' open' : ''}`}</span>
+            <span>{!lit.length && is && fans.length ? `seats for ${spoken(is.names[subject])}` : `of ${n(st?.total ?? live?.seats ?? 80)} seats${free !== null ? ' open' : ''}`}</span>
           </figcaption>
           </div>
           {taken.size > 0 && <p className={s.legend}><i />{n(taken.size)} already {taken.size === 1 ? 'has' : 'have'} a holder</p>}

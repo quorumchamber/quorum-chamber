@@ -19,6 +19,8 @@
 }
 .where label:first-of-type { border-radius: var(--r) 0 0 var(--r); }
 .where label:last-of-type { margin-left: -1px; border-radius: 0 var(--r) var(--r) 0; }
+.three { grid-template-columns: 1.3fr 1fr 1fr; }
+.three label:not(:first-of-type) { margin-left: -1px; }
 .where label:hover { color: var(--text); }
 .where label:has(input:checked) { background: var(--deck-3); color: var(--text); }
 .where label:has(input:disabled) { color: var(--text-3); cursor: default; }
@@ -103,6 +105,7 @@
   .fig span { margin-top: 0; font-size: 12px; }
   .end { flex-direction: column; align-items: stretch; }
   .where label { font-size: 14px; }
+  .three label { font-size: 13px; padding-inline: 4px; }
 }
 
 .yours { margin: var(--s2) 0 0; font-size: 15px; color: var(--text); text-wrap: pretty; }

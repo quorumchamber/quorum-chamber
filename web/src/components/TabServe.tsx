@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { DEMO_MODEL } from '@/lib/chain';
 import { canLight, useLit } from '@/lib/lit';
+import { liveOf } from '@/lib/live';
 import { WORTH } from '@/lib/payout';
 import { collect, leave, type Serving } from '@/lib/serving';
 import { canTell, tell, telling } from '@/lib/tell';
@@ -17,6 +18,7 @@ const usd = (micro: bigint) => (micro === 0n ? '$0' : `$${(Number(micro) / 1e6).
 
 export function TabServe({ t, ticker }: { t: Serving; ticker: string }) {
   const [awake, setAwake] = useState(false), [phone, setPhone] = useState(false), [can, setCan] = useState(false), [hears, setHears] = useState<boolean | null>(null), [shown, setShown] = useState(false);
+  const live = liveOf(t.model);
   const on = t.at === 'open' || t.at === 'connecting', count = t.seats.length, seats = `${n(count)} ${count === 1 ? 'seat' : 'seats'}`;
   // A phone goes dark after half a minute, and then it neither reads its seats nor answers for them. So it stays lit unless told otherwise, and every machine does while it reads.
   const lit = useLit(t.at === 'loading' || (awake && on));
@@ -76,10 +78,10 @@ export function TabServe({ t, ticker }: { t: Serving; ticker: string }) {
           </div>
           <p className="note" role={t.trouble ? 'alert' : undefined}>
             {t.dry ? <>This browser’s key needs about 0.005 SOL to pay for the payout. Send it to <span className={s.key}>{t.address}</span></>
-              : t.trouble || (t.calls === 0n ? (t.model === DEMO_MODEL ? 'No calls yet. The first come within a minute or two: the live demo answers questions, and reads a book when there are none. We pay for each call, every ten minutes, once a cent is waiting.' : 'No calls yet. A seat is called when somebody asks the model and the answer passes through it. What it earns is paid out every ten minutes, once a cent is waiting.')
+              : t.trouble || (t.calls === 0n ? (live?.reads ? 'No calls yet. The first come within a minute or two: the live demo answers questions, and reads a book when there are none. We pay for each call, every ten minutes, once a cent is waiting.' : 'No calls yet. A seat is called when somebody asks the model and the answer passes through it. What it earns is paid out every ten minutes, once a cent is waiting.')
                 : `Paid out every ten minutes, once a cent is waiting. Hold on to your ${ticker}: the program checks the balance each time.`)}
           </p>
-          {open && t.model === DEMO_MODEL && <SeatKey address={t.address} />}
+          {open && live && <SeatKey address={t.address} live={live} />}
           {shown && <SeatPicture key={t.paid > 0n ? 'paid' : 'seats'} className={s.pic} on={phone ? 'phone' : 'computer'} seats={t.seats} calls={Number(t.calls)} paid={Number(t.paid)} />}
         </>
       )}

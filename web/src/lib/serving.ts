@@ -4,6 +4,7 @@ import { b58decode, b58encode } from './b58';
 import { DEMO_MODEL, FLASH_MODEL, OPEN_MODEL } from './chain';
 import { RELAY, places, standing, type Places, type Standing } from './claim';
 import { getHolders } from './floor';
+import { liveOf } from './live';
 import { step } from './step';
 import { WORTH, balance, chainReads, empty, payOut, terms, type Signer } from './payout';
 import { keptKey, readNotes, saveNotes, serveFor, signWith, type Kept } from './tabKey';
@@ -86,10 +87,10 @@ async function weights(model: number, seats: number[], root: Uint8Array, signal:
   return null;
 }
 
-/** The demo's floor reads the chain every few minutes. A tab that just opened asks for itself, so its calls begin within one. */
-async function announce(wallet: string, signal: AbortSignal) {
+/** A floor reads the chain every few minutes. A tab that just opened asks for itself, so its calls begin within one. */
+async function announce(wallet: string, floor: string, signal: AbortSignal) {
   for (let k = 0; k < 6 && !signal.aborted; k++) {
-    const list = await getHolders(wallet, AbortSignal.timeout(12_000)).catch(() => null);
+    const list = await getHolders(wallet, AbortSignal.timeout(12_000), floor).catch(() => null);
     if (list?.holders.some((h) => h.wallet === wallet)) return;
     await rest(16_000, signal);
   }
@@ -127,10 +128,11 @@ async function hold(kept: Kept, mint: string, signal: AbortSignal, fresh: boolea
     }
   })());
   collectNow = pay;
+  const live = liveOf(model);
   let told = false;
   set({ seats: node.seats, paid: node.settled, at: 'connecting' });
   tally();
-  const l = link({ relay: RELAY, address: kept.address, sign: by.sign, hear: (...call) => seat.hear(...call), onReach: (r) => { if (signal.aborted) return; set({ at: r }); if (r === 'open' && model === DEMO_MODEL && !told) { told = true; step('open'); void announce(kept.wallet!, signal); } } });
+  const l = link({ relay: RELAY, address: kept.address, sign: by.sign, hear: (...call) => seat.hear(...call), onReach: (r) => { if (signal.aborted) return; set({ at: r }); if (r === 'open' && live && !told) { told = true; step('open'); void announce(kept.wallet!, live.floor, signal); } } });
   const look = () => { if (document.visibilityState === 'visible') l.look(); };
   const timers = [setInterval(tally, 1000), setInterval(() => void pay(), PAY_MS), setInterval(() => void mine().then((n) => {
     if (signal.aborted) return;

@@ -4,7 +4,7 @@
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { PoolOptions, SeatPool, SwarmEvent } from '../floor/pool.ts';
 import { cors, json, openEarly, readBody, sseOut, type Out } from '../http.ts';
-import { openAi, refusal, Refused } from '../openai.ts';
+import { SITE_BLOCK, openAi, refusal, Refused } from '../openai.ts';
 import type { Rounds } from '../real/second.ts';
 import { SeatLane, type Held } from '../seat/key.ts';
 import { GLM52, GLM54, GLM_STOPS, chatTokens, introTokens, mark, type Speech, type Turn, type Words } from './chat.ts';
@@ -177,13 +177,13 @@ export class GlmServer {
   }
 
   async handle(req: IncomingMessage, res: ServerResponse) {
-    const { pathname, searchParams } = new URL(req.url ?? '/', 'http://glm');
+    const { pathname: asked, searchParams } = new URL(req.url ?? '/', 'http://glm'), bySite = asked.startsWith('/site/v1/'), pathname = bySite ? asked.slice(5) : asked;
     if (cors(req, res)) return;
     if (req.method === 'GET' && pathname === '/healthz') return json(res, 200, { ok: true, phase: 'ready' });
     if (req.method === 'GET' && pathname === '/v1/status') return json(res, 200, this.status());
     if (this.o.rounds && req.method === 'GET' && pathname === '/v1/holders') return json(res, 200, this.o.rounds.seated(searchParams.get('wallet')));
     if (this.lane && req.method === 'GET' && pathname === '/v1/key') return this.showKey(req, res);
-    if (await openAi(req, res, pathname, { id: this.speech.name, owner: this.speech.owner, since: this.started, take: (ask, key) => this.take(ask.turns, ask.most, key) })) return;
+    if (await openAi(req, res, pathname, { id: this.speech.name, owner: this.speech.owner, since: this.started, take: (ask, key) => this.take(ask.turns, ask.most, key) }, bySite ? SITE_BLOCK : 0)) return;
     if (req.method !== 'POST' || pathname !== '/v1/chat') return json(res, 404, { error: 'not found' });
     let turns: Turn[], most: unknown;
     try {

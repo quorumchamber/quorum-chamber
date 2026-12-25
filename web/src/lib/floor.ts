@@ -108,8 +108,8 @@ export type Holders = {
 };
 
 /** `wallet`: one that may have claimed a moment ago, so the floor looks for it sooner. */
-export async function getHolders(wallet: string, signal?: AbortSignal): Promise<Holders | null> {
-  const res = await fetch(`${FLOOR}/v1/holders${wallet ? `?wallet=${wallet}` : ''}`, { signal, cache: 'no-store' });
+export async function getHolders(wallet: string, signal?: AbortSignal, floor = FLOOR): Promise<Holders | null> {
+  const res = await fetch(`${floor}/v1/holders${wallet ? `?wallet=${wallet}` : ''}`, { signal, cache: 'no-store' });
   if (!res.ok) throw new Error(`floor ${res.status}`);
   return res.json();
 }

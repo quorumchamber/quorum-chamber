@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { API, FLOOR } from '@/lib/floor';
+import type { Live } from '@/lib/live';
 import { makeKey, shareOf, type Share } from '@/lib/seatKey';
 import { keptKey, signWith } from '@/lib/tabKey';
 import s from './SeatKey.module.css';
@@ -12,7 +12,7 @@ const hide = (key: string) => `${key.slice(0, 8)}…${key.slice(-4)}`;
 const LOOK_MS = 20_000;
 
 /** The key a holder's own apps use: this browser made it with what it serves the seats with. */
-export function SeatKey({ address }: { address: string }) {
+export function SeatKey({ address, live }: { address: string; live: Live }) {
   const [key, setKey] = useState(''), [share, setShare] = useState<Share | null | undefined>(), [copied, setCopied] = useState('');
   useEffect(() => {
     const ctl = new AbortController();
@@ -21,24 +21,24 @@ export function SeatKey({ address }: { address: string }) {
       if (document.visibilityState !== 'visible' && mine) return;
       try {
         if (!mine) { const k = await keptKey(); if (!k || k.address !== address) return; mine = await makeKey(k.raw, signWith(k)); if (!ctl.signal.aborted) setKey(mine); }
-        const got = await shareOf(FLOOR, mine, ctl.signal);
+        const got = await shareOf(live.floor, mine, ctl.signal);
         if (!ctl.signal.aborted) setShare(got);
       } catch { /* the floor is asked again */ }
     };
     void look();
     const t = setInterval(() => void look(), LOOK_MS);
     return () => { ctl.abort(); clearInterval(t); };
-  }, [address]);
+  }, [address, live]);
 
   if (!key || share === undefined) return null;
   const copy = (name: string, text: string) => void navigator.clipboard.writeText(text).then(() => { setCopied(name); setTimeout(() => setCopied((c) => (c === name ? '' : c)), 1600); }, () => {});
-  const rows: [string, string, string][] = [['Base URL', API, API], ['API key', hide(key), key], ...(share ? [['Model', share.model, share.model] as [string, string, string]] : [])];
+  const rows: [string, string, string][] = [['Base URL', live.api, live.api], ['API key', hide(key), key], ...(share ? [['Model', share.model, share.model] as [string, string, string]] : [])];
   return (
     <div className={s.key}>
       <h4>Your key</h4>
       <p>{share
         ? <>Your {share.seats === 1 ? 'seat is' : `${n(share.seats)} seats are`} a share of the model, and it is yours to use: {n(share.day.tokens)} tokens a day, ahead of everybody without a seat. Put these into any app that takes an OpenAI base URL.</>
-        : 'The demo is finding your seats on Solana. It takes about a minute, and then this key works in any app that takes an OpenAI base URL.'}</p>
+        : 'The model’s floor is finding your seats on Solana. It takes about a minute, and then this key works in any app that takes an OpenAI base URL.'}</p>
       <dl className={s.rows}>
         {rows.map(([name, shown, text]) => (
           <div key={name} className={s.row}>
