@@ -19,6 +19,7 @@ It is a small demo model. Don't rely on it for facts, and don't send it anything
 - [Live demo](https://quorumchamber.com/live/): ask the model and watch which seats answer
 - [Which seat are you?](https://quorumchamber.com/which/): write one line, see which of the 1,024 experts it calls
 - [Follow a word to Solana](https://quorumchamber.com/word/): press a word of an answer and check the experts behind it against the number on Solana
+- [Run an answer again](https://quorumchamber.com/again/): a link that makes the model write the same answer a second time, word for word
 - [Sit inside an AI](https://quorumchamber.com/sit/): lend one browser tab to the demo for a minute, with no wallet
 - [Hold a seat](https://quorumchamber.com/seat/): how a holder of $QRM keeps seats and what they are paid for
 - [Ask your AI](https://quorumchamber.com/agents/): add Quorum to Claude, Codex or another agent

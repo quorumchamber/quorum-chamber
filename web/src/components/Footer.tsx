@@ -20,6 +20,7 @@ export function Footer() {
             <Link href="/atlas/">Atlas</Link>
             <Link href="/run-glm-5-4/">Can you run GLM-5.4?</Link>
             <Link href="/word/">Follow a word to Solana</Link>
+            <Link href="/again/">Run an answer again</Link>
             <Link href="/sit/">Sit inside an AI</Link>
             <Link href="/predictable/">How predictable are you?</Link>
             <Link href="/which/">Which seat are you?</Link>

@@ -1,5 +1,5 @@
 // Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-predictable, og-sit, og-together, og-agents, og-word, og-cent, og-shipped, og-poem, og-run, og-runnew.
-// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home seat live atlas models memory which predictable sit together agents word cent shipped poem run runnew]
+// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home seat live atlas models memory which predictable sit together agents word again cent shipped poem run runnew]
 // `live` and `which` ask the real demo something and shoot what it lights up. PLAYWRIGHT_FROM=<dir>/ says where playwright lives.
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -69,6 +69,21 @@ async function rooms(p) {
 }
 
 const make = {
+  /** An answer half written over its bars, by the live model. */
+  async again() {
+    const p = await open('/again/', 1240, 1000);
+    await p.addStyleTag({ content: '.nav { display: none !important; } [data-doing] { font-size: 44px !important; }' });
+    await p.getByRole('button', { name: 'Run it again' }).click();
+    await p.waitForFunction(() => document.querySelectorAll('[data-doing] > [data-is="same"]').length >= 13, null, { timeout: 60000 });
+    const box = await p.locator('[data-doing]').boundingBox();
+    const src = `data:image/png;base64,${(await p.screenshot({ clip: { ...box, height: 184 }, animations: 'disabled' })).toString('base64')}`;
+    await p.setViewportSize({ width: 1200, height: 630 });
+    await p.addStyleTag({ content: `${CSS} #og h1 { top: 92px; transform: none; width: auto; font-size: 84px !important; }` });
+    await card(p, ['Run an AI answer', 'a second time.'], [{ src, css: `left:48px;top:316px;width:${box.width}px` }]);
+    await relight(p);
+    await p.waitForTimeout(300);
+    await save(p, 'og-again');
+  },
   async home() {
     const p = await open('/');
     await p.addStyleTag({ content: CSS });

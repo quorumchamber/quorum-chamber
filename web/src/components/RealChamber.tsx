@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import REF from '@/data/reference.json';
+import { linkOf, marksOf, MOST, newSeed, rulerOf } from '@/lib/again';
+import { brand } from '@/lib/brand';
 import { leaveTold } from '@/lib/carry';
 import { takeAsk } from '@/lib/ask';
 import { STARTERS } from '@/lib/questions';
@@ -14,6 +16,7 @@ import { Decode } from './Decode';
 import { Roll } from './Roll';
 import { fenced, together } from '@/lib/answer';
 import { step } from '@/lib/step';
+import { wordsOf } from '@/lib/wordtrace';
 import { AnswerPicture, type Told } from './AnswerPicture';
 import { SecondLook } from './SecondLook';
 import s from './RealChamber.module.css';
@@ -37,8 +40,18 @@ const took = ({ ms, pass }: Tok) => (pass?.[0] ? 'same trip as the word before' 
 /** Tokens with something to read in them. An answer of a word or two says nothing about speed. */
 const said = (toks: Tok[]) => toks.filter((k) => k.text).length;
 type UserTurn = { role: 'user'; text: string };
-type BotTurn = { role: 'assistant'; toks: Tok[]; queue: number | null; prefillMs: number | null; done: DoneEv | null; error: string | null; /** Seats left empty for this answer. */ home: number };
+type BotTurn = { role: 'assistant'; toks: Tok[]; queue: number | null; prefillMs: number | null; done: DoneEv | null; error: string | null; /** Seats left empty for this answer. */ home: number; /** What its dice were thrown from. */ seed: string };
 type Turn = UserTurn | BotTurn;
+/** The first answer of a talk has nothing before it, so a link can have the model write it again for somebody else. */
+function Resend({ q, t }: { q: string; t: BotTurn }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    const link = `${brand.site}${linkOf({ q: q.trim(), seed: t.seed, max: MOST, print: t.done!.fingerprint, marks: marksOf(wordsOf(t.toks).map((w) => w.text), rulerOf()) })}`;
+    void navigator.clipboard?.writeText(link).then(() => { setCopied(true); step('linked'); window.setTimeout(() => setCopied(false), 1800); }, () => {});
+  };
+  return <button type="button" onClick={copy} title="Whoever opens it sees the model write this answer again, word for word">{copied ? 'Copied' : 'Copy a link that answers it again'}</button>;
+}
+
 type Lane = { calls: number; vouchers: number; verified: number; noCrypto: boolean; last: VoucherEv | null };
 type Pin = { turn: number; tok: number } | null;
 type Replay = { seed: string; text: string; done: DoneEv | null; error: string | null; running: boolean };
@@ -324,12 +337,12 @@ export function RealChamber() {
       .map((t) => (t.role === 'user' ? { role: 'user' as const, content: t.text } : { role: 'assistant' as const, content: t.toks.map((x) => x.text).join('') }))
       .filter((m) => m.content)
       .slice(-20);
-    const at = turns.length + 1, home = map.current.home;
-    setTurns((ts) => [...ts, { role: 'user', text: q }, { role: 'assistant', toks: [], queue: null, prefillMs: null, done: null, error: null, home: home ? home.reduce((a, b) => a + b, 0) : 0 }]);
+    const at = turns.length + 1, home = map.current.home, seed = newSeed();
+    setTurns((ts) => [...ts, { role: 'user', text: q }, { role: 'assistant', toks: [], queue: null, prefillMs: null, done: null, error: null, home: home ? home.reduce((a, b) => a + b, 0) : 0, seed }]);
     setDraft('');
     const patch = (p: Partial<BotTurn>) => setTurns((ts) => ts.map((t, i) => (i === at && t.role === 'assistant' ? { ...t, ...p } : t)));
     run(
-      { messages: [...history, { role: 'user', content: q }], maxTokens: 160, temperature, ...(home ? { empty: seatMap(home) } : {}) },
+      { messages: [...history, { role: 'user', content: q }], maxTokens: MOST, temperature, seed, ...(home ? { empty: seatMap(home) } : {}) },
       {
         tok: (t) => setTurns((ts) => ts.map((x, i) => (i === at && x.role === 'assistant' ? { ...x, toks: [...x.toks, t] } : x))),
         meta: patch,
@@ -476,6 +489,7 @@ export function RealChamber() {
                       {is && <Leaned toks={t.toks} is={is} />}
                       {ti === turns.length - 1 && <a href="#picture">See this answer as a picture</a>}
                       <Link href="/word/" onClick={() => { const q = turns[ti - 1]; leaveTold(q?.role === 'user' ? q.text : '', t.toks); }}>Follow a word of it to Solana</Link>
+                      {ti === 1 && !t.home && t.toks.length > 1 && <Resend q={(turns[0] as UserTurn).text} t={t} />}
                     </p>
                   )}
                 </div>
