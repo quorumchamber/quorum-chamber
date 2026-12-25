@@ -64,6 +64,29 @@ for (const [ms, chunk] of [[0.1, 64], [0.25, 64], [0.1, 32], [0.1, 128]]) {
   const one = new Session(c), took = await time(() => prefill(a, f, one, Array.from({ length: tokens }, (_, i) => i % 5000), asked, chunk));
   console.log(`read ${tokens} tokens, ${chunk} to a chunk, seats at ${ms} ms a call: ${(took / 1000).toFixed(2)} s, the floor working ${(one.workMs / 1000).toFixed(2)}`);
 }
+// Writing: one pass with a word and the guesses that go along with it (src/ahead.ts), on the floor alone and with those six machines.
+for (const ms of [0, 0.25]) {
+  const free = new Float64Array(6), w = new Session(c), asked = async (_l: number, _x: { t: number }, jobs: { seat: number }[]) => {
+    if (!ms) return jobs.map(() => nothing);
+    const n = new Float64Array(6);
+    for (const j of jobs) n[j.seat % 6]++;
+    let end = 0;
+    for (let m = 0; m < 6; m++) end = Math.max(end, free[m] = Math.max(free[m], performance.now()) + (n[m] && ms * (0.6 + 0.4 * n[m])));
+    await new Promise((r) => setTimeout(r, end + 1 - performance.now()));
+    return jobs.map(() => nothing);
+  };
+  await prefill(a, f, w, Array.from({ length: 200 }, (_, i) => i % 5000), asked);
+  const said: string[] = [];
+  let alone = 0;
+  for (const n of [1, 2, 3, 4, 5, 7, 9]) {
+    const all: number[] = [];
+    for (let k = 0; k < 15; k++) { all.push(await time(() => forward(a, f, w, Array.from({ length: n }, (_, i) => i + 9), asked, true))); w.truncate(200); }
+    const mid = all.sort((x, y) => x - y)[7];
+    alone ||= mid;
+    said.push(`${n}: ${mid.toFixed(1)} ms${n > 1 ? ` (+${(100 * (mid / alone - 1) / (n - 1)).toFixed(0)}% each)` : ''}`);
+  }
+  console.log(`a pass that writes, ${ms ? `seats at ${ms} ms a call` : 'the floor alone'}, words and guesses ${said.join(', ')}`);
+}
 const l0 = f.layers[0], q = Float64Array.from({ length: hk }, (_, i) => Math.sin(i)), qs = Float64Array.from({ length: CHUNK * hk }, (_, i) => Math.sin(i));
 const four = await time(() => { for (let l = 0; l < c.layers; l++) for (const m of [f.layers[l].q, f.layers[l].k, f.layers[l].v, f.layers[l].o]) matmul(a, m, xs); });
 const look = await time(() => { for (let l = 0; l < c.layers; l++) s.past.attendAll(l, qs, tokens - CHUNK + 1, 1 / Math.sqrt(c.headDim), a.job); });
