@@ -66,6 +66,16 @@ export class SeatLane {
     return { wallet: h.wallet, seats: h.seats, until, share: Math.floor((this.o.tokensADay * h.seats) / this.o.of) };
   }
 
+  /** The same for a question asked on the site, which sends the key by itself: one that no longer counts goes in line with everybody. */
+  known(authorization: string | undefined): Pass | null {
+    try {
+      return this.read(authorization);
+    } catch (e) {
+      if (e instanceof Refused) return null;
+      throw e;
+    }
+  }
+
   private used(wallet: string) {
     const day = today(this.now());
     if (day !== this.day) { this.day = day; this.spent = new Map(); }

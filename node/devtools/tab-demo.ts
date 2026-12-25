@@ -146,6 +146,25 @@ async function main() {
     const box = page.getByRole('heading', { name: 'Your key' }).locator('..');
     await box.screenshot({ path: join(shots, 'key-box.png') });
     console.log(await box.innerText());
+    // What the holder asks on the live page carries the same key, and the page says what it did.
+    let asked: string | null = null;
+    const says = [['queue', { position: 0 }], ['start', { seats: KEY_OF, promptTokens: 9, reused: 0, seed: '1', temperature: 0, topP: 0.9, maxNew: 8, proof: null, tab: 'x', machines: [] }], ['prefill', { tokens: 9, ms: 5, heat: Array(total).fill(0) }],
+      ...['Your', ' seats', ' go', ' first', '.'].map((text, i) => ['token', { i: i + 1, id: i, text, ms: 80, pass: [0, 1], e: Array(16).fill([0, 1, 2, 3, 4, 5, 6, 7]), m: Array(16).fill(Array(8).fill(0)), c: [], a: [i, i] }]),
+      ['done', { tokens: 5, stopped: true, fingerprint: 'f'.repeat(64), ms: 500, firstMs: 90, promptTokens: 9, reused: 0, tokPerSec: 10, floorMs: 1, waitMs: 1, threads: 1, checked: 5, identical: 5, machines: [], proof: null }]].map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`).join('');
+    await page.route('**/v1/chat', async (r: any) => {
+      if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { ...open, 'access-control-allow-headers': 'authorization, content-type' } });
+      asked = await r.request().headerValue('authorization');
+      await r.fulfill({ status: 200, headers: open, contentType: 'text/event-stream', body: says });
+    });
+    await box.getByRole('link', { name: 'the live page' }).click();
+    await page.getByLabel('Your message').fill('Who goes first?');
+    await page.waitForFunction(() => (document.querySelector('textarea[aria-label="Your message"]') as HTMLTextAreaElement)?.placeholder === 'Ask anything', undefined, { timeout: 30_000 });
+    await page.getByLabel('Your message').press('Enter');
+    const line = page.getByText(`first in line, for your ${KEY_OF === 1 ? 'seat' : `${KEY_OF} seats`}`);
+    await line.waitFor({ timeout: 15_000 });
+    assert.equal(lane.read(asked ?? undefined)?.wallet, holder.publicKey.toBase58(), 'the question went out with the key of these seats');
+    await line.locator('..').locator('..').screenshot({ path: join(shots, 'key-live.png') });
+    console.log('a question on the live page went first, with the same key');
     await browser.close(); stop(); process.exit(0);
   }
   await page.locator('#claim-count').fill('2');

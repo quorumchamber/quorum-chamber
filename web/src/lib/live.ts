@@ -12,6 +12,8 @@ export type Live = {
   floor: string;
   /** Where an app finds it, in OpenAI's format. */
   api: string;
+  /** The page of this site where people ask it. */
+  page?: string;
   /** Read once for each seat, in megabytes. About `kept` of it stays in the browser. */
   readMB: number;
   kept: string;
@@ -32,7 +34,7 @@ export type Live = {
 const flashFloor = (process.env.NEXT_PUBLIC_FLASH_FLOOR_URL ?? '').replace(/\/$/, '');
 
 const demo: Live = {
-  id: DEMO_MODEL, label: flashFloor ? 'OLMoE 7B' : 'Live demo model', seats: 1024, perRing: 64, floor: FLOOR, api: API,
+  id: DEMO_MODEL, label: flashFloor ? 'OLMoE 7B' : 'Live demo model', seats: 1024, perRing: 64, floor: FLOOR, api: API, page: '/live/',
   readMB: 12.6, kept: 'half', tab: 64, phone: 32, aDay: TOKENS_A_DAY, daily: '$1', reads: true, since: '0.1.6',
 };
 

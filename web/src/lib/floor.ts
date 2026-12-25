@@ -64,7 +64,7 @@ export type Status = {
   rooms?: boolean;
 };
 
-export type StartEv = { promptTokens: number; reused?: number; seed: string; temperature: number; topP: number; maxNew: number; proof: string | null; tab: string; machines: { index: number; label: string; node: string; seats: number }[] };
+export type StartEv = { /** The asker's own seats, when they put this answer before the others in line. */ seats?: number; promptTokens: number; reused?: number; seed: string; temperature: number; topP: number; maxNew: number; proof: string | null; tab: string; machines: { index: number; label: string; node: string; seats: number }[] };
 /** `pass`: which word of its trip to the seats this is, of how many. The first one carries the time. */
 export type TokenEv = { i: number; id: number; text: string; ms: number; pass?: [number, number]; e: number[][]; m: number[][]; c: number[]; a: [number, number] };
 export type VoucherEv = { m: number; node: string; tab: string; cumulative: string; usage: string; sig: string };
@@ -126,11 +126,11 @@ export const takenBy = (h: Holders, wallet = ''): Set<number> => new Set(h.holde
 export type ChatBody = { messages?: { role: 'system' | 'user' | 'assistant'; content: string }[]; proof?: string; maxTokens?: number; temperature?: number; seed?: string; /** Seats to leave empty: base64, one bit a seat. */ empty?: string };
 
 /** POST a chat and dispatch the server-sent events as they arrive. Resolves when the stream ends. */
-export const chat = (body: ChatBody, on: Handlers, signal?: AbortSignal) => told('chat', body, on, signal);
+export const chat = (body: ChatBody, on: Handlers, signal?: AbortSignal, seatKey?: string) => told('chat', body, on, signal, seatKey);
 
 /** Sends something to the floor and hands over what it says, event by event. */
-export async function told(path: 'chat' | 'foresee' | 'sit' | 'watch', body: unknown, on: object, signal?: AbortSignal): Promise<void> {
-  const res = await fetch(`${FLOOR}${path === 'watch' ? '/pay' : ''}/v1/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal });
+export async function told(path: 'chat' | 'foresee' | 'sit' | 'watch', body: unknown, on: object, signal?: AbortSignal, seatKey?: string): Promise<void> {
+  const res = await fetch(`${FLOOR}${path === 'watch' ? '/pay' : ''}/v1/${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(seatKey && { authorization: `Bearer ${seatKey}` }) }, body: JSON.stringify(body), signal });
   if (!res.ok || !res.body) {
     let msg = `the floor answered ${res.status}`;
     try {

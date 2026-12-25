@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import type { ServerResponse } from 'node:http';
 import { after, before, test } from 'node:test';
+import { Keypair } from '@solana/web3.js';
 import { chatOut, readAsk, Refused } from '../src/openai.ts';
+import { signer } from '../src/keys.ts';
+import { makeKey } from '../src/seat/key.ts';
 import { randomChamber } from './random-moe.ts';
 
 let room: Awaited<ReturnType<typeof randomChamber>>;
@@ -176,4 +179,27 @@ test('through the site, whose host sends blocks of 4 KB, every word still goes o
   assert.equal(pieces.length, plain.split(/(?<=data: [^\n]*\n\n)/).length);
   for (const p of pieces.filter(Boolean)) assert.ok(Buffer.byteLength(p) >= 4096 && /^: +\n\ndata: /.test(p), p.slice(0, 40));
   assert.equal((await fetch(`${room.url}/site/v1/models`)).status, 200);
+});
+
+test('a holder who asks on the site goes first too, and a key that no longer counts waits like everybody', async () => {
+  const own = Keypair.generate(), key = await makeKey(own.publicKey.toBytes(), signer(own.secretKey)), other = await makeKey(Keypair.generate().publicKey.toBytes(), signer(own.secretKey));
+  const small = await randomChamber({ atOnce: 1, tokensADay: 6400 }), order: string[] = [];
+  small.floor.house = { behind: (m: string) => (m === own.publicKey.toBase58() ? { wallet: 'W', seats: 4, short: false, quietMs: 0 } : null), who: () => null, view: () => null, meet: async () => {}, close: () => {}, look: {} } as never;
+  const ask = async (who: string, maxTokens: number, bearer?: string) => {
+    const r = await fetch(`${small.url}/v1/chat`, { method: 'POST', headers: bearer ? { authorization: `Bearer ${bearer}` } : {}, body: JSON.stringify({ prompt: 'hello chamber', maxTokens }) }), t = await r.text();
+    order.push(who);
+    return { status: r.status, start: JSON.parse(/event: start\ndata: (.*)/.exec(t)?.[1] ?? 'null'), done: JSON.parse(/event: done\ndata: (.*)/.exec(t)?.[1] ?? 'null') };
+  };
+  const waiting = async (n: number) => { while (small.floor.status().queue < n) await new Promise((ok) => setImmediate(ok)); };
+  const first = ask('first', 120);
+  await waiting(1);
+  const stale = ask('stale', 3, other);
+  await waiting(2);
+  const holder = ask('holder', 3, key), [a, b, c] = await Promise.all([first, stale, holder]);
+  assert.deepEqual(order, ['first', 'holder', 'stale']);
+  assert.deepEqual([a.status, b.status, c.status], [200, 200, 200]);
+  assert.deepEqual([a.start.seats, b.start.seats, c.start.seats], [undefined, undefined, 4]);
+  const day = ((await (await fetch(`${small.url}/v1/key`, { headers: { authorization: `Bearer ${key}` } })).json()) as { day: { tokens: number; used: number } }).day;
+  assert.deepEqual([day.tokens, day.used], [6400 * 4 / 64, c.start.promptTokens + c.done.tokens], 'and it is counted against the same share');
+  await small.close();
 });

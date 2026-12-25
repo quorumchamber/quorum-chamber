@@ -75,7 +75,7 @@ export class Contexts {
   }
 }
 /** One question in line. `read`: a sentence to read one word ahead instead of a question. `app` marks one that came from somebody's program or terminal: it waits behind the people on the page. `empty`: seats the asker sent home. */
-type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; app?: boolean; /** The wallet whose seats let this one go first. */ seat?: string; from?: 'terminal' | 'telegram'; /** Its answer is sold (pay.ts), so whoever checks it is paid out of that. */ paid?: boolean; empty?: Uint8Array; read?: number[] };
+type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; app?: boolean; /** The wallet whose seats let this one go first, and how many it has. */ seat?: string; seats?: number; from?: 'terminal' | 'telegram'; /** Its answer is sold (pay.ts), so whoever checks it is paid out of that. */ paid?: boolean; empty?: Uint8Array; read?: number[] };
 
 export type FloorOptions = {
   c: MoeConfig;
@@ -393,7 +393,7 @@ export class FloorServer {
     const from = job.proof ? undefined : this.startFor(ids, job.empty);
     const ch = this.chamber!;
     const talk = ch.talk((m, v) => job.out.event('voucher', { m: m.index, node: m.node.toBase58(), tab: ch.tab.toBase58(), cumulative: v.cumulative.toString(), usage: v.usageHash.toString('hex'), sig: v.signature.toString('hex') }));
-    job.out.event('start', { promptTokens: ids.length, reused: from ? Math.min(shared(from.tokens, ids), ids.length - 1) : 0, seed: job.seed, temperature: job.temperature, topP: job.topP, maxNew: job.maxNew, proof: job.proof, tab: ch.tab.toBase58(), machines: ch.machines.map((m) => ({ index: m.index, label: m.label, node: m.node.toBase58(), seats: m.seats.size })) });
+    job.out.event('start', { ...(job.seats && { seats: job.seats }), promptTokens: ids.length, reused: from ? Math.min(shared(from.tokens, ids), ids.length - 1) : 0, seed: job.seed, temperature: job.temperature, topP: job.topP, maxNew: job.maxNew, proof: job.proof, tab: ch.tab.toBase58(), machines: ch.machines.map((m) => ({ index: m.index, label: m.label, node: m.node.toBase58(), seats: m.seats.size })) });
     const dec = tok.stream();
     const t0 = performance.now();
     let n = 0;
@@ -619,7 +619,8 @@ export class FloorServer {
   }
 
   private async enqueue(req: IncomingMessage, res: ServerResponse) {
-    const no = this.refusal();
+    const pass = this.lane.known(req.headers.authorization), ahead = !!pass && this.lane.ahead(pass) && [...this.active, ...this.queue].filter((j) => j.seat === pass.wallet).length < MAX_HOLDER;
+    const no = this.refusal(ahead);
     if (no) return json(res, no.status, { error: no.message });
     let body: { messages?: Msg[]; prompt?: string; maxTokens?: number; temperature?: number; seed?: string; proof?: string; empty?: string };
     try {
@@ -643,7 +644,7 @@ export class FloorServer {
       : typeof body.prompt === 'string' ? [{ role: 'user', content: body.prompt.slice(0, 4000) }] : [];
     if (!messages.length || messages[messages.length - 1].role !== 'user') return json(res, 400, { error: 'the last message must be from the user' });
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
-    const leave = this.join({ messages, topP: proof?.topP ?? TOP_P, ...asked(body.maxTokens, body.temperature, body.seed), proof: proof?.seed ?? null, out: sseOut(res), gone: false, ...(empty && !proof ? { empty } : {}) });
+    const leave = this.join({ messages, topP: proof?.topP ?? TOP_P, ...asked(body.maxTokens, body.temperature, body.seed), proof: proof?.seed ?? null, out: pass ? this.lane.count(pass, sseOut(res)) : sseOut(res), gone: false, ...(empty && !proof ? { empty } : {}), ...(ahead ? { seat: pass.wallet, seats: pass.seats } : {}) });
     res.on('close', () => { if (!res.writableFinished) leave(); });
   }
 

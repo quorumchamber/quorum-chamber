@@ -9,6 +9,7 @@ import { leaveTold } from '@/lib/carry';
 import { takeAsk } from '@/lib/ask';
 import { STARTERS } from '@/lib/questions';
 import { chat, FLOOR, getStatus, short, usd, verifyVoucher, type DoneEv, type StartEv, type Status, type TokenEv, type VoucherEv } from '@/lib/floor';
+import { seatPass } from '@/lib/seatPass';
 import { GOT_RIGHT, seatMap, sendHome } from '@/lib/sendHome';
 import { spectrumRgba } from '@/lib/spectrum';
 import { getSubjects, leaning, leansOn, slug, spoken, subjectHue, type Subjects } from '@/lib/subjects';
@@ -40,7 +41,7 @@ const took = ({ ms, pass }: Tok) => (pass?.[0] ? 'same trip as the word before' 
 /** Tokens with something to read in them. An answer of a word or two says nothing about speed. */
 const said = (toks: Tok[]) => toks.filter((k) => k.text).length;
 type UserTurn = { role: 'user'; text: string };
-type BotTurn = { role: 'assistant'; toks: Tok[]; queue: number | null; prefillMs: number | null; done: DoneEv | null; error: string | null; /** Seats left empty for this answer. */ home: number; /** What its dice were thrown from. */ seed: string };
+type BotTurn = { role: 'assistant'; toks: Tok[]; queue: number | null; prefillMs: number | null; done: DoneEv | null; error: string | null; /** Seats left empty for this answer. */ home: number; /** What its dice were thrown from. */ seed: string; /** The asker's own seats, when they put it before the others in line. */ mine?: number };
 type Turn = UserTurn | BotTurn;
 /** The first answer of a talk has nothing before it, so a link can have the model write it again for somebody else. */
 function Resend({ q, t }: { q: string; t: BotTurn }) {
@@ -285,7 +286,7 @@ export function RealChamber() {
               setStart(d);
               map.current.n = d.machines.length;
               setLanes(d.machines.map(() => ({ calls: 0, vouchers: 0, verified: 0, noCrypto: false, last: null })));
-              sink.meta({ queue: null });
+              sink.meta({ queue: null, mine: d.seats });
             },
             prefill: (d) => {
               d.heat.forEach((h, i) => (map.current.heat[i] += h));
@@ -319,6 +320,7 @@ export function RealChamber() {
             },
           },
           ac.signal,
+          body.proof ? undefined : await seatPass(),
         );
       } catch (e) {
         if ((e as Error).name !== 'AbortError') sink.error((e as Error).message);
@@ -477,6 +479,7 @@ export function RealChamber() {
                   {t.done && (
                     <p className={s.meta}>
                       <span>{said(t.toks) === 1 ? '1 token' : `${said(t.toks)} tokens`}</span>
+                      {!!t.mine && <span className={s.good}>first in line, for your {t.mine === 1 ? 'seat' : `${t.mine} seats`}</span>}
                       {said(t.toks) >= 8 && <span>{t.done.tokPerSec.toFixed(1)} tok/s</span>}
                       <span>first word {(t.done.firstMs / 1000).toFixed(1)} s</span>
                       {t.done.right && t.done.passes ? <span title="When an answer repeats something already on the page, the floor tries several words in one trip and keeps the ones the model agrees with"><i className={s.key} />{t.done.passes} trips to the seats, tinted words came together</span> : null}

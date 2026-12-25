@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import type { Live } from '@/lib/live';
 import { makeKey, shareOf, type Share } from '@/lib/seatKey';
@@ -37,7 +38,7 @@ export function SeatKey({ address, live }: { address: string; live: Live }) {
     <div className={s.key}>
       <h4>Your key</h4>
       <p>{share
-        ? <>Your {share.seats === 1 ? 'seat is' : `${n(share.seats)} seats are`} a share of the model, and it is yours to use: {n(share.day.tokens)} tokens a day, ahead of everybody without a seat. Put these into any app that takes an OpenAI base URL.</>
+        ? <>Your {share.seats === 1 ? 'seat is' : `${n(share.seats)} seats are`} a share of the model, and it is yours to use: {n(share.day.tokens)} tokens a day, ahead of everybody without a seat. {live.page && <>What you ask on <Link href={live.page}>the live page</Link> from this browser goes first already. </>}For your own apps, put these into any that takes an OpenAI base URL.</>
         : 'The model’s floor is finding your seats on Solana. It takes about a minute, and then this key works in any app that takes an OpenAI base URL.'}</p>
       <dl className={s.rows}>
         {rows.map(([name, shown, text]) => (

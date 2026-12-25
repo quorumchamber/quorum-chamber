@@ -193,7 +193,8 @@ export class GlmServer {
     } catch { return json(res, 400, { error: 'body must be JSON: {messages:[{role,content}]} or {prompt}' }); }
     if (!turns.length || turns.at(-1)?.role !== 'user' || turns.some((t) => !ROLES.includes(t?.role) || typeof t.content !== 'string' || !t.content)) return json(res, 400, { error: 'messages need a role and some text, and the last one is the user\'s' });
     let start: ReturnType<GlmServer['take']>;
-    try { start = this.take(turns, most); } catch (e) { if (e instanceof Refused) return json(res, e.status, { error: e.message }); throw e; }
+    // The site sends the key of the seats its browser serves by itself.
+    try { start = this.take(turns, most, this.lane?.known(req.headers.authorization) ? req.headers.authorization : undefined); } catch (e) { if (e instanceof Refused) return json(res, e.status, { error: e.message }); throw e; }
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
     res.on('close', start(sseOut(res)));
   }
