@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RIGHT } from '@/lib/trial';
-import type { Ask, Tell } from '@/lib/trial.worker';
+import { ask, hire as worker, room } from '@/lib/trialRun';
 import { Roll } from './Roll';
 import s from './SeatTrial.module.css';
 
@@ -12,19 +12,6 @@ type State = { at: 'idle' } | { at: 'load' } | { at: 'one' | 'all' | 'card'; cor
 const RUN_MS = 1800;
 const PHASES = ['one', 'all', 'card'] as const;
 const n = (v: number) => Math.round(v).toLocaleString('en-US');
-
-/** Cores to use and copies of the seat for each: a phone gets fewer, because every copy is 20 MB. */
-function room(): { cores: number; copies: number } {
-  const cores = Math.max(1, navigator.hardwareConcurrency || 1), gb = (navigator as { deviceMemory?: number }).deviceMemory ?? 8;
-  return matchMedia('(pointer: coarse)').matches || gb <= 4 ? { cores: Math.min(4, cores), copies: 1 } : { cores: Math.min(8, cores), copies: 3 };
-}
-
-/** Sends one message and waits for the answer that ends it. */
-const ask = (w: Worker, m: Ask, onRunning?: (calls: number, ms: number) => void) => new Promise<Extract<Tell, { at: 'ready' | 'ran' | 'none' }>>((ok, no) => {
-  w.onmessage = ({ data }: MessageEvent<Tell>) => (data.at === 'running' ? onRunning?.(data.calls, data.ms) : ok(data));
-  w.onerror = () => no(new Error('the worker stopped'));
-  w.postMessage(m);
-});
 
 export function SeatTrial() {
   const [st, setSt] = useState<State>({ at: 'idle' });
@@ -37,7 +24,7 @@ export function SeatTrial() {
     const mine = ++turn.current, live = () => mine === turn.current;
     dismiss();
     setSt({ at: 'load' });
-    const hire = () => { const w = new Worker(new URL('../lib/trial.worker.ts', import.meta.url), { type: 'module' }); crew.current.push(w); return w; };
+    const hire = () => { const w = worker(); crew.current.push(w); return w; };
     try {
       const { cores, copies } = room(), first = hire(), ready = await ask(first, { do: 'load', copies });
       if (ready.at !== 'ready') return;

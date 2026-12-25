@@ -7,6 +7,7 @@ import { fits, modelsPath, percent, RUN, type RunModel } from '@/lib/fits';
 import { GLM } from '@/lib/glm';
 import { step } from '@/lib/step';
 import { AtHome } from './AtHome';
+import { FastEnough } from './FastEnough';
 import { MemoryPick, useMemory } from './MemoryPick';
 import { Roll } from './Roll';
 import { WordMoves } from './WordMoves';
@@ -84,6 +85,7 @@ export function CanItRun({ model, children }: { model: RunModel; children: React
     </section>
     {children}
     <AtHome model={model} memory={gb} />
+    <FastEnough model={model} memory={gb} mine={mine} />
     <WordMoves model={model} memory={gb} mine={mine} />
     </>
   );
