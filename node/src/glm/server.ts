@@ -14,6 +14,8 @@ export type GlmServerOptions = {
   live: LiveGlm;
   words: Words;
   pool: Omit<PoolOptions<GlmRuntime>, 'wire' | 'onEvent'>;
+  /** The pool's machines are all our own, so the intro may be read with their seats too. */
+  ours?: boolean;
   /** What the model is told about itself before every conversation. */
   intro?: string;
   stops?: number[];
@@ -183,13 +185,14 @@ export class GlmServer {
 
   async listen(port = 0, host = '127.0.0.1'): Promise<string> {
     const { intro, words, live, pool } = this.o;
-    if (intro && pool.spare) this.begun = await live.begin(introTokens(words, intro, this.speech), live.pool({ ...pool, replicas: [] }));
+    if (intro && pool.spare) this.begun = await live.begin(introTokens(words, intro, this.speech), live.pool({ ...pool, replicas: this.o.ours ? pool.replicas : [] }));
     this.server = createServer((req, res) => { this.handle(req, res).catch((e: Error) => { console.error(e); if (res.headersSent) res.end(); else json(res, 500, { error: 'this machine could not take that' }); }); });
     this.server.requestTimeout = 0;
     return new Promise((ok) => this.server!.listen(port, host, () => { const a = this.server!.address(); ok(`http://${host}:${typeof a === 'object' && a ? a.port : port}`); }));
   }
 
   close() {
+    this.pool.close();
     this.server?.closeAllConnections();
     return new Promise<void>((ok) => (this.server ? this.server.close(() => ok()) : ok()));
   }

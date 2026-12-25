@@ -3,6 +3,7 @@
 // Nobody has packed all of GLM-5.4 yet: the first machine makes its prints and leaves them in DIR/prints, and PRINTS=<url>
 // hands them to the next one.
 // With MODEL, RPC, TAB and SESSION set it also finds the holders on chain, asks them first and pays them from that tab.
+// With MACHINES=<url,url,…>, TAB and SESSION set the seats are held by machines of our own instead: src/glm/share.ts.
 // PREPARE=1 only fills the disk.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism, totalmem } from 'node:os';
@@ -39,6 +40,7 @@ async function kept(file: string, url: string): Promise<Buffer> {
 const o: MachineOptions = {
   dir, threads, room, passes, atOnce, together, log, intro: process.env.INTRO ?? intro(`GLM-${which}`), shape: model.shape, source: new Checkpoint(model.repo), root: process.env.ROOT,
   prints: list ? await kept('prints', list) : undefined, words: new Tokenizer(JSON.parse((await kept('tokenizer.json', `${model.repo}/tokenizer.json`)).toString())),
+  shares: process.env.MACHINES ? { urls: env('MACHINES').split(','), tab: new PublicKey(env('TAB')), session: Uint8Array.from(JSON.parse(env('SESSION'))) } : undefined,
   chain: process.env.MODEL ? { model: Number(process.env.MODEL), reader: new ChainReader(new Connection(env('RPC'), 'confirmed')), tab: new PublicKey(env('TAB')), session: Uint8Array.from(JSON.parse(env('SESSION'))), creditMicro: BigInt(env('CREDIT_MICRO', '20000')) } : undefined,
 };
 log(`${threads} threads, ${gb(room)} of memory for seats, ${gb(floorRoom(passes, model.shape))} for the floor, ${gb(talkRoom(together, model.shape))} for ${atOnce} conversations at once; checking the disk`);

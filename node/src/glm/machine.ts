@@ -14,6 +14,7 @@ import { LiveGlm, tokenBytes } from './live.ts';
 import { floorBytes, packed, widest } from './packed.ts';
 import { makePrints } from './prints.ts';
 import { GlmServer, type GlmServerOptions } from './server.ts';
+import { SHARE_CREDIT, SHARE_PRICE, meetShares } from './share.ts';
 import { PRINT } from './shelf.ts';
 import { SpareSeats } from './spare.ts';
 
@@ -36,6 +37,8 @@ export type MachineOptions = Omit<GlmServerOptions, 'live' | 'pool' | 'onAnswere
   shape?: FloorShape;
   /** Where holders are found, and the tab they are paid from. Without it this machine answers every seat itself. */
   chain?: { reader: ChainReader; model: number; tab: PublicKey; session: Uint8Array; creditMicro: bigint };
+  /** Machines of our own that hold the seats between them, and the tab they know: src/glm/share.ts. This one then leaves its disk unchecked. */
+  shares?: { urls: string[]; tab: PublicKey; session: Uint8Array };
   log?: (line: string) => void;
 };
 
@@ -67,7 +70,7 @@ export async function prepare(o: MachineOptions) {
   const spare = new SpareSeats({ dir: join(dir, 'seats'), prints, root, room, threads, base: source.base, shape: expert });
   const floor = await FloorThreads.open(threads, widest(shape)), close = async () => { await Promise.all([spare.close(), floor.close()]); };
   try {
-    await spare.fill(seats, now('on disk'));
+    if (!o.shares) await spare.fill(seats, now('on disk'));
     const live = await LiveGlm.open(source, { shape, mats: packed(source, { shape, passes, dir: join(dir, 'floor'), threads: floor }), keepers: floor, onLayer: (l) => { if (l % 10 === 9) log(`floor: ${l + 1} layers`); } });
     log('floor ready');
     return { spare, live, close };
@@ -76,18 +79,20 @@ export async function prepare(o: MachineOptions) {
 
 /** A machine that answers. With a chain it asks the holders first, pays them, and looks for new ones when `meet` is called. */
 export async function openGlm(o: MachineOptions) {
-  const { chain, dir } = o, nobody = Keypair.generate();
+  const { chain, shares, dir } = o, nobody = Keypair.generate(), total = ((o.shape?.layers ?? 0) - (o.shape?.dense ?? 0)) * (o.shape?.experts ?? 0) || LAYERS * PER;
+  if (chain && shares) throw new Error('holders on chain or machines of our own, not both');
+  const ours = shares ? await meetShares(shares.urls, total) : [];
   /** Calls this tab has made to each holder so far. A voucher covers all of them, so the count outlives a restart. */
   const file = join(dir, `calls-${chain?.tab.toBase58()}.json`);
   const counts = (): CallCounts => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return {}; throw e; } };
   counts();
-  const price = chain ? (await chain.reader.config()).pricePerMCalls : 1n, root = chain ? Buffer.from((await chain.reader.model(chain.model)).weightsRoot).toString('hex') : o.root;
+  const price = chain ? (await chain.reader.config()).pricePerMCalls : shares ? SHARE_PRICE : 1n, root = chain ? Buffer.from((await chain.reader.model(chain.model)).weightsRoot).toString('hex') : o.root;
   const { spare, live, close: stop } = await prepare({ ...o, root });
   const server: GlmServer = new GlmServer({
-    ...o, live,
+    ...o, live, ours: !!shares,
     pool: {
-      tab: chain?.tab ?? nobody.publicKey, sign: signer(chain?.session ?? nobody.secretKey), pricePerMCalls: price, rateBp: 0, creditMicro: chain?.creditMicro ?? 1n,
-      replicas: [], spare: spare.answer, crossCheck: 0.05, probation: 3,
+      tab: chain?.tab ?? shares?.tab ?? nobody.publicKey, sign: signer(chain?.session ?? shares?.session ?? nobody.secretKey), pricePerMCalls: price, rateBp: 0, creditMicro: chain?.creditMicro ?? (shares ? SHARE_CREDIT : 1n),
+      replicas: ours, spare: spare.answer, crossCheck: shares ? 0 : 0.05, probation: shares ? 0 : 3,
     },
     onAnswered: () => { if (!chain) return; writeFileSync(`${file}.part`, JSON.stringify(callCounts(server.pool.replicas, counts()))); renameSync(`${file}.part`, file); },
   });

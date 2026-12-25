@@ -12,8 +12,10 @@ import { openGlm as open, prepare, type MachineOptions } from '../src/glm/machin
 import { makePrints } from '../src/glm/prints.ts';
 import { packExpert, seatBytes } from '../src/glm/q4.ts';
 import { GlmRuntime } from '../src/glm/runtime.ts';
+import { meetShares, openShare, shareOf } from '../src/glm/share.ts';
 import { seatFile } from '../src/glm/shelf.ts';
 import { leafHash, merkleTree } from '../src/model/merkle.ts';
+import { Relay } from '../src/relay/relay.ts';
 import { Seat } from '../src/seat/server.ts';
 import { serveFiles } from './published.ts';
 
@@ -153,4 +155,33 @@ test('it finds a holder on chain, asks it first, and a restart owes it exactly w
   await assert.rejects(start(), SyntaxError);
   rmSync(file);
   await assert.rejects(openGlm(options(dir, { chain: { reader: { ...reader, nodes: async () => { throw new Error('the chain is away'); } } as unknown as ChainReader, model: 1, tab, session: session.secretKey, creditMicro: CREDIT } })), /the chain is away/);
+});
+
+test('dealt out over machines of our own, the model says the same, and goes on when one of them stops', async () => {
+  const dir = room(), session = Keypair.generate(), tab = Keypair.generate().publicKey, OF = 4, total = ALL.length;
+  assert.deepEqual(Array.from({ length: OF }, (_, k) => shareOf(k, OF, total)).flat().sort((a, b) => a - b), ALL);
+  assert.deepEqual(shareOf(31, 32, 19_200).length, 600);
+  assert.throws(() => shareOf(4, 4, total), /is not one/);
+  const alone = await openGlm(options(dir)), text = said(await ask(await alone.server.listen()));
+  await alone.close();
+  const relay = new Relay(), via = await relay.listen();
+  closing.push(() => relay.close());
+  const deal = (k: number, more = {}) => openShare({ k, of: OF, dir, prints, root: tree.root, tab, sessionKey: session.publicKey, total, shape, source: new Checkpoint(site.base, 1), ...more });
+  // The last one can't be reached and dials out.
+  const machines = await Promise.all([deal(0), deal(1), deal(2), deal(3, { relay: via })]), urls = machines.map((m) => m.endpoint);
+  machines.forEach((m) => closing.push(() => m.close()));
+  assert.ok(urls[3].startsWith(`${via}/k/`));
+  await assert.rejects(meetShares(urls.slice(1), total), /leave \d+ of \d+ seats empty/);
+  await assert.rejects(meetShares([...urls, urls[0]], total), /hold \d+ twice/);
+  const floor = await openGlm(options(dir, { shares: { urls, tab, session: session.secretKey } })), url = await floor.server.listen(), before = floor.spare.served.calls, es = await ask(url);
+  assert.equal(said(es), text);
+  assert.equal(before + floor.spare.served.calls, 0, 'the floor answered a seat itself');
+  const words = es.filter((e) => e.event === 'word');
+  assert.ok(words.every((e) => e.data.own.length === 0 && Object.keys(e.data.by).every((m) => /^machine [1-4]$/.test(m))));
+  assert.equal(new Set(words.flatMap((e) => Object.keys(e.data.by))).size, OF);
+  assert.ok(machines.every((m) => m.seat.served > 0 && [...m.seat.ledgers.values()].every((l) => l.calls === BigInt(m.seat.served))));
+  await machines[1].close();
+  assert.equal(said(await ask(url)), text);
+  assert.ok(floor.spare.served.calls > 0);
+  await assert.rejects(openGlm(options(dir, { shares: { urls, tab, session: session.secretKey } })), /not there: machine 2 /);
 });
