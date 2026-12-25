@@ -83,3 +83,6 @@
   .line { white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 2ch; text-indent: -2ch; }
   .num { font-size: 26px; }
 }
+
+.byHand { display: none; }
+@media (pointer: coarse) { .byHand { display: inline; } .byMouse { display: none; } }

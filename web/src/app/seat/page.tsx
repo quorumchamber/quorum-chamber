@@ -28,7 +28,7 @@ const token = brand.ticker ? `$${brand.ticker}` : 'Tokens';
 const NEED: [string, string][] = [
   ['Spare memory', 'About 20 MB a seat, kept in RAM. 16 GB free holds around 800 seats.'],
   [token, '1,000 a seat, set in the program. Nothing is locked: the program reads your balance when you claim and each time you are paid.'],
-  ['Something that stays on', 'Seats earn only while they answer. An open browser tab can hold them, and so can the node on a machine of its own. Both connect out to a relay, so nothing behind your home router has to be opened.'],
+  ['Something that stays on', 'Seats earn only while they answer. An open browser tab can hold them, on a computer or a phone, and so can the node on a machine of its own. Both connect out to a relay, so nothing behind your home router has to be opened.'],
   ['A Solana wallet', 'It holds the tokens and receives the USDC. A separate node key signs on the machine and pays the small network fee on each payout, so the wallet can stay offline.'],
 ];
 
@@ -112,6 +112,7 @@ const RULES: [string, string][] = [
 const FAQ: [string, string][] = [
   ...(brand.mint ? [
     ['Do I have to install anything?', 'No. Claim with “This browser” chosen, and the tab itself answers for your seats while it is open. The quorum command does the same work in the background, for a machine that stays on day and night.'],
+    ['Can I hold seats on my phone?', 'Yes, up to 32 of them. Open this page in the browser inside your wallet, Phantom or Solflare, choose how many and sign. The phone reads 12.6 MB a seat once, so do that on Wi-Fi. Then it answers while this page is in front of you, and keeps its own screen on. We ran all of it in Apple’s iPhone simulator, so tell us if your phone does something odd.'],
     ['What if I clear my browser’s data?', 'The key this browser made goes with it, and so does the little SOL it kept for payout fees. Your tokens stay in your wallet and your seats stay on chain: claim again and a new key takes over. Stop here sends that SOL back to your wallet first.'],
   ] as [string, string][] : []),
   ['Do more holders make answers faster?', 'Not a single answer. A word passes through the model’s layers one after another, and each layer’s calls already go out at once. More holders mean more seats covered, spare copies of the busy seats, and more people served at the same time.'],
@@ -170,7 +171,7 @@ export default function SeatPage() {
               A seat is one expert of the model, about 20 MB, kept in your machine’s memory. When a question routes through it, your machine computes the answer and the asker’s tab pays your wallet in USDC. This page is the whole guide.
             </p>
             <div className={s.ctas}>
-              <a href={brand.mint ? '#claim' : '#try'} className="btn btn-primary">{brand.mint ? 'Hold a seat in this tab' : 'Try a seat here'}</a>
+              <a href={brand.mint ? '#claim' : '#try'} className="btn btn-primary">{brand.mint ? <><span className={s.byMouse}>Hold a seat in this tab</span><span className={s.byHand}>Hold a seat on this phone</span></> : 'Try a seat here'}</a>
               <a href={brand.mint ? '#try' : '#steps'} className="btn btn-ghost">{brand.mint ? 'Try one without a wallet' : 'Follow the steps'}</a>
             </div>
             <p className={s.status}>
