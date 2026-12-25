@@ -66,7 +66,7 @@ export function agents(room: Room, version: string): Agents {
       return [
         `Seat ${n(yours.seat)} of ${n(seats)}.`,
         `The model said: "${whole(r.text)}"`,
-        `It called seat ${n(yours.seat)} for ${yours.words} of that answer's ${yours.of} tokens. In answers to other lines that seat works on ${often} of the tokens.`,
+        `It called seat ${n(yours.seat)} for ${yours.words} of that answer's ${yours.of} tokens. In its answers to other lines about people, that seat works on ${often} of the tokens.`,
         about(yours.seat),
         `A link for a friend, to see if you two match: ${SITE}/which/?friend=${yours.seat}`,
       ].join('\n');
@@ -96,7 +96,7 @@ export function agents(room: Room, version: string): Agents {
       const all = room.calls(), tokens = all.reduce((a, b) => a + b, 0) / (room.layers * room.topK), mine = all[s] ?? 0, rank = 1 + all.filter((v) => v > mine).length;
       return [
         `Seat ${n(s)}: expert ${(s % room.experts) + 1} of ${room.experts} in layer ${Math.floor(s / room.experts) + 1} of ${room.layers}.`,
-        mine ? `The live demo has called it ${n(mine)} times, ${mine * 2 > tokens ? 'on more than half of all tokens' : `about once every ${n(Math.round(tokens / mine))} tokens`}. That makes it number ${n(rank)} of ${n(seats)} by calls.` : 'The live demo has not called it yet.',
+        mine ? `Counting every token the live demo has read or written, it was called ${n(mine)} times, ${mine * 2 > tokens ? 'more often than every other token' : `about once every ${n(Math.round(tokens / mine))} tokens`}. That makes it number ${n(rank)} of ${n(seats)} by calls.` : 'The live demo has not called it yet.',
         about(s),
       ].join('\n');
     },

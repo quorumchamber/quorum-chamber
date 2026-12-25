@@ -22,7 +22,7 @@ const ASKED = 'Which seat am I? I write Rust for a living and I have two cats.',
 const BACK = [
   'Seat 843 of 1,024.',
   'The model said: "That\'s cool. It shows you have a good balance between work and personal life. Plus, cats are great at keeping you company when you\'re coding for hours."',
-  'It called seat 843 for 11 of that answer\'s 33 tokens. In answers to other lines that seat works on 3% of the tokens.',
+  'It called seat 843 for 11 of that answer\'s 33 tokens. In its answers to other lines about people, that seat works on 3% of the tokens.',
   'Of twelve subjects we tried, the model calls it most for code.',
 ];
 
