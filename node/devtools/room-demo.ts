@@ -6,7 +6,7 @@
 //
 // ENGINE=webkit for Safari's engine. Playwright is read from ~/git/still/devtools.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
@@ -118,9 +118,21 @@ await ana.waitForTimeout(1800);
 await shot(ana, 'desk-5-two');
 await shot(ben, 'phone-3-two');
 await flat(ben, 390);
-await ana.waitForFunction(() => [...document.querySelectorAll('section[aria-label="Conversation"] li')].filter((l) => /of \d+ words$/.test(l.textContent!)).length === 3, null, { timeout: 20_000 });
+await ana.waitForFunction(() => [...document.querySelectorAll('section[aria-label="Conversation"] li')].filter((l) => /of \d+ words/.test(l.textContent!)).length === 3, null, { timeout: 20_000 });
 await shot(ana, 'desk-6-three');
 await shot(ben, 'phone-4-three');
+
+// An answer as a picture, over the room.
+for (const [p, name] of [[ana, 'desk'], [ben, 'phone']] as const) {
+  await p.getByRole('button', { name: 'Picture' }).first().click();
+  const save = p.getByRole('button', { name: 'Save it' });
+  await save.waitFor();
+  await p.waitForFunction(() => !document.querySelector('dialog button[disabled]'), null, { timeout: 10_000 });
+  await shot(p, `${name}-8-picture`);
+  if (name === 'desk') writeFileSync(join(shots, 'card.png'), Buffer.from((await p.locator('dialog canvas').evaluate((c: HTMLCanvasElement) => c.toDataURL('image/png'))).split(',')[1], 'base64'));
+  await p.getByRole('button', { name: 'Close' }).click();
+  await save.waitFor({ state: 'detached' });
+}
 
 // Somebody whose connection breaks comes back as who they were, with their seat, and somebody who leaves is gone from the list.
 for (const r of rooms.open.values()) for (const p of r.people.values()) if (p.name === 'Ana') p.out!.end();
@@ -143,7 +155,7 @@ await ana.waitForTimeout(1500);
 assert.equal(await lit(ana), before, 'what was said is still there');
 await ana.getByLabel('Ask the room’s AI').fill('Still here?');
 await ana.getByRole('button', { name: 'Ask', exact: true }).click();
-await ana.waitForFunction(() => [...document.querySelectorAll('section[aria-label="Conversation"] li')].filter((l) => /of \d+ words$/.test(l.textContent!)).length === 4, null, { timeout: 20_000 });
+await ana.waitForFunction(() => [...document.querySelectorAll('section[aria-label="Conversation"] li')].filter((l) => /of \d+ words/.test(l.textContent!)).length === 4, null, { timeout: 20_000 });
 await shot(ana, 'desk-7-back');
 
 await browser.close();

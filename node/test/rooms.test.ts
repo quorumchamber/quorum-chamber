@@ -197,6 +197,7 @@ test('the page shows what was said, in the colors of who worked on it', () => {
   // "carsick." is one word: Ben's part of it comes first, so all of it is Ben's.
   const { by, words, of } = W.shares(v.turns[0]);
   assert.deepEqual([by, words, [...of]], [[2, null, 2, 2, 2], 3, [[2, 2]]]);
+  assert.deepEqual(W.wordsOf(v.turns[0]), [{ text: 'Ben', by: 2 }, { text: 'is', by: null }, { text: 'carsick.', by: 2 }]);
   assert.deepEqual([...W.tally([...v.turns, { said: ['Yes'], color: [1] }])], [[2, 2], [1, 1]]);
   // A floor that was started again has another list. What the page heard before stays, and an answer that was cut off says so.
   v = say(v, ['ask', { id: 80, by: 2, name: 'Ben', text: 'Me?' }], ['tok', { id: 80, at: 0, text: 'No' }], ['room', { you: 2, people, turns: [{ id: 90, by: 1, name: 'Ana', text: 'Hello?', said: [], color: [], state: 'line', note: '' }] }]);

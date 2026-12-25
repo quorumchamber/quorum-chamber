@@ -271,3 +271,39 @@ export function drawPace(c: HTMLCanvasElement, t: { secs: string; thing: string;
   }
   sign('How fast is yours? quorumchamber.com/fast', left);
 }
+
+/** An answer of a shared room. `who`: everybody whose browser worked on it, with their color and how many of its words are theirs. */
+export type RoomAnswer = { asked: string; by: string; words: Sat['words']; who: readonly { name: string; hue: string; words: number }[] };
+export function drawRoom(c: HTMLCanvasElement, t: RoomAnswer, face: string): void {
+  const { g, say, sign } = card(c, face), left = 70, wide = RIGHT - left, room = 500, words = t.words.length > MOST_WORDS ? [...t.words.slice(0, MOST_WORDS), { text: '…', color: null }] : t.words;
+  g.font = `400 34px ${face}`;
+  say(fold(`${t.by}: ${plain(t.asked)}`, wide, 1, (v) => g.measureText(v).width)[0], left, 112, `400 34px ${face}`, '#a7b1c0');
+  const lay = (size: number) => {
+    const rows: { x: number; text: string; color: string | null }[][] = [[]];
+    g.font = `500 ${size}px ${face}`;
+    const gap = g.measureText(' ').width;
+    let x = 0;
+    for (const w of words) {
+      const own = g.measureText(plain(w.text)).width;
+      if (x && x + own > wide) { rows.push([]); x = 0; }
+      rows.at(-1)!.push({ x, text: plain(w.text), color: w.color });
+      x += own + gap;
+    }
+    return { rows, step: size * 1.26 };
+  };
+  let size = 124, l = lay(size);
+  while (size > 40 && (l.rows.length * l.step > room || l.rows.some((r) => { const w = r.at(-1)!; g.font = `500 ${size}px ${face}`; return w.x + g.measureText(w.text).width > wide; }))) l = lay((size -= 2));
+  l.rows.forEach((r, k) => r.forEach((w) => say(w.text, left + w.x, 150 + l.step * (k + 0.8), `500 ${size}px ${face}`, w.color ?? '#edf1f7')));
+  let x = left;
+  for (const p of t.who) {
+    const label = `${p.name} ${p.words}`;
+    g.font = `500 32px ${face}`;
+    const own = g.measureText(label).width + 78;
+    if (x + own > wide) break;
+    g.fillStyle = p.hue; g.beginPath(); g.roundRect(x, 706, 26, 26, 5); g.fill();
+    say(label, x + 38, 731, `500 32px ${face}`, '#edf1f7');
+    x += own;
+  }
+  say(t.who.length > 1 ? 'words each of our browsers worked on' : 'words my browser worked on', left, 772, `400 23px ${face}`, '#7b8596');
+  sign('quorumchamber.com/room', left);
+}

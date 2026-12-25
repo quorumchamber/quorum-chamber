@@ -45,6 +45,23 @@ export function tally(turns: readonly Turn[]): Map<number, number> {
   return all;
 }
 
+/** The words of an answer, each with the person it belongs to. */
+export function wordsOf(t: Pick<Turn, 'said' | 'color'>): { text: string; by: number | null }[] {
+  const { by } = shares(t), out: { text: string; by: number | null }[] = [];
+  let gap = true;
+  t.said.forEach((text, i) => {
+    for (const [part] of text.matchAll(/\s+|\S+/g)) {
+      if (!/\S/.test(part)) { gap = true; continue; }
+      if (gap || !out.length) out.push({ text: '', by: null });
+      gap = false;
+      const w = out.at(-1)!;
+      w.text += part;
+      w.by ??= by[i];
+    }
+  });
+  return out;
+}
+
 /** One color a person, in the order they came. The ninth has the first one's again and is told apart by a line under the words. */
 export const PEOPLE = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'];
 export const colorOf = (id: number) => PEOPLE[(id - 1) % PEOPLE.length];

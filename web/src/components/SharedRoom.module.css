@@ -34,6 +34,16 @@
 .bar { flex: none; display: flex; gap: 2px; width: 120px; height: 8px; }
 .bar i { flex: 1 1 0; min-width: 2px; background: var(--line-2); border-radius: 1px; }
 
+.shares button { flex: none; padding: 0; border: 0; background: none; font: inherit; color: var(--text-2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-3); cursor: pointer; }
+.shares button:hover { color: var(--text); text-decoration-color: currentColor; }
+
+.keep { width: min(1080px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 32px); padding: 0; color: var(--text); background: var(--deck-2); border: 1px solid var(--line-2); border-radius: 20px; }
+.keep::backdrop { background: rgba(5, 8, 14, 0.8); }
+.keep .picture { margin: 0; }
+.keep form { position: absolute; top: var(--s4); right: var(--s5); }
+.keep form button { padding: 4px 0; border: 0; background: none; font: inherit; font-size: 14px; color: var(--text-2); cursor: pointer; }
+.keep form button:hover { color: var(--text); }
+
 .how { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s8); margin-top: var(--s9); padding-top: var(--s7); border-top: 1px solid var(--line); }
 .how h2 { font-size: clamp(30px, 3.2vw, 44px); }
 .how p { margin: 0; font-size: 16px; line-height: 1.65; color: var(--text-2); max-width: 60ch; }
@@ -71,6 +81,9 @@
 .composer { flex: none; display: flex; flex-wrap: wrap; gap: var(--s2); width: 100%; max-width: 916px; margin: 0 auto; padding: var(--s3) var(--s7) var(--s5); }
 .composer .trouble { flex-basis: 100%; margin: 0; font-size: 14px; }
 
+@media (max-width: 960px) {
+  .keep form { position: static; padding: 0 var(--s5) var(--s5); }
+}
 @media (max-width: 980px) {
   .open, .how { grid-template-columns: minmax(0, 1fr); gap: var(--s6); }
   .open { min-height: 0; }

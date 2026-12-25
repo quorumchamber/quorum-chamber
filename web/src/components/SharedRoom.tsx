@@ -5,9 +5,11 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type For
 import { Came } from '@/components/Came';
 import { Footer } from '@/components/Footer';
 import { Nav } from '@/components/Nav';
+import { Picture } from '@/components/Picture';
 import SAMPLE from '@/data/room.json';
 import type { MoeSeats } from '@/lib/moe';
-import { colorOf, lined, linkTo, next, NOWHERE, roomIn, secret, shares, stay, tally, tell, type Person, type Turn, type Work } from '@/lib/room';
+import { colorOf, lined, linkTo, next, NOWHERE, roomIn, secret, shares, stay, tally, tell, wordsOf, type Person, type Turn, type Work } from '@/lib/room';
+import { drawRoom } from '@/lib/picture';
 import { work } from '@/lib/sit';
 import { step } from '@/lib/step';
 import s from './SharedRoom.module.css';
@@ -24,7 +26,7 @@ function myKey(room: string): string {
 const words = (n: number) => `${n} ${n === 1 ? 'word' : 'words'}`;
 
 /** One question and its answer. Every word that somebody's browser worked on has their color. */
-function Said({ turn, people }: { turn: Turn; people: readonly Person[] }) {
+function Said({ turn, people, onKeep }: { turn: Turn; people: readonly Person[]; onKeep?: (t: Turn) => void }) {
   const { by, words: all, of } = shares(turn), going = turn.state === 'line' || turn.state === 'writing', got = [...of].sort((a, b) => b[1] - a[1]), sum = got.reduce((n, [, c]) => n + c, 0);
   const name = (id: number) => people.find((p) => p.id === id)?.name ?? 'Somebody who left';
   return (
@@ -41,9 +43,30 @@ function Said({ turn, people }: { turn: Turn; people: readonly Person[] }) {
         <div className={s.shares}>
           <span className={s.bar} aria-hidden="true">{got.map(([id, n]) => <i key={id} style={{ flexGrow: n, background: colorOf(id) }} />)}{all > sum && <i style={{ flexGrow: all - sum }} />}</span>
           <span>{got.map(([id, n]) => `${name(id)} ${n}`).join(', ')} of {words(all)}</span>
+          {onKeep && <button type="button" onClick={() => onKeep(turn)}>Picture</button>}
         </div>
       )}
     </li>
+  );
+}
+
+/** One answer as a picture, in a window over the room. */
+function Keep({ turn, people, onClose }: { turn: Turn; people: readonly Person[]; onClose: () => void }) {
+  const box = useRef<HTMLDialogElement>(null), [shown] = useState(turn);
+  const who = [...shares(shown).of].sort((a, b) => b[1] - a[1]).map(([id, n]) => ({ name: people.find((p) => p.id === id)?.name ?? 'Somebody', hue: colorOf(id), words: n }));
+  const draw = useCallback((c: HTMLCanvasElement, face: string) => drawRoom(c, { asked: shown.text, by: shown.name, words: wordsOf(shown).map((w) => ({ text: w.text, color: w.by === null ? null : colorOf(w.by) })), who }, face),
+    // What it shows is fixed when the window opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [shown]);
+  useEffect(() => box.current?.showModal(), []);
+  return (
+    <dialog ref={box} className={s.keep} onClose={onClose} onClick={(e) => { if (e.target === box.current) box.current.close(); }}>
+      <Picture draw={draw} className={s.picture} name={`quorum-room-${shown.id}.png`} url="https://quorumchamber.com/room/" title="Keep this answer" label={`The answer to “${shown.text}” in large words, in the colors of ${who.map((w) => w.name).join(', ')}.`}
+        text={`We asked an open AI together: “${shown.text}”\n\nIn color, the words each of our browsers worked on. @quorumchamber`} note="Your names are on the picture, the link to your room isn’t. Ask the others before you post it.">
+        Every color is one of you, and the words your browser worked on.
+      </Picture>
+      <form method="dialog"><button aria-label="Close">Close</button></form>
+    </dialog>
   );
 }
 
@@ -71,7 +94,7 @@ export function SharedRoom() {
   const [room, setRoom] = useState<string | null>(null), [ready, setReady] = useState(false), [name, setName] = useState(''), [inside, setInside] = useState(false);
   const [v, said] = useReducer(next, NOWHERE), [up, setUp] = useState(false), [shut, setShut] = useState('');
   const [part, setPart] = useState<number | null>(null), [trouble, setTrouble] = useState(''), [holds, setHolds] = useState<number | null>(null);
-  const [text, setText] = useState(''), [no, setNo] = useState(''), [sent, setSent] = useState(false);
+  const [text, setText] = useState(''), [no, setNo] = useState(''), [sent, setSent] = useState(false), [keepIt, setKeepIt] = useState<Turn | null>(null);
   const me = useRef(''), held = useRef<{ seat: number; m: MoeSeats } | null>(null), taking = useRef(false), wants = useRef(true), done = useRef<[number, number, number, string][]>([]), log = useRef<HTMLDivElement>(null), low = useRef(true);
 
   useEffect(() => {
@@ -220,7 +243,7 @@ export function SharedRoom() {
         </aside>
         <section className={s.talk} aria-label="Conversation">
           <div className={s.log} ref={log} onScroll={(e) => { const el = e.currentTarget; low.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
-            {v.turns.length ? <ul>{v.turns.map((t) => <Said key={t.id} turn={t} people={v.people} />)}</ul> : up && (
+            {v.turns.length ? <ul>{v.turns.map((t) => <Said key={t.id} turn={t} people={v.people} onKeep={setKeepIt} />)}</ul> : up && (
               <div className={s.first}>
                 <h1 className="display">Ask it something about the {others ? `${v.people.length} of you` : 'group'}</h1>
                 <p>It knows the names of everybody who is here{others ? '' : ', so send the link first'}.</p>
@@ -234,6 +257,7 @@ export function SharedRoom() {
             {no && <p className={s.trouble} role="alert">{no}</p>}
           </form>
         </section>
+        {keepIt && <Keep turn={keepIt} people={v.people} onClose={() => setKeepIt(null)} />}
       </main>
     </>
   );
