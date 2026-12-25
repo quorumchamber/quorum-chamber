@@ -78,7 +78,7 @@ export function TabServe({ t, ticker }: { t: Serving; ticker: string }) {
               : t.trouble || (t.calls === 0n ? (t.model === DEMO_MODEL ? 'No calls yet. The first come within a minute or two: the live demo answers questions, and reads a book when there are none. We pay for each call, every ten minutes, once a cent is waiting.' : 'No calls yet. A seat is called when somebody asks the model and the answer passes through it. What it earns is paid out every ten minutes, once a cent is waiting.')
                 : `Paid out every ten minutes, once a cent is waiting. Hold on to your ${ticker}: the program checks the balance each time.`)}
           </p>
-          {shown && <SeatPicture key={t.paid > 0n ? 'paid' : 'seats'} className={s.pic} seats={t.seats} calls={Number(t.calls)} paid={Number(t.paid)} />}
+          {shown && <SeatPicture key={t.paid > 0n ? 'paid' : 'seats'} className={s.pic} on={phone ? 'phone' : 'computer'} seats={t.seats} calls={Number(t.calls)} paid={Number(t.paid)} />}
         </>
       )}
     </div>

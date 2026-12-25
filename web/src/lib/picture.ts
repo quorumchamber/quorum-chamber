@@ -90,7 +90,7 @@ export function drawTwo(c: HTMLCanvasElement, two: [Told, Told], face: string): 
 }
 
 /** `paid`: micro USDC the program has sent to the wallet, 0 before the first payout. */
-export type Held = { model: string; layers: number; experts: number; seats: number[]; calls: number; paid: number };
+export type Held = { model: string; layers: number; experts: number; seats: number[]; calls: number; paid: number; on?: 'computer' | 'phone' };
 
 /** Micro USDC as people write money, with the smaller digits only when there are any. */
 export const money = (micro: number) => `$${(micro / 1e6).toFixed(micro < 1_000_000 && micro % 10_000 ? 4 : 2)}`;
@@ -103,7 +103,7 @@ export function drawSeats(c: HTMLCanvasElement, t: Held, face: string): void {
   say(t.paid ? 'paid in USDC' : count === 1 ? 'seat is mine' : 'seats are mine', 450, 510, `400 26px ${face}`, '#a7b1c0', 'center');
   let y = 156;
   g.font = `500 64px ${face}`;
-  for (const l of fold(t.paid ? 'My computer got paid to check an AI.' : 'My computer runs part of an open AI.', RIGHT - LEFT, 4, (s) => g.measureText(s).width)) { say(l, LEFT, y, `500 64px ${face}`, '#edf1f7'); y += 72; }
+  for (const l of fold(t.paid ? `My ${t.on ?? 'computer'} got paid to check an AI.` : `My ${t.on ?? 'computer'} runs part of an open AI.`, RIGHT - LEFT, 4, (s) => g.measureText(s).width)) { say(l, LEFT, y, `500 64px ${face}`, '#edf1f7'); y += 72; }
   y += 10;
   g.font = `400 26px ${face}`;
   for (const l of fold(t.paid ? `${t.model} is an open model split into ${n(all)} small experts. I run ${n(count)} of them.` : `${t.model} is split into ${n(all)} small experts. Somebody has to sit down and run each of them.`, RIGHT - LEFT, 4, (s) => g.measureText(s).width)) { say(l, LEFT, y, `400 26px ${face}`, '#a7b1c0'); y += 38; }

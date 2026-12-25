@@ -3,7 +3,8 @@
 // 127.0.0.1 only, and the site is the build in web/out. The page is told where they are by a script put before its own,
 // which also does the tapping, because a simulator has no driver.
 //
-//   xcrun simctl boot "iPhone 16 Pro"      then      npx tsx devtools/ios.ts [shots dir]      (APP=1 for a web view in an app, which is what a wallet's own browser is)
+//   xcrun simctl boot "iPhone 16 Pro"      then      npx tsx devtools/ios.ts [shots dir]      (APP=1 for a web view in an app, which is what a wallet's own browser is,
+//   FILM=1 for a recording to show people: slower, with a dot where it taps, at the price we really pay)
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -26,6 +27,8 @@ import { Near, Noise, published } from './noise.ts';
 import { RPC, testChain, until } from './testchain.ts';
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '../../web/out'), PORT = 3977, SEATS = Number(process.env.SEATS ?? 8);
+/** What a million calls cost. A test pays fifty times more, so that a short one is worth a payout. */
+const PRICE = (process.env.FILM === '1' ? 2n : 100n) * 1_000_000n;
 const shots = process.argv[2] ?? mkdtempSync(join(tmpdir(), 'quorum-ios-')), U = 1_000_000n, MODEL = 3;
 mkdirSync(shots, { recursive: true });
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain' };
@@ -46,7 +49,8 @@ function app(): string {
 }
 
 /** Runs in the phone before the site does. */
-const shim = (o: { address: string; key: number[]; relay: string; seats: number }) => `(() => {
+const FILM = process.env.FILM === '1';
+const shim = (o: { address: string; key: number[]; relay: string; seats: number; film: boolean }) => `(() => {
   const o = ${JSON.stringify(o)}, real = window.fetch.bind(window), Socket = window.WebSocket;
   const say = (kind, data) => real('/say', { method: 'POST', body: JSON.stringify([kind, data]) }).catch(() => {});
   window.fetch = (what, init) => {
@@ -71,7 +75,13 @@ const shim = (o: { address: string; key: number[]; relay: string; seats: number 
   const nap = (ms) => new Promise((r) => setTimeout(r, ms)), box = () => document.querySelector('#claim');
   const see = async (what, find) => { for (let i = 0; i < 300; i++) { const v = find(); if (v) return v; await nap(100); } say('stuck', [what, box()?.innerText.slice(0, 900)]); throw new Error('never saw ' + what); };
   const button = (re) => [...(box()?.querySelectorAll('button') ?? [])].find((b) => re.test(b.textContent) && !b.disabled);
-  const app = window.webkit?.messageHandlers?.tap, tap = (el) => { if (!app) return el.click(); window.tapped = el; app.postMessage('tapped.click()'); };
+  const app = window.webkit?.messageHandlers?.tap, dot = async (el) => {
+    const at = el.getBoundingClientRect(), d = document.createElement('i');
+    d.style.cssText = 'position:fixed;z-index:9999;width:54px;height:54px;border-radius:50%;background:rgba(255,255,255,.62);box-shadow:0 0 0 1px rgba(0,0,0,.25);pointer-events:none;left:' + (at.left + at.width / 2 - 27) + 'px;top:' + (at.top + at.height / 2 - 27) + 'px';
+    document.documentElement.append(d);
+    d.animate([{ transform: 'scale(1.5)', opacity: 0 }, { transform: 'scale(1)', opacity: 1, offset: 0.35 }, { transform: 'scale(.82)', opacity: 1, offset: 0.55 }, { transform: 'scale(1.25)', opacity: 0 }], { duration: 620, easing: 'ease-out' }).onfinish = () => d.remove();
+    await nap(330);
+  }, tap = async (el) => { if (o.film) await dot(el); if (!app) return el.click(); window.tapped = el; app.postMessage('tapped.click()'); };
   const goto = async (el) => { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); await nap(700); };
   addEventListener('load', async () => {
     say('phone', { agent: navigator.userAgent, secure: isSecureContext, lock: 'wakeLock' in navigator, locks: !!navigator.locks, cores: navigator.hardwareConcurrency, coarse: matchMedia('(pointer: coarse)').matches });
@@ -89,13 +99,21 @@ const shim = (o: { address: string; key: number[]; relay: string; seats: number 
       await goto(mine); tap(mine);
       await see('the price', () => /Costs /.test(box().innerText));
       const range = document.querySelector('#claim-count'); await goto(range);
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(range, o.seats); range.dispatchEvent(new Event('input', { bubbles: true }));
-      const go = await see('the claim', () => button(new RegExp('^Claim ' + o.seats + ' seats'))); await goto(go); say('ready', 0); await nap(500);
+      const slide = (v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(range, v); range.dispatchEvent(new Event('input', { bubbles: true })); };
+      if (o.film) { slide(1); await nap(1600); say('slide', Date.now()); for (let v = 2; v < o.seats; v++) { slide(v); await nap(110); } }
+      slide(o.seats);
+      const go = await see('the claim', () => button(new RegExp('^Claim ' + o.seats + ' seats'))); await goto(go); say('ready', 0); await nap(o.film ? 1100 : 500);
       tap(go);
       await see('the reading', () => /Reading your/.test(box().innerText)); say('reading', 0);
     }
     const t = performance.now();
     await see('the seats open', () => /are open in this tab/.test(box().innerText)); await nap(1200); say('open', [Math.round(performance.now() - t), /The screen stays on by itself/.test(box().innerText) ? 'lit' : /Tap anywhere to keep/.test(box().innerText) ? 'wants a tap' : 'dark']);
+    if (o.film) {
+      await see('calls', () => Number(box().querySelector('dl dd').textContent) >= 96);
+      await tap(button(/^Show off your seats$/)); await nap(500);
+      const pic = await see('the picture', () => box().querySelector('canvas[aria-label*="lit on"]')); pic.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      await nap(3200); return say('worked', 0);
+    }
     const sums = () => [...box().querySelectorAll('dl dd')].map((d) => d.textContent);
     await see('calls', () => sums()[0] !== '0' && button(/^Collect /)); await nap(1500); say('worked', sums());
     tap(button(/^Collect /));
@@ -121,7 +139,7 @@ async function main() {
     try {
       const path = new URL(q.url!, 'http://x').pathname;
       if (path === '/say') { const [kind, data] = JSON.parse(body.toString()); if (kind === 'error') errors.push(data); else heard.set(kind, data); console.log(kind, JSON.stringify(data).slice(0, 700)); return send(204, 'text/plain', ''); }
-      if (path === '/shim.js') return send(200, 'text/javascript', shim({ address: holder.publicKey.toBase58(), key: [...holder.publicKey.toBytes()], relay: relayUrl.replace('http', 'ws'), seats: SEATS }));
+      if (path === '/shim.js') return send(200, 'text/javascript', shim({ address: holder.publicKey.toBase58(), key: [...holder.publicKey.toBytes()], relay: relayUrl.replace('http', 'ws'), seats: SEATS, film: FILM }));
       if (path === '/sign') { const tx = Transaction.from(Uint8Array.from(JSON.parse(body.toString()))); tx.partialSign(holder); return send(200, 'application/json', JSON.stringify([...bs58.decode(await conn.sendRawTransaction(tx.serialize()))])); }
       if (path === '/olmoe.prints') return send(200, 'application/octet-stream', prints);
       if (path === '/out') {
@@ -166,18 +184,21 @@ async function main() {
     assert.equal(heard.get('open')[1], process.env.APP ? 'lit' : 'wants a tap');
     const session = Keypair.generate(), tab = pda.tab(house.publicKey, 1n);
     await sendIxs(conn, [ins.openTab(house.publicKey, usdc, 1n, 5n * U, session.publicKey)], [house]);
-    second = await openSecond({ c: C, source, reader: new Near(conn, relayUrl), model: MODEL, tab, session: session.secretKey, share: 1, pricePerMCalls: 100n * U, dailyMicro: 5n * U, onTrouble: (l) => errors.push(l) });
+    second = await openSecond({ c: C, source, reader: new Near(conn, relayUrl), model: MODEL, tab, session: session.secretKey, share: 1, pricePerMCalls: PRICE, dailyMicro: 5n * U, onTrouble: (l) => errors.push(l) });
     assert.deepEqual([second.view().holders, second.view().seats], [1, SEATS]);
-    const words = Math.ceil(200 / SEATS), t0 = Date.now();
+    const words = Math.ceil((FILM ? 360 : 200) / SEATS), t0 = Date.now();
     for (let w = 0; w < words; w++) {
       const x = quantBatch([Float64Array.from({ length: C.hidden }, (_, i) => Math.sin((i + 1) * (w + 1)))], C.hidden), jobs = mine.map((seat) => ({ seat, tok: 0 }));
       second.look.note(x, jobs, own.answer(x, jobs));
+      if (FILM) await new Promise((go) => setTimeout(go, 95));
     }
     await second.look.done();
     const v = second.view();
     console.log(`the phone answered ${v.same} of ${v.asked} calls with the same bytes, in ${Date.now() - t0} ms`);
     assert.deepEqual([v.asked, v.same, v.caught], [words * SEATS, words * SEATS, 0]);
-    await wait('worked', 40); shot('4-earned');
+    await wait('worked', 40);
+    if (FILM) return shot('4-picture');
+    shot('4-earned');
     await wait('paid', 40); shot('5-paid');
     const got = BigInt((await conn.getTokenAccountBalance(getAssociatedTokenAddressSync(usdc, holder.publicKey))).value.amount);
     assert.equal(got, BigInt(words * SEATS) * 100n);
@@ -187,6 +208,7 @@ async function main() {
     await done();
     console.log('errors', errors.slice(0, 6), 'asked elsewhere', [...strange]);
     site.close(); stop();
+    if (FILM) process.exit(0);
   }
   process.exit(0);
 }
