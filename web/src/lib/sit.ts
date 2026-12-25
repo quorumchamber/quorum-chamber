@@ -54,6 +54,17 @@ export function tint(got: Map<number, number>, here: Iterable<number>, seat: num
   return WARM[i];
 }
 
+/** A word can go to several people's seats and has one color. It gets that of whoever has the fewest so far, or somebody's work would never show. `did` counts them. */
+export function share(room: readonly (readonly [at: number, seat: number])[], did: Map<number, number>): [at: number, seat: number][] {
+  const by = new Map<number, number[]>();
+  for (const [at, seat] of room) by.set(at, [...(by.get(at) ?? []), seat]);
+  return [...by].map(([at, seats]) => {
+    const seat = seats.reduce((a, b) => ((did.get(b) ?? 0) < (did.get(a) ?? 0) ? b : a));
+    did.set(seat, (did.get(seat) ?? 0) + 1);
+    return [at, seat];
+  });
+}
+
 /** The latest words read since `since`, and for each the seat that worked on it: this browser's own if it did, else somebody else's, else null. `mine` and `all` are parts of them, 0 to 1. */
 export type Cover = { seats: (number | null)[]; mine: number; all: number };
 export function cover(words: readonly Word[], since: number, own: number | null, done: ReadonlySet<number>, room: ReadonlyMap<number, number>, most = STRIP): Cover {

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { quantBatch } from '../src/real/arena.ts';
 import { printOf, vectorOf } from '../src/real/guests.ts';
 import { rootOf } from '../../web/src/lib/moe.ts';
-import { cover, tint, WARM, arrived, Page, ROOT, SEATS, wish, work } from '../../web/src/lib/sit.ts';
+import { cover, share, tint, WARM, arrived, Page, ROOT, SEATS, wish, work } from '../../web/src/lib/sit.ts';
 
 test('tokens become words, and an empty line begins a paragraph', () => {
   const p = new Page(), said = ['Mar', 'ley', ' was', ' dead', ':', ' to begin', ' with', '.', '\n', '\n', 'Old', ' Mar', 'ley\nwas', ' as', ' dead'];
@@ -73,4 +73,11 @@ test('others get warm colors of their own, and a color comes free when its seat 
   assert.equal(tint(got, [7, 9, 11, 13], 15), WARM[4]);
   assert.equal(tint(got, [7, 11, 13], 17), WARM[1], 'seat 9 has gone');
   assert.equal(tint(got, [], 9), WARM[1], 'its words keep their color');
+});
+
+test('a word that went to several people is given to whoever has the fewest', () => {
+  const did = new Map<number, number>();
+  assert.deepEqual(share([[0, 7], [0, 9], [1, 7], [1, 9], [2, 7], [3, 9], [3, 11]], did), [[0, 7], [1, 9], [2, 7], [3, 11]]);
+  assert.deepEqual(share([[0, 7], [0, 11]], did), [[0, 11]], 'the count goes on');
+  assert.deepEqual(share([], did), []);
 });

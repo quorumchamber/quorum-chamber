@@ -8,7 +8,7 @@ import type { MoeSeats } from '@/lib/moe';
 import { doorTo } from '@/lib/doors';
 import { drawSit, type Sat } from '@/lib/picture';
 import type { Dot } from '@/lib/ring';
-import { arrived, cover, listen, tint, REACH, WARM, Page, report, ROOT, STRIP, work, wish, type Call, type Cover, type Paragraph, type Room, type Taken } from '@/lib/sit';
+import { arrived, cover, listen, tint, REACH, WARM, Page, report, ROOT, share, STRIP, work, wish, type Call, type Cover, type Paragraph, type Room, type Taken } from '@/lib/sit';
 import { spectrumRgba } from '@/lib/spectrum';
 import { step } from '@/lib/step';
 import { EXPERTS, LAYERS } from '@/lib/which';
@@ -23,11 +23,11 @@ import s from './Sit.module.css';
 
 /** look: the book is read, nobody here works. sit: this browser answers. */
 type At = 'look' | 'bring' | 'sit';
-type Heard = { page: Page; have: string[]; base: number; shown: number; since: number; called: Set<number>; done: Set<number>; room: Map<number, number>; tints: Map<number, number>; here: readonly number[]; due: Call[]; worked: number; same: number; before: { answered: number; same: number } };
+type Heard = { page: Page; have: string[]; base: number; shown: number; since: number; called: Set<number>; done: Set<number>; room: Map<number, number>; did: Map<number, number>; tints: Map<number, number>; here: readonly number[]; due: Call[]; worked: number; same: number; before: { answered: number; same: number } };
 
 const PACE_MS = 250, LATE = 24, KNOWN = 24, NEWS_MS = 6_000, n = (v: number) => v.toLocaleString('en-US');
 const hueOf = (seat: number) => spectrumRgba((seat % EXPERTS) / (EXPERTS - 1), 1), percent = (v: number) => `${Math.round(v * 100)}%`;
-const blank = (): Heard => ({ page: new Page(), have: [], base: 0, shown: 0, since: 0, called: new Set(), done: new Set(), room: new Map(), tints: new Map(), here: [], due: [], worked: 0, same: 0, before: { answered: 0, same: 0 } });
+const blank = (): Heard => ({ page: new Page(), have: [], base: 0, shown: 0, since: 0, called: new Set(), done: new Set(), room: new Map(), did: new Map(), tints: new Map(), here: [], due: [], worked: 0, same: 0, before: { answered: 0, same: 0 } });
 const any = (set: Set<number>, from: number, to: number) => { for (let i = from; i < to; i++) if (set.has(i)) return true; return false; };
 /** The seat of somebody else that worked on the word, or null. */
 const colorOf = (h: Heard, seat: number) => tint(h.tints, h.here, seat);
@@ -100,7 +100,9 @@ export function Sit() {
               if (d.from !== b.base + b.have.length) return;
               b.have.push(...d.words);
               for (const c of d.calls) { b.called.add(d.from + c[1]); b.due.push([c[0], d.from + c[1], c[2]]); }
-              for (const [i, other] of d.room ?? []) if (!b.room.has(d.from + i)) b.room.set(d.from + i, other);
+              // Words that are mine anyway show in my color, so they don't count for anybody else.
+              const mine = new Set(sitting.current ? d.calls.map((c) => c[1]) : []);
+              for (const [i, other] of share((d.room ?? []).filter(([i]) => !mine.has(i)), b.did)) b.room.set(d.from + i, other);
               // Somebody who only looks can sit down any time, and then does the last few first.
               if (!sitting.current && b.due.length > 12) b.due.splice(0, b.due.length - 12);
               setNow(d.now); setWait(false);
@@ -261,7 +263,7 @@ export function Sit() {
                 <p className={s.key}>
                   <span>Each mark is a word</span>
                   {at === 'sit' && <span><i style={{ background: hue }} />You</span>}
-                  {[...others].slice(0, 4).map((x) => <span key={x}><i style={{ background: colorOf(b, x) }} />{x === by || friends.includes(x) ? 'Your friend' : `Seat ${n(x)}`}</span>)}
+                  {[...others].slice(0, 4).map((x) => <span key={x}><i style={{ background: colorOf(b, x) }} />{pair ? 'Your friend' : `Seat ${n(x)}`}</span>)}
                   {others.size > 4 && <span><i style={{ background: WARM.at(-1) }} />{n(others.size - 4)} more</span>}
                   <span><i data-on="no" />Called seats nobody here is in</span>
                 </p>
