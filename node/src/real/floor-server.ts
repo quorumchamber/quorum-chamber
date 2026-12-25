@@ -4,7 +4,9 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { AHEAD } from '../ahead.ts';
 import { cors, json, readBody, sseOut, type Out } from '../http.ts';
+import { mcp, Sorry, type Agents } from '../mcp.ts';
 import { openAi, Refused, type Ask } from '../openai.ts';
+import { agents } from './agent.ts';
 import { roomFrom, sameRoom } from './gone.ts';
 import { readHistory } from './history.ts';
 import { countSeatCalls, seatStats } from './seat-stats.ts';
@@ -435,6 +437,7 @@ export class FloorServer {
     if (req.method === 'POST' && url.pathname === '/v1/chat') return this.enqueue(req, res);
     if (req.method === 'GET' && STEP.test(url.pathname)) { res.writeHead(204, { 'cache-control': 'no-store' }); return void res.end(); }
     if (req.method === 'GET' && /^\/ask(\/|$)/.test(url.pathname)) return this.terminal(req, res, url);
+    if (url.pathname === '/mcp') return mcp(req, res, this.agents ??= this.forAgents());
     const [owner, id] = this.o.c.repo.split('/');
     if (await openAi(req, res, url.pathname, { id, owner, since: this.started, take: (ask) => this.takeApp(ask) })) return;
     return json(res, 404, { error: 'not found' });
@@ -458,6 +461,30 @@ export class FloorServer {
       throw new Refused((e as Error).message, 400, 'context_length_exceeded', 'messages');
     }
     return (out: Out) => this.join({ ...job, out, gone: false, app: true });
+  }
+
+  private agents: Agents | null = null;
+
+  /** The same floor for an agent that speaks MCP. Its questions wait in line like those of any other app. */
+  private forAgents(): Agents {
+    const c = this.o.c;
+    return agents({
+      model: c.name, layers: c.layers, experts: c.experts, topK: c.topK, machines: () => this.chamber?.machines.length ?? this.o.seatUrls.length, calls: () => this.seatCallsFor(),
+      ask: (messages, most, temperature, out) => {
+        try {
+          return this.takeApp({ turns: messages, most, temperature })(out);
+        } catch (e) {
+          throw new Sorry((e as Error).message);
+        }
+      },
+      held: () => {
+        const who = this.seated(null);
+        return who && new Set(who.holders.filter((h) => h.state !== 'short').flatMap(({ map }) => {
+          const bits = Buffer.from(map, 'base64');
+          return Array.from({ length: seatCount(c) }, (_, i) => i).filter((i) => bits[i >> 3] & (1 << (i & 7)));
+        }));
+      },
+    }, '1.0.0');
   }
 
   /** A question from somebody's terminal, answered as a drawing. Browsers and whatever follows links for them go to the page instead. */
