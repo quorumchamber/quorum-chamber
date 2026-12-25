@@ -170,11 +170,8 @@ export function Sit() {
     const box = book.current?.getBoundingClientRect();
     if (book.current && box && (box.bottom > window.innerHeight || box.top < 0)) book.current.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
     try {
-      const [{ loadMoe, browserShelf }, { OLMOE }, { Checkpoint }] = await Promise.all([import('@/lib/moeLoad'), import('@/lib/moe'), import('@/lib/checkpoint')]);
-      // A holder's own seat is found where it is kept. A guest's is not kept.
-      const r = await fetch('/olmoe.prints');
-      if (!r.ok) throw new Error('The list of fingerprints did not load.');
-      held.current = await loadMoe(OLMOE, { seats: [me.seat], prints: new Uint8Array(await r.arrayBuffer()), root: ROOT, from: new Checkpoint(OLMOE.files), shelf: { get: browserShelf('olmoe').get, put: async () => {} }, heard: (x) => setCame(x.done / x.of) });
+      const { bring } = await import('@/lib/bring');
+      held.current = await bring(me.seat, (x) => setCame(x.done / x.of));
       // What they color is counted from here on.
       h.current.since = h.current.shown;
       setAt('sit');

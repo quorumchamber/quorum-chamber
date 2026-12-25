@@ -43,7 +43,7 @@ export default function LivePage() {
               <span className="lit"><Words>Ask it anything.</Words></span>
             </h1>
             <p className="lede">
-              OLMoE 7B has 1,024 experts, held by six machines. Each word of your answer calls 128 of them over the network, and the floor checks their work byte for byte.
+              OLMoE 7B has 1,024 experts, held by six machines. Each word of your answer calls 128 of them over the network. Then put one in your own browser and watch which of your words it works on.
             </p>
           </header>
 
@@ -79,6 +79,7 @@ export default function LivePage() {
                   <li>A seventh machine, the floor, holds the words, attention and the gate that picks experts. Every expert answer crosses the network to reach it.</li>
                   <li>The floor checks 32 of the 1,024 seats against its own copy on every token.</li>
                   <li>One machine holding all 1,024 experts produced the same three fingerprints as the six-machine chamber.</li>
+                  <li>A seat you put in your tab does the same math in your browser. Our machines answer first, and the page compares the two.</li>
                   <li>Seats of this same model are open to holders on Solana. While a holder’s seat is on, its calls are computed there again after our machine answered, and we pay for it.</li>
                 </ul>
               </div>

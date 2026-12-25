@@ -15,6 +15,7 @@ import { GOT_RIGHT, seatMap, sendHome } from '@/lib/sendHome';
 import { spectrumRgba } from '@/lib/spectrum';
 import { getSubjects, leaning, leansOn, slug, spoken, subjectHue, type Subjects } from '@/lib/subjects';
 import { Decode } from './Decode';
+import { colored, doneBy, hueIn, OwnSeats, useOwnSeats, type Did } from './OwnSeats';
 import { Roll } from './Roll';
 import { fenced, together } from '@/lib/answer';
 import { step } from '@/lib/step';
@@ -36,13 +37,14 @@ function total(items) {
   return sum;
 }`;
 
-type Tok = { text: string; e: number[][]; m: number[][]; ms: number; pass?: [number, number] };
+type Tok = { text: string; e: number[][]; m: number[][]; ms: number; pass?: [number, number]; /** What this tab worked out for it. */ own?: Did };
 /** How long a word took, or that it came with others. */
 const took = ({ ms, pass }: Tok) => (pass?.[0] ? 'same trip as the word before' : pass && pass[1] > 1 ? `${ms} ms for ${pass[1]} words` : `${ms} ms`);
 /** Tokens with something to read in them. An answer of a word or two says nothing about speed. */
 const said = (toks: Tok[]) => toks.filter((k) => k.text).length;
+type Sent = { messages: { role: 'user' | 'assistant'; content: string }[]; maxTokens: number; temperature?: number; seed: string };
 type UserTurn = { role: 'user'; text: string };
-type BotTurn = { role: 'assistant'; toks: Tok[]; queue: number | null; prefillMs: number | null; done: DoneEv | null; error: string | null; /** Seats left empty for this answer. */ home: number; /** What its dice were thrown from. */ seed: string; /** The seats that put it before the others in line: the asker's own, or lent by a friend. */ mine?: number; lent?: boolean };
+type BotTurn = { role: 'assistant'; toks: Tok[]; queue: number | null; prefillMs: number | null; done: DoneEv | null; error: string | null; /** Seats left empty for this answer. */ home: number; /** What its dice were thrown from. */ seed: string; /** What was sent for it. */ sent: Sent; /** Seats this tab held for it. */ own: number[]; /** Tokens written so far while the same answer is written once more over the first. */ redo?: number | null; /** Why that stopped. */ stopped?: string; /** The seats that put it before the others in line: the asker's own, or lent by a friend. */ mine?: number; lent?: boolean };
 type Turn = UserTurn | BotTurn;
 /** The first answer of a talk has nothing before it, so a link can have the model write it again for somebody else. */
 function Resend({ q, t }: { q: string; t: BotTurn }) {
@@ -88,12 +90,14 @@ function boldParts(texts: string[]): { text: string; bold: boolean }[][] {
   );
 }
 /** An answer's tokens, each a thing to point at. Words that came back from one trip to the seats share a tint. */
-function Answer({ toks, pinned, onPin }: { toks: Tok[]; pinned: number | null; onPin: ((tok: number | null) => void) | null }) {
-  const texts = toks.map((k) => k.text), bold = boldParts(texts), kind = fenced(texts), trip = together(toks);
+function Answer({ toks, own, redo, pinned, onPin }: { toks: Tok[]; own: number[]; redo: number | null; pinned: number | null; onPin: ((tok: number | null) => void) | null }) {
+  // With seats of this tab at work the color says which words were theirs, so the tint of words that came together steps back.
+  const texts = toks.map((k) => k.text), bold = boldParts(texts), kind = fenced(texts), trip = together(toks), mine = own.length ? doneBy(toks).by : null;
   return toks.map((_, i) => (
     <span
       key={i}
-      className={[pinned === i ? s.tokPin : s.tok, trip[i] === null ? '' : trip[i]! % 2 ? s.withB : s.withA, kind[i] === 'code' ? s.code : kind[i] === 'fence' ? s.fence : ''].join(' ')}
+      className={[pinned === i ? s.tokPin : s.tok, mine || trip[i] === null ? '' : trip[i]! % 2 ? s.withB : s.withA, redo !== null && i >= redo ? s.later : mine ? s.rest : '', kind[i] === 'code' ? s.code : kind[i] === 'fence' ? s.fence : ''].join(' ')}
+      style={mine && mine[i] !== null ? { color: hueIn(own, mine[i]!) } : undefined}
       onMouseEnter={() => onPin?.(i)}
       onMouseLeave={() => onPin?.(null)}
       onClick={() => onPin?.(i)}
@@ -214,6 +218,7 @@ export function RealChamber() {
   const scroller = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLDivElement>(null);
   const brought = useRef('');
+  const own = useOwnSeats();
 
   const paint = useCallback(() => {
     cancelAnimationFrame(raf.current);
@@ -254,10 +259,11 @@ export function RealChamber() {
   }, [paint]);
 
   // Down to the newest word while it is written, and once more for the line of numbers that comes after the last one.
-  const wrote = useRef(false);
+  const wrote = useRef(false), again = useRef(false);
   useEffect(() => {
     const el = scroller.current;
-    if (el && (running || wrote.current)) el.scrollTop = el.scrollHeight;
+    // Written once more, an answer stays where it is, so that its words can be seen getting their color.
+    if (el && (running || wrote.current) && !again.current) el.scrollTop = el.scrollHeight;
     wrote.current = running;
   }, [turns, running]);
 
@@ -337,24 +343,61 @@ export function RealChamber() {
 
   const ask = (text: string, temperature?: number) => {
     const q = text.trim();
-    if (!q || running) return;
+    if (!q || running || own.coming) return;
     const history = turns
       .map((t) => (t.role === 'user' ? { role: 'user' as const, content: t.text } : { role: 'assistant' as const, content: t.toks.map((x) => x.text).join('') }))
       .filter((m) => m.content)
       .slice(-20);
-    const at = turns.length + 1, home = map.current.home, seed = newSeed();
-    setTurns((ts) => [...ts, { role: 'user', text: q }, { role: 'assistant', toks: [], queue: null, prefillMs: null, done: null, error: null, home: home ? home.reduce((a, b) => a + b, 0) : 0, seed }]);
+    const at = turns.length + 1, home = map.current.home, seed = newSeed(), mine = home || !status?.own ? [] : own.seats;
+    const sent: Sent = { messages: [...history, { role: 'user', content: q }], maxTokens: MOST, temperature, seed };
+    setTurns((ts) => [...ts, { role: 'user', text: q }, { role: 'assistant', toks: [], queue: null, prefillMs: null, done: null, error: null, home: home ? home.reduce((a, b) => a + b, 0) : 0, seed, sent, own: mine }]);
     setDraft('');
     const patch = (p: Partial<BotTurn>) => setTurns((ts) => ts.map((t, i) => (i === at && t.role === 'assistant' ? { ...t, ...p } : t)));
     run(
-      { messages: [...history, { role: 'user', content: q }], maxTokens: MOST, temperature, seed, ...(home ? { empty: seatMap(home) } : {}) },
+      { ...sent, ...(home ? { empty: seatMap(home) } : {}), ...(mine.length ? { own: mine } : {}) },
       {
-        tok: (t) => setTurns((ts) => ts.map((x, i) => (i === at && x.role === 'assistant' ? { ...x, toks: [...x.toks, t] } : x))),
+        tok: (t, ev) => { setTurns((ts) => ts.map((x, i) => (i === at && x.role === 'assistant' ? { ...x, toks: [...x.toks, t] } : x))); void worked(at, ev); },
         meta: patch,
         done: (d) => patch({ done: d }),
         error: (m) => patch({ error: m }),
       },
     );
+  };
+
+  /** This tab does its part of a token, and the word gets its color. */
+  const worked = async (at: number, ev: TokenEv) => {
+    const did = ev.own?.length ? await own.answer(ev.own) : null;
+    if (did) setTurns((ts) => ts.map((x, i) => (i === at && x.role === 'assistant' ? { ...x, toks: x.toks.map((k, j) => (j === ev.i - 1 ? { ...k, own: did } : k)) } : x)));
+  };
+
+  /** Puts a seat in this tab and has the same answer written once more over the first, with the same dice. */
+  const takeOwn = async (at: number, seat: number) => {
+    const t = turns[at];
+    if (running || t?.role !== 'assistant') return;
+    step('own');
+    const seats = await own.take(seat);
+    if (!seats) return;
+    const patch = (p: (t: BotTurn) => Partial<BotTurn>) => setTurns((ts) => ts.map((x, i) => (i === at && x.role === 'assistant' ? { ...x, ...p(x) } : x)));
+    patch(() => ({ own: seats, redo: 0, stopped: '' }));
+    again.current = true;
+    const box = scroller.current, top = box?.querySelector<HTMLElement>(`[data-turn='${at}']`);
+    // The first words have to be in sight, in the chat and on the page. The bar at the top covers 72 pixels.
+    const y = top?.getBoundingClientRect().top ?? 0;
+    if (box && top && (y < Math.max(72, box.getBoundingClientRect().top) || y > window.innerHeight * 0.6)) top.scrollIntoView({ block: 'start', behavior: 'instant' });
+    const going = run(
+      { ...t.sent, own: seats },
+      {
+        tok: (k, ev) => { patch((x) => ({ redo: ev.i, toks: [...x.toks.slice(0, ev.i - 1), k, ...x.toks.slice(ev.i)] })); void worked(at, ev); },
+        meta: ({ queue }) => { if (queue !== undefined) patch(() => ({ queue })); },
+        done: (d) => patch((x) => ({ done: d, toks: x.toks.slice(0, x.redo ?? undefined) })),
+        error: (m) => patch(() => ({ stopped: m })),
+      },
+    );
+    own.sat();
+    await going;
+    patch(() => ({ redo: null, queue: null }));
+    again.current = false;
+    requestAnimationFrame(() => box?.scrollTo({ top: box.scrollHeight, behavior: reduced() ? 'auto' : 'smooth' }));
   };
 
   const empty = (to: number) => {
@@ -407,10 +450,11 @@ export function RealChamber() {
     let last: Told | null = null;
     for (let i = turns.length - 1; i > 0; i--) {
       const t = turns[i], q = turns[i - 1];
-      if (t.role !== 'assistant' || !t.done || q.role !== 'user' || !t.toks.length) continue;
+      if (t.role !== 'assistant' || !t.done || t.redo != null || q.role !== 'user' || !t.toks.length) continue;
       const calls = callsOf(t.toks), l = is && leansOn(is, calls);
       const lean = l && is ? { name: is.names[l.subject], hue: subjectHue(l.subject), seats: leaning(is, l.subject), lift: l.lift } : null;
-      const one = { lean, asked: q.text, said: t.toks.map((k) => k.text).join(''), tokens: t.toks.filter((k) => k.text).length, calls, checked: t.done.checked, identical: t.done.identical, machines: t.done.machines.length, fingerprint: t.done.fingerprint };
+      const did = t.own.length ? doneBy(t.toks) : null, own = did?.mine ? { words: colored(t.toks, did.by, t.own), did: did.mine, of: did.words, calls: did.calls, same: did.same, seats: t.own.map((x) => [x, hueIn(t.own, x)] as const) } : null;
+      const one = { own, lean, asked: q.text, said: t.toks.map((k) => k.text).join(''), tokens: t.toks.filter((k) => k.text).length, calls, checked: t.done.checked, identical: t.done.identical, machines: t.done.machines.length, fingerprint: t.done.fingerprint };
       if (!last) last = one;
       else if (last.lean && lean && lean.name !== last.lean.name) return [last, one];
       if (!last.lean) break;
@@ -470,10 +514,10 @@ export function RealChamber() {
                   <p>{t.text}</p>
                 </div>
               ) : (
-                <div key={ti} className={s.bot}>
+                <div key={ti} className={s.bot} data-turn={ti}>
                   <span className={s.who}>Chamber</span>
                   <p className={s.answer}>
-                    <Answer toks={t.toks} pinned={pin?.turn === ti ? pin.tok : null} onPin={running ? null : (tok) => setPin(tok === null ? null : { turn: ti, tok })} />
+                    <Answer toks={t.toks} own={t.own} redo={t.redo ?? null} pinned={pin?.turn === ti ? pin.tok : null} onPin={running ? null : (tok) => setPin(tok === null ? null : { turn: ti, tok })} />
                     {!t.done && !t.error && <span className={s.caret} />}
                   </p>
                   {t.queue !== null && t.queue > 0 && <p className="note">{t.queue === 1 ? 'One answer ahead of yours' : `${t.queue} answers ahead of yours`}</p>}
@@ -498,6 +542,7 @@ export function RealChamber() {
                       {ti === 1 && !t.home && t.toks.length > 1 && <Resend q={(turns[0] as UserTurn).text} t={t} />}
                     </p>
                   )}
+                  {t.done && ti === turns.length - 1 && !t.home && !!status?.own && <OwnSeats toks={t.toks} own={own} again={t.redo != null} stopped={t.stopped ?? ''} asked={t.own} busy={running || !ready} onTake={(seat) => void takeOwn(ti, seat)} />}
                 </div>
               ),
             )}
@@ -528,7 +573,7 @@ export function RealChamber() {
                 Stop
               </button>
             ) : (
-              <button type="submit" className="btn btn-primary" disabled={!ready || !draft.trim()}>
+              <button type="submit" className="btn btn-primary" disabled={!ready || !!own.coming || !draft.trim()}>
                 Ask
               </button>
             )}

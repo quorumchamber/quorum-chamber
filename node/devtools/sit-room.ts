@@ -48,5 +48,21 @@ export async function room(seats: number[]) {
   };
   /** A piece of the published file, as a range request has it. */
   const piece = (range: string | undefined) => { const m = /bytes=(\d+)-(\d+)/.exec(range ?? ''), a = Number(m?.[1] ?? 0), b = Math.min(Number(m?.[2] ?? files.file.length - 1), files.file.length - 1); return { bytes: files.file.subarray(a, b + 1), range: `bytes ${a}-${b}/${files.file.length}` }; };
-  return { prints: Buffer.concat(leaves), root, index: files.index, piece, guests, now, floor };
+  return { prints: Buffer.concat(leaves), root, index: files.index, piece, guests, now, floor, own };
+}
+
+type Made = { prints: Buffer; root: string; index: string | Buffer; piece: (range: string | undefined) => { bytes: Uint8Array; range: string } };
+/** Gives a page of Playwright's the made-up weights: their fingerprints, their root in place of the one on Solana, and Hugging Face's name answered from here. */
+export async function madeUp(p: any, { prints, root, index, piece }: Made) {
+  await p.route('**/olmoe.prints', (r: any) => r.fulfill({ status: 200, body: prints }));
+  // The root on Solana is of the published weights. These are made up, so the page is given theirs.
+  await p.route('**/_next/static/**', async (r: any) => { const got = await r.fetch(), js = await got.text(); return js.includes(REAL_ROOT) ? r.fulfill({ response: got, body: js.replaceAll(REAL_ROOT, root) }) : r.fulfill({ response: got }); });
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'range', 'access-control-expose-headers': 'content-range, content-length' };
+  await p.route('https://huggingface.co/**', async (r: any) => {
+    if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
+    if (r.request().url().endsWith('.json')) return r.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: index });
+    await new Promise((go) => setTimeout(go, 150));
+    const got = piece(r.request().headers().range);
+    await r.fulfill({ status: 206, headers: { ...cors, 'content-range': got.range }, body: got.bytes });
+  });
 }

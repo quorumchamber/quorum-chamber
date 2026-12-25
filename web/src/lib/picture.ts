@@ -7,7 +7,7 @@ import { orbitXY } from './hemi';
 import { drawRing, orbit, type Dot } from './ring';
 import { spectrumRgba } from './spectrum';
 
-export type Told = { asked: string; said: string; tokens: number; calls: number[]; checked: number; identical: number; machines: number; fingerprint: string; lean?: { name: string; hue: string; seats: number[]; lift: number } | null };
+export type Told = { asked: string; said: string; tokens: number; calls: number[]; checked: number; identical: number; machines: number; fingerprint: string; lean?: { name: string; hue: string; seats: number[]; lift: number } | null; /** What seats in the asker's own tab did for it. */ own?: OwnWork | null };
 
 const LAYERS = 16, EXPERTS = 64, W = 1600, H = 900, LEFT = 930, RIGHT = 1530;
 const n = (v: number) => v.toLocaleString('en-US');
@@ -175,9 +175,10 @@ export function drawPredictable(c: HTMLCanvasElement, t: { words: readonly Fores
 
 /** What the AI was reading while somebody sat in, and for each word the color of the seat that worked on it. `others`: people who were there too. `room`: their seats, with the color of each. */
 export type Sat = { seat: number; words: readonly { text: string; color: string | null }[]; worked: number; same: number; others: number; room: ReadonlyMap<number, string> };
-const FEW = ['Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
-export function drawSit(c: HTMLCanvasElement, t: Sat, face: string): void {
-  const { g, say, sign } = card(c, face), left = 70, wide = 930, room = 500, hue = spectrumRgba((t.seat % EXPERTS) / (EXPERTS - 1), 1);
+/** Words in the colors of the seats that worked on them, large, and the ring they sit in. `seats`: ours, each with its color. */
+type Lit = { words: Sat['words']; seats: readonly (readonly [seat: number, hue: string])[]; room: ReadonlyMap<number, string>; head: string; line: string; at: string };
+function drawLit(c: HTMLCanvasElement, t: Lit, face: string): void {
+  const { g, say, sign } = card(c, face), left = 70, wide = 930, room = 500;
   const lay = (size: number) => {
     const rows: { x: number; text: string; color: string | null }[][] = [[]];
     g.font = `500 ${size}px ${face}`;
@@ -195,16 +196,41 @@ export function drawSit(c: HTMLCanvasElement, t: Sat, face: string): void {
   while (size > 34 && l.rows.length * l.step > room) l = lay((size -= 2));
   l.rows.forEach((r, k) => r.forEach((w) => say(w.text, left + w.x, 66 + l.step * (k + 0.76), `500 ${size}px ${face}`, w.color ?? 'rgba(206, 224, 255, 0.42)')));
 
-  const ring = orbit(1290, 316, 246, LAYERS, EXPERTS), [x, y] = orbitXY(ring, Math.floor(t.seat / EXPERTS), t.seat % EXPERTS), far = Math.hypot(x - ring.cx, y - ring.cy), from = (ring.r0 * 0.92) / far;
+  const ring = orbit(1290, 316, 246, LAYERS, EXPERTS);
   drawRing(g, ring, (id, r) => (t.room.has(id) ? { r: r * 1.5, color: t.room.get(id)! } : { r: Math.max(1, r * 0.42), color: spectrumRgba((id % EXPERTS) / (EXPERTS - 1), t.room.size ? 0.36 : 0.5) }));
-  g.strokeStyle = hue; g.lineWidth = 2; g.beginPath(); g.moveTo(ring.cx + (x - ring.cx) * from, ring.cy + (y - ring.cy) * from); g.lineTo(x, y); g.stroke();
-  g.fillStyle = '#05070d'; g.beginPath(); g.arc(x, y, 17, 0, Math.PI * 2); g.fill();
-  g.beginPath(); g.arc(x, y, 16, 0, Math.PI * 2); g.stroke();
-  g.fillStyle = hue; g.beginPath(); g.arc(x, y, 10, 0, Math.PI * 2); g.fill();
-  say(n(t.seat), ring.cx, ring.cy + 14, `500 62px ${face}`, '#edf1f7', 'center');
-  say('my seat', ring.cx, ring.cy + 42, `400 20px ${face}`, '#a7b1c0', 'center');
+  for (const [seat, hue] of t.seats) {
+    const [x, y] = orbitXY(ring, Math.floor(seat / EXPERTS), seat % EXPERTS), from = (ring.r0 * 0.92) / Math.hypot(x - ring.cx, y - ring.cy);
+    g.strokeStyle = hue; g.lineWidth = 2; g.beginPath(); g.moveTo(ring.cx + (x - ring.cx) * from, ring.cy + (y - ring.cy) * from); g.lineTo(x, y); g.stroke();
+    g.fillStyle = '#05070d'; g.beginPath(); g.arc(x, y, 17, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(x, y, 16, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = hue; g.beginPath(); g.arc(x, y, 10, 0, Math.PI * 2); g.fill();
+  }
+  say(n(t.seats.length > 1 ? t.seats.length : t.seats[0][0]), ring.cx, ring.cy + 14, `500 62px ${face}`, '#edf1f7', 'center');
+  say(t.seats.length > 1 ? 'seats of mine' : 'my seat', ring.cx, ring.cy + 42, `400 20px ${face}`, '#a7b1c0', 'center');
+  say(t.head, left, 684, `500 62px ${face}`, '#edf1f7');
+  g.font = `400 25px ${face}`;
+  say(fold(t.line, RIGHT - left, 1, (v) => g.measureText(v).width)[0], left + 2, 734, `400 25px ${face}`, '#a7b1c0');
+  sign(t.at, left);
+}
+const right = (did: string, calls: number, same: number) => `${did}${same === calls ? ', every answer right to the byte.' : `, ${n(same)} right to the byte.`}`;
 
-  say(t.others ? `${FEW[t.others - 1] ?? n(t.others + 1)} of us did the words in color.` : 'My browser did the words in color.', left, 684, `500 62px ${face}`, '#edf1f7');
-  say(`An open AI was reading A Christmas Carol. ${n(t.worked)} of its calls came to me${t.same === t.worked ? ', every answer right to the byte.' : `, ${n(t.same)} right to the byte.`}`, left + 2, 734, `400 25px ${face}`, '#a7b1c0');
-  sign('quorumchamber.com/sit', left);
+const FEW = ['Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
+export function drawSit(c: HTMLCanvasElement, t: Sat, face: string): void {
+  drawLit(c, {
+    words: t.words, room: t.room, seats: [[t.seat, spectrumRgba((t.seat % EXPERTS) / (EXPERTS - 1), 1)]], at: 'quorumchamber.com/sit',
+    head: t.others ? `${FEW[t.others - 1] ?? n(t.others + 1)} of us did the words in color.` : 'My browser did the words in color.',
+    line: right(`An open AI was reading A Christmas Carol. ${n(t.worked)} of its calls came to me`, t.worked, t.same),
+  }, face);
+}
+
+/** An answer somebody's own tab worked on. `did` of its `of` words went to their seats. */
+export type OwnWork = { words: Sat['words']; did: number; of: number; calls: number; same: number; seats: readonly (readonly [seat: number, hue: string])[] };
+/** Words that fit in a size that can be read on a phone. */
+const MOST_WORDS = 64;
+export function drawOwn(c: HTMLCanvasElement, asked: string, t: OwnWork, face: string): void {
+  const words = t.words.length > MOST_WORDS ? [...t.words.slice(0, MOST_WORDS), { text: '…', color: null }] : t.words, q = plain(asked).replace(/\s+/g, ' ').trim();
+  drawLit(c, {
+    words, room: new Map(), seats: t.seats, at: 'quorumchamber.com/live', head: 'I asked. My browser did the words in color.',
+    line: right(`“${q.length > 60 ? `${q.slice(0, 58).trimEnd()}…` : q}” ${n(t.did)} of the ${n(t.of)} words went to my ${t.seats.length > 1 ? 'seats' : 'seat'}`, t.calls, t.same),
+  }, face);
 }

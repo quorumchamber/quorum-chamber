@@ -11,6 +11,7 @@ import { agents, usualCalls } from './agent.ts';
 import { foresee, MOST_READ, vocabOf, type Vocab } from './foresee.ts';
 import { roomFrom, sameRoom } from './gone.ts';
 import { Guests, MOST_SEATS } from './guests.ts';
+import { MOST_OWN, Own, ownFrom } from './own.ts';
 import { readHistory } from './history.ts';
 import { countSeatCalls, seatStats } from './seat-stats.ts';
 import { readFileSync } from 'node:fs';
@@ -75,7 +76,7 @@ export class Contexts {
   }
 }
 /** One question in line. `read`: a sentence to read one word ahead instead of a question. `app` marks one that came from somebody's program or terminal: it waits behind the people on the page. `empty`: seats the asker sent home. */
-type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; app?: boolean; /** Who goes first with this one: the wallet that holds the seats or a friend it lent them to, and how many seats. */ seat?: string; seats?: number; from?: 'terminal' | 'telegram'; /** Its answer is sold (pay.ts), so whoever checks it is paid out of that. */ paid?: boolean; empty?: Uint8Array; read?: number[] };
+type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; app?: boolean; /** Who goes first with this one: the wallet that holds the seats or a friend it lent them to, and how many seats. */ seat?: string; seats?: number; from?: 'terminal' | 'telegram'; /** Its answer is sold (pay.ts), so whoever checks it is paid out of that. */ paid?: boolean; empty?: Uint8Array; read?: number[]; /** Seats the asker's own tab holds (own.ts). */ own?: number[] };
 
 export type FloorOptions = {
   c: MoeConfig;
@@ -345,6 +346,8 @@ export class FloorServer {
       telegram: this.telegram?.view() ?? null,
       /** A question may name seats to leave empty. */
       rooms: true,
+      /** And seats the asker's tab holds, so that it can work on its own answer: this many at most. */
+      own: MOST_OWN,
     };
   }
 
@@ -393,28 +396,31 @@ export class FloorServer {
     const from = job.proof ? undefined : this.startFor(ids, job.empty);
     const ch = this.chamber!;
     const talk = ch.talk((m, v) => job.out.event('voucher', { m: m.index, node: m.node.toBase58(), tab: ch.tab.toBase58(), cumulative: v.cumulative.toString(), usage: v.usageHash.toString('hex'), sig: v.signature.toString('hex') }));
-    job.out.event('start', { ...(job.seats && { seats: job.seats }), promptTokens: ids.length, reused: from ? Math.min(shared(from.tokens, ids), ids.length - 1) : 0, seed: job.seed, temperature: job.temperature, topP: job.topP, maxNew: job.maxNew, proof: job.proof, tab: ch.tab.toBase58(), machines: ch.machines.map((m) => ({ index: m.index, label: m.label, node: m.node.toBase58(), seats: m.seats.size })) });
+    const own = job.own ? new Own(job.own) : null;
+    job.out.event('start', { ...(job.seats && { seats: job.seats }), ...(own && { own: own.seats }), promptTokens: ids.length, reused: from ? Math.min(shared(from.tokens, ids), ids.length - 1) : 0, seed: job.seed, temperature: job.temperature, topP: job.topP, maxNew: job.maxNew, proof: job.proof, tab: ch.tab.toBase58(), machines: ch.machines.map((m) => ({ index: m.index, label: m.label, node: m.node.toBase58(), seats: m.seats.size })) });
     const dec = tok.stream();
     const t0 = performance.now();
     let n = 0;
     let firstMs = 0;
-    const r = await generate(this.a, this.floor!, ids, talk.call, { maxNew: job.maxNew, temperature: job.temperature, topP: job.topP, seed: job.seed, ahead: this.o.ahead ?? AHEAD }, (s) => {
+    const r = await generate(this.a, this.floor!, ids, own ? own.hear(talk.call) : talk.call, { maxNew: job.maxNew, temperature: job.temperature, topP: job.topP, seed: job.seed, ahead: this.o.ahead ?? AHEAD }, (s) => {
       if (job.gone) throw new Error('the asker left');
       if (!job.empty) for (const routes of [s.routes, s.wasted ?? []]) countSeatCalls(this.seatCallsFor(), routes);
       if (s.prefill) {
+        own?.forget();
         job.out.event('prefill', { tokens: s.routes.length, ms: Math.round(s.ms), heat: heat(c, s.routes) });
         return;
       }
       n++;
       if (n === 1) firstMs = performance.now() - t0;
       const text = c.eos.includes(s.token) ? '' : dec(s.token);
-      const route = s.routes[0];
+      const route = s.routes[0], calls = own?.of(s.place);
       job.out.event('token', {
         i: n, id: s.token, text, ms: Math.round(s.ms), pass: s.place,
         e: route.map((x) => x.seats.map((seat) => placeOf(c, seat).expert)),
         m: route.map((x) => x.seats.map((seat) => this.machineOf(seat))),
         c: ch.machines.map((m) => Number(talk.callsTo(m))),
         a: [talk.checked, talk.identical],
+        ...(calls?.length && { own: calls }),
       });
     }, from);
     if (!job.proof) {
@@ -623,19 +629,18 @@ export class FloorServer {
     const pass = this.lane.known(req.headers.authorization), ahead = !!pass && this.lane.ahead(pass) && !this.lane.full(pass, [...this.active, ...this.queue]);
     const no = this.refusal(ahead);
     if (no) return json(res, no.status, { error: no.message });
-    let body: { messages?: Msg[]; prompt?: string; maxTokens?: number; temperature?: number; seed?: string; proof?: string; empty?: string };
+    let body: { messages?: Msg[]; prompt?: string; maxTokens?: number; temperature?: number; seed?: string; proof?: string; empty?: string; own?: unknown };
     try {
       body = JSON.parse((await readBody(req, 256 * 1024)).toString('utf8'));
     } catch {
       return json(res, 400, { error: 'body must be JSON: {messages:[{role,content}]} or {prompt}' });
     }
-    let empty: Uint8Array | undefined;
-    if (body.empty !== undefined) {
-      try {
-        empty = roomFrom(this.o.c, body.empty);
-      } catch (e) {
-        return json(res, 400, { error: (e as Error).message });
-      }
+    let empty: Uint8Array | undefined, own: number[] | undefined;
+    try {
+      if (body.empty !== undefined) empty = roomFrom(this.o.c, body.empty);
+      own = ownFrom(this.o.c, body.own);
+    } catch (e) {
+      return json(res, 400, { error: (e as Error).message });
     }
     const proof = typeof body.proof === 'string' ? PROOF_PROMPTS.find((p) => p.seed === body.proof) ?? null : null;
     if (body.proof !== undefined && !proof) return json(res, 400, { error: `unknown proof; one of ${PROOF_PROMPTS.map((p) => p.seed).join(', ')}` });
@@ -645,7 +650,7 @@ export class FloorServer {
       : typeof body.prompt === 'string' ? [{ role: 'user', content: body.prompt.slice(0, 4000) }] : [];
     if (!messages.length || messages[messages.length - 1].role !== 'user') return json(res, 400, { error: 'the last message must be from the user' });
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
-    const leave = this.join({ messages, topP: proof?.topP ?? TOP_P, ...asked(body.maxTokens, body.temperature, body.seed), proof: proof?.seed ?? null, out: pass ? this.lane.count(pass, sseOut(res)) : sseOut(res), gone: false, ...(empty && !proof ? { empty } : {}), ...(ahead ? { seat: pass.who, seats: pass.seats } : {}) });
+    const leave = this.join({ messages, topP: proof?.topP ?? TOP_P, ...asked(body.maxTokens, body.temperature, body.seed), proof: proof?.seed ?? null, out: pass ? this.lane.count(pass, sseOut(res)) : sseOut(res), gone: false, ...(own && !proof ? { own } : {}), ...(empty && !proof ? { empty } : {}), ...(ahead ? { seat: pass.who, seats: pass.seats } : {}) });
     res.on('close', () => { if (!res.writableFinished) leave(); });
   }
 

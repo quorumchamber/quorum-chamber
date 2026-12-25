@@ -10,13 +10,13 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { REAL_ROOT, room } from './sit-room.ts';
+import { madeUp, room } from './sit-room.ts';
 
 const SITE = process.env.SITE ?? 'http://localhost:3977', shots = process.argv[2] ?? mkdtempSync(join(tmpdir(), 'quorum-shots-'));
 mkdirSync(shots, { recursive: true });
 const engine = createRequire(`${homedir()}/git/still/devtools/`)('playwright')[process.env.ENGINE ?? 'chromium'];
 
-const { prints, root, index, piece, guests, now, floor } = await room([926, 927]), server = createServer((req, res) => void floor(req, res));
+const made = await room([926, 927]), { guests, now, floor } = made, server = createServer((req, res) => void floor(req, res));
 await new Promise<void>((go) => server.listen(3979, '127.0.0.1', go));
 
 const errors: string[] = [], browser = await engine.launch(), until = async (what: string, ok: () => boolean) => { for (let i = 0; i < 200; i++) { if (ok()) return; await new Promise((r) => setTimeout(r, 50)); } throw new Error(`waited for ${what}`); };
@@ -24,17 +24,7 @@ async function visit(path: string, phone = false) {
   const p = await browser.newPage({ viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 }, deviceScaleFactor: 2, hasTouch: phone, ...(process.env.ENGINE === 'firefox' ? {} : { isMobile: phone }) });
   p.on('pageerror', (e: Error) => errors.push(e.message));
   p.on('console', (m: { type(): string; text(): string }) => { if (m.type() === 'error') errors.push(m.text()); });
-  await p.route('**/olmoe.prints', (r: any) => r.fulfill({ status: 200, body: prints }));
-  // The root on Solana is of the published weights. These are made up, so the page is given theirs.
-  await p.route('**/_next/static/**', async (r: any) => { const got = await r.fetch(), js = await got.text(); return js.includes(REAL_ROOT) ? r.fulfill({ response: got, body: js.replaceAll(REAL_ROOT, root) }) : r.fulfill({ response: got }); });
-  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'range', 'access-control-expose-headers': 'content-range, content-length' };
-  await p.route('https://huggingface.co/**', async (r: any) => {
-    if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
-    if (r.request().url().endsWith('.json')) return r.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: index });
-    await new Promise((go) => setTimeout(go, 150));
-    const got = piece(r.request().headers().range);
-    await r.fulfill({ status: 206, headers: { ...cors, 'content-range': got.range }, body: got.bytes });
-  });
+  await madeUp(p, made);
   await p.goto(SITE + path);
   return p;
 }

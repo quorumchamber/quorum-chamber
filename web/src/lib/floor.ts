@@ -62,11 +62,13 @@ export type Status = {
   guests?: Guests | null;
   /** This floor answers with seats sent home when a question asks for it. */
   rooms?: boolean;
+  /** How many seats a question may have its asker's own tab work on. */
+  own?: number;
 };
 
 export type StartEv = { /** The asker's own seats, when they put this answer before the others in line. */ seats?: number; promptTokens: number; reused?: number; seed: string; temperature: number; topP: number; maxNew: number; proof: string | null; tab: string; machines: { index: number; label: string; node: string; seats: number }[] };
 /** `pass`: which word of its trip to the seats this is, of how many. The first one carries the time. */
-export type TokenEv = { i: number; id: number; text: string; ms: number; pass?: [number, number]; e: number[][]; m: number[][]; c: number[]; a: [number, number] };
+export type TokenEv = { /** What the asker's own seats were asked for this word: the seat, its vector, and the fingerprint of the right answer. */ own?: [number, string, string][]; i: number; id: number; text: string; ms: number; pass?: [number, number]; e: number[][]; m: number[][]; c: number[]; a: [number, number] };
 export type VoucherEv = { m: number; node: string; tab: string; cumulative: string; usage: string; sig: string };
 export type DoneEv = {
   tokens: number;
@@ -123,7 +125,7 @@ export const takenBy = (h: Holders, wallet = ''): Set<number> => new Set(h.holde
   return Array.from({ length: h.seats }, (_, i) => i).filter((i) => bits[i >> 3] & (1 << (i & 7)));
 }));
 
-export type ChatBody = { messages?: { role: 'system' | 'user' | 'assistant'; content: string }[]; proof?: string; maxTokens?: number; temperature?: number; seed?: string; /** Seats to leave empty: base64, one bit a seat. */ empty?: string };
+export type ChatBody = { messages?: { role: 'system' | 'user' | 'assistant'; content: string }[]; proof?: string; maxTokens?: number; temperature?: number; seed?: string; /** Seats to leave empty: base64, one bit a seat. */ empty?: string; /** Seats this tab holds, whose calls it wants to work out too. */ own?: number[] };
 
 /** POST a chat and dispatch the server-sent events as they arrive. Resolves when the stream ends. */
 export const chat = (body: ChatBody, on: Handlers, signal?: AbortSignal, seatKey?: string) => told('chat', body, on, signal, seatKey);

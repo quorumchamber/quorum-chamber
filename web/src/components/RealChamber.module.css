@@ -34,11 +34,13 @@
 .who { display: block; font-size: 13px; color: var(--text-3); margin-bottom: var(--s1); font-family: var(--mono); }
 .user p { margin: 0; color: var(--text); white-space: pre-wrap; }
 .user { padding-left: var(--s3); border-left: 1px solid var(--line-3); }
-.bot { padding-left: var(--s3); border-left: 1px solid var(--air); }
+.bot { scroll-margin-top: 88px; padding-left: var(--s3); border-left: 1px solid var(--air); }
 .answer { margin: 0; white-space: pre-wrap; line-height: 1.65; color: var(--text); font-size: 16px; }
-.tok { border-radius: 3px; cursor: pointer; transition: background-color 120ms var(--ease); }
+.tok { border-radius: 3px; cursor: pointer; transition: background-color 120ms var(--ease), color 240ms var(--ease); }
 .tok:hover { background: var(--air-dim); }
 .tokPin { border-radius: 3px; background: rgba(108, 155, 255, 0.28); box-shadow: 0 0 0 1px rgba(108, 155, 255, 0.5); }
+.rest { color: var(--text-2); }
+.later { color: var(--text-3); }
 .withA, .withB { border-radius: 0; }
 .withA { background: rgba(154, 107, 255, 0.34); }
 .withB { background: rgba(34, 181, 236, 0.3); }
