@@ -1,7 +1,7 @@
 // What the "Run it at home" part of the GLM pages says fits, and the command it hands out.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { best, command, FILES, needs, SPEEDS } from '../../web/src/lib/athome.ts';
+import { best, command, FILES, FROM_DISK, fromDisk, needs, SPEEDS } from '../../web/src/lib/athome.ts';
 import { MEMORY } from '../../web/src/lib/fits.ts';
 
 test('the biggest file that fits next to a conversation is the one to take, and small computers get none', () => {
@@ -22,4 +22,9 @@ test('the command names the repository and the file', () => {
 test('every speed has somebody behind it, fastest first', () => {
   assert.deepEqual(SPEEDS.map((x) => x.rate), SPEEDS.map((x) => x.rate).sort((a, b) => b - a));
   for (const x of SPEEDS) assert.match(x.url, /^https:\/\/(huggingface\.co|discuss\.huggingface\.co|forums\.developer\.nvidia\.com)\//);
+});
+
+test('without room for a file, the page points at the closest computer somebody ran it on from an SSD', () => {
+  assert.deepEqual(MEMORY.map((gb) => fromDisk(gb)?.gb ?? null), [null, 16, 24, 32, 32, 32, 32, 128, 128, 128]);
+  for (const x of FROM_DISK.filter((d) => SPEEDS.some((y) => y.url === d.url && y.machine.includes(`${d.gb} GB`)))) assert.ok(SPEEDS.some((y) => y.url === x.url && y.rate === x.rate));
 });

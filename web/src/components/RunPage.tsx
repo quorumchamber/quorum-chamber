@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { FILES } from '@/lib/athome';
+import { FROM_GB } from '@/lib/athome';
 import { WHOLE_GB, type RunModel } from '@/lib/fits';
 import { GLM } from '@/lib/glm';
 import { preview } from '@/lib/preview';
@@ -15,7 +15,7 @@ import s from './RunPage.module.css';
 
 export const runMeta = ({ name, picture }: RunModel): Metadata => ({
   title: `Run ${name} at home: memory, files, command and speed | Quorum`,
-  description: `The smallest ${name} file for llama.cpp is ${FILES[name].files[0].gb} GB. Pick your computer’s memory and get the file that fits, the command to run it, and the speed others measured.`,
+  description: `Files with all of ${name} in them start around ${FROM_GB} GB. Pick your computer’s memory and get the one that fits, the command to run it, and the speed others measured.`,
   ...preview(`Can your computer run ${name}?`, `Pick your memory and see how much of this huge open model your computer holds.`, picture, `A grid of 19,200 dots, one for each expert in ${name}, with the part a 16 GB computer could hold in color.`),
 });
 
@@ -33,7 +33,7 @@ export function RunPage({ model, asked }: { model: RunModel; asked: [string, str
         <div className="wrap">
           <header className={s.head}>
             <h1 className="display" data-r=""><Words>Can your computer</Words> <span className="lit"><Words>{`run ${model.name}?`}</Words></span></h1>
-            <p className="lede">Anyone can download it for free. The smallest file people run it from is {FILES[model.name].files[0].gb} GB, and packed to 4 bits it takes about {Math.round(WHOLE_GB)}. Pick the memory you have and see how much of it fits, then get the command.</p>
+            <p className="lede">Anyone can download it for free. Files with all of it start around {FROM_GB} GB, and packed to 4 bits it takes about {Math.round(WHOLE_GB)}. Pick the memory you have and see how much of it fits, then get the command.</p>
           </header>
           <CanItRun model={model}>
             <p className={`note ${s.note}`}>If all of that memory were free, with the model packed to 4 bits. Every dot is one expert. The bright ones are on your computer, and each darker stripe is another one like it. The {GLM.floorGB} GB that every word goes through isn’t drawn, but it is counted.</p>
