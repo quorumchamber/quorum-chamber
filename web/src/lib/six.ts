@@ -23,10 +23,8 @@ export const after = (query: string): number | null => { const v = new URLSearch
 export const typed = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3);
 
 export async function board(): Promise<Board | null> {
-  const r = await fetch(`${FLOOR}/v1/600`).catch(() => null);
-  if (!r?.ok) return null;
-  const b = (await r.json()) as { cells: string; done: number; busy: number[]; experts: string }, cells = cellsOf(b.cells);
-  return cells.length === OF ? { cells, done: b.done, busy: new Set(b.busy), experts: Uint8Array.from(atob(b.experts), (c) => c.charCodeAt(0)) } : null;
+  const b = await fetch(`${FLOOR}/v1/600`).then((r) => (r.ok ? (r.json() as Promise<{ cells?: string; done: number; busy: number[]; experts: string }>) : null)).catch(() => null), cells = cellsOf(b?.cells ?? '');
+  return b && cells.length === OF ? { cells, done: b.done, busy: new Set(b.busy), experts: Uint8Array.from(atob(b.experts), (c) => c.charCodeAt(0)) } : null;
 }
 async function tell<T>(what: 'take' | 'done' | 'sign', body: unknown): Promise<T | null> {
   const r = await fetch(`${FLOOR}/v1/600/${what}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
