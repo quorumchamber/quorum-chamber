@@ -452,8 +452,11 @@ async function runRelay(f: Flags) {
 
 async function main() {
   const { cmd, flags } = parse(process.argv.slice(2));
+  // Asked about, a command isn't run: claim signs, and sit starts working.
+  if (flags.help !== undefined || cmd.includes('-h')) return console.log(HELP);
+  if (flags.version !== undefined) return console.log(VERSION);
   switch (cmd[0]) {
-    case undefined: return flags.help === undefined && flags.version === undefined ? front(flags) : console.log(flags.version === undefined ? HELP : VERSION);
+    case undefined: return front(flags);
     case 'sit': return sitDown(flags);
     case 'atlas': return atlas(flags);
     case 'claim': return claim(flags);
