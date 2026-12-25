@@ -111,7 +111,7 @@ export function Which() {
                 {said && st.at !== 'error' && <blockquote className={s.said}>{said}</blockquote>}
                 {mine && (
                   <>
-                    <p>That answer is {mine.of} tokens long, and the model called seat {n(mine.seat)} for {mine.words} of them. In its answers to other lines it calls it for {mine.usual}.{mine.subject && <> Of twelve subjects we tried, it works most on <Link className="link" href={`/atlas/#live/${slug(mine.subject)}`}>{spoken(mine.subject)}</Link>.</>}</p>
+                    <p>That answer is {mine.of} tokens long, and the model called seat {n(mine.seat)} for {mine.words} of them. In its answers to other lines it calls that seat for {mine.usual}.{mine.subject && <> Of twelve subjects we tried, it works most on <Link className="link" href={`/atlas/#live/${slug(mine.subject)}`}>{spoken(mine.subject)}</Link>.</>}</p>
                     <div className={s.acts}>
                       {held
                         ? <Link href={mine.subject ? `/seat/?subject=${slug(mine.subject)}#claim` : '/seat/#claim'} className="btn btn-primary">It has a holder. Take one like it</Link>
