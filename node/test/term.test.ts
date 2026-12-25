@@ -37,7 +37,9 @@ const curl = (path: string, headers: Record<string, string> = { accept: '*/*', '
 });
 
 test('a question typed after /ask/ comes back as one drawing with the answer under it', async () => {
-  const res = await curl('/ask/hello+chamber');
+  // With random weights about one answer in fifty is the model's own stop and nothing else.
+  let res = await curl('/ask/hello+chamber');
+  for (let i = 0; i < 8 && /chose to say nothing/.test(res.body); i++) res = await curl('/ask/hello+chamber');
   assert.equal(res.status, 200);
   assert.match(res.headers['content-type']!, /^text\/event-stream/);
   const got = screen(res.body), seats = got.filter((l) => l.includes('▀'));
@@ -64,19 +66,29 @@ test('browsers and whatever opens links for them go to the page, and cost no ans
 });
 
 test('ten terminals are answered or in line, one after the other, and an eleventh is told so', { timeout: 30_000 }, async () => {
+  // A question the floor has read before can end without a single call, so this one is new.
   // The seats hold their answers until three were turned away: on a busy machine the first answer ends before the last question arrives.
-  const chamber = room.floor.chamber!, call = chamber.call;
+  const chamber = room.floor.chamber!, ask = chamber.ask.bind(chamber);
   let open = () => {}, away = 0;
   const gate = new Promise<void>((ok) => (open = ok));
-  chamber.call = async (...a) => { await gate; return call(...a); };
-  const all = await Promise.all(Array.from({ length: 13 }, async () => { const r = await curl('/ask/hello+chamber'); if (r.status === 429 && ++away === 3) open(); return r; }));
-  chamber.call = call;
+  chamber.ask = async (...a) => { await gate; return ask(...a); };
+  const all = await Promise.all(Array.from({ length: 13 }, async () => { const r = await curl('/ask/something+nobody+asked+before'); if (r.status === 429 && ++away === 3) open(); return r; }));
+  chamber.ask = ask;
   assert.equal(all.filter((r) => r.status === 200).length, 10);
   assert.ok(all.some((r) => /You are next/.test(r.body)) && all.some((r) => /\d in line before you/.test(r.body)));
   all.forEach((r) => { if (r.status !== 200) { assert.equal(r.status, 429); assert.match(r.body, /Try again in a minute/); } });
   // Enough goes out before the first visible letter to get "in line" past whatever holds a short answer back.
   all.forEach((r) => { if (r.status === 200) assert.ok(r.body.startsWith('\x1b[0m'.repeat(4096))); });
   assert.equal((await curl('/ask/again')).status, 200);
+});
+
+test('an answer that is only the stop says so, and counts nothing', () => {
+  let sent = '';
+  const out = termOut({ writableEnded: false, destroyed: false, write: (s: string) => { sent += s; return true; }, end: () => undefined } as never, { name: 'm', layers: 4, experts: 16, topK: 4 });
+  out.event('start', {}); out.event('prefill', { heat: Array(64).fill(1) }); out.event('done', { tokPerSec: 900, checked: 0, identical: 0 });
+  const got = screen(sent);
+  assert.match(got.join('\n'), /It read that and chose to say nothing\./);
+  assert.doesNotMatch(got.join('\n'), /0 tokens|every one the same/);
 });
 
 test('nothing a stranger or the model writes can move the cursor', () => {

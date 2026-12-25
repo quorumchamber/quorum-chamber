@@ -88,6 +88,7 @@ export function termOut(res: ServerResponse, c: { name: string; layers: number; 
       if (name === 'done') {
         const used = calls.reduce((k, v) => k + (v ? 1 : 0), 0), most = Math.max(...calls);
         draw((s) => (calls[s] > most / 4 ? 2 : calls[s] ? 1 : 0), true);
+        if (!words) return write(`${MARGIN}${dim('It read that and chose to say nothing. Ask it something else after /ask/')}\n\n`);
         write(`\n\n${[
           `${n(words)} tokens, ${n(calls.reduce((a, b) => a + b, 0))} calls to the ${n(used)} seats lit above, ${d.tokPerSec.toFixed(1)} tokens a second`,
           `${n(d.checked)} answers worked out again here, ${d.checked === d.identical ? 'every one' : n(d.identical)} the same`,
