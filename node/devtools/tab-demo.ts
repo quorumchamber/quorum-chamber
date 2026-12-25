@@ -142,6 +142,7 @@ async function main() {
     second = await openSecond({ c: C, source, reader: new Near(conn, relayUrl), model: MODEL, tab, session: session.secretKey, share: 1, pricePerMCalls: HOUSE_PRICE, dailyMicro: 5n * U, onTrouble: () => {} });
     await page.getByText('tokens used today').waitFor({ timeout: 30_000 });
     await page.waitForTimeout(600);
+    await page.setViewportSize({ width: 800, height: 900 }); // larger letters for the picture
     const box = page.getByRole('heading', { name: 'Your key' }).locator('..');
     await box.screenshot({ path: join(shots, 'key-box.png') });
     console.log(await box.innerText());
