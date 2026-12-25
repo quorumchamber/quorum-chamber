@@ -8,6 +8,7 @@ import { Keypair } from '@solana/web3.js';
 import { WebSocket } from 'ws';
 import { Line, acceptLines, type Reply } from '../src/line.ts';
 import { quantBatch } from '../src/real/arena.ts';
+import { Chamber, discoverMachines } from '../src/real/chamber.ts';
 import { RealSeat, bandSeats } from '../src/real/seat.ts';
 import { encodeCall } from '../src/real/wire.ts';
 import { network } from './network.ts';
@@ -114,4 +115,22 @@ test('an idle line is pinged, and one that is gone is noticed before the next ca
   assert.equal(now(), null);
   assert.deepEqual([...(await line.send(undefined, Uint8Array.of(2))).body], [2]);
   line.close(); net.close(); l.close(); s.close();
+});
+
+test('a floor knows how long the way to a machine is, and how long the machine takes', async () => {
+  const seat = new RealSeat({ c: C, seats: bandSeats(C, 0, 1), source: new Random(), label: 'm', pricePerMCalls: 1n, creditMicro: 100n });
+  await seat.load();
+  const url = await seat.listen(), line = new Line(url, Keypair.generate().publicKey.toBase58(), 5000, never, 15), x = quantBatch([Float64Array.from({ length: C.hidden }, Math.sin)], C.hidden);
+  assert.equal(line.trip, null);
+  await line.send(undefined, encodeCall(0, x, [{ seat: 0, tok: 0 }]));
+  for (let i = 0; i < 100 && line.trip === null; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.ok(line.trip! > 0 && line.trip! < 1000);
+  const [m] = await discoverMachines([url]), ch = new Chamber(C, [m], null, 1n, 100n), jobs = [{ seat: 0, tok: 0 }, { seat: 1, tok: 0 }];
+  await ch.clock();
+  await ch.call(0, x, jobs as never);
+  await ch.clock();
+  assert.equal(m.work!.asked, 2);
+  assert.ok(m.work!.ms! >= 0);
+  line.close(); ch.close();
+  await seat.close();
 });

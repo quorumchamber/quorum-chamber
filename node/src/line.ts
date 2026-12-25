@@ -26,12 +26,18 @@ export class Line {
   private open: Open | null = null;
   private plainUntil = 0;
   private next = 0;
+  private readonly trips: number[] = [];
 
   /**
    * `plain` sends the same call without a line. An idle line is pinged, because networks forget a connection that is quiet
    * for long and say nothing about it.
    */
   constructor(private readonly url: string, private readonly tab: string, private readonly idleMs: number, private readonly plain: (voucher: string | undefined, body: Uint8Array) => Promise<Reply>, private readonly pingMs = PING_MS) {}
+
+  /** Milliseconds there and back with nothing to do at the far end, the middle of the last few. */
+  get trip(): number | null {
+    return this.trips.length ? [...this.trips].sort((a, b) => a - b)[this.trips.length >> 1] : null;
+  }
 
   async send(voucher: string | undefined, body: Uint8Array): Promise<Reply> {
     try {
@@ -73,7 +79,7 @@ export class Line {
     const mine: Promise<Open | null> = new Promise((resolve, reject) => {
       const ws = new WebSocket(`${this.url.replace(/^http/, 'ws')}/v1/line?tab=${this.tab}`, { perMessageDeflate: false, maxPayload: MAX, handshakeTimeout: 10_000 });
       const on: Open = { ws, waiting: new Map(), closed: false }, timers: NodeJS.Timeout[] = [];
-      let why = 'hung up', quiet = false, heard = true, opened = false;
+      let why = 'hung up', quiet = false, heard = true, opened = false, pinged = 0;
       const every = (ms: number, f: () => void) => timers.push(setInterval(f, ms).unref());
       const forget = () => { if (this.now === mine) this.now = null; };
       const goPlain = () => {
@@ -94,12 +100,17 @@ export class Line {
         every(this.pingMs, () => {
           if (!heard) return ws.terminate();
           heard = false;
+          pinged = performance.now();
           ws.ping();
         });
         this.hold(on);
         resolve(on);
       });
-      ws.on('pong', () => (heard = true));
+      ws.on('pong', () => {
+        heard = true;
+        this.trips.push(performance.now() - pinged);
+        if (this.trips.length > 9) this.trips.shift();
+      });
       ws.on('unexpected-response', (_q, res) => {
         res.resume();
         ws.terminate();

@@ -172,6 +172,7 @@ export class FloorServer {
   readonly till: Till | null;
   readonly telegram: Telegram | null;
   private reading: ReturnType<typeof setInterval> | null = null;
+  private clock: ReturnType<typeof setInterval> | null = null;
   private readonly before: ReturnType<typeof readHistory>;
   private readonly lane: SeatLane;
 
@@ -230,6 +231,7 @@ export class FloorServer {
       console.log(`floor ready: ${machines.length} machines, proof ${this.proof.map((r) => r.fingerprint.slice(0, 12)).join(' ')}`);
       this.pump();
       this.welcome();
+      this.clock = setInterval(() => void this.chamber!.clock(), 60_000).unref();
       if (this.o.second) void this.rounds.go();
     } catch (e) {
       this.phase = 'error';
@@ -748,6 +750,7 @@ export class FloorServer {
 
   close(): Promise<void> {
     if (this.reading) clearInterval(this.reading);
+    if (this.clock) clearInterval(this.clock);
     this.rounds.close();
     this.guests?.close();
     this.chamber?.close();
@@ -756,10 +759,12 @@ export class FloorServer {
   }
 }
 
+const to = (ms?: number | null) => (ms == null ? null : Math.round(ms * 100) / 100);
+
 function machineView(ch: Chamber, m: Machine) {
   return {
     index: m.index, label: m.label, node: m.node.toBase58(), seats: m.seats.size, calls: m.calls.toString(),
-    owedMicro: ch.owed(m).toString(), paidMicro: m.paid.toString(), avgMs: m.requests ? Math.round((m.ms / m.requests) * 10) / 10 : null, bad: m.bad ?? null,
+    owedMicro: ch.owed(m).toString(), paidMicro: m.paid.toString(), avgMs: m.requests ? Math.round((m.ms / m.requests) * 10) / 10 : null, tripMs: to(ch.trip(m)), workMs: to(m.work?.ms), bad: m.bad ?? null,
   };
 }
 

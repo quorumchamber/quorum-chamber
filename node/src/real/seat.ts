@@ -80,7 +80,9 @@ export class RealSeat {
   loaded = 0;
   ready = false;
   error: string | null = null;
+  /** Seat calls answered, the requests they came in, and the time that took. */
   served = 0;
+  asked = 0;
   busyMs = 0;
   readonly started = Date.now();
   private server: import('node:http').Server | null = null;
@@ -115,7 +117,7 @@ export class RealSeat {
       label: this.o.label, node: this.node.publicKey.toBase58(), model: this.o.c.name, revision: this.o.c.revision,
       seats: this.o.seats, ready: this.ready, loaded: this.loaded, total: this.o.seats.length, error: this.error,
       pricePerMCalls: this.o.pricePerMCalls.toString(), creditMicro: this.o.creditMicro.toString(),
-      served: this.served, busyMs: Math.round(this.busyMs), upSecs: Math.round((Date.now() - this.started) / 1000),
+      served: this.served, asked: this.asked, busyMs: Math.round(this.busyMs), upSecs: Math.round((Date.now() - this.started) / 1000),
     };
   }
 
@@ -175,6 +177,7 @@ export class RealSeat {
     this.busyMs += performance.now() - t0;
     l.calls = after.calls;
     this.served += call.jobs.length;
+    this.asked++;
     return { status: 200, body: encodeOutputs(outs, this.o.c.hidden) };
   }
 

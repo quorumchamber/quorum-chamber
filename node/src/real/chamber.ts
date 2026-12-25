@@ -24,6 +24,8 @@ export type Machine = {
   paid: bigint;
   ms: number;
   requests: number;
+  /** What a request costs the machine itself, over the last minute it was asked anything. */
+  work?: { asked: number; busyMs: number; ms: number | null };
   bad?: string;
 };
 
@@ -145,6 +147,21 @@ export class Chamber {
 
   close() {
     for (const l of this.lines.values()) l.close();
+  }
+
+  /** The way to a machine and back, without the work. */
+  trip(m: Machine) {
+    return this.lines.get(m)?.trip ?? null;
+  }
+
+  /** Asks every machine how long its answers take it, so that the wait for one can be told apart from the way there. */
+  async clock() {
+    await Promise.all(this.machines.map(async (m) => {
+      const s = await fetch(`${m.url}/v1/seat`, { signal: AbortSignal.timeout(10_000) }).then((r) => r.json() as Promise<{ asked?: number; busyMs: number }>).catch(() => null);
+      if (s?.asked === undefined) return;
+      const w = m.work, n = s.asked - (w?.asked ?? 0);
+      m.work = { asked: s.asked, busyMs: s.busyMs, ms: n > 0 ? (s.busyMs - (w?.busyMs ?? 0)) / n : w?.ms ?? null };
+    }));
   }
 
   private holder(seat: number): Machine | null {
