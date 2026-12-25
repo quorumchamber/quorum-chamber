@@ -7,6 +7,7 @@ import { cors, json, readBody, sseOut, type Out } from '../http.ts';
 import { mcp, Sorry, type Agents } from '../mcp.ts';
 import { openAi, Refused, type Ask } from '../openai.ts';
 import { agents } from './agent.ts';
+import { foresee, MOST_READ, vocabOf, type Vocab } from './foresee.ts';
 import { roomFrom, sameRoom } from './gone.ts';
 import { readHistory } from './history.ts';
 import { countSeatCalls, seatStats } from './seat-stats.ts';
@@ -17,7 +18,7 @@ import { maskRpc } from '../chain/reader.ts';
 import { Reader } from './reader.ts';
 import type { openSecond } from './second.ts';
 import { Chamber, CaughtLying, discoverMachines, type Machine } from './chamber.ts';
-import { chatIds, generate, LocalExperts, loadFloor, placeOf, prefill, seatCount, seatOf, Session, shared, type FloorW, type MoeConfig, type Route } from './moe.ts';
+import { chatIds, forward, generate, LocalExperts, loadFloor, placeOf, prefill, seatCount, seatOf, Session, shared, type FloorW, type MoeConfig, type Route } from './moe.ts';
 import type { TensorSource } from './source.ts';
 import { HOW, MOST_WORDS, questionIn, termOut } from './term.ts';
 import { Tokenizer } from './tokenizer.ts';
@@ -67,8 +68,8 @@ export class Contexts {
     if (this.items.length > this.max) this.items.shift();
   }
 }
-/** One question in line. `app` marks one that came from somebody's program or terminal: it waits behind the people on the page. `empty`: seats the asker sent home. */
-type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; app?: boolean; terminal?: boolean; empty?: Uint8Array };
+/** One question in line. `read`: a sentence to read one word ahead instead of a question. `app` marks one that came from somebody's program or terminal: it waits behind the people on the page. `empty`: seats the asker sent home. */
+type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; app?: boolean; terminal?: boolean; empty?: Uint8Array; read?: number[] };
 
 export type FloorOptions = {
   c: MoeConfig;
@@ -343,7 +344,7 @@ export class FloorServer {
 
   private async answer(job: Job) {
     try {
-      await this.chat(job);
+      await (job.read ? this.foresee(job, job.read) : this.chat(job));
     } catch (e) {
       if (!(e instanceof CaughtLying) && !job.gone) console.error('an answer stopped:', (e as Error).message);
       if (!job.gone) job.out.event('error', { message: e instanceof CaughtLying ? e.message : 'this answer stopped before its end; please ask again' });
@@ -422,6 +423,29 @@ export class FloorServer {
     });
   }
 
+  private vocab: Vocab | null = null;
+
+  /** Says what the model expected before each word of somebody's sentence. The sentence is forgotten when this ends. */
+  private async foresee(job: Job, ids: number[]) {
+    const c = this.o.c, tok = this.tok!, talk = this.chamber!.talk(), t0 = performance.now(), mind = new Session(c), seats = new Set<number>();
+    let calls = 0, seen = 0, of = 0;
+    const read = async (s: Session, tokens: number[]) => {
+      if (job.gone) throw new Error('the asker left');
+      const r = await forward(this.a, this.floor!, s, tokens, talk.call, true);
+      countSeatCalls(this.seatCallsFor(), r.routes);
+      for (const layers of r.routes) for (const l of layers) for (const seat of l.seats) { calls++; seats.add(seat); }
+      return r.after;
+    };
+    job.out.event('start', { tokens: ids.length });
+    const after = await read(mind, [c.bos, ...ids]), vocab = (this.vocab ??= vocabOf(tok, c.vocab));
+    const branch = (k: number) => { const s = mind.copy(k + 1); return async (t: number) => (await read(s, [t]))[0]; };
+    for await (const w of foresee({ ids, after, vocab, say: (t) => tok.decode(t), branch })) {
+      if (!w.given && !w.mark) { of++; if (w.seen) seen++; }
+      job.out.event('word', w);
+    }
+    job.out.event('done', { seen, of, calls, seats: seats.size, ms: Math.round(performance.now() - t0), checked: talk.checked, identical: talk.identical });
+  }
+
   proofCheck(seed: string, fingerprint: string) {
     const boot = this.proof.find((p) => p.seed === seed)?.fingerprint ?? null;
     const reference = this.reference?.runs.find((p) => p.seed === seed)?.fingerprint ?? null;
@@ -435,6 +459,7 @@ export class FloorServer {
     if (req.method === 'GET' && (url.pathname === '/v1/status' || url.pathname === '/')) return json(res, 200, this.status());
     if (req.method === 'GET' && url.pathname === '/v1/holders') return json(res, 200, this.seated(url.searchParams.get('wallet')));
     if (req.method === 'POST' && url.pathname === '/v1/chat') return this.enqueue(req, res);
+    if (req.method === 'POST' && url.pathname === '/v1/foresee') return this.enqueueRead(req, res);
     if (req.method === 'GET' && STEP.test(url.pathname)) { res.writeHead(204, { 'cache-control': 'no-store' }); return void res.end(); }
     if (req.method === 'GET' && /^\/ask(\/|$)/.test(url.pathname)) return this.terminal(req, res, url);
     if (url.pathname === '/mcp') return mcp(req, res, this.agents ??= this.forAgents());
@@ -552,6 +577,24 @@ export class FloorServer {
     if (!messages.length || messages[messages.length - 1].role !== 'user') return json(res, 400, { error: 'the last message must be from the user' });
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' });
     const leave = this.join({ messages, topP: proof?.topP ?? TOP_P, ...asked(body.maxTokens, body.temperature, body.seed), proof: proof?.seed ?? null, out: sseOut(res), gone: false, ...(empty && !proof ? { empty } : {}) });
+    res.on('close', () => { if (!res.writableFinished) leave(); });
+  }
+
+  /** {text}: a sentence of two words or more. */
+  private async enqueueRead(req: IncomingMessage, res: ServerResponse) {
+    const no = this.refusal();
+    if (no) return json(res, no.status, { error: no.message });
+    let text = '';
+    try {
+      text = String((JSON.parse((await readBody(req, 16 * 1024)).toString('utf8')) as { text?: unknown }).text ?? '').trim().replace(/\s+/g, ' ');
+    } catch {
+      return json(res, 400, { error: 'body must be JSON: {text}' });
+    }
+    const read = this.tok!.encodeText(text);
+    if (!text.includes(' ')) return json(res, 400, { error: 'write at least two words' });
+    if (read.length > MOST_READ) return json(res, 400, { error: `that is ${read.length} tokens; keep it under ${MOST_READ}` });
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+    const leave = this.join({ messages: [], topP: TOP_P, ...asked(1, 0, ''), proof: null, out: sseOut(res), gone: false, read });
     res.on('close', () => { if (!res.writableFinished) leave(); });
   }
 
