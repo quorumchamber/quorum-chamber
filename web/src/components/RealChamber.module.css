@@ -33,6 +33,15 @@
 .chip[disabled] { opacity: 0.5; cursor: default; }
 .who { display: block; font-size: 13px; color: var(--text-3); margin-bottom: var(--s1); font-family: var(--mono); }
 .user p { margin: 0; color: var(--text); white-space: pre-wrap; }
+.user p + p { margin-top: var(--s2); }
+.allOf { margin-top: var(--s2); padding: 0; border: 0; background: none; color: var(--text-3); font: inherit; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.allOf:hover { color: var(--text); }
+.reading { margin-top: var(--s2); max-width: 340px; }
+.reading :global(.note) { margin: 0 0 var(--s2); }
+.reading b { color: var(--text); font-weight: 500; }
+.reading > div { height: 4px; border-radius: 2px; background: var(--line-2); overflow: hidden; }
+.reading i { display: block; height: 100%; background: var(--air); transform-origin: left; transition: transform 180ms linear; }
+@media (prefers-reduced-motion: reduce) { .reading i { transition: none; } }
 .user { padding-left: var(--s3); border-left: 1px solid var(--line-3); }
 .bot { scroll-margin-top: 88px; padding-left: var(--s3); border-left: 1px solid var(--air); }
 .answer { margin: 0; white-space: pre-wrap; line-height: 1.65; color: var(--text); font-size: 16px; }
@@ -62,7 +71,7 @@
 .out td { color: var(--text-3); }
 .composer { display: flex; gap: var(--s3); align-items: flex-end; padding: var(--s4); border-top: 1px solid var(--line); background: var(--deck-2); }
 .composer textarea {
-  flex: 1; resize: none; min-height: 48px; max-height: 160px; padding: 12px var(--s4); border-radius: var(--r);
+  flex: 1; resize: none; field-sizing: content; min-height: 48px; max-height: 160px; padding: 12px var(--s4); border-radius: var(--r);
   background: var(--void); border: 1px solid var(--line-2); color: var(--text); font: inherit; font-size: 15px; line-height: 1.45;
 }
 .composer textarea:focus { outline: none; border-color: var(--air); }
