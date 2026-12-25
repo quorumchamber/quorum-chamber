@@ -32,7 +32,7 @@ const Para = memo(function Para({ p, h, hue }: { p: Paragraph; h: Heard; hue: st
 
 export function Sit() {
   const [at, setAt] = useState<At>('look'), [seat, setSeat] = useState<Taken | null>(null), [by, setBy] = useState<number | null>(null), [came, setCame] = useState(0), [now, setNow] = useState(0), [wait, setWait] = useState(false), [away, setAway] = useState(''), [, turn] = useState(0), [flash, setFlash] = useState(0), [kept, setKept] = useState<{ words: { text: string; mine: boolean }[]; worked: number; same: number } | null>(null), [copied, setCopied] = useState(false);
-  const h = useRef<Heard>(blank()), held = useRef<MoeSeats | null>(null), who = useRef<Taken | null>(null), sitting = useRef(false), stop = useRef<AbortController | null>(null), busy = useRef(false);
+  const h = useRef<Heard>(blank()), held = useRef<MoeSeats | null>(null), who = useRef<Taken | null>(null), sitting = useRef(false), stop = useRef<AbortController | null>(null), busy = useRef(false), book = useRef<HTMLDivElement>(null);
 
   /** Answers what is due, one after another, and tells the floor. */
   const answer = useCallback(async () => {
@@ -116,6 +116,8 @@ export function Sit() {
     setAt('bring'); setCame(0); setAway('');
     sitting.current = true;
     step('chair');
+    // On a phone the page they are about to color is below the button.
+    if (book.current && book.current.getBoundingClientRect().bottom > window.innerHeight) book.current.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
     try {
       const [{ loadMoe, browserShelf }, { OLMOE }, { Checkpoint }] = await Promise.all([import('@/lib/moeLoad'), import('@/lib/moe'), import('@/lib/checkpoint')]);
       // A holder's own seat is found where it is kept. A guest leaves nothing behind.
@@ -164,7 +166,7 @@ export function Sit() {
             </div>
           </header>
           <div className={s.room}>
-            <div className={s.book} style={{ ['--hue' as string]: hue }}>
+            <div ref={book} className={s.book} style={{ ['--hue' as string]: hue }}>
               <p className={s.says} role="status">{says}{quiet && !away && !wait && at !== 'bring' && <> <a className="link" href="/sit/">Take a busier one</a></>}</p>
               <div className={s.text} aria-label={`${seat?.title ?? 'The book'}, as the AI reads it`}>
                 {b.page.all.map((p) => <Para key={p.key} p={p} h={b} hue={hue} size={p.words.length + (p.words.at(-1)?.text.length ?? 0) / 100} lit={flash} />)}
