@@ -5,7 +5,7 @@ import type { ServerResponse } from 'node:http';
 import type { Out } from '../http.ts';
 
 /** From expert 0 to the last, in the 256 colors every terminal has: what is being called now, and what was called a word ago. */
-const NOW = [135, 99, 63, 69, 75, 39, 45, 44, 43, 42], AGO = [54, 54, 61, 61, 25, 25, 31, 30, 30, 29], REST = 235;
+const NOW = [135, 99, 63, 69, 75, 39, 45, 44, 43, 42], AGO = [54, 54, 61, 61, 25, 25, 31, 30, 30, 29], REST = 235, WHITE = 231;
 const MARGIN = '  ', TEXT = 64;
 /** Lines of the answer kept on screen while it grows. The map above them is redrawn in place, and that only works while it is still in view. */
 const LINES = 8;
@@ -33,12 +33,12 @@ export function wrap(s: string, most = TEXT): string[] {
   return lines;
 }
 
-/** `lit` says how a seat looks: 2 now, 1 a word ago, 0 at rest. */
+/** `lit` says how a seat looks: 2 now, 1 a word ago, 0 at rest, and 3 for white. */
 export function map(layers: number, experts: number, lit: (seat: number) => number): string[] {
   const color = (layer: number, e: number) => {
     if (layer >= layers) return 0;
     const v = lit(layer * experts + e), k = Math.floor((e / experts) * NOW.length);
-    return v === 2 ? NOW[k] : v === 1 ? AGO[k] : REST;
+    return v === 3 ? WHITE : v === 2 ? NOW[k] : v === 1 ? AGO[k] : REST;
   };
   const out: string[] = [];
   for (let l = 0; l < layers; l += 2) {

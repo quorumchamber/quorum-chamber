@@ -1,7 +1,7 @@
 {
   "name": "quorumchamber",
-  "version": "0.1.6",
-  "description": "The quorum command line: claim seats in a mixture-of-experts model on Solana, serve them from your machine and get paid in USDC for every expert call.",
+  "version": "0.1.7",
+  "description": "Put your computer inside a live open AI with one command. Hold its seats and get paid in USDC on Solana for every expert call.",
   "license": "Apache-2.0",
   "homepage": "https://quorumchamber.com",
   "keywords": [
@@ -9,6 +9,9 @@
     "mixture-of-experts",
     "moe",
     "inference",
+    "onchain-inference",
+    "open-models",
+    "glm",
     "usdc",
     "cli"
   ],

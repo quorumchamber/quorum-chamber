@@ -3,6 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, totalmem } from 'node:os';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline/promises';
 import { Connection, Keypair, PublicKey } from '@solana/web3.js';
 import { CLI, HOME_DIR, NAME, VERSION } from './brand.ts';
 import { keypairFor, loadKeypair, ownKeypair, signer } from './keys.ts';
@@ -18,6 +19,7 @@ import { narrate } from './seat/narrate.ts';
 import { openSeats, seatFolder } from './seat/open.ts';
 import { redeemAll } from './seat/redeem.ts';
 import { seatsReport } from './seat/report.ts';
+import { sit } from './seat/sit.ts';
 import { Swarm, discover } from './floor/swarm.ts';
 import { callCounts, resumeCalls, type CallCounts } from './floor/carry.ts';
 import { Checkpoint, FIRST, PER } from './glm/checkpoint.ts';
@@ -84,6 +86,7 @@ const usd = (micro: bigint) => `$${(Number(micro) / 1e6).toFixed(6).replace(/0+$
 
 const HELP = `${NAME} ${VERSION}: one mixture-of-experts model, held seat by seat by many machines.
 
+  ${CLI} sit                     work inside the live demo for a while: no wallet, no tokens, nothing to sign
   ${CLI} join                    hold seats from this machine, claimed with a browser wallet such as Phantom
   ${CLI} claim  --seats 0-7      or claim with a wallet file: 1,000 tokens held for each
   ${CLI} seat                    serve them, and redeem what they earn every 10 minutes
@@ -96,6 +99,10 @@ const HELP = `${NAME} ${VERSION}: one mixture-of-experts model, held seat by sea
   ${CLI} tab    open --deposit 1 --wallet <keypair.json> | close --id <n> --wallet <keypair.json>
   ${CLI} ask    "prompt" --model 2 --tab <n> --wallet <keypair.json> [--tokens 32]
   ${CLI} relay  [--host 127.0.0.1] [--port 7400]  pass calls to seats that have no public address
+
+sit takes one of the live demo's 1,024 seats, or up to 32 with --seats 8. A seat reads 12.6 MB once and keeps 6.3 MB of it
+in ~/.quorum/olmoe. The demo reads a book out loud, this machine works out its share and the answers have to be the same
+to the byte. Nobody's questions are sent to it. It isn't paid: join is.
 
 join prints a link. The wallet opens it anywhere, picks seats and signs once; this machine never sees the wallet's key.
 Run join again after a restart and it goes straight back to serving.
@@ -390,6 +397,26 @@ async function ask(f: Flags, prompt: string) {
   for (const r of replicas) if (r.calls > 0n) console.log(`  ${r.label}: ${r.calls} calls, ${usd(swarm.owed(r))}${r.bad ? ` (dropped: ${r.bad})` : ''}`);
 }
 
+async function sitDown(f: Flags) {
+  const many = str(f, 'seats'), one = str(f, 'seat'), stop = new AbortController(), whole = (v: string, name: string, from: number, to: number) => { const k = Number(v); if (!Number.isInteger(k) || k < from || k > to) throw new Error(`--${name} is a whole number from ${from} to ${to}`); return k; };
+  for (const s of ['SIGINT', 'SIGTERM'] as const) process.once(s, () => stop.abort());
+  await sit({
+    count: many === undefined ? 1 : whole(many, 'seats', 1, 32), seats: one === undefined ? undefined : [whole(one, 'seat', 0, 1023)], floor: str(f, 'floor'),
+    account: () => new ChainReader(rpc(f)).model(DEMO_MODEL), open: { dir: join(HOME_DIR, 'olmoe'), memory: totalmem() }, out: process.stdout, signal: stop.signal,
+  });
+  process.exit(0);
+}
+
+/** `npx quorumchamber` and nothing else: one key away from working. Scripts still get the list of commands. */
+async function front(f: Flags) {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) return console.log(HELP);
+  console.log(`\n  ${NAME} ${VERSION}. An open AI is reading a book out loud right now, and this computer can work inside it.\n\n  Enter   take a seat: 12.6 MB to read, no wallet, nothing to sign\n  h       every command\n`);
+  const ask = createInterface({ input: process.stdin, output: process.stdout }), said = await ask.question('  ').catch(() => 'q');
+  ask.close();
+  if (!said.trim()) return sitDown(f);
+  if (!/^q/i.test(said.trim())) console.log(HELP);
+}
+
 async function runRelay(f: Flags) {
   const r = new Relay({ host: str(f, 'host', '127.0.0.1'), port: Number(str(f, 'port', process.env.PORT ?? '7400')) });
   console.log(`relay listening at ${await r.listen()}`);
@@ -398,6 +425,8 @@ async function runRelay(f: Flags) {
 async function main() {
   const { cmd, flags } = parse(process.argv.slice(2));
   switch (cmd[0]) {
+    case undefined: return flags.help === undefined && flags.version === undefined ? front(flags) : console.log(flags.version === undefined ? HELP : VERSION);
+    case 'sit': return sitDown(flags);
     case 'atlas': return atlas(flags);
     case 'claim': return claim(flags);
     case 'join': return join_(flags);

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 export const NAME = 'Quorum';
 export const CLI = 'quorum';
-export const VERSION = '0.1.6';
+export const VERSION = '0.1.7';
 export const PROGRAM_ID = process.env.QUORUM_PROGRAM_ID ?? 'GhCsXjfVD7nZdTnwYTYBMG2LpvATy7i6Ht1e5NVWr5jK';
 /** The person's own folder, asked of the system: Windows sets no HOME, and a key kept wherever the command was typed is lost. */
 export const HOME_DIR = process.env.QUORUM_HOME ?? join(homedir(), '.quorum');

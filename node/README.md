@@ -7,8 +7,8 @@
 <h3 align="center">One open AI model, seated across the machines of the people who hold it.</h3>
 
 <p align="center">
-  The command line for <a href="https://quorumchamber.com">Quorum</a>, on Solana.<br>
-  It claims seats in a mixture-of-experts model, serves them from your machine and redeems the USDC every call earns.<br>
+  The command line for <a href="https://quorumchamber.com">Quorum</a>, AI inference settled on Solana.<br>
+  Sit inside a live AI for a while with nothing at all, or claim its seats, serve them and redeem the USDC every call earns.<br>
   The words stay on the machine that asks. The program keeps no share.
 </p>
 
@@ -25,6 +25,29 @@
 </p>
 
 ---
+
+## Sit inside a live AI
+
+```bash
+npx quorumchamber
+```
+
+Press Enter and your computer takes one of the 1,024 seats of OLMoE 7B, an open model that runs live at [quorumchamber.com/live](https://quorumchamber.com/live/). No wallet, no tokens, nothing to sign.
+
+```
+  Seat 402 of 1,024
+  inside a live AI, reading A Christmas Carol
+
+  Marley was dead: to begin with. There is no doubt whatever about that. The
+  register of his burial was signed by the clergyman, the clerk, the undertaker
+
+  212 calls answered, every one the same to the byte
+  Ctrl+C to get up.
+```
+
+It reads the seat's weights out of the model maker's own files, 12.6 MB, and checks them against the root on Solana. Then the model reads a book out loud. Whenever a word calls your seat, your computer works out the answer, and the word lights up on your screen. Our own machines answer first, so nothing waits for you, and yours has to come to the same bytes.
+
+A strong machine can take more: `npx quorumchamber sit --seats 8`, up to 32. You are only ever sent the book, never what somebody asked. This part isn't paid. The next one is.
 
 ## Install
 
@@ -173,6 +196,7 @@ It prints the tokens, then each node that answered, how many calls it served, wh
 
 | Command | Does |
 |---|---|
+| `quorum sit` | work inside the live model with no wallet (`--seats 8` for more than one, `--seat 402` for a certain one) |
 | `quorum atlas` | every node, the seats it holds, the front bench and how much of the model is covered |
 | `quorum join` | wait for a browser wallet to claim seats for this machine, then serve them (`--authority` names the wallet) |
 | `quorum claim` | register a node and claim seats (`--seats 0-7`, `--model`, `--wallet`, `--node-key`, `--endpoint` or `--relay`) |

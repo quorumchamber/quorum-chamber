@@ -9,7 +9,7 @@ import { openAi, Refused, type Ask } from '../openai.ts';
 import { agents } from './agent.ts';
 import { foresee, MOST_READ, vocabOf, type Vocab } from './foresee.ts';
 import { roomFrom, sameRoom } from './gone.ts';
-import { Guests } from './guests.ts';
+import { Guests, MOST_SEATS } from './guests.ts';
 import { readHistory } from './history.ts';
 import { countSeatCalls, seatStats } from './seat-stats.ts';
 import { readFileSync } from 'node:fs';
@@ -625,15 +625,19 @@ export class FloorServer {
   private async sitDown(req: IncomingMessage, res: ServerResponse) {
     if (!this.guests) return json(res, 503, { error: 'nobody is reading here right now' });
     if (this.guests.full) return json(res, 429, { error: 'every guest chair is taken; try again in a few minutes' });
-    let seat: unknown;
+    let seats: unknown[], count: unknown, computer: unknown;
     try {
-      seat = (JSON.parse((await readBody(req, 1024)).toString('utf8') || '{}') as { seat?: unknown }).seat ?? undefined;
+      const b = JSON.parse((await readBody(req, 1024)).toString('utf8') || '{}') as { seat?: unknown; seats?: unknown; count?: unknown; computer?: unknown };
+      ({ count = 1, computer } = b);
+      seats = Array.isArray(b.seats) ? b.seats : b.seat === undefined || b.seat === null ? [] : [b.seat];
     } catch {
-      return json(res, 400, { error: 'body must be JSON: {seat}' });
+      return json(res, 400, { error: 'body must be JSON: {seat}, {seats} or {count}' });
     }
-    if (seat !== undefined && !(Number.isInteger(seat) && (seat as number) >= 0 && (seat as number) < seatCount(this.o.c))) return json(res, 400, { error: `there is no seat ${String(seat).slice(0, 20)}` });
+    if (seats.length > MOST_SEATS || !(Number.isInteger(count) && (count as number) >= 1 && (count as number) <= MOST_SEATS)) return json(res, 400, { error: `a guest takes 1 to ${MOST_SEATS} seats` });
+    const none = seats.find((s) => !(Number.isInteger(s) && (s as number) >= 0 && (s as number) < seatCount(this.o.c)));
+    if (none !== undefined) return json(res, 400, { error: `there is no seat ${String(none).slice(0, 20)}` });
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' });
-    const leave = this.guests.join(sseOut(res), seat as number | undefined);
+    const leave = this.guests.join(sseOut(res), { seats: seats as number[], count: count as number, computer: computer === true });
     res.on('close', leave);
   }
 

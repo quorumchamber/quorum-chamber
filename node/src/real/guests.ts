@@ -1,6 +1,6 @@
 // People who sit down for a few minutes with nothing: no wallet, no tokens, no install. While at least one of them is here,
 // the demo reads a book out loud. Its own machines answer first, as for anybody's question, and every guest is sent the calls
-// of one seat and has to come back with the same bytes. Guests only ever see the book, never a question somebody asked.
+// of a seat, or of several from a terminal, and has to come back with the same bytes. Guests only ever see the book, never a question somebody asked.
 import { createHash, randomBytes } from 'node:crypto';
 import type { Out } from '../http.ts';
 import type { QBatch } from './arena.ts';
@@ -23,7 +23,10 @@ export type GuestsOptions = {
   most?: number;
   memory?: number;
   random?: () => number;
+  clock?: () => number;
 };
+/** What somebody asked for: seats by their numbers, or how many. `computer`: from a terminal and not a page. */
+export type Wish = { seats?: number[]; count?: number; computer?: boolean };
 
 /** Tokens read at once, and how often. About three words a second, which a person can follow. */
 export const PART = 8, EVERY_MS = 2_000;
@@ -35,8 +38,12 @@ const BEHIND = 48;
 const DUE = 512;
 /** A guest without a wish gets one of these seats, the ones the book calls for about a third of its tokens. Often enough to watch, and still a part of the text and not all of it. */
 const LIVELY = 24, THIRD = 0.35;
+/** Seats one computer may take. */
+export const MOST_SEATS = 32;
+/** How long a guest is new, and how many seats of the others are sent calls in one go. */
+export const NEW_MS = 10 * 60_000, LONG_SEATS = 6;
 
-type Guest = { id: string; seat: number; out: Out; due: Map<number, string>; answered: number; same: number };
+type Guest = { id: string; seats: number[]; computer: boolean; since: number; out: Out; due: Map<number, string>; answered: number; same: number };
 
 export const printOf = (b: Uint8Array) => createHash('sha256').update(b).digest('hex').slice(0, 16);
 const bytesOf = (a: Float32Array) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
@@ -67,6 +74,7 @@ export class Guests {
   private say: (token: number) => string;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private waiting = false;
+  private turnOf = 0;
   private closed = false;
 
   constructor(readonly o: GuestsOptions, before?: { sat: number; answered: number; same: number }) {
@@ -80,7 +88,12 @@ export class Guests {
   /** Those whose computer answers. Somebody may look on first and sit down later. */
   get now() { let n = 0; for (const g of this.here.values()) if (g.answered) n++; return n; }
   get full() { return this.around >= (this.o.most ?? 200); }
-  view() { return { title: this.o.title, now: this.now, sat: this.sat, answered: this.answered, same: this.same }; }
+  /** `computers` of them came from a terminal, and `seats` is how many different ones they answer for. */
+  view() {
+    const at = [...this.here.values()].filter((g) => g.answered);
+    return { title: this.o.title, now: at.length, computers: at.filter((g) => g.computer).length, seats: new Set(at.flatMap((g) => g.seats)).size, sat: this.sat, answered: this.answered, same: this.same };
+  }
+  private clock() { return (this.o.clock ?? Date.now)(); }
 
   /** The part of the book's tokens that call a seat, 0 to 1. */
   private often(seat: number) { return this.heard ? this.called[seat] / this.heard : 0; }
@@ -97,22 +110,31 @@ export class Guests {
   }
   private count(jobs: ExpertJob[]) { for (const j of jobs) this.called[j.seat]++; }
 
-  /** One of those seats, with the fewest guests on it. */
-  private pick(): number {
-    const { seats, random = Math.random } = this.o, on = new Map<number, number>();
-    for (const g of this.here.values()) on.set(g.seat, (on.get(g.seat) ?? 0) + 1);
-    const all = Array.from({ length: seats }, (_, i) => i), heard = all.filter((s) => this.called[s]).sort((a, b) => Math.abs(this.often(a) - THIRD) - Math.abs(this.often(b) - THIRD) || a - b).slice(0, LIVELY), some = heard.length ? heard : all, few = Math.min(...some.map((s) => on.get(s) ?? 0)), free = some.filter((s) => (on.get(s) ?? 0) === few);
-    return free[Math.min(free.length - 1, Math.floor(random() * free.length))];
+  /** `count` of those seats, the ones with the fewest guests on them first. */
+  private pick(count: number): number[] {
+    const { seats, random = Math.random } = this.o, on = new Map<number, number>(), off = (s: number) => Math.abs(this.often(s) - THIRD);
+    for (const g of this.here.values()) for (const s of g.seats) on.set(s, (on.get(s) ?? 0) + 1);
+    const all = Array.from({ length: seats }, (_, i) => i), heard = all.filter((s) => this.called[s]).sort((a, b) => off(a) - off(b) || a - b).slice(0, Math.max(LIVELY, count));
+    const luck = new Map((heard.length ? heard : all).map((s) => [s, random()]));
+    return [...luck.keys()].sort((a, b) => (on.get(a) ?? 0) - (on.get(b) ?? 0) || luck.get(a)! - luck.get(b)!).slice(0, count);
   }
 
-  /** Takes a guest in, on the seat they asked for or a lively one. Returns what to do when they go. */
-  join(out: Out, wish?: number): () => void {
-    const g: Guest = { id: randomBytes(12).toString('hex'), seat: wish ?? this.pick(), out, due: new Map(), answered: 0, same: 0 };
+  /** Takes a guest in, on the seat they asked for or on lively ones. Returns what to do when they go. */
+  join(out: Out, wish: Wish = {}): () => void {
+    const seats = wish.seats?.length ? [...new Set(wish.seats)] : this.pick(wish.count ?? 1);
+    const g: Guest = { id: randomBytes(12).toString('hex'), seats, computer: !!wish.computer, since: this.clock(), out, due: new Map(), answered: 0, same: 0 };
     this.here.set(g.id, g);
-    out.event('seat', { id: g.id, seat: g.seat, often: Math.round(this.often(g.seat) * 1000) / 1000, title: this.o.title, now: this.now, from: this.read - this.behind.length, words: this.behind });
+    out.event('seat', { id: g.id, seat: seats[0], seats, often: Math.round(this.often(seats[0]) * 1000) / 1000, title: this.o.title, now: this.now, from: this.read - this.behind.length, words: this.behind });
     if (this.waiting) out.event('wait', {});
     this.wake();
     return () => { this.here.delete(g.id); };
+  }
+
+  /** Who is sent calls this time. Everybody new is; those who have been here a while take turns, so that a hundred computers left on all night cost no more to talk to than a few. */
+  private served(): Set<Guest> {
+    const now = this.clock(), long = [...this.here.values()].filter((g) => now - g.since > NEW_MS), out = new Set([...this.here.values()].filter((g) => now - g.since <= NEW_MS));
+    for (let room = LONG_SEATS, i = 0; i < long.length && room > 0; i++) { const g = long[(this.turnOf + i) % long.length]; out.add(g); room -= g.seats.length; if (room <= 0) this.turnOf = (this.turnOf + i + 1) % long.length; }
+    return out;
   }
 
   /** What a guest worked out: the number of a call and the fingerprint of its answer. Null for somebody who isn't here. */
@@ -153,15 +175,15 @@ export class Guests {
     }
     this.waiting = false;
     const part = o.tokens.slice(this.at, this.at + PART), first = this.at === 0 || this.kept + part.length > (o.memory ?? 512);
-    const on = new Map<number, Guest[]>(), calls = new Map<Guest, [number, number, string][]>();
-    for (const g of this.here.values()) on.set(g.seat, [...(on.get(g.seat) ?? []), g]);
+    const on = new Map<number, Guest[]>(), calls = new Map<Guest, [number, number, string, number][]>();
+    for (const g of this.served()) for (const s of g.seats) on.set(s, [...(on.get(s) ?? []), g]);
     await o.read(part, first, (x, jobs, outs) => {
       this.count(jobs);
       jobs.forEach(({ seat, tok }, i) => {
         const who = on.get(seat);
         if (!who) return;
         const k = ++this.calls, right = printOf(bytesOf(outs[i])), vector = vectorOf(x, tok).toString('base64');
-        for (const g of who) { g.due.set(k, right); calls.set(g, [...(calls.get(g) ?? []), [k, tok, vector]]); }
+        for (const g of who) { g.due.set(k, right); calls.set(g, [...(calls.get(g) ?? []), [k, tok, vector, seat]]); }
       });
     });
     this.heard += part.length;
@@ -172,7 +194,7 @@ export class Guests {
     this.behind = [...this.behind, ...words].slice(-BEHIND);
     const now = this.now;
     for (const g of this.here.values()) {
-      if (g.due.size > DUE) { g.out.end(); this.here.delete(g.id); continue; }
+      if (g.due.size > DUE * Math.ceil(g.seats.length / 8)) { g.out.end(); this.here.delete(g.id); continue; }
       // Somebody who came while this was being read hears the words. Their calls start with the next ones.
       g.out.event('read', { from, words, calls: calls.get(g) ?? [], now });
     }

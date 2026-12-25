@@ -57,7 +57,7 @@ test('a guest is read the book, gets the calls of one seat and comes back with t
     assert.deepEqual(ok, { answered: got.length - 1, same: got.length - 1 });
     // Said twice it counts once, and a wrong one is counted as wrong.
     assert.deepEqual(await (await tell(url, { id, got: [...got.slice(1), [got[0][0], 'ffffffffffffffff'], [999_999, 'x']] })).json(), { answered: got.length, same: got.length - 1 });
-    assert.deepEqual(floor.status().guests, { title: 'A book', now: 1, sat: 1, answered: got.length, same: got.length - 1 });
+    assert.deepEqual(floor.status().guests, { title: 'A book', now: 1, computers: 0, seats: 1, sat: 1, answered: got.length, same: got.length - 1 });
     assert.equal(looked, 0, 'no holder is asked, or paid, for what guests are read');
     leave();
     for (let i = 0; i < 100 && floor.guests!.around; i++) await new Promise((r) => setTimeout(r, 10));
@@ -81,7 +81,7 @@ test('a floor without a book has no chairs for guests', async () => {
 const room = (more: Partial<GuestsOptions> = {}) => {
   const seen: { tokens: number[]; first: boolean }[] = [], g = new Guests({ title: 'B', tokens: Array.from({ length: 40 }, (_, i) => i), say: () => (t) => ` ${t}`, busy: () => false, seats: 100, everyMs: 1e9, random: () => 0,
     read: async (tokens, first, note) => { seen.push({ tokens, first }); note({ q: Int16Array.of(1, 2, 3, 4), scale: Float64Array.of(0.5, 0.25), t: 2, n: 2 }, [{ seat: 99, tok: 1 }, { seat: 7, tok: 0 }], [Float32Array.of(1, 2), Float32Array.of(3, 4)]); }, ...more });
-  const sit = (seat?: number) => { const heard: Ev[] = [], leave = g.join({ event: (name, data) => heard.push({ name, data }), end: () => heard.push({ name: 'end', data: null }) }, seat); return { heard, leave }; };
+  const sit = (seat?: number) => { const heard: Ev[] = [], leave = g.join({ event: (name, data) => heard.push({ name, data }), end: () => heard.push({ name: 'end', data: null }) }, seat === undefined ? {} : { seats: [seat] }); return { heard, leave }; };
   return { g, seen, sit };
 };
 const settle = () => new Promise((r) => setTimeout(r, 5));
