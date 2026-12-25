@@ -220,7 +220,8 @@ test('dealt out over machines of our own, the model says the same, and goes on w
   assert.ok(urls[3].startsWith(`${via}/k/`));
   await assert.rejects(meetShares(urls.slice(1), total), /leave \d+ of \d+ seats empty/);
   await assert.rejects(meetShares([...urls, urls[0]], total), /hold \d+ twice/);
-  const floor = await openGlm(options(dir, { shares: { urls, tab, session: session.secretKey } })), url = await floor.server.listen(), before = floor.spare.served.calls, es = await ask(url);
+  // The same question again would be known, and nobody asked.
+  const floor = await openGlm(options(dir, { shares: { urls, tab, session: session.secretKey }, keep: false })), url = await floor.server.listen(), before = floor.spare.served.calls, es = await ask(url);
   assert.equal(said(es), text);
   assert.equal(before + floor.spare.served.calls, 0, 'the floor answered a seat itself');
   const words = es.filter((e) => e.event === 'word');

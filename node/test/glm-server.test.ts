@@ -8,7 +8,7 @@ import { signer } from '../src/keys.ts';
 import { makeKey } from '../src/seat/key.ts';
 import type { Replica } from '../src/floor/pool.ts';
 import { Checkpoint } from '../src/glm/checkpoint.ts';
-import { GLM54, chatTokens, introTokens, type Words } from '../src/glm/chat.ts';
+import { GLM54, chatTokens, introTokens, type Turn, type Words } from '../src/glm/chat.ts';
 import type { FloorShape } from '../src/glm/floor.ts';
 import { LiveGlm, READ } from '../src/glm/live.ts';
 import { packed } from '../src/glm/packed.ts';
@@ -170,6 +170,48 @@ test('the intro is read once, by this machine\'s own seats, and the words are th
   assert.equal((await chat(c.url, { messages: [{ role: 'system', content: 'Be brief.' }, { role: 'user', content: 'Hi' }], maxTokens: 2 })).find((e) => e.event === 'start')!.data.known, 0);
 });
 
+/** What a conversation started from, and every word with how sure the model was of it. */
+const told = (es: Event[]) => es.filter((e) => e.event === 'word').map((e) => [e.data.id, e.data.chance]), knew = (es: Event[]) => es.find((e) => e.event === 'start')!.data.known as number;
+
+test('the next question goes on from the answer before it, and the words are those of reading it all', async () => {
+  const ask: Turn = { role: 'user', content: 'What is a quorum? '.repeat(6) }, a = await serve([], {}, { intro: INTRO }), b = await serve([], {}, { intro: INTRO, keep: false });
+  const intro = introTokens(words, INTRO).length, asked = chatTokens(words, [{ role: 'system', content: INTRO }, ask]).length, first = await chat(a.url, { messages: [ask], maxTokens: N });
+  assert.equal(knew(first), intro);
+  // Letters that are read as the words it said: `letter` writes one, `encodeText` reads another.
+  const answer = told(first).map(([id]) => String.fromCharCode(90 + (id as number))).join(''), more = (content: string) => ({ messages: [ask, { role: 'assistant', content }, { role: 'user', content: 'And who counts?' }], maxTokens: N });
+  // Everything up to the answer was read, and the answer but for its last word. One written down differently is read again.
+  for (const [content, known] of [[answer, asked + N - 1], ['Many.', asked]] as const) {
+    const kept = await chat(a.url, more(content)), whole = await chat(b.url, more(content)), again = await chat(a.url, more(content));
+    assert.deepEqual(told(kept), told(whole), 'to the last bit');
+    assert.deepEqual([knew(kept), knew(whole)], [known, intro]);
+    assert.deepEqual(told(again), told(whole));
+    assert.ok(knew(again) > known);
+    await chat(a.url, { messages: [ask], maxTokens: N });
+  }
+  assert.ok(a.server.served.known > 6 * asked);
+});
+
+test('a program\'s instructions are read once, and nobody finds out a letter of what somebody else asked', async () => {
+  const system = { role: 'system', content: 'Answer like a clerk of the court. '.repeat(4) }, c = await serve(), one = (content: string, turns: object[] = []) => chat(c.url, { messages: [...turns, { role: 'user', content }], maxTokens: 2 });
+  const read = chatTokens(words, [system as { role: 'system'; content: string }]).length - 3 + 1;
+  assert.equal(knew(await one('Is the hall full?', [system])), 0);
+  assert.equal(knew(await one('Who is late?', [system])), read, 'the instructions and the mark after them');
+  const app = await (await fetch(`${c.url}/v1/chat/completions`, { method: 'POST', body: JSON.stringify({ messages: [system, { role: 'user', content: 'Who spoke?' }], max_tokens: 2 }) })).json() as { usage: { prompt_tokens_details: { cached_tokens: number } } };
+  assert.equal(app.usage.prompt_tokens_details.cached_tokens, read);
+  assert.equal(knew(await one('My word is swordfish')), 0);
+  assert.equal(knew(await one('My word is swordfisherman')), 0);
+  assert.equal(knew(await one('My word is s')), 0);
+  assert.equal(knew(await one('Another', [{ role: 'system', content: system.content.slice(0, -3) }])), 0);
+});
+
+test('what a holder worked out is read again next time, and what our own machines did is not', async () => {
+  const ask = { role: 'user', content: 'What is a quorum? '.repeat(4) }, held = await serve([['north', ALL]]), ours = await serve([['east', ALL]], {}, { ours: true });
+  for (const [c, known] of [[held, false], [ours, true]] as const) {
+    const first = await chat(c.url, { messages: [ask], maxTokens: 2 }), next = await chat(c.url, { messages: [ask, { role: 'assistant', content: page(first) }, { role: 'user', content: 'Why?' }], maxTokens: 2 });
+    assert.equal(knew(next) > 0, known);
+  }
+});
+
 test('a machine caught after the intro takes back its words and not the intro', async () => {
   await lateLiar({ intro: INTRO });
 });
@@ -182,9 +224,9 @@ test('it ends at the model\'s own stop, which is not shown', async () => {
 
 test('people asking at once wait their turn, and one who leaves holds nobody up', async () => {
   const c = await serve(), leave = new AbortController(), alone = page(await chat(c.url, ASK));
-  const gone = post(c.url, { prompt: 'x', maxTokens: 150 }, leave.signal).then((r) => r.text()).catch(() => 'left'), two = Promise.all([chat(c.url, ASK), chat(c.url, ASK)]);
-  setTimeout(() => leave.abort(), 60);
-  for (const es of await two) assert.equal(page(es), alone);
+  // It leaves at the first word it sees.
+  const gone = post(c.url, { prompt: 'x', maxTokens: 150 }, leave.signal).then(async (r) => { for await (const part of r.body!) if (new TextDecoder().decode(part as Uint8Array).includes('event: word')) leave.abort(); return 'stayed'; }).catch(() => 'left');
+  for (const es of await Promise.all([chat(c.url, ASK), chat(c.url, ASK)])) assert.equal(page(es), alone);
   assert.equal(await gone, 'left');
   await idle(c.server);
 });

@@ -68,7 +68,7 @@ export function chatOut(res: ServerResponse, id: string, { stream, usage, fill =
   const head = { id: `chatcmpl-${randomBytes(12).toString('hex')}`, created: Math.floor(Date.now() / 1000), model: id };
   const calls: Record<string, number> = {};
   // What a model thinks before it answers goes out beside the answer, under the name the makers of such models use.
-  let said = '', sent = '', thought = '', sentThought = '', read = 0, words = 0, stop = false, over = false, extra: Record<string, unknown> = {};
+  let said = '', sent = '', thought = '', sentThought = '', read = 0, known: number | undefined, words = 0, stop = false, over = false, extra: Record<string, unknown> = {};
   const write = (v: unknown) => {
     if (res.destroyed || res.writableEnded) return;
     const line = `data: ${typeof v === 'string' ? v : JSON.stringify(v)}\n\n`, rest = fill - Buffer.byteLength(line);
@@ -76,7 +76,7 @@ export function chatOut(res: ServerResponse, id: string, { stream, usage, fill =
     res.write(rest > 4 ? `:${' '.repeat(rest - 3)}\n\n${line}` : line);
   };
   const chunk = (delta: object, finish: string | null = null, more: object = {}) => write({ ...head, object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finish }], ...more });
-  const spent = () => ({ prompt_tokens: read, completion_tokens: words, total_tokens: read + words });
+  const spent = () => ({ prompt_tokens: read, completion_tokens: words, total_tokens: read + words, ...(known !== undefined && { prompt_tokens_details: { cached_tokens: known } }) });
   const fail = (e: Refused) => {
     if (over) return;
     over = true;
@@ -94,7 +94,7 @@ export function chatOut(res: ServerResponse, id: string, { stream, usage, fill =
     event(name, data) {
       if (over) return;
       const d = data as Record<string, any>;
-      if (name === 'start') read = d.promptTokens ?? d.read;
+      if (name === 'start') { read = d.promptTokens ?? d.read; known = d.known; }
       if (name === 'back') { said = d.text; thought = d.thought ?? ''; words = d.words; }
       if (name === 'token' || name === 'word') {
         if (d.thinking) thought += d.text; else said += d.text;

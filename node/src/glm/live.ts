@@ -53,7 +53,7 @@ function once<A extends unknown[], T>(read: (...a: A) => Promise<T>) {
 /** Memory a conversation takes for every token it may hold, in bytes: 10.2 MB for GLM-5.2. */
 export const tokenBytes = (s: FloorShape = GLM_FLOOR) => way(s).length * s.heads * (s.nope + s.rope + s.value) * 4;
 
-/** Tokens many conversations start with, already read. */
+/** Tokens a conversation starts with, already read: an intro, or an earlier question and its answer (src/glm/kept.ts). */
 export type Begun = { tokens: number[]; pasts: Reading[] };
 
 /** `keepers` are the threads that keep the conversations; without them this thread does. */
@@ -87,16 +87,20 @@ export class LiveGlm {
 
   /**
    * Reads the prompt, many tokens at a time, then writes `n` tokens, calling the pool's seats for every expert the gates pick.
-   * A prompt that starts with `begun` goes on from there. With `ahead`, words the conversation has said before are tried early.
+   * A prompt that starts with `begun`, or with its first `count` tokens, goes on from there; with `last` nobody else will. With
+   * `ahead`, words the conversation has said before are tried early. `keep` gets what was read, and closes it when it is done with it.
    */
-  say(prompt: number[], n: number, pool: SeatPool<GlmRuntime>, onToken?: (t: Said, i: number, ms: number) => void, stops: number[] = [], begun?: Begun, ahead?: Ahead) {
+  say(
+    prompt: number[], n: number, pool: SeatPool<GlmRuntime>, onToken?: (t: Said, i: number, ms: number) => void, stops: number[] = [],
+    begun?: Begun, ahead?: Ahead, { count = begun?.tokens.length ?? 0, last = false, keep }: { count?: number; last?: boolean; keep?: (read: Begun) => void } = {},
+  ) {
     if (!prompt.length || n < 1) throw new Error('nothing to say');
     if (prompt.length + n - 1 > this.s.window) throw new Error(`this floor reads ${this.s.window} tokens at most`);
-    if (begun && !startsWith(prompt, begun.tokens)) throw new Error('this prompt does not start with what was read before it');
-    const pasts = this.way.map((_, l) => goOn(this.s, begun?.pasts[l], prompt.length + n, this.keepers));
+    if (begun && !startsWith(prompt, begun.tokens.slice(0, count))) throw new Error('this prompt does not start with what was read before it');
+    const pasts = this.way.map((_, l) => goOn(this.s, begun?.pasts[l], prompt.length + n, this.keepers, count, last)), close = () => pasts.forEach((p) => p.past.close?.());
     const back = (to: number) => pasts.forEach((p) => { p.count = to; });
     const wants = async (xs: Float64Array[]) => (await nextToken(this.from, xs, this.s, HEAD_STEP, this.head)).map((l) => chances(l, 1)[0]);
-    return pool.drive(prompt.slice(begun?.tokens.length ?? 0), n, {
+    return pool.drive(prompt.slice(count), n, {
       most: READ,
       stop: (next) => stops.includes(next),
       mark: () => pasts[0].count,
@@ -116,7 +120,11 @@ export class LiveGlm {
         keep: (from, tokens) => back(from + tokens),
         learn: (tried, right) => ahead.learn(tried, right),
       },
-    }, onToken).finally(() => pasts.forEach((p) => p.past.close?.()));
+    }, onToken).then((said) => {
+      // The last word was said and not read.
+      if (keep) keep({ tokens: [...prompt, ...said.tokens].slice(0, pasts[0].count), pasts }); else close();
+      return said;
+    }, (e) => { close(); throw e; });
   }
 
   /** These tokens through every layer, after the ones in `pasts`. */

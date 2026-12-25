@@ -9,6 +9,7 @@ import type { Rounds } from '../real/second.ts';
 import { SeatLane, type Held } from '../seat/key.ts';
 import { GLM52, GLM54, GLM_STOPS, chatTokens, introTokens, mark, type Speech, type Turn, type Words } from './chat.ts';
 import { AHEAD, Ahead } from '../ahead.ts';
+import { Kept } from './kept.ts';
 import { READ, startsWith, type Begun, type LiveGlm } from './live.ts';
 import type { GlmRuntime } from './runtime.ts';
 
@@ -33,8 +34,10 @@ export type GlmServerOptions = {
   atOnce?: number;
   /** Words tried in one pass when the conversation repeats itself; 0 tries none. */
   ahead?: number;
-  /** Tokens those may hold together, `tokenBytes` each; one conversation is always let in. */
+  /** Tokens those may hold together, `tokenBytes` each; one conversation is always let in. What they leave free holds the ones before. */
   together?: number;
+  /** Whether a conversation is kept for ten minutes, so the next question goes on from it. */
+  keep?: boolean;
   /** Holders who look again at what this machine answered, and are paid for it. The pool then has no holders of its own. */
   rounds?: Rounds<GlmRuntime>;
   /** Tokens this machine can read and write in a day, dealt out over the seats for the apps of whoever holds them (seat/key.ts). */
@@ -43,7 +46,14 @@ export type GlmServerOptions = {
 /** Who answered what since the last word: the holder's label and seats, or no label for this machine's own. */
 type Heard = { by: string | null; seats: number[] };
 type Job = {
-  ids: number[]; begun?: Begun; most: number; out: Out; gone: boolean; said: number[];
+  ids: number[]; most: number;
+  /** How many of its tokens had been read before, and whether every one since was worked out by our own seats. */
+  known: number; sure: boolean;
+  /** Tokens there is room for in the memory it took over from an earlier one. */
+  room?: number;
+  /** Its answer is out, and its memory counts among the kept. */
+  over?: boolean;
+  out: Out; gone: boolean; said: number[];
   pool: SeatPool<GlmRuntime>; heard: Heard[];
   /** Turns the words of the answer into text. */
   text: (id: number) => string;
@@ -54,17 +64,18 @@ type Job = {
 const ROLES = ['system', 'user', 'assistant'], NEW = 160, THOUGHT = 480, AT_ONCE = 4;
 /** The longest answer for a holder's app, in tokens. */
 const HOLDER_NEW = 1024;
-const holds = (j: Job) => j.ids.length + j.most;
+const holds = (j: Job) => (j.over ? 0 : Math.max(j.ids.length + j.most, j.room ?? 0));
 
 export class GlmServer {
   readonly pool: SeatPool<GlmRuntime>;
-  readonly served = { chats: 0, tokens: 0, ms: 0, held: 0, spare: 0, passes: 0, tried: 0, right: 0 };
+  readonly served = { chats: 0, tokens: 0, ms: 0, known: 0, held: 0, spare: 0, passes: 0, tried: 0, right: 0 };
   private readonly line: Job[] = [];
   private readonly active = new Set<Job>();
   private readonly started = Date.now();
   private server: Server | null = null;
   /** The intro, read once by this machine's own seats and not again for every conversation. */
   private begun: Begun | undefined;
+  private readonly kept: Kept | null;
   readonly speech: Speech;
   /** The token that ends the thinking, for a model that writes it down. */
   private readonly thought: number;
@@ -75,11 +86,12 @@ export class GlmServer {
     const { layers, dense, experts } = o.live.s;
     this.lane = o.tokensADay ? new SeatLane({ of: (layers - dense) * experts, tokensADay: o.tokensADay, held: (machine) => this.behind(machine) }) : null;
     this.speech = o.speech ?? (o.live.s.loop ? GLM54 : GLM52);
+    this.kept = o.keep === false ? null : new Kept(new Set(['<|system|>', '<|user|>', '<|assistant|>'].map((m) => mark(o.words, m))));
     this.thought = this.speech.thinks ? mark(o.words, '</think>') : -1;
   }
 
   private hear(job: Job, e: SwarmEvent) {
-    if (e.kind === 'call') job.heard.push({ by: e.replica, seats: e.seats });
+    if (e.kind === 'call') { job.heard.push({ by: e.replica, seats: e.seats }); job.sure &&= !!this.o.ours; }
     if (e.kind === 'local') job.heard.push({ by: null, seats: [e.seat] });
     if (e.kind === 'caught') job.out.event('caught', { by: e.replica, seat: e.seat });
     if (e.kind === 'rewind') this.back(job, e.to);
@@ -89,7 +101,7 @@ export class GlmServer {
   /** A machine was caught, and the words from pass `to` on are worked out again without it: the asker's page drops them. */
   private back(job: Job, to: number) {
     job.heard = [];
-    job.said.length = Math.min(job.said.length, Math.max(0, to + 1 - Math.ceil((job.ids.length - (job.begun?.tokens.length ?? 0)) / READ)));
+    job.said.length = Math.min(job.said.length, Math.max(0, to + 1 - Math.ceil((job.ids.length - job.known) / READ)));
     const read = (ids: number[]) => { job.text = this.o.words.stream(); return ids.map((i) => job.text(i)).join(''); };
     if (!this.speech.thinks) return job.out.event('back', { words: job.said.length, text: read(job.said) });
     const at = job.said.indexOf(this.thought), thought = read(at < 0 ? job.said : job.said.slice(0, at));
@@ -128,10 +140,14 @@ export class GlmServer {
     } catch (e) { if (!(e instanceof Refused)) throw e; return json(res, e.status, refusal(e)); }
   }
 
+  /** Tokens' memory the conversations being answered leave. */
+  private free() {
+    return (this.o.together ?? this.o.live.s.window) - [...this.active].reduce((n, j) => n + holds(j), 0);
+  }
+
   /** Whether the first in line can start: there is a place, and memory for what it may hold. */
   private room() {
-    const { atOnce = AT_ONCE, together = this.o.live.s.window } = this.o, held = [...this.active].reduce((n, j) => n + holds(j), 0);
-    return this.line.length > 0 && (!this.active.size || (this.active.size < atOnce && held + holds(this.line[0]) <= together));
+    return this.line.length > 0 && (!this.active.size || (this.active.size < (this.o.atOnce ?? AT_ONCE) && holds(this.line[0]) <= this.free()));
   }
 
   /** Starts whoever can start. True if anybody did. */
@@ -155,9 +171,12 @@ export class GlmServer {
   }
 
   private async answer(job: Job) {
-    const { live, words, stops = GLM_STOPS, ahead: tries = AHEAD } = this.o, { ids, begun, most, out, said } = job, ahead = new Ahead(tries), began = performance.now();
+    const { live, words, stops = GLM_STOPS, ahead: tries = AHEAD } = this.o, { ids, most, out, said } = job, ahead = new Ahead(tries), began = performance.now();
+    const intro = this.begun && startsWith(ids, this.begun.tokens) ? this.begun : undefined, from = this.kept?.from(ids, intro?.tokens.length ?? 0, this.free());
     let first = 0;
-    out.event('start', { read: ids.length, known: begun?.tokens.length ?? 0, most });
+    if (from?.last) job.room = from.begun.pasts[0].room;
+    this.served.known += job.known = from?.count ?? intro?.tokens.length ?? 0;
+    out.event('start', { read: ids.length, known: job.known, most });
     job.text = words.stream();
     await live.say(ids, most, job.pool, (t, _, ms) => {
       if (job.gone) throw new Error('the asker left');
@@ -170,10 +189,17 @@ export class GlmServer {
       const text = stop || done ? '' : job.text(t.next);
       if (done) job.text = words.stream();
       out.event('word', { i: said.length, id: t.next, stop, text, ...(thinking && { thinking }), chance: t.chance, ms: Math.round(ms), calls: t.calls, ...seats });
-    }, stops, begun, ahead).finally(() => { for (const k of ['passes', 'tried', 'right'] as const) this.served[k] += ahead.tally[k]; });
+    }, stops, from?.begun ?? intro, ahead, { ...from, ...(this.kept && { keep: (read: Begun) => this.keep(job, read) }) }).finally(() => { for (const k of ['passes', 'tried', 'right'] as const) this.served[k] += ahead.tally[k]; });
     const ms = performance.now() - began;
     this.served.chats++; this.served.tokens += said.length; this.served.ms += Math.round(ms);
     out.event('done', { words: said.length, ms: Math.round(ms), firstMs: Math.round(first) });
+  }
+
+  /** Keeps what a conversation read, for the next question. One a holder answered may still be taken back, so nobody goes on from it. */
+  private keep(job: Job, read: Begun) {
+    if (!job.sure) return read.pasts.forEach((p) => p.past.close?.());
+    job.over = true;
+    this.kept!.put(read, job.ids.length);
   }
 
   async handle(req: IncomingMessage, res: ServerResponse) {
@@ -209,7 +235,7 @@ export class GlmServer {
     if (ids.length + most > longest) throw new Refused(`that is ${ids.length} tokens; this conversation can be ${longest - most} at most`, 400, 'context_length_exceeded', 'messages');
     return (to) => {
       const out = pass ? this.lane!.count(pass, to) : to;
-      const job: Job = { ...(ahead && { seat: pass.who }), ids, begun: this.begun && startsWith(ids, this.begun.tokens) ? this.begun : undefined, most, out, gone: false, said: [], heard: [], text: () => '', pool: this.pool.talk((e) => this.hear(job, e)) };
+      const job: Job = { ...(ahead && { seat: pass.who }), ids, known: 0, sure: true, most, out, gone: false, said: [], heard: [], text: () => '', pool: this.pool.talk((e) => this.hear(job, e)) };
       // Holders go before the others, in the order they came.
       const at = ahead ? this.line.findIndex((j) => !j.seat) : -1, place = at < 0 ? this.line.length : at;
       this.line.splice(place, 0, job);
@@ -236,6 +262,7 @@ export class GlmServer {
   }
 
   close() {
+    this.kept?.clear();
     this.pool.close();
     this.server?.closeAllConnections();
     return new Promise<void>((ok) => (this.server ? this.server.close(() => ok()) : ok()));

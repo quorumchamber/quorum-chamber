@@ -23,6 +23,7 @@
     "dist",
     "!dist/glm/floor-threads.js",
     "!dist/glm/hall.js",
+    "!dist/glm/kept.js",
     "!dist/glm/live.js",
     "!dist/glm/machine.js",
     "!dist/glm/packed.js",

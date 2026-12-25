@@ -49,18 +49,22 @@ const each = (m: Mat, xs: Float64Array[]) => (m.many ? m.many(xs) : xs.map((x) =
 export type Mats = (name: string, rows: number, cols: number, a?: number, b?: number) => Promise<Mat>;
 type Mlp = { g: Mat; u: Mat; d: Mat };
 /** What one layer keeps of the tokens so far: a key and a value each, 131 kB a token in GLM-5.2. Tokens after `count` are forgotten. */
-export type Reading = { count: number; past: { look(position: number, key: Float64Array, value: Float64Array, query: Float64Array, count: number, inv: number, over?: { first: unknown; from: number }): Float64Array; copy(from: unknown, count: number): void; close?(): void } };
+export type Reading = { count: number; room: number; past: { look(position: number, key: Float64Array, value: Float64Array, query: Float64Array, count: number, inv: number, over?: { first: unknown; from: number }): Float64Array; copy(from: unknown, count: number): void; close?(): void } };
 /** Threads that can keep a conversation between them (src/glm/floor-threads.ts). */
 export type Keepers = { past(shape: PastShape): Reading['past'] };
 /** Room for `longest` tokens. It is taken up as they come. Kept by `on` when given, and then it has to be closed. */
 export function reading(s: FloorShape, longest: number, on?: Keepers): Reading {
   const shape = { layers: 1, heads: s.heads, headDim: s.nope + s.rope, valueDim: s.value, maxCtx: longest };
-  return { count: 0, past: on ? on.past(shape) : new Past(shape) as Reading['past'] };
+  return { count: 0, room: longest, past: on ? on.past(shape) : new Past(shape) as Reading['past'] };
 }
-/** The same tokens again, with room for `longest`, so two conversations can go on from one start. */
-export function goOn(s: FloorShape, from: Reading | undefined, longest: number, on?: Keepers): Reading {
+/**
+ * The first `count` tokens of `from` again, with room for `longest`, so two conversations can go on from one start. With
+ * `last` nobody needs `from` afterwards: its memory is used as it is where it is large enough, and let go of where not.
+ */
+export function goOn(s: FloorShape, from: Reading | undefined, longest: number, on?: Keepers, count = from?.count ?? 0, last = false): Reading {
+  if (from && last && from.room >= longest) { from.count = count; return from; }
   const r = reading(s, longest, on);
-  if (from) { r.past.copy(from.past, from.count); r.count = from.count; }
+  if (from) { r.past.copy(from.past, count); r.count = count; if (last) from.past.close?.(); }
   return r;
 }
 /** Which experts one token calls, and how much each answer counts. */
