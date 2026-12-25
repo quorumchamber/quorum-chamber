@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import measured from '@/data/which.json';
+import { doorTo } from '@/lib/doors';
 import { chat, getHolders, takenBy } from '@/lib/floor';
 import { drawWhich, type Mine } from '@/lib/picture';
 import type { Dot } from '@/lib/ring';
@@ -86,7 +87,7 @@ export function Which() {
     };
   }, [calls, mine, friend]);
   const draw = useCallback((c: HTMLCanvasElement, face: string) => { if (mine) drawWhich(c, mine, face); }, [mine]);
-  const link = mine ? `https://quorumchamber.com/which/?friend=${mine.seat}` : '';
+  const link = mine ? doorTo('which', mine.seat) : '';
   const copy = () => void navigator.clipboard?.writeText(link).then(() => setCopied(true), () => {});
   const again = () => { setDraft(''); setMine(null); setSaid(''); setCalls(new Array(SEATS).fill(0)); setSt({ at: 'idle' }); box.current?.focus(); };
 

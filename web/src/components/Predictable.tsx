@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import shown from '@/data/predictable.json';
+import { doorTo } from '@/lib/doors';
 import { drawPredictable } from '@/lib/picture';
 import { beside, FEWEST, foresee, friendIn, MOST, score, settle, surprise, tidy, type Foreseen } from '@/lib/predictable';
 import { spectrumRgba } from '@/lib/spectrum';
@@ -83,7 +84,7 @@ export function Predictable() {
   }, [st.at]);
 
   const draw = useCallback((c: HTMLCanvasElement, face: string) => { if (done) drawPredictable(c, { words, percent: got.percent }, face); }, [done, words, got.percent]);
-  const link = `https://quorumchamber.com/predictable/?beat=${got.percent}`;
+  const link = doorTo('predictable', got.percent);
   const copy = () => void navigator.clipboard?.writeText(link).then(() => { setCopied(true); step('passed'); }, () => {});
   const again = () => { setDraft(''); box.current?.focus(); box.current?.scrollIntoView({ block: 'center' }); };
 

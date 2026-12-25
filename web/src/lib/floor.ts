@@ -1,5 +1,5 @@
 // Talks to the floor of the real chamber: status, a streamed chat, and checking each voucher's signature here.
-import { b58decode } from './b58';
+import { b58decode } from './b58.ts';
 
 export const FLOOR = (process.env.NEXT_PUBLIC_FLOOR_URL ?? 'https://quorum-floor.onrender.com').replace(/\/$/, '');
 

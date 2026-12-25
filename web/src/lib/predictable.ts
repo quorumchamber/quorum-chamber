@@ -1,4 +1,4 @@
-import { told } from './floor';
+import { told } from './floor.ts';
 
 /** One word of somebody's sentence, and what the model expected in its place (node/src/real/foresee.ts). */
 export type Foreseen = { word: string; given?: true; mark?: true; seen: boolean; chance: number; said?: string; sure?: number };
