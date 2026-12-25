@@ -13,6 +13,7 @@ import { spectrumRgba } from '@/lib/spectrum';
 import { step } from '@/lib/step';
 import { EXPERTS, LAYERS } from '@/lib/which';
 import { AtlasRing } from './AtlasRing';
+import { BookWall, type Hand } from './BookWall';
 import { Came } from './Came';
 import { CopyLine } from './CopyLine';
 import { Footer } from './Footer';
@@ -23,11 +24,11 @@ import s from './Sit.module.css';
 
 /** look: the book is read, nobody here works. sit: this browser answers. */
 type At = 'look' | 'bring' | 'sit';
-type Heard = { page: Page; have: string[]; base: number; shown: number; since: number; called: Set<number>; done: Set<number>; room: Map<number, number>; did: Map<number, number>; tints: Map<number, number>; here: readonly number[]; due: Call[]; worked: number; same: number; before: { answered: number; same: number } };
+type Heard = { page: Page; have: string[]; base: number; shown: number; since: number; called: Set<number>; done: Set<number>; room: Map<number, number>; on: Map<number, number>; did: Map<number, number>; tints: Map<number, number>; here: readonly number[]; due: Call[]; worked: number; same: number; before: { answered: number; same: number } };
 
 const PACE_MS = 250, LATE = 24, KNOWN = 24, NEWS_MS = 6_000, n = (v: number) => v.toLocaleString('en-US');
 const hueOf = (seat: number) => spectrumRgba((seat % EXPERTS) / (EXPERTS - 1), 1), percent = (v: number) => `${Math.round(v * 100)}%`;
-const blank = (): Heard => ({ page: new Page(), have: [], base: 0, shown: 0, since: 0, called: new Set(), done: new Set(), room: new Map(), did: new Map(), tints: new Map(), here: [], due: [], worked: 0, same: 0, before: { answered: 0, same: 0 } });
+const blank = (): Heard => ({ page: new Page(), have: [], base: 0, shown: 0, since: 0, called: new Set(), done: new Set(), room: new Map(), on: new Map(), did: new Map(), tints: new Map(), here: [], due: [], worked: 0, same: 0, before: { answered: 0, same: 0 } });
 const any = (set: Set<number>, from: number, to: number) => { for (let i = from; i < to; i++) if (set.has(i)) return true; return false; };
 /** The seat of somebody else that worked on the word, or null. */
 const colorOf = (h: Heard, seat: number) => tint(h.tints, h.here, seat);
@@ -52,7 +53,7 @@ function Marks({ c, color }: { c: Cover; color: (seat: number) => string }) {
 
 export function Sit() {
   const [at, setAt] = useState<At>('look'), [seat, setSeat] = useState<Taken | null>(null), [by, setBy] = useState<number | null>(null), [came, setCame] = useState(0), [now, setNow] = useState(0), [room, setRoom] = useState<Room | null>(null), [news, setNews] = useState(''), [wait, setWait] = useState(false), [away, setAway] = useState(''), [, turn] = useState(0), [flash, setFlash] = useState(0), [kept, setKept] = useState<Omit<Sat, 'seat'> | null>(null), [copied, setCopied] = useState(false), [friends, setFriends] = useState<readonly number[]>([]);
-  const h = useRef<Heard>(blank()), held = useRef<MoeSeats | null>(null), who = useRef<Taken | null>(null), sitting = useRef(false), stop = useRef<AbortController | null>(null), busy = useRef(false), was = useRef<Room | null>(null), picked = useRef<number | null>(null), mates = useRef<Set<number>>(new Set()), book = useRef<HTMLDivElement>(null);
+  const h = useRef<Heard>(blank()), held = useRef<MoeSeats | null>(null), who = useRef<Taken | null>(null), sitting = useRef(false), stop = useRef<AbortController | null>(null), busy = useRef(false), was = useRef<Room | null>(null), picked = useRef<number | null>(null), mates = useRef<Set<number>>(new Set()), wall = useRef<Hand>(null), book = useRef<HTMLDivElement>(null);
 
   /** Answers what is due, one after another, and tells the floor. */
   const answer = useCallback(async () => {
@@ -67,6 +68,7 @@ export function Sit() {
         if (!so) break;
         const right = b.before.same + so.same;
         if (right && !b.same) step('sat');
+        for (const w of so.words ?? []) wall.current?.paint(w, me.seat, true);
         b.worked = b.before.answered + so.answered; b.same = right;
         for (const c of some) b.done.add(c[1]);
         setFlash((v) => v + 1);
@@ -100,6 +102,8 @@ export function Sit() {
               if (d.from !== b.base + b.have.length) return;
               b.have.push(...d.words);
               for (const c of d.calls) { b.called.add(d.from + c[1]); b.due.push([c[0], d.from + c[1], c[2]]); }
+              d.on?.forEach((w, i) => { if (w >= 0) b.on.set(d.from + i, w); });
+              for (const [i, other] of d.room ?? []) wall.current?.paint(b.on.get(d.from + i) ?? -1, other, false);
               // Words that are mine anyway show in my color, so they don't count for anybody else.
               const mine = new Set(sitting.current ? d.calls.map((c) => c[1]) : []);
               for (const [i, other] of share((d.room ?? []).filter(([i]) => !mine.has(i)), b.did)) b.room.set(d.from + i, other);
@@ -125,7 +129,7 @@ export function Sit() {
               if (document.hidden) document.title = `Your friend is in seat ${n(d.seat)}`;
             },
             wait: () => setWait(true),
-          }, ac.signal, { by: asked.by });
+          }, ac.signal, { by: asked.by, test: asked.test });
         } catch (e) {
           if (!gone && (e as Error).name !== 'AbortError') setAway(/chair is taken/.test((e as Error).message) ? 'Every guest chair is taken right now. One frees up soon.' : 'The live model can’t be reached right now. Trying again.');
         }
@@ -144,6 +148,7 @@ export function Sit() {
       if (b.shown >= end) return;
       const to = Math.min(end, b.shown + (end - b.shown > LATE ? end - b.shown - 8 : end - b.shown > 10 ? 2 : 1));
       for (; b.shown < to; b.shown++) b.page.add(b.shown, b.have[b.shown - b.base]);
+      wall.current?.at(b.on.get(b.shown - 1) ?? -1);
       turn((v) => v + 1);
     }, PACE_MS);
     return () => { gone = true; stop.current?.abort(); clearInterval(pace); document.removeEventListener('visibilitychange', hide); };
@@ -270,6 +275,7 @@ export function Sit() {
               </section>
             )}
           </div>
+          <BookWall title={seat?.title ?? 'A Christmas Carol'} hand={wall} />
           {kept && (
             <div className={s.share}><Picture id="picture" draw={draw} name={`quorum-seat-${id}-carol.png`} url={link} title="Show them your part of it" note="It shows the last lines the AI read, with your words in color."
               text={kept.others ? `${n(kept.others + 1)} of us sat inside an open AI while it read A Christmas Carol.\n\nOur computers worked on the words in color. @quorumchamber` : `I sat inside an open AI while it read A Christmas Carol.\n\nMy browser worked on the words in color. @quorumchamber`}

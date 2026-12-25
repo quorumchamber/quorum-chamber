@@ -25,7 +25,7 @@ await page.addInitScript(`{
     return res;
   };
 }`);
-await page.goto(`${site}/sit/${seat ? `?seat=${seat}` : ''}`);
+await page.goto(`${site}/sit/?${seat ? `seat=${seat}&` : ''}test`);
 const button = page.getByRole('button', { name: /^Take seat / });
 await button.waitFor({ timeout: 30_000 });
 const name = (await button.textContent()) as string;
@@ -41,7 +41,7 @@ for (let i = 0; i < friends; i++) {
   await page.screenshot({ path: join(out, `with-${i}.png`) });
   const f = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   f.on('pageerror', (e: Error) => errors.push(e.message));
-  await f.goto(`${site}/sit/?by=${own}`);
+  await f.goto(`${site}/sit/?by=${own}&test`);
   const take = f.getByRole('button', { name: /^Take seat / });
   await take.waitFor({ timeout: 30_000 });
   const theirs = ((await take.textContent()) as string).replace(/\D/g, '');

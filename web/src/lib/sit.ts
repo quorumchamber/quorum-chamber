@@ -8,7 +8,7 @@ export type Call = [k: number, at: number, x: string];
 /** `often`: the part of the book's tokens that call the seat. */
 export type Taken = { id: string; seat: number; often: number; title: string; now: number; from: number; words: string[] };
 /** `room`: tokens of `words` that went to the seats of others here, and to which seat. */
-export type Part = { from: number; words: string[]; calls: Call[]; now: number; room?: [at: number, seat: number][] };
+export type Part = { from: number; words: string[]; calls: Call[]; now: number; room?: [at: number, seat: number][]; /** Which word of the whole book each token is in, or -1. */ on?: number[] };
 /** The seats somebody's computer answers for right now, and how many people that is. */
 export type Room = { now: number; seats: number[] };
 /** `friend`: whoever opened the link of this seat sits in `seat` now. */
@@ -20,8 +20,8 @@ export const SEATS = OLMOE.layers * OLMOE.experts;
 /** The root of every seat's fingerprint, as model 3 has it on Solana. */
 export const ROOT = Uint8Array.from('15d884bc77f7db4b227319a0b7019b80dfd88d328b95ebb771d4532dc8bb0842'.match(/../g)!, (h) => parseInt(h, 16));
 
-/** `look`: only to hear the words and which of them call the seat. Those calls have no vector. `by`: the seat of the friend whose link was opened, who then hears that somebody came. */
-export const listen = (seat: number | null, on: Hears, signal: AbortSignal, { look = false, by = null }: { look?: boolean; by?: number | null } = {}) => told('sit', { ...(seat !== null && { seat }), ...(look && { look }), ...(by !== null && { by }) }, on, signal);
+/** `look`: only to hear the words and which of them call the seat. Those calls have no vector. `by`: the seat of the friend whose link was opened, who then hears that somebody came. `test`: one of our own checks, which is not counted. */
+export const listen = (seat: number | null, on: Hears, signal: AbortSignal, { look = false, by = null, test = false }: { look?: boolean; by?: number | null; test?: boolean } = {}) => told('sit', { ...(seat !== null && { seat }), ...(look && { look }), ...(by !== null && { by }), ...(test && { test }) }, on, signal);
 
 /** Works a call out and gives the fingerprint the floor compares: the first eight bytes of its SHA-256. */
 export async function work(held: Pick<MoeSeats, 'answer'>, seat: number, [k, , x]: Call): Promise<[number, string] | null> {
@@ -77,8 +77,28 @@ export function cover(words: readonly Word[], since: number, own: number | null,
   return { seats, mine: part((s) => s !== null && s === own), all: part((s) => s !== null) };
 }
 
-/** Tells the floor what this browser worked out. Null when it no longer knows us. */
-export async function report(id: string, got: [number, string][]): Promise<{ answered: number; same: number } | null> {
+/** The whole book: for each word the seat that first worked on it plus one, 0 for nobody. Null when the floor has no book. */
+export async function book(): Promise<Uint16Array | null> {
+  const r = await fetch(`${FLOOR}/v1/book`).catch(() => null);
+  if (!r?.ok) return null;
+  const v = new DataView(await r.arrayBuffer());
+  return Uint16Array.from({ length: v.byteLength >> 1 }, (_, i) => v.getUint16(i * 2, true));
+}
+const MINE = 'quorum.book';
+const kept = (): number[] => { try { return (localStorage.getItem(MINE) ?? '').split(' ').filter((w) => /^\d+$/.test(w)).map(Number); } catch { return []; } };
+/** Keeps on this computer which words of the book it colored, with those of earlier visits, so that they are still in white the next time. Only the numbers of the words. */
+export function remember(words: Iterable<number>) { try { localStorage.setItem(MINE, [...new Set([...kept(), ...words])].join(' ')); } catch { /* A private window may not keep anything. */ } }
+/** The words this computer colored before, of those that still have a color. */
+export const mineOf = (by: Uint16Array): number[] => kept().filter((w) => by[w]);
+/** 0.4%, 3.1%, 27%. Never 0% once there is one, and never 100% before the last. */
+export function part(done: number, all: number): string {
+  const p = (done / all) * 100;
+  if (!done || done === all) return done ? '100%' : '0%';
+  return p < 0.1 ? 'less than 0.1%' : p < 10 ? `${p.toFixed(1)}%` : `${Math.min(99, Math.floor(p))}%`;
+}
+
+/** Tells the floor what this browser worked out. `words`: those of the whole book that got their color by it. Null when it no longer knows us. */
+export async function report(id: string, got: [number, string][]): Promise<{ answered: number; same: number; words?: number[] } | null> {
   const r = await fetch(`${FLOOR}/v1/sat`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, got }) });
   return r.ok ? r.json() : null;
 }
@@ -122,7 +142,7 @@ export class Page {
 
 const whole = (v: string | null) => (v !== null && /^\d{1,4}$/.test(v) && Number(v) < SEATS ? Number(v) : null);
 /** The seat a link asks for, `?seat=926`, and the one a friend sat in, `?by=926`. A friend's guest gets a seat the book calls, like anybody. */
-export function wish(search: string): { seat: number | null; by: number | null } {
+export function wish(search: string): { seat: number | null; by: number | null; test: boolean } {
   const q = new URLSearchParams(search);
-  return { seat: whole(q.get('seat')), by: whole(q.get('by')) };
+  return { seat: whole(q.get('seat')), by: whole(q.get('by')), test: q.has('test') };
 }

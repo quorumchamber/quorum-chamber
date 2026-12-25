@@ -47,6 +47,7 @@
     "!dist/real/gone.js",
     "!dist/real/guests.js",
     "!dist/real/history.js",
+    "!dist/real/mural.js",
     "!dist/real/ondemand.js",
     "!dist/real/pay.js",
     "!dist/real/reader.js",

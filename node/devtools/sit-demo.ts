@@ -80,6 +80,15 @@ await p.screenshot({ path: join(shots, 'sit-2-full.png'), fullPage: true });
 const [worked, same] = [await figure(p, 0), await figure(p, 1)];
 assert.ok(worked > 20 && worked === same, `${worked} worked out, ${same} the same`);
 assert.ok((await p.locator('[class*="mine"]').count()) > 5, 'words in color');
+// The whole book: my words are white in it, and a mark says which words it is and whose.
+const wall = p.locator('canvas[aria-label*="words have a color"]');
+await wall.scrollIntoViewIfNeeded();
+await p.getByText(/words are yours, in white/).waitFor({ timeout: 10_000 });
+const whole = await p.getByRole('heading', { name: 'of the whole book is in color' }).textContent(), first = guests.mural.by.findLastIndex((x) => x > 0), side = await wall.evaluate((c: HTMLCanvasElement) => ({ cols: c.clientWidth / 5 }));
+assert.ok(guests.mural.done > 10 && first >= 0, `${whole}: ${guests.mural.done} words`);
+await wall.hover({ position: { x: (first % side.cols) * 5 + 2, y: Math.floor(first / side.cols) * 5 + 2 } });
+await p.getByText('Yours', { exact: true }).waitFor({ timeout: 5000 });
+await p.screenshot({ path: join(shots, 'wall-1.png') });
 const png = await p.locator('canvas[role=img][aria-label^="The last lines"]').evaluate((c: HTMLCanvasElement) => c.toDataURL('image/png'));
 writeFileSync(join(shots, 'sit-3-picture.png'), Buffer.from(png.split(',')[1], 'base64'));
 
@@ -143,6 +152,9 @@ await q.getByText('You’re in.').waitFor({ timeout: 20_000 });
 await q.waitForTimeout(12_000);
 await q.screenshot({ path: join(shots, 'sit-4-phone.png') });
 await q.screenshot({ path: join(shots, 'sit-4-phone-full.png'), fullPage: true });
+await q.locator('canvas[aria-label*="words have a color"]').scrollIntoViewIfNeeded();
+await q.waitForTimeout(1500);
+await q.screenshot({ path: join(shots, 'wall-2-phone.png') });
 assert.equal(await q.evaluate(() => document.documentElement.scrollWidth), 390, 'nothing sticks out on a phone');
 
 // A seat the book hardly calls says so, and there is a way to a busier one.

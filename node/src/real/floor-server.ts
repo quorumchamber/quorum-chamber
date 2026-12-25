@@ -480,6 +480,7 @@ export class FloorServer {
     if (req.method === 'POST' && url.pathname === '/v1/foresee') return this.enqueueRead(req, res);
     if (req.method === 'POST' && url.pathname === '/v1/sit') return this.sitDown(req, res);
     if (req.method === 'POST' && url.pathname === '/v1/sat') return this.worked(req, res);
+    if (req.method === 'GET' && url.pathname === '/v1/book') return this.showBook(res);
     if (req.method === 'GET' && STEP.test(url.pathname)) { res.writeHead(204, { 'cache-control': 'no-store' }); return void res.end(); }
     if (req.method === 'GET' && /^\/ask(\/|$)/.test(url.pathname)) return this.terminal(req, res, url);
     if (this.telegram && url.pathname === '/telegram') return this.telegram.take(req, res);
@@ -669,10 +670,10 @@ export class FloorServer {
   /** {seat?}: reads the book to somebody and sends them the calls of that seat, for as long as they stay. */
   private async sitDown(req: IncomingMessage, res: ServerResponse) {
     if (!this.guests) return json(res, 503, { error: 'nobody is reading here right now' });
-    let seats: unknown[], count: unknown, computer: unknown, look: unknown, by: unknown;
+    let seats: unknown[], count: unknown, computer: unknown, look: unknown, by: unknown, test: unknown;
     try {
-      const b = JSON.parse((await readBody(req, 1024)).toString('utf8') || '{}') as { seat?: unknown; seats?: unknown; count?: unknown; computer?: unknown; look?: unknown; by?: unknown };
-      ({ count = 1, computer, look, by } = b);
+      const b = JSON.parse((await readBody(req, 1024)).toString('utf8') || '{}') as { seat?: unknown; seats?: unknown; count?: unknown; computer?: unknown; look?: unknown; by?: unknown; test?: unknown };
+      ({ count = 1, computer, look, by, test } = b);
       seats = Array.isArray(b.seats) ? b.seats : b.seat === undefined || b.seat === null ? [] : [b.seat];
     } catch {
       return json(res, 400, { error: 'body must be JSON: {seat}, {seats} or {count}' });
@@ -682,7 +683,7 @@ export class FloorServer {
     const none = seats.find((s) => !(Number.isInteger(s) && (s as number) >= 0 && (s as number) < seatCount(this.o.c)));
     if (none !== undefined) return json(res, 400, { error: `there is no seat ${String(none).slice(0, 20)}` });
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
-    const leave = this.guests.join(sseOut(res), { seats: seats as number[], count: count as number, computer: computer === true, look: look === true, ...(Number.isInteger(by) && { by: by as number }) });
+    const leave = this.guests.join(sseOut(res), { seats: seats as number[], count: count as number, computer: computer === true, look: look === true, test: test === true, ...(Number.isInteger(by) && { by: by as number }) });
     res.on('close', leave);
   }
 
@@ -697,6 +698,14 @@ export class FloorServer {
     const got = Array.isArray(body?.got) ? body.got.filter((g): g is [number, string] => Array.isArray(g) && typeof g[0] === 'number' && typeof g[1] === 'string') : [];
     const so = this.guests?.take(String(body?.id), got);
     return so ? json(res, 200, so) : json(res, 404, { error: 'you are not sitting here' });
+  }
+
+  /** The whole book: for each word the seat that first worked on it plus one, two bytes with the low one first, 0 for nobody. */
+  private showBook(res: ServerResponse) {
+    if (!this.guests) return json(res, 503, { error: 'nobody is reading here right now' });
+    const b = this.guests.mural.bytes();
+    res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': b.length, 'cache-control': 'public, max-age=5' });
+    res.end(b);
   }
 
   private server: Server | null = null;

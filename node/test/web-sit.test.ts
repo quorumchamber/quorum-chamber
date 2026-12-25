@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { quantBatch } from '../src/real/arena.ts';
 import { printOf, vectorOf } from '../src/real/guests.ts';
 import { rootOf } from '../../web/src/lib/moe.ts';
-import { cover, share, tint, WARM, arrived, Page, ROOT, SEATS, wish, work } from '../../web/src/lib/sit.ts';
+import { part, cover, share, tint, WARM, arrived, Page, ROOT, SEATS, wish, work } from '../../web/src/lib/sit.ts';
 
 test('tokens become words, and an empty line begins a paragraph', () => {
   const p = new Page(), said = ['Mar', 'ley', ' was', ' dead', ':', ' to begin', ' with', '.', '\n', '\n', 'Old', ' Mar', 'ley\nwas', ' as', ' dead'];
@@ -38,10 +38,14 @@ test('a call is worked out on what the floor sent and comes back as its fingerpr
   assert.equal(await work({ answer: () => null } as never, 1, [1, 0, '']), null);
 });
 
+test('how much of the book has a color is never rounded to nothing or to all of it', () => {
+  assert.deepEqual([[0, 28435], [1, 28435], [29, 28435], [882, 28435], [7800, 28435], [28434, 28435], [28435, 28435]].map(([a, b]) => part(a, b)), ['0%', 'less than 0.1%', '0.1%', '3.1%', '27%', '99%', '100%']);
+});
+
 test('a link names a seat, or the one a friend sat in', () => {
-  assert.deepEqual(wish('?seat=926'), { seat: 926, by: null });
-  assert.deepEqual(wish('?by=1023'), { seat: null, by: 1023 });
-  for (const bad of ['', '?seat=', '?seat=1024', '?seat=-1', '?seat=1.5', '?by=x', '?seat=99999']) assert.deepEqual(wish(bad), { seat: null, by: null });
+  assert.deepEqual(wish('?seat=926'), { seat: 926, by: null, test: false });
+  assert.deepEqual(wish('?by=1023&test'), { seat: null, by: 1023, test: true });
+  for (const bad of ['', '?seat=', '?seat=1024', '?seat=-1', '?seat=1.5', '?by=x', '?seat=99999']) assert.deepEqual(wish(bad), { seat: null, by: null, test: false });
 });
 
 test('the root the page checks seats against is the one its list of fingerprints has', async () => {

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Arena } from '../src/real/arena.ts';
 import { Guests, PART, printOf, vectorOf, type GuestsOptions } from '../src/real/guests.ts';
+import { pack } from '../src/real/mural.ts';
 import { historyOf, readHistory } from '../src/real/history.ts';
 import { LocalExperts, seatCount } from '../src/real/moe.ts';
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -54,10 +55,16 @@ test('a guest is read the book, gets the calls of one seat and comes back with t
       return [k, printOf(new Uint8Array(out.buffer, out.byteOffset, out.byteLength))] as [number, string];
     });
     const id = hi.data.id as string, ok = await (await tell(url, { id, got: got.slice(1) })).json();
-    assert.deepEqual(ok, { answered: got.length - 1, same: got.length - 1 });
+    assert.deepEqual([ok.answered, ok.same, ok.words.length > 0], [got.length - 1, got.length - 1, true]);
     // Said twice it counts once, and a wrong one is counted as wrong.
     assert.deepEqual(await (await tell(url, { id, got: [...got.slice(1), [got[0][0], 'ffffffffffffffff'], [999_999, 'x']] })).json(), { answered: got.length, same: got.length - 1 });
-    assert.deepEqual(floor.status().guests, { title: 'A book', now: 1, computers: 0, seats: 1, sat: 1, answered: got.length, same: got.length - 1, most: { people: 1, seats: 1 } });
+    const { book, ...rest } = floor.status().guests!;
+    assert.deepEqual(rest, { title: 'A book', now: 1, computers: 0, seats: 1, sat: 1, answered: got.length, same: got.length - 1, most: { people: 1, seats: 1 } });
+    // The book as the page gets it: the seat plus one for each word, two bytes each.
+    const wall = Buffer.from(await (await fetch(`${url}/v1/book`)).arrayBuffer());
+    assert.equal(wall.length, book.words * 2);
+    assert.ok(book.done > 0);
+    assert.deepEqual([...wall].filter((_, i) => i % 2 === 0).filter(Boolean), new Array(book.done).fill(22));
     assert.equal(looked, 0, 'no holder is asked, or paid, for what guests are read');
     leave();
     for (let i = 0; i < 100 && floor.guests!.around; i++) await new Promise((r) => setTimeout(r, 10));
@@ -214,6 +221,48 @@ test('whoever sent a link hears that their friend sat down, and hears it again a
   assert.deepEqual(friends(back), []);
   answer(back);
   assert.deepEqual(friends(back), [7]);
+  g.close();
+});
+
+test('a word gets the color of the seat that first worked on it, only for a right answer, and never for one of our checks', async () => {
+  // Every token calls seats 5 and 9.
+  const { g } = room({ tokens: Array.from({ length: 40 }, (_, i) => i), say: () => (t) => ` w${t}`, memory: 16, read: async (tokens, _first, note) => {
+    const jobs = tokens.flatMap((_, tok) => [5, 9].map((seat) => ({ seat, tok })));
+    note({ q: new Int16Array(16), scale: new Float64Array(8), t: 8, n: 2 }, jobs, jobs.map(() => Float32Array.of(0)));
+  } });
+  const right = printOf(new Uint8Array(4)), sit = (wish: object) => { const all: Ev[] = []; return { all, leave: g.join({ event: (name: string, data: unknown) => void all.push({ name, data }), end() {} } as never, wish) }; };
+  const reads = (x: { all: Ev[] }) => x.all.filter((e) => e.name === 'read').map((e) => e.data as { calls: Call[]; on: number[] }), answer = (x: { all: Ev[] }, print: (i: number) => string) => g.take(x.all[0].data.id, reads(x).at(-1)!.calls.map(([k], i) => [k, print(i)]));
+  const ours = sit({ seats: [9], test: true }), a = sit({ seats: [5] });
+  await g.turn();
+  assert.deepEqual(reads(a)[0].on, [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(answer(ours, () => right), { answered: 8, same: 8 });
+  assert.deepEqual([g.view().sat, g.view().answered, g.view().most, g.view().book], [0, 0, { people: 0, seats: 0 }, { words: 40, done: 0, at: 8 }]);
+  assert.deepEqual(answer(a, (i) => (i < 6 ? right : 'ffffffffffffffff')), { answered: 8, same: 6, words: [0, 1, 2, 3, 4, 5] });
+  assert.deepEqual([...g.mural.by.slice(0, 9)], [6, 6, 6, 6, 6, 6, 0, 0, 0]);
+  await g.turn();
+  answer(a, () => right);
+  a.leave();
+  const b = sit({ seats: [9] });
+  // 16 tokens are read, 2 words of them bare: the next stretch is barer than that but the book goes on from where it is.
+  for (let i = 0; i < 3; i++) { await g.turn(); answer(b, () => right); }
+  assert.equal(g.mural.done, 38);
+  assert.deepEqual([g.mural.by[0], g.mural.by[20]], [6, 10]);
+  await g.turn();
+  assert.deepEqual(reads(b).at(-1)!.on, [0, 1, 2, 3, 4, 5, 6, 7], 'back to the stretch with two bare words');
+  answer(b, () => right);
+  assert.equal(g.mural.done, 40);
+  assert.equal(g.mural.by[0], 6, 'a word keeps its first color');
+  g.close();
+});
+
+test('after a restart the book goes on where it was, with its colors', async () => {
+  const tokens = Array.from({ length: 40 }, (_, i) => i), o = { tokens, say: () => (t: number) => ` w${t}` }, by = new Uint8Array(80);
+  by[0] = 6;
+  const g = new Guests({ ...room(o).g.o }, { sat: 3, answered: 9, same: 9, book: { words: 40, by: pack(by), at: 24 } }), all: Ev[] = [];
+  g.join({ event: (name: string, data: unknown) => void all.push({ name, data }), end() {} } as never, { seats: [99] });
+  await g.turn();
+  assert.deepEqual(all.find((e) => e.name === 'read')!.data.on, [24, 25, 26, 27, 28, 29, 30, 31]);
+  assert.deepEqual([g.view().book, g.mural.by[0]], [{ words: 40, done: 1, at: 32 }, 6]);
   g.close();
 });
 

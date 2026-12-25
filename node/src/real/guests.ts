@@ -5,6 +5,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { Out } from '../http.ts';
 import type { QBatch } from './arena.ts';
 import type { ExpertJob } from './moe.ts';
+import { Mural, type Kept } from './mural.ts';
 
 /** Hears a finished layer. `tok` in a job is the place of the token in the part being read. */
 export type Note = (x: QBatch, jobs: ExpertJob[], outs: Float32Array[]) => void;
@@ -25,8 +26,8 @@ export type GuestsOptions = {
   random?: () => number;
   clock?: () => number;
 };
-/** What somebody asked for: seats by their numbers, or how many. `computer`: from a terminal and not a page. `look`: only to hear the book and which words call a seat, as on the front page. They take nobody's chair and can't answer. `by`: the seat of the friend whose link brought them. */
-export type Wish = { seats?: number[]; count?: number; computer?: boolean; look?: boolean; by?: number };
+/** What somebody asked for: seats by their numbers, or how many. `computer`: from a terminal and not a page. `look`: only to hear the book and which words call a seat, as on the front page. They take nobody's chair and can't answer. `by`: the seat of the friend whose link brought them. `test`: one of our own checks. It sits like anybody, and neither counts nor colors. */
+export type Wish = { seats?: number[]; count?: number; computer?: boolean; look?: boolean; by?: number; test?: boolean };
 
 /** Tokens read at once, and how often. About three words a second, which a person can follow. */
 export const PART = 8, EVERY_MS = 2_000;
@@ -44,10 +45,12 @@ const LEAST = 0.03;
 export const MOST_SEATS = 32;
 /** The most people here at one time, and the most seats they had between them. */
 export type Most = { people: number; seats: number };
+/** A stretch with fewer bare words than this part of its tokens is passed over while there is a barer one. */
+const BARE = 0.02;
 /** How long a guest is new, and how many seats of the others are sent calls in one go. */
 export const NEW_MS = 10 * 60_000, LONG_SEATS = 6;
 
-type Guest = { id: string; seats: number[]; by: number | null; computer: boolean; look: boolean; since: number; out: Out; due: Map<number, string>; answered: number; same: number };
+type Guest = { id: string; seats: number[]; by: number | null; test: boolean; computer: boolean; look: boolean; since: number; out: Out; due: Map<number, { right: string; tok: number; seat: number }>; answered: number; same: number };
 
 export const printOf = (b: Uint8Array) => createHash('sha256').update(b).digest('hex').slice(0, 16);
 const bytesOf = (a: Float32Array) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
@@ -83,9 +86,12 @@ export class Guests {
   most: Most = { people: 0, seats: 0 };
   /** The seats with somebody on them, as everybody here was last told. Null once somebody came who wasn't told. */
   private told: number[] | null = null;
+  readonly mural: Mural;
 
-  constructor(readonly o: GuestsOptions, before?: { sat: number; answered: number; same: number; most?: Most }) {
+  constructor(readonly o: GuestsOptions, before?: { sat: number; answered: number; same: number; most?: Most; book?: Kept }) {
     if (before) ({ sat: this.sat, answered: this.answered, same: this.same, most: this.most = this.most } = before);
+    this.mural = new Mural(o.tokens, o.say(), before?.book);
+    if (before?.book?.words === this.mural.words && before.book.at < o.tokens.length) this.at = before.book.at;
     this.say = o.say();
     this.called = new Array<number>(o.seats).fill(0);
   }
@@ -101,7 +107,7 @@ export class Guests {
   /** `computers` of them came from a terminal, and `seats` is how many different ones they answer for. */
   view() {
     const at = [...this.here.values()].filter((g) => g.answered);
-    return { title: this.o.title, now: at.length, computers: at.filter((g) => g.computer).length, seats: this.taken().length, sat: this.sat, answered: this.answered, same: this.same, most: { ...this.most } };
+    return { title: this.o.title, now: at.length, computers: at.filter((g) => g.computer).length, seats: this.taken().length, sat: this.sat, answered: this.answered, same: this.same, most: { ...this.most }, book: { words: this.mural.words, done: this.mural.done, at: this.at } };
   }
   /** Tells everybody which seats have somebody on them, when that is not what they were told before. */
   private tellRoom() {
@@ -148,7 +154,7 @@ export class Guests {
   /** Takes a guest in, on the seat they asked for or on lively ones. Returns what to do when they go. */
   join(out: Out, wish: Wish = {}): () => void {
     const seats = wish.seats?.length ? [...new Set(wish.seats)] : this.pick(wish.count ?? 1);
-    const g: Guest = { id: randomBytes(12).toString('hex'), seats, by: wish.by ?? null, computer: !!wish.computer, look: !!wish.look, since: this.clock(), out, due: new Map(), answered: 0, same: 0 };
+    const g: Guest = { id: randomBytes(12).toString('hex'), seats, by: wish.by ?? null, test: !!wish.test, computer: !!wish.computer, look: !!wish.look, since: this.clock(), out, due: new Map(), answered: 0, same: 0 };
     this.here.set(g.id, g);
     out.event('seat', { id: g.id, seat: seats[0], seats, often: Math.round(this.often(seats[0]) * 1000) / 1000, title: this.o.title, now: this.now, from: this.read - this.behind.length, words: this.behind });
     this.told = null;
@@ -165,19 +171,26 @@ export class Guests {
   }
 
   /** What a guest worked out: the number of a call and the fingerprint of its answer. Null for somebody who isn't here. */
-  take(id: string, got: readonly (readonly [number, string])[]): { answered: number; same: number } | null {
+  take(id: string, got: readonly (readonly [number, string])[]): { answered: number; same: number; words?: number[] } | null {
     const g = this.here.get(id);
     if (!g) return null;
+    const words: number[] = [];
     for (const [k, print] of got) {
-      const right = g.due.get(k);
-      if (right === undefined) continue;
+      const due = g.due.get(k);
+      if (!due) continue;
       g.due.delete(k);
-      if (!g.answered++) { this.sat++; this.tellFriends(g); }
+      const right = due.right === print;
+      if (!g.answered++) { if (!g.test) this.sat++; this.tellFriends(g); }
+      if (right) g.same++;
+      if (g.test) continue;
       this.answered++;
-      if (right === print) { g.same++; this.same++; }
+      if (!right) continue;
+      this.same++;
+      const word = this.mural.paint(due.tok, due.seat);
+      if (word >= 0) words.push(word);
     }
-    this.most = { people: Math.max(this.most.people, this.now), seats: Math.max(this.most.seats, this.taken().length) };
-    return { answered: g.answered, same: g.same };
+    if (!g.test) this.most = { people: Math.max(this.most.people, this.now), seats: Math.max(this.most.seats, this.taken().length) };
+    return { answered: g.answered, same: g.same, ...(words.length && { words }) };
   }
 
   private wake() {
@@ -192,6 +205,13 @@ export class Guests {
     this.timer = setTimeout(() => void go(), 0);
   }
 
+  /** Where to begin on a clean memory: here, or the next stretch with words nobody has worked on yet. */
+  private barest(): number {
+    const { tokens, memory = 512 } = this.o;
+    for (let gone = 0, at = this.at; gone < tokens.length; gone += memory, at = at + memory < tokens.length ? at + memory : 0) if (this.mural.bare(at, at + memory) > memory * BARE) return at;
+    return this.at;
+  }
+
   /** Reads the next few words to whoever is here, unless a person is waiting for an answer. Returns the tokens read. */
   async turn(): Promise<number> {
     const { o } = this;
@@ -202,7 +222,9 @@ export class Guests {
       return 0;
     }
     this.waiting = false;
-    const part = o.tokens.slice(this.at, this.at + PART), first = this.at === 0 || this.kept + part.length > (o.memory ?? 512);
+    const first = this.at === 0 || this.kept + PART > (o.memory ?? 512);
+    if (first) this.at = this.barest();
+    const at = this.at, part = o.tokens.slice(at, at + PART);
     const on = new Map<number, Guest[]>(), calls = new Map<Guest, [number, number, string, number][]>(), lit: [number, number][] = [];
     for (const g of [...this.served(), ...[...this.here.values()].filter((v) => v.look)]) for (const s of g.seats) on.set(s, [...(on.get(s) ?? []), g]);
     await o.read(part, first, (x, jobs, outs) => {
@@ -213,7 +235,7 @@ export class Guests {
         if (!who?.length) return;
         if (who.some((g) => g.answered)) lit.push([tok, seat]);
         const k = ++this.calls, right = printOf(bytesOf(outs[i])), vector = vectorOf(x, tok).toString('base64');
-        for (const g of who) { g.due.set(k, right); calls.set(g, [...(calls.get(g) ?? []), [k, tok, vector, seat]]); }
+        for (const g of who) { g.due.set(k, { right, tok: at + tok, seat }); calls.set(g, [...(calls.get(g) ?? []), [k, tok, vector, seat]]); }
       });
     });
     this.heard += part.length;
@@ -229,7 +251,7 @@ export class Guests {
       // Somebody who came while this was being read hears the words. Their calls start with the next ones.
       // `room`: which words went to the seats of others, without what they were sent.
       const room = lit.filter(([, seat]) => !g.seats.includes(seat));
-      g.out.event('read', { from, words, calls: calls.get(g) ?? [], now, ...(room.length && { room }) });
+      g.out.event('read', { from, words, calls: calls.get(g) ?? [], now, on: Array.from(this.mural.wordOf.subarray(at, at + part.length)), ...(room.length && { room }) });
     }
     return part.length;
   }
