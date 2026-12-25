@@ -21,14 +21,14 @@ async function first(seats: number[]): Promise<Uint8Array> {
   return new Uint8Array(Buffer.concat(made));
 }
 
-async function answer({ id, seats, x }: SpareJob): Promise<SpareDone> {
+async function answer({ id, seats, x, into }: SpareJob): Promise<SpareDone> {
   if (!shelf) {
     if (x) throw new Error('these seats have no prints yet, so none of them can answer');
     return { id, out: await first(seats), read: 0 };
   }
   const parts: Uint8Array[] = [];
   let read = 0;
-  if (!x) { for (const seat of seats) await shelf.seat(seat); return { id, out: new Uint8Array(0), read }; }
+  if (!x) { for (const seat of seats) { const { bytes } = await shelf.seat(seat); into?.set(bytes); } return { id, out: new Uint8Array(0), read }; }
   for (const seat of seats) {
     if (!lately.delete(seat)) {
       const { bytes } = await shelf.seat(seat);

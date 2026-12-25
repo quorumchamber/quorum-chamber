@@ -14,6 +14,7 @@ import { quantBatch } from '../real/arena.ts';
 import { FloorThreads } from './floor-threads.ts';
 import { GLM_FLOOR, HEAD_STEP, type FloorShape, type Mat, type Mats, type Source } from './floor.ts';
 import { BLOCK, matrixBytes, type Passes } from './q4.ts';
+import { TOGETHER } from './shared.ts';
 
 export type PackedOptions = { passes?: Passes; dir?: string; shape?: FloorShape; threads?: FloorThreads; onMatrix?: (name: string, from: 'disk' | 'model') => void };
 
@@ -65,13 +66,21 @@ export function packed(from: Source, { passes = 2, dir, shape: s = GLM_FLOOR, th
       }
     }
     const times = on.place(Array.from({ length: passes }, (_, p) => blob.subarray(p * one, (p + 1) * one)), n, wide);
-    return {
-      times: (x) => {
-        if (x.length !== cols) throw new Error(`${name} takes ${cols} values, got ${x.length}`);
-        const full = wide === cols ? x : new Float64Array(wide);
-        if (full !== x) full.set(x);
-        return times(quantBatch([full], wide));
-      },
+    const full = (x: Float64Array) => {
+      if (x.length !== cols) throw new Error(`${name} takes ${cols} values, got ${x.length}`);
+      if (wide === cols) return x;
+      const v = new Float64Array(wide);
+      v.set(x);
+      return v;
     };
+    const many = (xs: Float64Array[]) => {
+      const out: Float64Array[] = [];
+      for (let k = 0; k < xs.length; k += TOGETHER) {
+        const some = xs.slice(k, k + TOGETHER), all = times(quantBatch(some.map(full), wide));
+        if (some.length === 1) out.push(all); else some.forEach((_, i) => out.push(all.subarray(i * n, (i + 1) * n)));
+      }
+      return out;
+    };
+    return { times: (x) => many([x])[0], many };
   };
 }

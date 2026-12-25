@@ -44,6 +44,17 @@ writeFileSync(
 );
 console.log(`q4.wasm.ts: ${q4.length} bytes, dot ${dot.length} bytes`);
 
+const alike = (name: string, relaxed = false) => { const text = readFileSync(join(glm, name), 'utf8'); if (!text.includes(OWN)) throw new Error(`${name} must declare ${OWN}`); return build(name, text.replace(OWN, SHARED), relaxed); };
+const q4s = alike('q4.wat'), dots = alike('q4-dot.wat', true);
+writeFileSync(
+  join(glm, 'q4.shared.ts'),
+  `// Built from q4.wat and q4-dot.wat by devtools/build-kernels.ts. Do not edit.\n` +
+    `// The kernels of q4.wasm.ts on a memory they are given, so every thread of a server reads one copy of the weights.\n` +
+    `export const Q4_SHARED_WASM = '${q4s.toString('base64')}';\n` +
+    `export const Q4_DOT_SHARED_WASM = '${dots.toString('base64')}';\n`,
+);
+console.log(`q4.shared.ts: ${q4s.length} bytes, dot ${dots.length} bytes`);
+
 const pack = build('pack4.wat', readFileSync(join(glm, 'pack4.wat'), 'utf8'));
 writeFileSync(join(glm, 'pack4.wasm.ts'), `// Built from pack4.wat by devtools/build-kernels.ts. Do not edit.\nexport const PACK4_WASM = '${pack.toString('base64')}';\n`);
 console.log(`pack4.wasm.ts: ${pack.length} bytes`);

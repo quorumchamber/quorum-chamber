@@ -42,8 +42,9 @@ export function way({ layers, loop }: FloorShape): Stop[] {
 }
 
 export type Source = Pick<Checkpoint, 'vector' | 'rows'>;
-/** A matrix the floor can multiply by, however its weights are kept. */
-export type Mat = { times(x: Float64Array): Float64Array };
+/** A matrix the floor can multiply by, however its weights are kept. `many` gives what `times` would for each, reading the weights fewer times. */
+export type Mat = { times(x: Float64Array): Float64Array; many?(xs: Float64Array[]): Float64Array[] };
+const each = (m: Mat, xs: Float64Array[]) => (m.many ? m.many(xs) : xs.map((x) => m.times(x)));
 /** Rows `a` to `b` of a named matrix, or all of them. */
 export type Mats = (name: string, rows: number, cols: number, a?: number, b?: number) => Promise<Mat>;
 type Mlp = { g: Mat; u: Mat; d: Mat };
@@ -88,23 +89,37 @@ export const asPublished = (from: Source): Mats => async (name, rows, cols, a = 
 export function rmsNorm(x: Float64Array, w: Float32Array, eps: number): Float64Array {
   let s = 0;
   for (const v of x) s += v * v;
-  const k = 1 / Math.sqrt(s / x.length + eps);
-  return x.map((v, i) => v * k * w[i]);
+  const k = 1 / Math.sqrt(s / x.length + eps), out = new Float64Array(x.length);
+  for (let i = 0; i < out.length; i++) out[i] = x[i] * k * w[i];
+  return out;
 }
 
-function mlp({ g, u, d }: Mlp, x: Float64Array): Float64Array {
-  const a = g.times(x), b = u.times(x);
-  return d.times(a.map((v, i) => (v / (1 + Math.exp(-v))) * b[i]));
+function mlp({ g, u, d }: Mlp, xs: Float64Array[]): Float64Array[] {
+  const b = each(u, xs);
+  return each(d, each(g, xs).map((a, k) => {
+    const up = b[k], out = new Float64Array(a.length);
+    for (let i = 0; i < out.length; i++) out[i] = (a[i] / (1 + Math.exp(-a[i]))) * up[i];
+    return out;
+  }));
 }
 
+/** How far a token's position turns each pair of neighbours: the cosines, then the sines. */
+function angles(position: number, n: number, theta: number): Float64Array {
+  const out = new Float64Array(n);
+  for (let i = 0; i < n / 2; i++) { const angle = position / theta ** ((2 * i) / n); out[i] = Math.cos(angle); out[n / 2 + i] = Math.sin(angle); }
+  return out;
+}
 /** Turn pairs of neighbours by the token's position. The result keeps the published order: firsts, then seconds. */
-function turn(v: Float64Array, at: number, n: number, position: number, theta: number, out: Float64Array, to: number) {
-  for (let i = 0; i < n / 2; i++) {
-    const angle = position / theta ** ((2 * i) / n), cos = Math.cos(angle), sin = Math.sin(angle), a = v[at + 2 * i], b = v[at + 2 * i + 1];
+function turn(v: Float64Array, at: number, by: Float64Array, out: Float64Array, to: number) {
+  const half = by.length / 2;
+  for (let i = 0; i < half; i++) {
+    const cos = by[i], sin = by[half + i], a = v[at + 2 * i], b = v[at + 2 * i + 1];
     out[to + i] = a * cos - b * sin;
-    out[to + n / 2 + i] = b * cos + a * sin;
+    out[to + half + i] = b * cos + a * sin;
   }
 }
+
+const sum = (x: Float64Array, y: Float64Array) => { const out = new Float64Array(x.length); for (let i = 0; i < out.length; i++) out[i] = x[i] + y[i]; return out; };
 
 type Attention = { qa: Mat; qn: Float32Array; qb: Mat; ka: Mat; kn: Float32Array; kb: Mat; o: Mat };
 
@@ -144,19 +159,20 @@ export class FloorLayer {
     const { heads, nope, rope, value, kvRank, theta, window, loop, innerEps = INNER_EPS } = this.s, q = nope + rope, { a } = this;
     if ((kept?.count ?? 0) + xs.length > window) throw new Error(`this floor reads ${window} tokens at most`);
     const r = kept ?? reading(this.s, xs.length);
-    return xs.map((x) => {
-      const position = r.count++, h = rmsNorm(x, this.before, this.s.eps);
-      const query = a.qb.times(rmsNorm(a.qa.times(h), a.qn, innerEps)), squeezed = a.ka.times(h);
-      const both = a.kb.times(rmsNorm(squeezed.slice(0, kvRank), a.kn, innerEps)), k = new Float64Array(heads * q), v = new Float64Array(heads * value), turned = new Float64Array(rope), asked = new Float64Array(heads * q);
-      turn(squeezed, kvRank, rope, position, theta, turned, 0);
+    const hs = xs.map((x) => rmsNorm(x, this.before, this.s.eps)), queries = each(a.qb, each(a.qa, hs).map((v) => rmsNorm(v, a.qn, innerEps)));
+    const short = each(a.ka, hs), pairs = each(a.kb, short.map((v) => rmsNorm(v.slice(0, kvRank), a.kn, innerEps)));
+    // One token after another: each looks at the ones before it.
+    const found = xs.map((_, t) => {
+      const position = r.count++, query = queries[t], squeezed = short[t], both = pairs[t], k = new Float64Array(heads * q), v = new Float64Array(heads * value), turned = new Float64Array(rope), asked = new Float64Array(heads * q), by = angles(position, rope, theta);
+      turn(squeezed, kvRank, by, turned, 0);
       for (let i = 0; i < heads; i++) {
         const own = i * (nope + value);
         k.set(both.subarray(own, own + nope), i * q); k.set(turned, i * q + nope); v.set(both.subarray(own + nope, own + nope + value), i * value);
       }
-      for (let i = 0; i < heads; i++) { asked.set(query.subarray(i * q, i * q + nope), i * q); turn(query, i * q + nope, rope, position, theta, asked, i * q + nope); }
-      const seen = r.past.look(position, k, v, asked, r.count, 1 / Math.sqrt(q), first && { first: first.past, from: Math.max(0, r.count - loop!.window) });
-      return a.o.times(seen).map((y, i) => x[i] + y);
+      for (let i = 0; i < heads; i++) { asked.set(query.subarray(i * q, i * q + nope), i * q); turn(query, i * q + nope, by, asked, i * q + nope); }
+      return r.past.look(position, k, v, asked, r.count, 1 / Math.sqrt(q), first && { first: first.past, from: Math.max(0, r.count - loop!.window) });
     });
+    return each(a.o, found).map((y, t) => sum(xs[t], y));
   }
 
   /** What a token shows the layer's experts, and which of them the gate calls. Null for the first layers, which have none. */
@@ -164,13 +180,16 @@ export class FloorLayer {
     const shown = rmsNorm(x, this.after, this.s.eps);
     if (!this.gate) return { shown, picks: null };
     const { called, scale } = this.s, { w, bias } = this.gate, score = w.times(shown).map((v) => 1 / (1 + Math.exp(-v)));
-    const top = [...score.keys()].sort((a, b) => score[b] + bias[b] - score[a] - bias[a] || a - b).slice(0, called), sum = top.reduce((a, i) => a + score[i], 0);
-    return { shown, picks: new Map(top.map((i) => [i, (score[i] / sum) * scale])) };
+    const top = [...score.keys()].sort((a, b) => score[b] + bias[b] - score[a] - bias[a] || a - b).slice(0, called), all = top.reduce((a, i) => a + score[i], 0);
+    return { shown, picks: new Map(top.map((i) => [i, (score[i] / all) * scale])) };
   }
 
+  /** What the floor's own expert says to these tokens. */
+  share(shown: Float64Array[]): Float64Array[] { return mlp(this.own, shown); }
+
   /** The token leaves the layer: itself, plus the floor's own expert, plus every seat's answer by its share. */
-  finish(x: Float64Array, shown: Float64Array, picks: Picks | null, answers: Map<number, ArrayLike<number>>): Float64Array {
-    const out = mlp(this.own, shown).map((y, i) => x[i] + y);
+  finish(x: Float64Array, shown: Float64Array, picks: Picks | null, answers: Map<number, ArrayLike<number>>, own = this.share([shown])[0]): Float64Array {
+    const out = sum(x, own);
     for (const [expert, share] of picks ?? []) {
       const y = answers.get(expert);
       if (!y) throw new Error(`layer ${this.layer}: no answer from expert ${expert}`);
@@ -209,12 +228,17 @@ export async function nextToken(from: Source, xs: Float64Array[], s: FloorShape 
   const norm = await from.vector('model.norm.weight', s.hidden), hs = xs.map((x) => rmsNorm(x, norm, s.eps)), out = xs.map(() => new Float64Array(s.vocab));
   for (let r = 0; r < s.vocab; r += step) {
     const to = Math.min(s.vocab, r + step), w = await mats('lm_head.weight', s.vocab, s.hidden, r, to);
-    hs.forEach((h, i) => out[i].set(w.times(h), r));
+    each(w, hs).forEach((v, i) => out[i].set(v, r));
   }
   return out;
 }
 
+/** The words the model wants most. */
 export function chances(logits: Float64Array, count = 10): { token: number; chance: number }[] {
-  const top = logits.reduce((a, b) => Math.max(a, b), -Infinity), sum = logits.reduce((a, v) => a + Math.exp(v - top), 0);
+  let best = 0, sum = 0;
+  for (let i = 1; i < logits.length; i++) if (logits[i] > logits[best]) best = i;
+  const top = logits[best];
+  for (let i = 0; i < logits.length; i++) sum += Math.exp(logits[i] - top);
+  if (count === 1) return [{ token: best, chance: 1 / sum }]; // 154,880 words don't have to be put in order to find the first
   return [...logits.keys()].sort((a, b) => logits[b] - logits[a]).slice(0, count).map((token) => ({ token, chance: Math.exp(logits[token] - top) / sum }));
 }

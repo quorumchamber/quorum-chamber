@@ -128,9 +128,9 @@ export class LiveGlm {
       if (opens) came = xs;
       const at = layer.attend(xs, pasts[stop], first === undefined ? undefined : pasts[first]).map((x) => ({ x, ...layer.route(x) }));
       const asks = at.map(({ shown, picks }) => ({ x: shown, seats: [...(picks?.keys() ?? [])].map((e) => (i - dense) * experts + e) }));
-      const back = layer.seated ? await pool.many(i, asks) : asks.map(() => []);
+      const back = layer.seated ? await pool.many(i, asks) : asks.map(() => []), own = layer.share(at.map((a) => a.shown));
       if (layer.seated) calls.push({ layer: i, seats: asks.flatMap((a) => a.seats) });
-      xs = at.map(({ x, shown, picks }, t) => layer.finish(x, shown, picks, new Map([...(picks?.keys() ?? [])].map((e, k) => [e, back[t][k]]))));
+      xs = at.map(({ x, shown, picks }, t) => layer.finish(x, shown, picks, new Map([...(picks?.keys() ?? [])].map((e, k) => [e, back[t][k]])), own[t]));
       if (closes !== undefined) xs = xs.map((x, t) => this.gates[closes].close(came[t], x));
     }
     return { xs, calls };

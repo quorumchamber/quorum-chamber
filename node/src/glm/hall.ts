@@ -1,0 +1,160 @@
+// Every seat of a model in one machine's memory, once, with all of its threads working on whichever seats a token calls.
+//
+// GLM-4.7-Flash calls four seats a layer. Given a thread each, four cores would work and the rest would wait for them, 46
+// times a word. So a seat's work is cut up: a few rows of its gate and up matrices at a time, then a few rows of its down
+// matrix, and whichever thread is free takes the next piece of whichever seat. The answers are the very bytes a holder's
+// machine sends (src/glm/runtime.ts), which the tests hold it to.
+//
+// Questions that come at the same moment, from the tokens of a prompt or from several conversations, are answered together,
+// and those for the same seat read its weights once.
+import { quantVec } from '../real/arena.ts';
+import { silu } from '../model/exp.ts';
+import type { FloorThreads } from './floor-threads.ts';
+import { matrixBytes, seatBytes, type ExpertShape } from './q4.ts';
+import { TOGETHER, type Hands, type Place } from './shared.ts';
+
+const I16 = 32767;
+/** Vectors and answers one round may have. More wait for the next. */
+const VECTORS = 128, ANSWERS = 1024;
+/** A piece worth going back to the counter for, in weights. */
+const PIECE = 2 ** 17;
+/** The next piece of the first half and of the second, seats asked, pieces and rows a piece in each half, seats whose first half is done. */
+const NEXT_UP = 0, NEXT_DOWN = 1, ASKED = 2, UPS = 3, UP_ROWS = 4, DOWNS = 5, DOWN_ROWS = 6, READY = 7, HEAD = 8;
+
+/** Where questions and answers are laid out for the threads. */
+export type SeatDesk = { shape: ExpertShape; ctl: SharedArrayBuffer; page: SharedArrayBuffer };
+
+const kept = new WeakMap<SeatDesk, ReturnType<typeof lay>>();
+const open = (d: SeatDesk) => { let v = kept.get(d); if (!v) kept.set(d, (v = lay(d))); return v; };
+/** For each seat asked: its block, where it is there, how many vectors, its first answer, pieces left of both halves; its place in the order of being ready; then which vector each of its answers is to. */
+const ctlInts = () => HEAD + ANSWERS * (7 + TOGETHER);
+const pageBytes = ({ hidden, inter }: ExpertShape) => 8 * (VECTORS + ANSWERS + ANSWERS * hidden + ANSWERS * inter) + 2 * (VECTORS * hidden + ANSWERS * inter);
+function lay({ shape: { hidden, inter }, ctl, page }: SeatDesk) {
+  const list = (i: number) => new Int32Array(ctl, 4 * (HEAD + i * ANSWERS), ANSWERS);
+  let at = 0;
+  const f64 = (n: number) => { const v = new Float64Array(page, at, n); at += n * 8; return v; }, i16 = (n: number) => { const v = new Int16Array(page, at, n); at += n * 2; return v; };
+  return {
+    ctl: new Int32Array(ctl), block: list(0), at: list(1), t: list(2), first: list(3), up: list(4), down: list(5), ready: list(6), of: new Int32Array(ctl, 4 * (HEAD + 7 * ANSWERS), ANSWERS * TOGETHER),
+    scale: f64(VECTORS), midScale: f64(ANSWERS), out: f64(ANSWERS * hidden), mid: f64(ANSWERS * inter), q: i16(VECTORS * hidden), midQ: i16(ANSWERS * inter),
+  };
+}
+
+/** One thread's part in answering what is on the desk. */
+export function seatWork(desk: SeatDesk, hands: Hands, failed: () => boolean) {
+  const { hidden, inter } = desk.shape, one = matrixBytes(inter, hidden), d = open(desk), { ctl } = d, asked = ctl[ASKED], from = new Int32Array(TOGETHER);
+  // First halves: silu(gate x) times (up x).
+  const ups = ctl[UPS], upRows = ctl[UP_ROWS];
+  for (let i = Atomics.add(ctl, NEXT_UP, 1), taken = -1; i < asked * ups; i = Atomics.add(ctl, NEXT_UP, 1)) {
+    const j = Math.floor(i / ups), a = (i % ups) * upRows, b = Math.min(inter, a + upRows), n = b - a, block = d.block[j], at = d.at[j], t = d.t[j], first = d.first[j];
+    if (taken !== j) { for (let k = 0; k < t; k++) from[k] = d.of[j * TOGETHER + k] * hidden; hands.take(block, d.q, from, t, hidden); taken = j; }
+    const g = hands.sums(block, at, inter, hidden, a, b, t, 0), u = hands.sums(block, at + one, inter, hidden, a, b, t, 1);
+    const gu = hands.units(block, at, inter, hidden, a, b), uu = hands.units(block, at + one, inter, hidden, a, b);
+    for (let k = 0; k < t; k++) {
+      const s = d.scale[d.of[j * TOGETHER + k]], to = (first + k) * inter + a;
+      for (let r = 0, o = k * n; r < n; r++, o++) d.mid[to + r] = silu(g[o] * gu[r] * s) * (u[o] * uu[r] * s);
+    }
+    if (Atomics.sub(d.up, j, 1) !== 1) continue;
+    for (let k = first; k < first + t; k++) d.midScale[k] = quantVec(d.mid.subarray(k * inter, (k + 1) * inter), d.midQ, k * inter);
+    Atomics.store(d.ready, Atomics.add(ctl, READY, 1), j);
+  }
+  // Second halves, in the order the first ones were done.
+  const downs = ctl[DOWNS], downRows = ctl[DOWN_ROWS];
+  for (let i = Atomics.add(ctl, NEXT_DOWN, 1), taken = -1; i < asked * downs; i = Atomics.add(ctl, NEXT_DOWN, 1)) {
+    const turn = Math.floor(i / downs);
+    let j = Atomics.load(d.ready, turn);
+    for (; j < 0; j = Atomics.load(d.ready, turn)) if (failed()) throw new Error('another thread could not do its part');
+    const a = (i % downs) * downRows, b = Math.min(hidden, a + downRows), n = b - a, block = d.block[j], at = d.at[j] + 2 * one, t = d.t[j], first = d.first[j];
+    if (taken !== j) { for (let k = 0; k < t; k++) from[k] = (first + k) * inter; hands.take(block, d.midQ, from, t, inter); taken = j; }
+    const y = hands.sums(block, at, hidden, inter, a, b, t), unit = hands.units(block, at, hidden, inter, a, b);
+    for (let k = 0; k < t; k++) {
+      const s = d.midScale[first + k], to = (first + k) * hidden + a;
+      for (let r = 0, o = k * n; r < n; r++, o++) d.out[to + r] = Math.fround(y[o] * unit[r] * s);
+    }
+    if (Atomics.sub(d.down, j, 1) !== 1) continue;
+    for (let k = first; k < first + t; k++) asSent(d.out, k * hidden, hidden);
+  }
+}
+
+/** What is left of an answer once it has travelled as 16-bit integers: `encodeOutput`, then `decodeOutput`. */
+function asSent(y: Float64Array, at: number, n: number) {
+  let m = 0;
+  for (let i = at; i < at + n; i++) { const v = Math.abs(y[i]); if (v > m) m = v; }
+  const scale = Math.fround(m / I16);
+  for (let i = at; i < at + n; i++) { const v = scale > 0 ? Math.round(y[i] / scale) : 0; y[i] = (v > I16 ? I16 : v < -I16 ? -I16 : v | 0) * scale; }
+}
+
+type Ask = { seats: number[]; x: Float64Array; ok: (outs: Float64Array[]) => void; no: (e: Error) => void };
+
+export class SeatHall {
+  readonly served = { calls: 0, read: 0 };
+  private readonly at = new Map<number, Place>();
+  private readonly desk: SeatDesk;
+  private waiting: Ask[] = [];
+  private soon: NodeJS.Immediate | null = null;
+  private closed = false;
+
+  constructor(private readonly on: FloorThreads, readonly shape: ExpertShape) {
+    this.desk = { shape, ctl: new SharedArrayBuffer(4 * ctlInts()), page: new SharedArrayBuffer(pageBytes(shape)) };
+    on.sit(this.desk);
+  }
+
+  /** Where a seat's packed bytes go. Whoever fills it has checked them. */
+  room(seat: number): Uint8Array {
+    const { place, into } = this.on.room(seatBytes(this.shape));
+    this.at.set(seat, place);
+    return into;
+  }
+
+  /** The answers of these seats to one vector, in the order asked. */
+  answer = (seats: number[], x: Float64Array): Promise<Float64Array[]> => {
+    if (this.closed) return Promise.reject(new Error('the seats are closed'));
+    const absent = seats.find((s) => !this.at.has(s));
+    if (absent !== undefined) return Promise.reject(new Error(`seat ${absent} is not in memory`));
+    if (x.length !== this.shape.hidden) return Promise.reject(new Error(`a seat takes ${this.shape.hidden} values, got ${x.length}`));
+    // Not at once: others may ask in the same moment, and the machine has other things to look at between two layers.
+    return new Promise((ok, no) => { this.waiting.push({ seats, x, ok, no }); this.soon ??= setImmediate(this.round); });
+  };
+
+  private round = () => {
+    this.soon = null;
+    let answers = 0, n = 0;
+    while (n < this.waiting.length && n < VECTORS && (n === 0 || answers + this.waiting[n].seats.length <= ANSWERS)) answers += this.waiting[n++].seats.length;
+    const asks = this.waiting.splice(0, n);
+    if (this.waiting.length) this.soon = setImmediate(this.round);
+    let outs: Float64Array[][];
+    try { outs = this.ask(asks); } catch (e) { asks.forEach((a) => a.no(e as Error)); return; }
+    // Numbers too large to send: a holder's machine would have no answer either.
+    asks.forEach((a, i) => (outs[i].every((o) => Number.isFinite(o[0])) ? a.ok(outs[i]) : a.no(new Error('that is not an answer from a seat'))));
+  };
+
+  private ask(asks: Ask[]): Float64Array[][] {
+    const { hidden, inter } = this.shape, d = open(this.desk), { ctl } = d, groups = new Map<number, { j: number; t: number }>(), where: number[][] = [];
+    if (asks.some((a) => a.seats.length > ANSWERS)) throw new Error(`${ANSWERS} seats at a time`);
+    asks.forEach(({ x }, v) => { d.scale[v] = Math.fround(quantVec(x, d.q, v * hidden)); });
+    let jobs = 0;
+    asks.forEach(({ seats }, v) => where.push(seats.map((seat) => {
+      let g = groups.get(seat);
+      if (!g || g.t === TOGETHER) { groups.set(seat, (g = { j: jobs++, t: 0 })); const p = this.at.get(seat)!; d.block[g.j] = p.block; d.at[g.j] = p.at; }
+      d.of[g.j * TOGETHER + g.t] = v;
+      d.t[g.j] = g.t + 1;
+      return g.j * TOGETHER + g.t++;
+    })));
+    let first = 0;
+    for (let j = 0; j < jobs; j++) { d.first[j] = first; first += d.t[j]; }
+    // Enough pieces for every thread to have one or two, and no smaller than is worth the trouble.
+    const cut = (rows: number, weights: number) => { const pieces = Math.max(1, Math.min(rows >> 1, Math.ceil((this.on.size * 3) / jobs), Math.ceil(weights / PIECE))), step = Math.ceil(rows / pieces / 2) * 2; return [Math.ceil(rows / step), step]; };
+    [ctl[UPS], ctl[UP_ROWS]] = cut(inter, 2 * inter * hidden);
+    [ctl[DOWNS], ctl[DOWN_ROWS]] = cut(hidden, inter * hidden);
+    ctl[NEXT_UP] = 0; ctl[NEXT_DOWN] = 0; ctl[ASKED] = jobs; ctl[READY] = 0;
+    d.up.fill(ctl[UPS], 0, jobs); d.down.fill(ctl[DOWNS], 0, jobs); d.ready.fill(-1, 0, jobs);
+    if (jobs) this.on.seats();
+    this.served.calls += first;
+    return where.map((own) => own.map((w) => { const k = d.first[Math.floor(w / TOGETHER)] + (w % TOGETHER); return d.out.slice(k * hidden, (k + 1) * hidden); }));
+  }
+
+  async close() {
+    this.closed = true;
+    if (this.soon) clearImmediate(this.soon);
+    this.waiting.splice(0).forEach((a) => a.no(new Error('the seats are closed')));
+  }
+}

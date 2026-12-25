@@ -23,7 +23,8 @@ export type SpareOptions = {
   shape?: ExpertShape;
 };
 /** Seats to answer with, or without a vector, seats to have on disk. */
-export type SpareJob = { id: number; seats: number[]; x: Uint8Array | null };
+/** With `into`, a seat's checked bytes are also written there: src/glm/hall.ts. */
+export type SpareJob = { id: number; seats: number[]; x: Uint8Array | null; into?: Uint8Array };
 export type SpareDone = { id: number; out: Uint8Array; read: number } | { id: number; error: string };
 export type SpareSetup = Omit<SpareOptions, 'room' | 'threads' | 'shape'> & { shape: ExpertShape; most: number };
 
@@ -59,23 +60,23 @@ export class SpareSeats {
     });
   }
 
-  private async ask({ w, waiting, gone }: Thread, seats: number[], x: Uint8Array | null) {
+  private async ask({ w, waiting, gone }: Thread, seats: number[], x: Uint8Array | null, into?: Uint8Array) {
     if (gone) throw gone;
     const id = this.next++;
-    return new Promise<Uint8Array>((ok, no) => { waiting.set(id, { ok, no }); w.postMessage({ id, seats, x } satisfies SpareJob); });
+    return new Promise<Uint8Array>((ok, no) => { waiting.set(id, { ok, no }); w.postMessage({ id, seats, x, into } satisfies SpareJob); });
   }
 
-  private async each(seats: number[], done: (seat: number, out: Uint8Array) => void) {
+  private async each(seats: number[], done: (seat: number, out: Uint8Array) => void, into?: (seat: number) => Uint8Array) {
     const left = [...seats];
     await Promise.all(this.threads.map(async (t) => {
-      for (let run = left.splice(0, RUN); run.length; run = left.splice(0, RUN)) for (const seat of run) done(seat, await this.ask(t, [seat], null));
+      for (let run = left.splice(0, RUN); run.length; run = left.splice(0, RUN)) for (const seat of run) done(seat, await this.ask(t, [seat], null, into?.(seat)));
     }));
   }
 
-  /** Checks that these seats are on disk and packs the ones that aren't, every thread at once. About 6 s a seat on one core. */
-  async fill(seats: number[], onSeat?: (done: number) => void) {
+  /** Checks that these seats are on disk and packs the ones that aren't, every thread at once. About 6 s a seat on one core. With `into`, each is put there too. */
+  async fill(seats: number[], onSeat?: (done: number) => void, into?: (seat: number) => Uint8Array) {
     let done = 0;
-    await this.each(seats, () => onSeat?.(++done));
+    await this.each(seats, () => onSeat?.(++done), into);
   }
 
   /** Packs these seats whatever is on disk, keeps them, and gives the print of each: src/glm/prints.ts. */

@@ -53,13 +53,21 @@ test('an empty disk becomes a machine that answers, and the second start reads n
   const dir = room(), lines: string[] = [], one = await openGlm(options(dir, { log: (l) => lines.push(l) })), first = said(await ask(await one.server.listen()));
   assert.equal(first.length, 6);
   for (const i of ALL) assert.deepEqual(readFileSync(seatFile(join(dir, 'seats'), i)), blobs[i]);
-  assert.deepEqual(lines, [`${ALL.length} of ${ALL.length} seats on disk`, 'floor ready']);
+  assert.deepEqual(lines, [`${ALL.length} of ${ALL.length} seats on disk`, 'every seat is in memory', 'floor ready']);
   await one.close();
   const before = site.seen.bytes, two = await openGlm(options(dir)), again = site.seen.bytes - before;
   assert.equal(said(await ask(await two.server.listen())), first);
   assert.equal(existsSync(join(dir, 'calls-undefined.json')), false);
   await two.close();
   assert.ok(again < before / 2, `${again} bytes read again of ${before}`);
+});
+
+test('a machine without memory for every seat says the same, reading the others as they are called', async () => {
+  const dir = room(), whole = await openGlm(options(dir)), first = said(await ask(await whole.server.listen()));
+  await whole.close();
+  const lines: string[] = [], some = await openGlm(options(dir, { room: 3 * seatBytes(shape), threads: 1, log: (l) => lines.push(l) }));
+  assert.equal(said(await ask(await some.server.listen())), first);
+  assert.ok(some.spare.served.read > 3 && !lines.includes('every seat is in memory'));
 });
 
 test('its port answers while the model is still loading, says how far it is, and then takes questions at the same address', async () => {
@@ -97,7 +105,7 @@ test('the first machine to pack a model makes its prints, goes on where it stopp
   assert.deepEqual(readFileSync(join(dir, 'prints')), prints);
   assert.equal(existsSync(join(dir, 'prints.part')), false);
   for (const i of ALL) assert.deepEqual(readFileSync(seatFile(join(dir, 'seats'), i)), blobs[i]);
-  assert.deepEqual(lines, [`${ALL.length} of ${ALL.length} seats packed for the first time`, `the prints made here add up to ${root}`, `${ALL.length} of ${ALL.length} seats on disk`, 'floor ready']);
+  assert.deepEqual(lines, [`${ALL.length} of ${ALL.length} seats packed for the first time`, `the prints made here add up to ${root}`, `${ALL.length} of ${ALL.length} seats on disk`, 'every seat is in memory', 'floor ready']);
   // Started again, it packs nothing.
   const again: string[] = [], before = site.seen.bytes, two = await openGlm(first(dir, { log: (l) => again.push(l) }));
   assert.equal(said(await ask(await two.server.listen())), words);

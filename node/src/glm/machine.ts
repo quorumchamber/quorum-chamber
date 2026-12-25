@@ -11,10 +11,11 @@ import { leafHash, merkleRoot } from '../model/merkle.ts';
 import { Checkpoint, LAYERS, PER } from './checkpoint.ts';
 import { GLM_FLOOR, expertOf, type FloorShape } from './floor.ts';
 import { FloorThreads } from './floor-threads.ts';
+import { SeatHall } from './hall.ts';
 import { LiveGlm, glmWire, tokenBytes } from './live.ts';
 import { floorBytes, packed, widest } from './packed.ts';
 import { makePrints } from './prints.ts';
-import { seatBytes } from './q4.ts';
+import { GLM_EXPERT, seatBytes } from './q4.ts';
 import { GlmRuntime, encodeInput } from './runtime.ts';
 import { GlmServer, type GlmServerOptions } from './server.ts';
 import { SHARE_CREDIT, SHARE_PRICE, meetShares } from './share.ts';
@@ -76,15 +77,19 @@ export async function prepare(o: MachineOptions) {
   const made = () => merkleRoot(seats.map((i) => Buffer.from(prints.subarray(i * PRINT, (i + 1) * PRINT)))), root = o.root ? Buffer.from(o.root, 'hex') : o.prints ? Buffer.from(GLM_ROOT, 'hex') : made();
   if (!o.prints) log(`the prints made here add up to ${made().toString('hex')}`);
   const spare = new SpareSeats({ dir: join(dir, 'seats'), prints, root, room, threads, base: source.base, shape: expert });
-  const floor = await FloorThreads.open(threads, widest(shape));
+  // When every seat fits in the memory given, they are kept there once and all threads work on each question. Otherwise each
+  // thread keeps some of them and reads the rest off the disk.
+  const all = seats.length * seatBytes(expert), whole = !o.shares && room >= all;
+  const floor = await FloorThreads.open(threads, widest(shape), floorBytes(shape, passes) + (whole ? all : 0)), hall = whole ? new SeatHall(floor, expert ?? GLM_EXPERT) : null;
   let words: Awaited<ReturnType<typeof withTable>> | undefined;
-  const close = async () => { words?.close(); await Promise.all([spare.close(), floor.close()]); };
+  const close = async () => { words?.close(); await Promise.all([spare.close(), hall?.close()]); await floor.close(); };
   try {
-    if (!o.shares) await spare.fill(seats, now('on disk'));
+    if (!o.shares) await spare.fill(seats, now('on disk'), hall?.room.bind(hall));
+    if (hall) { await spare.close(); log('every seat is in memory'); }
     words = await withTable(source, join(dir, 'floor', 'words'), shape ?? GLM_FLOOR);
     const live = await LiveGlm.open(words, { shape, mats: packed(source, { shape, passes, dir: join(dir, 'floor'), threads: floor }), keepers: floor, onLayer: (l) => { if (l % 10 === 9) log(`floor: ${l + 1} layers`); } });
     log('floor ready');
-    return { spare, live, close };
+    return { spare: hall ?? spare, live, close };
   } catch (e) { await close(); throw e; }
 }
 
