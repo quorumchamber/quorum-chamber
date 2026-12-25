@@ -7,7 +7,7 @@ const ABOUT = 'An open AI is reading A Christmas Carol out loud. Take one of its
 export const metadata: Metadata = {
   title: 'Sit inside an AI | Quorum',
   description: ABOUT,
-  ...preview('Sit inside an AI', ABOUT, '/og-sit.jpg', 'Sit inside an AI. Lines of A Christmas Carol, with the words one browser worked on in color.'),
+  ...preview('Sit inside an AI', ABOUT, '/og-sit.jpg', 'Sit inside an AI. Lines of A Christmas Carol, with the words that called one seat in color.'),
 };
 
 export default function Page() {
