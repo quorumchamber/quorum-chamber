@@ -5,7 +5,7 @@
 // The numbers follow arena.ts: integer dot products, fixed-order float64 everywhere else, so the floor gets the same
 // bits whether an expert ran here or on a holder's machine.
 import { createHash } from 'node:crypto';
-import { Ahead } from '../ahead.ts';
+import { Ahead, type Usual } from '../ahead.ts';
 import { Arena, evened, matmul, middle, narrow, quantMatrixBf16, type QBatch, type QMatrix } from './arena.ts';
 import { Past, Rows } from './past.ts';
 import { pool, type TensorSource } from './source.ts';
@@ -502,8 +502,8 @@ export function sample(logits: Float64Array, temperature: number, topP: number, 
   return ids[cut - 1];
 }
 
-/** `ahead`: words tried in one pass at most when the conversation repeats itself (src/ahead.ts). The answer and its fingerprint are the same without it. */
-export type GenOptions = { maxNew: number; temperature: number; topP: number; seed: string; chunk?: number; ahead?: number };
+/** `ahead`: words tried in one pass at most, when the conversation repeats itself or `usual` knows what comes next (src/ahead.ts). The answer and its fingerprint are the same without it. */
+export type GenOptions = { maxNew: number; temperature: number; topP: number; seed: string; chunk?: number; ahead?: number; usual?: Usual };
 /** `place`: which word of its pass this is, of how many. The first carries the pass's time and what its wrong guesses called. */
 export type GenStep = { index: number; token: number; routes: Route[][]; prefill: boolean; ms: number; place?: [number, number]; wasted?: Route[][] };
 export type GenResult = { tokens: number[]; fingerprint: string; session: Session; reused: number; ahead: Ahead['tally'] };
@@ -558,7 +558,7 @@ export async function generate(a: Arena, f: FloorW, prompt: number[], experts: E
   const rand = seeded(o.seed);
   const fp = createHash('sha256');
   const out: number[] = [];
-  const ahead = new Ahead(o.ahead ?? 0);
+  const ahead = new Ahead(o.ahead ?? 0, o.usual);
   /** The next word, or nothing when the answer is as long as it may be after `read` positions. */
   const draw = (logits: Float64Array, read: number) => {
     if (out.length >= o.maxNew || read >= f.c.maxCtx) return undefined;

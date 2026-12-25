@@ -2,7 +2,7 @@
 // every expert, and streams the answer to whoever asked, token by token, with the seats each token touched.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { AHEAD } from '../ahead.ts';
+import { AHEAD, type Usual } from '../ahead.ts';
 import { cors, json, readBody, sseOut, type Out } from '../http.ts';
 import { mcp, Sorry, type Agents } from '../mcp.ts';
 import { SITE_BLOCK, openAi, refusal, Refused, type Ask } from '../openai.ts';
@@ -97,6 +97,8 @@ export type FloorOptions = {
   atOnce?: number;
   /** Words tried in one pass when the conversation repeats itself; 0 tries none. */
   ahead?: number;
+  /** What usually comes next in a chat, to try that too. */
+  usual?: Usual;
   /** Holders of the same seats who look at a share of the answers again, paid from a tab on chain. */
   second?: () => Promise<House>;
   /** What to read between questions while a holder is there to be paid for checking it (reader.ts). */
@@ -269,7 +271,7 @@ export class FloorServer {
   async runProof(p: ProofPrompt): Promise<ProofRun> {
     const ids = chatIds(this.tok!, this.o.c, [{ role: 'user', content: p.prompt }]);
     const t0 = performance.now();
-    const r = await generate(this.a, this.floor!, ids, this.chamber!.call, { ...p, ahead: this.o.ahead ?? AHEAD });
+    const r = await generate(this.a, this.floor!, ids, this.chamber!.call, { ...p, ahead: this.o.ahead ?? AHEAD, usual: this.o.usual });
     return { ...p, tokens: r.tokens, text: this.tok!.decode(r.tokens.filter((t) => !this.o.c.eos.includes(t))), fingerprint: r.fingerprint, ms: Math.round(performance.now() - t0) };
   }
 
@@ -417,7 +419,7 @@ export class FloorServer {
     const t0 = performance.now(), worked = from?.workMs ?? 0;
     let n = 0;
     let firstMs = 0;
-    const r = await generate(this.a, this.floor!, ids, own ? own.hear(talk.call) : talk.call, { maxNew: job.maxNew, temperature: job.temperature, topP: job.topP, seed: job.seed, ahead: this.o.ahead ?? AHEAD }, (s) => {
+    const r = await generate(this.a, this.floor!, ids, own ? own.hear(talk.call) : talk.call, { maxNew: job.maxNew, temperature: job.temperature, topP: job.topP, seed: job.seed, ahead: this.o.ahead ?? AHEAD, usual: this.o.usual }, (s) => {
       if (job.gone) throw new Error('the asker left');
       if (!job.empty) for (const routes of [s.routes, s.wasted ?? []]) countSeatCalls(this.seatCallsFor(), routes);
       if (s.prefill) {

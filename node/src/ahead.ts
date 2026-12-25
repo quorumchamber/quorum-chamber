@@ -108,6 +108,7 @@ export class Ahead {
   private weigh(tokens: ArrayLike<number>, most: number, usual: Usual) {
     const all = Array.from(tokens), out: number[] = [];
     this.copied = false;
+    this.trust = Math.min(1, this.trust * 1.05);
     for (let chance = 1; out.length < most;) {
       const said = copy(all, LEAST), again = said && Math.min(0.9, 0.3 + 0.08 * said.length) * this.trust, often = usual.next(all);
       const copied = !!said && (!often || again! > often.chance);

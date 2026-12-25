@@ -17,6 +17,8 @@
 //
 // A seat and a floor compile the kernel of src/native.c for the chip they start on. QUORUM_NATIVE=none keeps them to WebAssembly.
 //
+// A floor guesses the next words from usual.bin (src/ahead.ts) and asks for several at once. QUORUM_USUAL=none leaves it out, QUORUM_AHEAD=0 stops all guessing.
+//
 // QUORUM_WEIGHTS_DIR=/path reads a local copy of the model instead of the Hugging Face mirror: the whole chamber
 // then runs on a network with no internet.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -25,6 +27,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Connection, Keypair, PublicKey } from '@solana/web3.js';
 import bs58 from 'bs58';
+import { Usual } from '../ahead.ts';
 import { ChainReader } from '../chain/reader.ts';
 import { merkleRoot } from '../model/merkle.ts';
 import { buildNative, loadNative } from '../native.ts';
@@ -82,7 +85,9 @@ if (mode === 'seat') {
     before, conn: new Connection(env.QUORUM_RPC!, 'confirmed'), key: Keypair.fromSecretKey(bs58.decode(env.QUORUM_TILL_KEY!)), payTo: new PublicKey(env.QUORUM_TILL_TO!), usdc: USDC,
     priceMicro: BigInt(Math.round(Number(env.QUORUM_TILL_PRICE ?? 0.01) * 1e6)), model: Number(env.QUORUM_HOUSE_MODEL ?? 3), url: 'https://quorumchamber.com/pay/v1/chat/completions',
   }) : undefined;
-  const f = new FloorServer({ till, telegram: env.QUORUM_TG_TOKEN ? { token: env.QUORUM_TG_TOKEN } : undefined, book, c, source, seatUrls: urls, pricePerMCalls, creditMicro, host, port, threads, native, second, atOnce: env.QUORUM_AT_ONCE ? Number(env.QUORUM_AT_ONCE) : undefined, ahead: env.QUORUM_AHEAD ? Number(env.QUORUM_AHEAD) : undefined, reference: env.QUORUM_REFERENCE ?? join(here, '../../proof/reference.json'), history, crowd: existsSync(WORD) ? WORD : undefined });
+  // Which token usually follows which, for this model's tokenizer (devtools/ngram/build.py).
+  const often = join(here, 'usual.bin'), usual = c === MODELS.olmoe && env.QUORUM_USUAL !== 'none' && existsSync(often) ? new Usual(readFileSync(often)) : undefined;
+  const f = new FloorServer({ till, telegram: env.QUORUM_TG_TOKEN ? { token: env.QUORUM_TG_TOKEN } : undefined, book, c, source, seatUrls: urls, pricePerMCalls, creditMicro, host, port, threads, native, second, atOnce: env.QUORUM_AT_ONCE ? Number(env.QUORUM_AT_ONCE) : undefined, ahead: env.QUORUM_AHEAD ? Number(env.QUORUM_AHEAD) : undefined, reference: env.QUORUM_REFERENCE ?? join(here, '../../proof/reference.json'), history, crowd: existsSync(WORD) ? WORD : undefined, usual });
   await f.listen();
   console.log(`floor: listening on ${host}:${port}, ${urls.length} seat machines, ${f.a.threads} threads, weights from ${source.label}`);
   await f.boot();

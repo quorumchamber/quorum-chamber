@@ -2,11 +2,13 @@
 // stops everyone who leaned on it.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
+import { Usual } from '../src/ahead.ts';
 import { Arena } from '../src/real/arena.ts';
 import { CaughtLying, Chamber, discoverMachines } from '../src/real/chamber.ts';
 import { LocalExperts, generate, loadFloor, seatCount, type FloorW, type GenStep } from '../src/real/moe.ts';
 import { RealSeat, bandSeats } from '../src/real/seat.ts';
 import { C, Random, randomChamber } from './random-moe.ts';
+import { table } from './usual-table.ts';
 
 const src = new Random(), opts = (i: number) => ({ maxNew: 24, temperature: 0.8, topP: 0.95, seed: `talk-${i}`, chunk: 5 });
 const prompts = [0, 1, 2, 3, 4, 5].map((i) => Array.from({ length: 9 + 4 * i }, (_, k) => (k * 31 + i * 57) % 256));
@@ -20,6 +22,16 @@ async function chamberOf(credit: bigint, price: bigint, audit: number[] = []) {
   const machines = await discoverMachines(await Promise.all(seats.map((s) => s.listen()))), checker = new LocalExperts(a, C);
   await checker.load(src, audit);
   return { seats, machines, chamber: new Chamber(C, machines, checker, price, credit), close: () => Promise.all(seats.map((s) => s.close())) };
+}
+
+/** What followed each two tokens in this model's own coldest answers, called likelier than it is. */
+async function counted() {
+  const seen = new Map<string, [number[], number, number]>();
+  for (const [i, p] of prompts.slice(0, 3).entries()) {
+    const { tokens } = (await generate(a, floor, p, own.call, { maxNew: 90, temperature: 0, topP: 0.9, seed: `early-${i}`, chunk: 5 })), all = [...p, ...tokens];
+    for (let k = 2; k < all.length; k++) seen.set(all.slice(k - 2, k).join(), [all.slice(k - 2, k), all[k], 0.85]);
+  }
+  return new Usual(table([...seen.values()]));
 }
 
 test('six conversations at once say what each would say alone, on credit that holds one call at a time', async () => {
@@ -81,12 +93,14 @@ test('people who ask together are answered together, with the words they would g
   assert.equal(together.filter((t) => t.some((e) => e.event === 'queue' && e.data.position > 0)).length, 2, 'the last two waited in line');
 });
 
-test('words tried early change nothing but the number of trips', async () => {
+for (const known of [false, true]) test(`words tried early change nothing but the number of trips${known ? ', guessed from a table too' : ''}`, async () => {
   const { chamber, close } = await chamberOf(100_000n, 1n, [0, 9, 20, 33, 47]), tally = { tried: 0, right: 0 }, refrain = Array.from({ length: 24 }, (_, k) => (k % 8) * 13 + 5);
+  // The table a small model would get if it were counted over its own answers: right often, not always.
+  const usual = known ? await counted() : undefined;
   for (const [i, prompt] of [...prompts.slice(0, 3), refrain].entries()) for (const temperature of [0, 0.4]) for (const maxNew of [1, 2, 37, 90]) {
     const o = { maxNew, temperature, topP: 0.9, seed: `early-${i}`, chunk: 5 }, steps: GenStep[][] = [[], []];
     const one = await generate(a, floor, prompt, chamber.call, o, (s) => { steps[0].push(s); }), talk = chamber.talk();
-    const more = await generate(a, floor, prompt, talk.call, { ...o, ahead: 8 }, (s) => { steps[1].push(s); });
+    const more = await generate(a, floor, prompt, talk.call, { ...o, ahead: 8, usual }, (s) => { steps[1].push(s); });
     assert.deepEqual([more.tokens, more.fingerprint, more.session.tokens], [one.tokens, one.fingerprint, one.session.tokens]);
     const word = (s: GenStep) => [s.index, s.token, s.routes];
     assert.deepEqual(steps[1].map(word), steps[0].map(word), 'every word called the same seats');
@@ -100,6 +114,6 @@ test('words tried early change nothing but the number of trips', async () => {
     const next = [...one.session.tokens, 3, 1, 4], go = { ...o, maxNew: 6 };
     assert.equal((await generate(a, floor, next, chamber.call, go, undefined, more.session)).fingerprint, (await generate(a, floor, next, chamber.call, go)).fingerprint);
   }
-  assert.ok(tally.right > 20 && tally.right < tally.tried, JSON.stringify(tally));
+  assert.ok(tally.right > (known ? 200 : 20) && tally.right < tally.tried, JSON.stringify(tally));
   await close();
 });
