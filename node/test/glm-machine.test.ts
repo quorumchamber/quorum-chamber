@@ -9,6 +9,7 @@ import { Checkpoint, FIRST, PER } from '../src/glm/checkpoint.ts';
 import type { Words } from '../src/glm/chat.ts';
 import type { FloorShape } from '../src/glm/floor.ts';
 import { openGlm as open, prepare, type MachineOptions } from '../src/glm/machine.ts';
+import { take } from '../devtools/glm-take.ts';
 import { makePrints } from '../src/glm/prints.ts';
 import { packExpert, seatBytes } from '../src/glm/q4.ts';
 import { GlmRuntime } from '../src/glm/runtime.ts';
@@ -179,6 +180,10 @@ test('dealt out over machines of our own, the model says the same, and goes on w
   const words = es.filter((e) => e.event === 'word');
   assert.ok(words.every((e) => e.data.own.length === 0 && Object.keys(e.data.by).every((m) => /^machine [1-4]$/.test(m))));
   assert.equal(new Set(words.flatMap((e) => Object.keys(e.data.by))).size, OF);
+  const kept = await take(url, 'What is a quorum?', 6);
+  assert.equal(kept.said.filter((e) => e.name === 'word').map((e) => e.data.text).join(''), text);
+  assert.ok(kept.said.every((e, i) => i === 0 || e.at >= kept.said[i - 1].at));
+  assert.deepEqual(kept.said.find((e) => e.name === 'word')?.data.by, words[0].data.by);
   assert.ok(machines.every((m) => m.seat.served > 0 && [...m.seat.ledgers.values()].every((l) => l.calls === BigInt(m.seat.served))));
   await machines[1].close();
   assert.equal(said(await ask(url)), text);
