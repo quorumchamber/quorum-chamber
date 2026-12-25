@@ -108,7 +108,7 @@ export function Which() {
                 {!mine && <div className={s.tries} role="group" aria-label="Or try one of these">
                   {TRY.map((x) => <button key={x} type="button" disabled={busy} onClick={() => void find(x)}>{x}</button>)}
                 </div>}
-                <p id="which-note" className={s.note}>OLMoE 7B, a smaller open model, reads it live. Leave out anything private.</p>
+                <p id="which-note" className={s.note}>OLMoE 7B, a smaller open model, reads it live. Leave out anything private. <Link className="link" href="/agents/">Claude or Codex can ask it too</Link>.</p>
               </form>
               <div ref={result} className={s.result} aria-live="polite">
                 {st.at === 'line' && <p className={s.wait}>{st.position > 0 ? `${n(st.position)} in line before you.` : 'Your line is on its way to the model.'}</p>}

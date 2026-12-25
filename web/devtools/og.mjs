@@ -1,5 +1,5 @@
-// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-shipped, og-poem, og-run, og-runnew.
-// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home seat live atlas models memory which shipped poem run runnew]
+// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-agents, og-shipped, og-poem, og-run, og-runnew.
+// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home seat live atlas models memory which agents shipped poem run runnew]
 // `live` and `which` ask the real demo something and shoot what it lights up. PLAYWRIGHT_FROM=<dir>/ says where playwright lives.
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -182,6 +182,20 @@ const make = {
     await relight(p);
     await p.waitForTimeout(300);
     await save(p, 'og-which');
+  },
+  async agents() {
+    const p = await open('/which/', 1500, 1300);
+    await p.fill('main input', 'I write Rust for a living and I have two cats.');
+    await p.keyboard.press('Enter');
+    await p.getByRole('heading', { name: /^You.re seat/ }).waitFor({ timeout: 60_000 });
+    await p.waitForTimeout(600);
+    const src = `data:image/png;base64,${(await p.locator('[class*="Which-module"][class*="ring"]').screenshot()).toString('base64')}`;
+    await p.setViewportSize({ width: 1200, height: 630 });
+    await p.addStyleTag({ content: `${CSS} #og h1 { font-size: 88px !important; }` });
+    await card(p, ['Ask your AI', 'which seat', 'you are.'], [{ src, css: 'left:580px;top:22px;width:586px' }]);
+    await relight(p);
+    await p.waitForTimeout(300);
+    await save(p, 'og-agents');
   },
   run: () => runs('/run-glm-5-2/', 'run GLM-5.2?', 'og-run'),
   runnew: () => runs('/run-glm-5-4/', 'run GLM-5.4?', 'og-runnew'),

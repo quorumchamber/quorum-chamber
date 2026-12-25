@@ -66,7 +66,7 @@ export function agents(room: Room, version: string): Agents {
       return [
         `Seat ${n(yours.seat)} of ${n(seats)}.`,
         `The model said: "${whole(r.text)}"`,
-        `It called seat ${n(yours.seat)} for ${yours.words} of that answer's ${yours.of} tokens. In its answers to other lines it calls that seat for ${often}.`,
+        `It called seat ${n(yours.seat)} for ${yours.words} of that answer's ${yours.of} tokens. In answers to other lines that seat works on ${often} of the tokens.`,
         about(yours.seat),
         `A link for a friend, to see if you two match: ${SITE}/which/?friend=${yours.seat}`,
       ].join('\n');

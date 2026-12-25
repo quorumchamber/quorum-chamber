@@ -87,7 +87,7 @@ test('which_seat: the same line, the same seat, and the seat the page would give
   assert.deepEqual(a, b);
   const [head, said, why, about, friend] = a.content[0].text.split('\n'), seat = Number(/^Seat ([\d,]+) of 1,024\.$/.exec(head)![1].replace(',', ''));
   assert.match(said, /^The model said: "/);
-  assert.match(why, /for \d+ of that answer's \d+ tokens\..*calls that seat for (under 1|\d+)%\.$/);
+  assert.match(why, /for \d+ of that answer's \d+ tokens\..*that seat works on (under 1|\d+)% of the tokens\.$/);
   assert.match(about, new RegExp(`Its page: https://quorumchamber\\.com/seat/\\?seat=${seat}#claim$`));
   assert.match(friend, new RegExp(`/which/\\?friend=${seat}$`));
 });
