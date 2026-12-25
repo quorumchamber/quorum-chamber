@@ -1,5 +1,5 @@
-// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-together, og-agents, og-shipped, og-poem, og-run, og-runnew.
-// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home seat live atlas models memory which together agents shipped poem run runnew]
+// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-predictable, og-together, og-agents, og-shipped, og-poem, og-run, og-runnew.
+// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home seat live atlas models memory which predictable together agents shipped poem run runnew]
 // `live` and `which` ask the real demo something and shoot what it lights up. PLAYWRIGHT_FROM=<dir>/ says where playwright lives.
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -168,6 +168,18 @@ const make = {
     await relight(p);
     await p.waitForTimeout(300);
     await save(p, 'og-shipped');
+  },
+  async predictable() {
+    const p = await open('/predictable/', 1500, 1300);
+    await p.waitForTimeout(800);
+    await p.addStyleTag({ content: '[class*="Predictable-module"][class*="sentence"] { width: 1240px; font-size: 71px !important; margin: 0 !important; }' });
+    const src = 'data:image/png;base64,' + (await p.locator('[class*="Predictable-module"][class*="sentence"]').first().screenshot()).toString('base64');
+    await p.setViewportSize({ width: 1200, height: 630 });
+    await p.addStyleTag({ content: `${CSS} #og h1 { font-size: 98px !important; white-space: nowrap; top: 128px !important; bottom: auto !important; }` });
+    await card(p, ['How predictable are you?'], [{ src, css: 'left:50px;top:322px;width:1100px' }]);
+    await relight(p);
+    await p.waitForTimeout(300);
+    await save(p, 'og-predictable');
   },
   async together() {
     const p = await open('/together/#64.Kim~16.Lee~32.Ada~128.Max~8.Jo', 1500, 1300);

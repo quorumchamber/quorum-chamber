@@ -1,0 +1,51 @@
+.page { padding: calc(var(--s7) + var(--s2)) 0 var(--s9); }
+.head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s7); align-items: end; }
+.head h1 { font-size: clamp(44px, 5.2vw, 76px); line-height: 1.02; }
+.head :global(.lede) { max-width: 42ch; margin: 0; }
+.form { margin: var(--s5) 0 0; }
+.bar { display: flex; gap: var(--s2); padding: 6px; background: var(--deck); border: 1px solid var(--line-3); border-radius: 14px; transition: border-color 160ms var(--ease); }
+.bar:focus-within { border-color: var(--air); }
+.bar input { flex: 1; min-width: 0; height: 52px; padding: 0 var(--s4); background: none; border: 0; color: var(--text); font: inherit; font-size: 19px; }
+.bar input::placeholder { color: var(--text-2); }
+.bar input:focus { outline: none; }
+.bar :global(.btn) { flex: none; border-radius: 9px; }
+.tries { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
+.tries button { min-height: 36px; padding: 0 var(--s3); border-radius: 9px; cursor: pointer; text-align: left; background: var(--deck); border: 1px solid var(--line-2); color: var(--text-2); font: inherit; font-size: 14px; transition: border-color 160ms var(--ease), color 160ms var(--ease); }
+.tries button:hover:not([disabled]) { border-color: var(--air); color: var(--text); }
+.tries button[disabled] { opacity: 0.5; cursor: default; }
+.note { margin: var(--s3) 0 0; padding-left: 2px; font-size: 13px; line-height: 1.5; color: var(--text-3); }
+.result { margin-top: var(--s6); padding-top: var(--s5); border-top: 1px solid var(--line-2); scroll-margin-top: 80px; }
+.kind { margin: 0; font-size: 15px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.sentence { display: flex; flex-wrap: wrap; align-items: flex-end; column-gap: 0.26em; margin: var(--s2) 0 0; font-size: clamp(34px, 4.6vw, 68px); font-weight: 500; letter-spacing: -0.04em; line-height: 1; }
+.sentence > span { display: inline-grid; padding: 0.24em 0 0.14em; overflow-wrap: anywhere; }
+.sentence > span:not(.missed)::before { content: ''; height: 0.42em; }
+.sentence small { height: 1.08em; font-size: max(15px, 0.38em); font-weight: 400; letter-spacing: -0.01em; line-height: 1; color: var(--amber); white-space: nowrap; }
+.waits { color: rgba(206, 224, 255, 0.22); }
+.given { color: var(--text-3); }
+.missed { color: var(--text); }
+.seen, .missed { animation: come 320ms var(--ease) both; }
+@keyframes come { from { opacity: 0.2; } }
+.key { display: flex; flex-wrap: wrap; gap: 0 var(--s4); margin: var(--s3) 0 0; font-size: 14px; line-height: 1.6; color: var(--text-3); }
+.key b { font-weight: 400; color: var(--amber); }
+.says { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s7); align-items: start; margin-top: var(--s5); }
+.says h2 { margin: 0; font-size: clamp(38px, 4.4vw, 64px); font-weight: 500; letter-spacing: -0.045em; line-height: 1; }
+.says p { margin: 0 0 var(--s4); max-width: 54ch; font-size: 18px; line-height: 1.55; color: var(--text-2); text-wrap: pretty; }
+.says p + p { font-size: 16px; }
+.says b { font-weight: 500; color: var(--amber); }
+.acts { display: flex; flex-wrap: wrap; gap: var(--s3); margin-top: var(--s5); }
+.share { margin-top: var(--s7); }
+.copy { margin-bottom: var(--s3); }
+.poem { display: flex; justify-content: space-between; align-items: center; gap: var(--s5); margin-top: var(--s8); padding: var(--s5) 0; border-top: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2); }
+.poem p { margin: 0; max-width: 64ch; font-size: 17px; line-height: 1.55; color: var(--text-2); text-wrap: pretty; }
+.poem b { font-weight: 500; color: var(--text); }
+.poem :global(.btn) { flex: none; }
+.how { max-width: 76ch; margin: var(--s6) 0 0; font-size: 14px; line-height: 1.65; color: var(--text-3); text-wrap: pretty; }
+@media (max-width: 899px) {
+  .page { padding-top: var(--s5); }
+  .head, .says { grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
+  .result { margin-top: var(--s6); }
+  .poem { flex-direction: column; align-items: flex-start; }
+}
+@media (max-width: 639px) { .bar { flex-direction: column; } .bar input { flex: none; font-size: 17px; } .bar :global(.btn) { width: 100%; } }
+@media (pointer: coarse) { .tries button { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .seen, .missed { animation: none; } }

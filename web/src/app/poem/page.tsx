@@ -28,6 +28,7 @@ export default function PoemPage() {
             <p className="lede">Two lines from 1823, and after each word the model says what it expects next, knowing only the words before. Every expert it asked was answered by a packed seat. Gray ones surprised it, with its own guess above. Commas count too.</p>
           </header>
           <Poem />
+          <p className={s.yours}>It’s a famous poem, so it had help. <Link className="link" href="/predictable/">See what a smaller model makes of your own sentence</Link>.</p>
           <dl className={s.facts}>
             <div><dt>{whole} of {guessed.length}</dt><dd>is what the original got on its full-size weights, reading the same lines beside it</dd></div>
             <div><dt>{n(run.calls)}</dt><dd>calls went to {n(run.distinct)} different seats, out of 19,200</dd></div>

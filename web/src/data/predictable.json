@@ -1,0 +1,85 @@
+{
+ "text": "I taught my dog to play the accordion and now he won't stop",
+ "model": "OLMoE-1B-7B-0125-Instruct",
+ "read": "2026-12-25",
+ "words": [
+  {
+   "word": "I",
+   "given": true,
+   "seen": false,
+   "chance": 0
+  },
+  {
+   "word": "taught",
+   "seen": false,
+   "chance": 0,
+   "said": "am",
+   "sure": 0.0804
+  },
+  {
+   "word": "my",
+   "seen": true,
+   "chance": 0.2123
+  },
+  {
+   "word": "dog",
+   "seen": true,
+   "chance": 0.1601
+  },
+  {
+   "word": "to",
+   "seen": true,
+   "chance": 0.5844
+  },
+  {
+   "word": "play",
+   "seen": false,
+   "chance": 0.0662,
+   "said": "fetch",
+   "sure": 0.2221
+  },
+  {
+   "word": "the",
+   "seen": false,
+   "chance": 0.0042,
+   "said": "dead",
+   "sure": 0.6082
+  },
+  {
+   "word": "accordion",
+   "seen": false,
+   "chance": 0.0034,
+   "said": "piano",
+   "sure": 0.7399
+  },
+  {
+   "word": "and",
+   "seen": false,
+   "chance": 0.117,
+   "said": "in",
+   "sure": 0.22
+  },
+  {
+   "word": "now",
+   "seen": true,
+   "chance": 0.6074
+  },
+  {
+   "word": "he",
+   "seen": true,
+   "chance": 0.4814
+  },
+  {
+   "word": "won't",
+   "seen": true,
+   "chance": 0.4844
+  },
+  {
+   "word": "stop",
+   "seen": true,
+   "chance": 0.9694
+  }
+ ],
+ "calls": 2688,
+ "seats": 813
+}

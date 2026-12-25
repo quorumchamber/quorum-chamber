@@ -1,5 +1,6 @@
 // Pictures to keep, drawn at 1600 × 900: an answer as the seats it called, and a holder's seats as their part of the model.
 import { spoken } from './subjects';
+import type { Foreseen } from './predictable';
 import { CX, CY, FLOOR_HEX, SEAT_HEX, SEATS } from '@/components/Mark';
 import { fold, inLayers, plain } from './fold';
 import { orbitXY } from './hemi';
@@ -140,4 +141,34 @@ export function drawWhich(c: HTMLCanvasElement, t: Mine, face: string): void {
   row('In answers to other lines', `${t.usual} of tokens`, 686);
   row('Called most for', t.subject ? spoken(t.subject) : 'a bit of everything', 732);
   sign('quorumchamber.com/which');
+}
+
+/** Somebody's sentence, in color where the model saw the word coming, with its own guess over the others. */
+export function drawPredictable(c: HTMLCanvasElement, t: { words: readonly Foreseen[]; percent: number }, face: string): void {
+  const { g, say, sign } = card(c, face), left = 70, wide = RIGHT - left, room = 520;
+  const lay = (size: number) => {
+    const small = Math.max(22, size * 0.4), gap = size * 0.26, rows: { x: number; w: Foreseen; i: number }[][] = [[]];
+    let x = 0;
+    t.words.forEach((w, i) => {
+      g.font = `500 ${size}px ${face}`;
+      const own = g.measureText(plain(w.word)).width;
+      g.font = `400 ${small}px ${face}`;
+      const full = Math.max(own, w.said ? g.measureText(plain(w.said)).width + small * 0.4 : 0);
+      if (x && x + full > wide) { rows.push([]); x = 0; }
+      rows.at(-1)!.push({ x, w, i });
+      x += full + gap;
+    });
+    return { small, rows, step: size * 1.62 };
+  };
+  let size = 104, l = lay(size);
+  while (size > 40 && (l.rows.length * l.step > room || l.rows.some((r) => r.length === 1 && t.words.length > 3 && r !== l.rows.at(-1) && size > 70))) l = lay((size -= 4));
+  const top = 60 + Math.max(0, (room - l.rows.length * l.step) / 2);
+  l.rows.forEach((r, k) => r.forEach(({ x, w, i }) => {
+    const y = top + l.step * (k + 0.82);
+    say(plain(w.word), left + x, y, `500 ${size}px ${face}`, w.seen ? spectrumRgba(t.words.length < 2 ? 0.5 : i / (t.words.length - 1)) : w.given || w.mark ? '#7b8596' : '#edf1f7');
+    if (w.said) say(plain(w.said), left + x + 2, y - size * 0.9, `400 ${l.small}px ${face}`, '#f2b45a');
+  }));
+  say(`${t.percent}% predictable`, left, 742, `500 92px ${face}`, '#edf1f7');
+  say('In color: the AI saw the word coming. In amber: what it expected instead.', left + 4, 790, `400 23px ${face}`, '#a7b1c0');
+  sign('quorumchamber.com/predictable', left);
 }

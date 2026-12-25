@@ -119,8 +119,11 @@ export const takenBy = (h: Holders, wallet = ''): Set<number> => new Set(h.holde
 export type ChatBody = { messages?: { role: 'system' | 'user' | 'assistant'; content: string }[]; proof?: string; maxTokens?: number; temperature?: number; seed?: string; /** Seats to leave empty: base64, one bit a seat. */ empty?: string };
 
 /** POST a chat and dispatch the server-sent events as they arrive. Resolves when the stream ends. */
-export async function chat(body: ChatBody, on: Handlers, signal?: AbortSignal): Promise<void> {
-  const res = await fetch(`${FLOOR}/v1/chat`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal });
+export const chat = (body: ChatBody, on: Handlers, signal?: AbortSignal) => told('chat', body, on, signal);
+
+/** Sends something to the floor and hands over what it says, event by event. */
+export async function told(path: 'chat' | 'foresee', body: unknown, on: object, signal?: AbortSignal): Promise<void> {
+  const res = await fetch(`${FLOOR}/v1/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal });
   if (!res.ok || !res.body) {
     let msg = `the floor answered ${res.status}`;
     try {
