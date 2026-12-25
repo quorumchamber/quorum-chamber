@@ -2,8 +2,8 @@
 .row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3) var(--s6); }
 .row p { margin: 0; font-size: 15px; line-height: 1.5; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .row b { font-weight: 500; color: var(--text); }
-.row button { flex: none; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 15px; text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--line-3); cursor: pointer; }
-.row button:hover { text-decoration-color: currentColor; }
+.row a { flex: none; color: var(--text); font-size: 15px; text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--line-3); }
+.row a:hover { text-decoration-color: currentColor; }
 .places { display: grid; grid-template-columns: repeat(100, minmax(0, 1fr)); gap: 3px; margin-top: var(--s3); }
 .places i { height: 14px; border-radius: 1px; background: var(--line-2); transition: background 400ms; }
 .places [data-on] { background: var(--air); }

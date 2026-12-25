@@ -56,6 +56,7 @@
     "!dist/real/pace.js",
     "!dist/real/pay.js",
     "!dist/real/reader.js",
+    "!dist/real/rooms.js",
     "!dist/real/seat-stats.js",
     "!dist/real/seat.js",
     "!dist/real/second.js",

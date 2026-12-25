@@ -1,5 +1,5 @@
-// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-predictable, og-sit, og-friend, og-together, og-agents, og-word, og-cent, og-shipped, og-poem, og-run, og-runnew.
-// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home six fast seat live atlas models memory which predictable sit friend together agents word again cent shipped poem run runnew]
+// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-predictable, og-sit, og-room, og-friend, og-together, og-agents, og-word, og-cent, og-shipped, og-poem, og-run, og-runnew.
+// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home six fast seat live atlas models memory which predictable sit room friend together agents word again cent shipped poem run runnew]
 // `live` and `which` ask the real demo something and shoot what it lights up. PLAYWRIGHT_FROM=<dir>/ says where playwright lives.
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -273,6 +273,19 @@ const make = {
     await relight(p);
     await p.waitForTimeout(300);
     await save(p, 'og-sit');
+  },
+  /** The answer the page shows, every word in the color of whose seat it called. */
+  async room() {
+    const p = await open('/room/?still', 1440, 1000), text = p.locator('figure [class*="SharedRoom-module"][class*="answer"]');
+    await text.waitFor({ timeout: 60_000 });
+    await p.addStyleTag({ content: 'html, body, main, figure { background: transparent !important; } figure { border-color: transparent !important; } figure [class*="SharedRoom-module"][class*="answer"] { width: 572px; font-size: 37px !important; line-height: 1.32 !important; }' });
+    const src = `data:image/png;base64,${(await text.screenshot({ omitBackground: true })).toString('base64')}`;
+    await p.setViewportSize({ width: 1200, height: 630 });
+    await p.addStyleTag({ content: `${CSS} #og h1 { font-size: 80px !important; }` });
+    await card(p, ['Put your', 'group chat', 'inside an AI.'], [{ src, css: 'left:592px;top:112px;width:572px' }]);
+    await relight(p);
+    await p.waitForTimeout(300);
+    await save(p, 'og-room');
   },
   async word() {
     const p = await open('/word/', 1440, 1300);

@@ -1,0 +1,240 @@
+'use client';
+// A conversation several people share by a link. The floor writes the answers (node/src/real/rooms.ts); this page shows them to
+// everybody at once and works on them with the seat it holds.
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type FormEvent } from 'react';
+import { Came } from '@/components/Came';
+import { Footer } from '@/components/Footer';
+import { Nav } from '@/components/Nav';
+import SAMPLE from '@/data/room.json';
+import type { MoeSeats } from '@/lib/moe';
+import { colorOf, lined, linkTo, next, NOWHERE, roomIn, secret, shares, stay, tally, tell, type Person, type Turn, type Work } from '@/lib/room';
+import { work } from '@/lib/sit';
+import { step } from '@/lib/step';
+import s from './SharedRoom.module.css';
+
+const LONGEST = 400, EACH_MS = 250;
+const FIRST = ['Which one of us would survive a zombie attack?', 'Give our group chat a name and say why.', 'Who should drive on our road trip?'];
+const kept = (k: string) => { try { return localStorage.getItem(k) ?? ''; } catch { return ''; } };
+const keep = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* A private window may not keep anything. */ } };
+/** A word only this tab knows, the same after it is loaded again. */
+function myKey(room: string): string {
+  const k = `quorum.room.${room}`;
+  try { const had = sessionStorage.getItem(k); if (had) return had; const v = secret(24); sessionStorage.setItem(k, v); return v; } catch { return secret(24); }
+}
+const words = (n: number) => `${n} ${n === 1 ? 'word' : 'words'}`;
+
+/** One question and its answer. Every word that somebody's browser worked on has their color. */
+function Said({ turn, people }: { turn: Turn; people: readonly Person[] }) {
+  const { by, words: all, of } = shares(turn), going = turn.state === 'line' || turn.state === 'writing', got = [...of].sort((a, b) => b[1] - a[1]), sum = got.reduce((n, [, c]) => n + c, 0);
+  const name = (id: number) => people.find((p) => p.id === id)?.name ?? 'Somebody who left';
+  return (
+    <li className={s.turn}>
+      <p className={s.asked}><b style={{ color: colorOf(turn.by) }}>{turn.name}</b>{turn.text}</p>
+      {turn.said.length > 0 && (
+        <p className={s.answer} data-going={going || undefined}>
+          {turn.said.map((t, i) => <span key={i} style={by[i] === null ? undefined : { color: colorOf(by[i]!) }} data-lined={(by[i] !== null && lined(by[i]!)) || undefined}>{t}</span>)}
+        </p>
+      )}
+      {turn.state === 'line' && <p className={s.note}>{turn.position ? `Number ${turn.position} in line` : 'Reading the question'}</p>}
+      {turn.state === 'stopped' && <p className={s.note} role="status">{turn.note.charAt(0).toUpperCase() + turn.note.slice(1)}</p>}
+      {turn.state === 'done' && sum > 0 && (
+        <div className={s.shares}>
+          <span className={s.bar} aria-hidden="true">{got.map(([id, n]) => <i key={id} style={{ flexGrow: n, background: colorOf(id) }} />)}{all > sum && <i style={{ flexGrow: all - sum }} />}</span>
+          <span>{got.map(([id, n]) => `${name(id)} ${n}`).join(', ')} of {words(all)}</span>
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** A real answer, written again at the pace it had, for whoever isn't in a room yet. */
+const TRIO: Person[] = ['Ana', 'Ben', 'Cy'].map((name, i) => ({ id: i + 1, name, seat: 0, on: true }));
+function Sample() {
+  const [n, setN] = useState(SAMPLE.said.length);
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || new URLSearchParams(window.location.search).has('still')) return;
+    let at = 0, id = 0;
+    const go = () => { setN(at); if (at < SAMPLE.said.length) id = window.setTimeout(go, at ? Math.min(SAMPLE.ms[at++], 320) * 0.6 : (at++, 700)); };
+    id = window.setTimeout(go, 500);
+    return () => window.clearTimeout(id);
+  }, []);
+  const turn: Turn = { id: 1, by: 2, name: 'Ben', text: SAMPLE.ask, said: SAMPLE.said.slice(0, n), color: SAMPLE.color.slice(0, n), state: n < SAMPLE.said.length ? 'writing' : 'done', note: '' };
+  return (
+    <figure className={s.sample}>
+      <ul><Said turn={turn} people={TRIO} /></ul>
+      <figcaption>A real answer of the live model. Ana, Ben and Cy are made up, and the colors show the words that called three of its busiest seats.</figcaption>
+    </figure>
+  );
+}
+
+export function SharedRoom() {
+  const [room, setRoom] = useState<string | null>(null), [ready, setReady] = useState(false), [name, setName] = useState(''), [inside, setInside] = useState(false);
+  const [v, said] = useReducer(next, NOWHERE), [up, setUp] = useState(false), [shut, setShut] = useState('');
+  const [part, setPart] = useState<number | null>(null), [trouble, setTrouble] = useState(''), [holds, setHolds] = useState<number | null>(null);
+  const [text, setText] = useState(''), [no, setNo] = useState(''), [sent, setSent] = useState(false);
+  const me = useRef(''), held = useRef<{ seat: number; m: MoeSeats } | null>(null), taking = useRef(false), wants = useRef(true), done = useRef<[number, number, number, string][]>([]), log = useRef<HTMLDivElement>(null), low = useRef(true);
+
+  useEffect(() => {
+    const read = () => { setRoom(roomIn(window.location.hash)); setInside(false); };
+    read(); setName(kept('quorum.name')); setReady(true);
+    window.addEventListener('hashchange', read);
+    return () => window.removeEventListener('hashchange', read);
+  }, []);
+
+  /** Reads the seat this browser was given and says that it is there. */
+  const sit = useCallback(async (at: string, seat: number) => {
+    if (taking.current) return;
+    taking.current = true; setTrouble('');
+    try {
+      let want = seat;
+      for (let i = 0; i < 3; i++) {
+        if (held.current?.seat !== want) {
+          setPart(0);
+          const { bring } = await import('@/lib/bring');
+          held.current = { seat: want, m: await bring(want, (x) => setPart(x.done / x.of)) };
+        }
+        const r = await tell(at, 'lend', { me: me.current, seat: want });
+        if (!r.ok) throw new Error(r.body.error);
+        if (r.body.seat === want) { setHolds(want); step('roomseat'); break; }
+        want = r.body.seat!; // Somebody else came by it in the meantime.
+      }
+    } catch {
+      setTrouble('Your seat didn’t arrive. Its file comes from Hugging Face, so check the connection and try once more.');
+    } finally {
+      taking.current = false; setPart(null);
+    }
+  }, []);
+
+  // In the room: everything that is said, and the calls for the seat held here.
+  useEffect(() => {
+    if (!inside || !room) return;
+    const out = new AbortController(), test = new URLSearchParams(window.location.search).has('test');
+    me.current = myKey(room);
+    let line = Promise.resolve();
+    const math = (w: Work) => {
+      line = line.then(async () => {
+        for (const [k, seat, x] of w.calls) {
+          const h = held.current, got = h?.seat === seat ? await work(h.m, seat, [k, 0, x]).catch(() => null) : null;
+          if (got) done.current.push([w.id, w.at, k, got[1]]);
+        }
+      });
+    };
+    const id = window.setInterval(() => { if (done.current.length) void tell(room, 'did', { me: me.current, got: done.current.splice(0, 200) }); }, EACH_MS);
+    void stay(room, me.current, name.trim(), {
+      said: (e) => {
+        said(e);
+        if (e.what !== 'room') return;
+        const mine = e.d.people.find((p) => p.id === e.d.you);
+        // After a broken connection the seat is still here, and only has to be offered again.
+        if (mine && wants.current) void sit(room, held.current?.seat ?? mine.seat);
+      },
+      work: math, up: setUp, shut: (why) => { setShut(why); setInside(false); },
+    }, out.signal, test);
+    return () => { out.abort(); window.clearInterval(id); };
+    // The name is sent once, on the way in.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inside, room, sit]);
+
+  useEffect(() => { const el = log.current; if (el && low.current) el.scrollTop = el.scrollHeight; }, [v]);
+
+  const enter = (seat: boolean) => {
+    const mine = room ?? secret(12);
+    keep('quorum.name', name.trim());
+    wants.current = seat; setShut('');
+    step(room ? 'entered' : 'begun');
+    if (!room) { window.history.replaceState(null, '', `#${mine}`); setRoom(mine); }
+    setInside(true);
+  };
+  const ask = async (q: string) => {
+    if (!room || !q.trim()) return;
+    setNo(''); low.current = true;
+    const r = await tell(room, 'say', { me: me.current, text: q.trim() });
+    if (!r.ok) return setNo(r.body.error ? r.body.error.charAt(0).toUpperCase() + r.body.error.slice(1) : 'That didn’t go through. Try again.');
+    step('roomask'); setText('');
+  };
+  const invite = async () => {
+    const url = linkTo(room!, window.location.origin);
+    step('roomlink');
+    if (navigator.share && window.matchMedia('(pointer: coarse)').matches) return void navigator.share({ url, text: 'Come into our room. It has an AI in it.' }).catch(() => {});
+    await navigator.clipboard.writeText(url).then(() => { setSent(true); window.setTimeout(() => setSent(false), 1800); }, () => {});
+  };
+  const sum = useMemo(() => tally(v.turns), [v.turns]), mine = v.turns.some((t) => t.by === v.you && (t.state === 'line' || t.state === 'writing'));
+
+  if (!inside) return (
+    <>
+      <Came to="room" />
+      <Nav solid />
+      <main className={s.door}>
+        <div className={`wrap ${s.open}`}>
+          <div>
+            <h1 className="display">{room ? 'This group chat is inside an AI' : 'Put your group chat inside an AI'}</h1>
+            <p className="lede">{room ? 'Come in and take one of its 1,024 seats. Whatever anybody asks, all of you read the answer as it is written, and the words your browser worked on get your color.' : 'Send your friends one link. Each of you takes one of its 1,024 seats, and whatever anybody asks, the words your browser worked on get your color.'}</p>
+            <form className={s.enter} onSubmit={(e: FormEvent) => { e.preventDefault(); enter(true); }}>
+              <label htmlFor="who">Your name in the room</label>
+              <div><input id="who" value={name} maxLength={20} autoComplete="given-name" onChange={(e) => setName(e.target.value)} placeholder="Ana" /><button className="btn btn-primary" disabled={!ready}>{room ? 'Come in' : 'Start a room'}</button></div>
+              <p>Your browser reads 13 MB for its seat. No wallet, nothing to install. <button type="button" onClick={() => enter(false)}>Only read along</button></p>
+              {shut && <p className={s.trouble} role="alert">{shut.charAt(0).toUpperCase() + shut.slice(1)}</p>}
+            </form>
+          </div>
+          <Sample />
+        </div>
+        <div className="wrap">
+          <section className={s.how}>
+            <h2 className="display">How a word gets your color</h2>
+            <div>
+              <p>The AI is OLMoE, an open model made of 1,024 experts. Every word of an answer is worked out by 128 of them, and in a room each of you holds one of the busy ones.</p>
+              <p>Our six machines write the answer. Whenever a word calls your seat, your browser is sent the same numbers, does the same math and sends back a fingerprint. When that matches ours to the byte, the word is yours. If it was called for by several of you, it goes to whoever has the fewest.</p>
+              <p>Anyone with the link can come in, up to 30 of you. A room is forgotten half an hour after the last one has left.</p>
+            </div>
+          </section>
+        </div>
+      </main>
+      <Footer />
+    </>
+  );
+
+  const self = v.people.find((p) => p.id === v.you), others = v.people.length - 1;
+  const seatLine = part !== null ? `Reading your seat, ${Math.round(part * 100)}%` : holds !== null && self?.on ? `You hold seat ${holds.toLocaleString('en-US')}` : 'You have no seat yet';
+  return (
+    <>
+      <Nav solid />
+      <main className={s.room}>
+        <aside className={s.side}>
+          <h2>{up ? (others ? `${v.people.length} of you are here` : 'You are the first one here') : v.you ? 'Connecting again' : 'Coming in'}</h2>
+          <ul>
+            {v.people.map((p) => (
+              <li key={p.id}>
+                <i style={{ background: p.on ? colorOf(p.id) : 'transparent', borderColor: colorOf(p.id) }} data-lined={lined(p.id) || undefined} />
+                <span>{p.name}{p.id === v.you && <small> you</small>}</span>
+                <b>{p.on || sum.get(p.id) ? words(sum.get(p.id) ?? 0) : 'no seat'}</b>
+              </li>
+            ))}
+          </ul>
+          <button type="button" className={`btn ${others ? 'btn-ghost' : 'btn-primary'} ${s.invite}`} onClick={() => void invite()}>{sent ? 'Link copied' : 'Invite friends'}</button>
+          <div className={s.seat}>
+            <p role="status">{seatLine}</p>
+            {part !== null ? <progress value={part} aria-label="Your seat" /> : holds === null && self && <button type="button" onClick={() => { wants.current = true; void sit(room!, self.seat); }}>Take one, 13 MB</button>}
+            {trouble && <p className={s.trouble}>{trouble}</p>}
+          </div>
+          <p className={s.why}>Our machines answer first. Your browsers do the same math again, and a matching result gives a word its color.</p>
+        </aside>
+        <section className={s.talk} aria-label="Conversation">
+          <div className={s.log} ref={log} onScroll={(e) => { const el = e.currentTarget; low.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
+            {v.turns.length ? <ul>{v.turns.map((t) => <Said key={t.id} turn={t} people={v.people} />)}</ul> : up && (
+              <div className={s.first}>
+                <h1 className="display">Ask it something about the {others ? `${v.people.length} of you` : 'group'}</h1>
+                <p>It knows the names of everybody who is here{others ? '' : ', so send the link first'}.</p>
+                <ul>{FIRST.map((q) => <li key={q}><button type="button" onClick={() => void ask(q)}>{q}</button></li>)}</ul>
+              </div>
+            )}
+          </div>
+          <form className={s.composer} onSubmit={(e) => { e.preventDefault(); if (!mine) void ask(text); }}>
+            <input value={text} maxLength={LONGEST} onChange={(e) => setText(e.target.value)} aria-label="Ask the room’s AI" placeholder="Ask something" enterKeyHint="send" autoComplete="off" />
+            <button className="btn btn-primary" disabled={!up || mine || !text.trim()}>Ask</button>
+            {no && <p className={s.trouble} role="alert">{no}</p>}
+          </form>
+        </section>
+      </main>
+    </>
+  );
+}

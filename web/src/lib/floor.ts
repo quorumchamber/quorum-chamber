@@ -141,7 +141,12 @@ export async function told(path: 'chat' | 'foresee' | 'sit' | 'watch', body: unk
     } catch {}
     throw new Error(msg);
   }
-  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  return hear(res.body, on);
+}
+
+/** Hands over what a stream of server-sent events says, event by event, until it ends. */
+export async function hear(body: ReadableStream<Uint8Array>, on: object): Promise<void> {
+  const reader = body.pipeThrough(new TextDecoderStream() as unknown as ReadableWritablePair<string, Uint8Array>).getReader();
   let buf = '';
   for (;;) {
     const { value, done } = await reader.read();

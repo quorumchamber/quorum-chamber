@@ -12,6 +12,7 @@ import { foresee, MOST_READ, vocabOf, type Vocab } from './foresee.ts';
 import { roomFrom, sameRoom } from './gone.ts';
 import { Crowd, crowdDoor } from './crowd.ts';
 import { Pace, paceDoor } from './pace.ts';
+import { roomDoor, Rooms } from './rooms.ts';
 import { Guests, MOST_SEATS } from './guests.ts';
 import { MOST_OWN, Own, ownFrom } from './own.ts';
 import { readHistory, type Crowded } from './history.ts';
@@ -183,6 +184,7 @@ export class FloorServer {
   guests: Guests | null = null;
   readonly crowd: Crowd | null;
   readonly pace: Pace;
+  readonly rooms: Rooms;
   readonly till: Till | null;
   readonly telegram: Telegram | null;
   private reading: ReturnType<typeof setInterval> | null = null;
@@ -200,6 +202,10 @@ export class FloorServer {
     this.till = o.till?.(this.before?.till) ?? null;
     this.crowd = o.crowd ? Crowd.read(o.crowd, this.before?.crowd) : null;
     this.pace = new Pace(this.before?.pace);
+    this.rooms = new Rooms({
+      seats: seatCount(o.c), lively: () => this.livelySeats(), refuse: () => this.refusal(), before: this.before?.shared,
+      ask: ({ messages, own, out, test }) => this.join({ messages, topP: TOP_P, ...asked(160, undefined, undefined), proof: null, out, gone: false, ...(own.length && { own }), ...(test && { test }) }),
+    });
     this.telegram = o.telegram ? new Telegram({ ...o.telegram, before: this.before?.telegram, room: this.forTelegram() }) : null;
     this.a = new Arena({ threads: o.threads, native: o.native });
     this.atOnce = o.atOnce ?? AT_ONCE;
@@ -376,6 +382,8 @@ export class FloorServer {
       crowd: this.crowd?.view() ?? null,
       /** How many computers have been timed on the expert calls of one GLM-5.2 word. */
       pace: this.pace.view(),
+      /** Conversations people share by a link, how many are in them, and what was asked there so far. */
+      shared: this.rooms.view(),
       /** Answers sold, and the last payments. Null while the till is closed. */
       till: this.till?.view() ?? null,
       /** Answers given inside Telegram, seats found for people there, and the groups the bot is in. */
@@ -385,6 +393,12 @@ export class FloorServer {
       /** And seats the asker's tab holds, so that it can work on its own answer: this many at most. */
       own: MOST_OWN,
     };
+  }
+
+  /** Seats by how often the answers so far have called them, the busiest first. */
+  private livelySeats(): number[] {
+    const calls = this.seatCallsFor();
+    return calls.map((_, s) => s).sort((a, b) => calls[b] - calls[a] || a - b);
   }
 
   /** Chats people have going, answered or in line. Apps and our own checks are left out. */
@@ -552,6 +566,7 @@ export class FloorServer {
     if (req.method === 'GET' && url.pathname === '/v1/book') return this.showBook(res);
     if (this.crowd && await crowdDoor(req, res, url.pathname, this.crowd)) return;
     if (await paceDoor(req, res, url.pathname, this.pace)) return;
+    if (await roomDoor(req, res, url, this.rooms)) return;
     if (req.method === 'GET' && STEP.test(url.pathname)) { res.writeHead(204, { 'cache-control': 'no-store' }); return void res.end(); }
     if (req.method === 'GET' && /^\/ask(\/|$)/.test(url.pathname)) return this.terminal(req, res, url);
     if (this.telegram && url.pathname === '/telegram') return this.telegram.take(req, res);
@@ -797,6 +812,7 @@ export class FloorServer {
     if (this.reading) clearInterval(this.reading);
     if (this.clock) clearInterval(this.clock);
     this.rounds.close();
+    this.rooms.close();
     this.guests?.close();
     this.chamber?.close();
     this.server?.closeAllConnections();

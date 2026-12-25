@@ -5,6 +5,7 @@ import type { Cells } from './crowd.ts';
 import { seatCount, type MoeConfig } from './moe.ts';
 import type { Kept } from './mural.ts';
 import type { Paces } from './pace.ts';
+import type { RoomsCount } from './rooms.ts';
 import type { TgCount } from './telegram.ts';
 import type { TillCount } from './till.ts';
 
@@ -27,6 +28,8 @@ export type History = {
   /** How long visitors' computers took for the calls of one word (pace.ts). */
   pace?: Paces;
   asking?: Crowded;
+  /** Conversations shared by a link. */
+  shared?: RoomsCount;
   /** Answers sold (till.ts). */
   till?: TillCount;
   /** Answers given inside Telegram (telegram.ts). */
@@ -48,7 +51,7 @@ export function readHistory(path: string, c: MoeConfig): History | null {
   }
 }
 
-type Counted = { model: { name: string }; upSecs: number; since?: string; audit: { checked: number; identical: number }; served: Served; seatCalls: { calls: number[] }; guests?: Omit<NonNullable<History['guests']>, 'book'> | null; asking?: Crowded; till?: TillCount | null; telegram?: TgCount | null; second: { tab: string; asked: number; same: number; todayMicro?: string } | null };
+type Counted = { model: { name: string }; upSecs: number; since?: string; audit: { checked: number; identical: number }; served: Served; seatCalls: { calls: number[] }; guests?: Omit<NonNullable<History['guests']>, 'book'> | null; asking?: Crowded; shared?: RoomsCount; till?: TillCount | null; telegram?: TgCount | null; second: { tab: string; asked: number; same: number; todayMicro?: string } | null };
 type Seated = { holders: { node: string; calls: string }[] } | null;
 
 /** The totals of a running floor, from what it says about itself. */
@@ -57,6 +60,7 @@ export function historyOf(s: Counted, who: Seated, now = Date.now(), book: Kept 
     model: s.model.name, since: s.since ?? new Date(now - s.upSecs * 1000).toISOString(), read: new Date(now).toISOString(),
     seatCalls: s.seatCalls.calls, checked: s.audit.checked, identical: s.audit.identical, served: s.served,
     ...(s.asking?.most ? { asking: { most: s.asking.most, at: s.asking.at } } : {}),
+    ...(s.shared?.asked || s.shared?.most ? { shared: { asked: s.shared.asked, most: s.shared.most } } : {}),
     ...(s.till ? { till: { answers: s.till.answers, micro: s.till.micro, toSeatsMicro: s.till.toSeatsMicro, last: s.till.last } } : {}),
     ...(s.telegram ? { telegram: { answers: s.telegram.answers, seats: s.telegram.seats, groups: s.telegram.groups } } : {}),
     ...(s.guests ? { guests: { sat: s.guests.sat, answered: s.guests.answered, same: s.guests.same, ...(s.guests.most ? { most: s.guests.most } : {}), ...(book ? { book } : {}) } } : {}),

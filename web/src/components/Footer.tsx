@@ -22,6 +22,7 @@ export function Footer() {
             <Link href="/word/">Follow a word to Solana</Link>
             <Link href="/again/">Run an answer again</Link>
             <Link href="/sit/">Sit inside an AI</Link>
+            <Link href="/room/">Group chat inside an AI</Link>
             <Link href="/predictable/">How predictable are you?</Link>
             <Link href="/which/">Which seat are you?</Link>
             <Link href="/together/">Your group chat</Link>
