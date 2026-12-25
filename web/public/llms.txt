@@ -1,0 +1,33 @@
+# Quorum
+
+> AI inference settled on Solana. Quorum cuts an open mixture-of-experts model into seats. A seat is one expert of the model, small enough for an ordinary computer to keep. Many computers keep the seats, and together they answer.
+
+What runs today: a live demo of OLMoE-1B-7B-0125-Instruct, a small open model with 1,024 seats, split across six machines run by the Quorum team. Its weights are fingerprinted in the model's account on Solana, and holders of $QRM can keep seats of it from a browser tab.
+
+What doesn't run yet: GLM-5.2, the 744B open model Quorum is built for. All 19,200 of its experts are packed as seats, but they aren't open to claim, and the demo doesn't answer with it.
+
+It is a small demo model. Don't rely on it for facts, and don't send it anything personal.
+
+## Use it from code
+
+- Chat, in OpenAI's format, no key: `POST https://quorum-floor.onrender.com/v1/chat/completions` with model `OLMoE-1B-7B-0125-Instruct`. Up to 800 tokens in and 200 out. Four answers at a time.
+- From a terminal: `curl -N https://quorumchamber.com/ask/why+do+open+models+matter`
+- As tools for an agent, over MCP (streamable HTTP, no sign-in): `https://quorumchamber.com/mcp`
+
+## Pages
+
+- [Live demo](https://quorumchamber.com/live/): ask the model and watch which seats answer
+- [Which seat are you?](https://quorumchamber.com/which/): write one line, see which of the 1,024 experts it calls
+- [Follow a word to Solana](https://quorumchamber.com/word/): press a word of an answer and check the experts behind it against the number on Solana
+- [Sit inside an AI](https://quorumchamber.com/sit/): lend one browser tab to the demo for a minute, with no wallet
+- [Hold a seat](https://quorumchamber.com/seat/): how a holder of $QRM keeps seats and what they are paid for
+- [Ask your AI](https://quorumchamber.com/agents/): add Quorum to Claude, Codex or another agent
+- [What fits on your computer](https://quorumchamber.com/models/): open models by how much memory you have
+- [Running GLM-5.2](https://quorumchamber.com/run-glm-5-2/): how much memory it takes, and how it splits
+- [Running GLM-5.4](https://quorumchamber.com/run-glm-5-4/): the same for the looped model
+- [Map of GLM-5.2](https://quorumchamber.com/atlas/): all 19,200 experts
+- [How Quorum works](https://quorumchamber.com/docs/): seats, checking and payment
+
+## The program
+
+- [quorumchamber on npm](https://www.npmjs.com/package/quorumchamber): what a computer runs to keep seats, `npx quorumchamber`

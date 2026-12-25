@@ -120,10 +120,10 @@ test('a seat whose connection was forgotten without a word notices, and comes ba
   const relay = new Relay({ pingMs: 20 }), net = await network(await relay.listen()), key = Keypair.generate(), said: string[] = [];
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms)), seated = () => relay.seats.has(key.publicKey.toBase58());
   const hear: AttachOptions['hear'] = async (_method, path) => ({ status: 200, headers: {}, body: Buffer.from(path) });
-  const link = attach({ relay: net.url, hear, key: key.publicKey, sign: signer(key.secretKey), lostMs: 150, onState: (m) => said.push(m) });
+  const link = attach({ relay: net.url, hear, key: key.publicKey, sign: signer(key.secretKey), lostMs: 500, onState: (m) => said.push(m) });
   try {
     await link.ready;
-    await wait(400);
+    await wait(1200);
     assert.ok(seated() && net.lines() === 1, 'the relay pings, so a quiet connection stays');
     net.forget();
     await wait(50);

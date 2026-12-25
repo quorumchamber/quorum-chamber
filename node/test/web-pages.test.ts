@@ -37,3 +37,12 @@ test('the loop on the GLM-5.4 page adds up: 78 layers held, 106 walked, 824 call
   assert.equal(LOOP.before + LOOP.twice, 54);
   assert.equal(LOOP.twice + LOOP.after, 52);
 });
+
+test('the note for AI readers names only pages that exist, and says what does not run yet', () => {
+  const note = readFileSync(new URL('../public/llms.txt', web), 'utf8'), app = new URL('app/', web);
+  const pages = [...note.matchAll(/\]\(https:\/\/quorumchamber\.com\/([a-z0-9-]+)\/\)/g)].map((m) => m[1]);
+  assert.ok(pages.length >= 10);
+  for (const p of pages) assert.ok(existsSync(new URL(`${p}/page.tsx`, app)), p);
+  assert.match(note, /What doesn't run yet: GLM-5\.2/);
+  assert.doesNotMatch(note, /\b(private|encrypted|decentralized|trustless|audited|profit|earn)\b/i);
+});
