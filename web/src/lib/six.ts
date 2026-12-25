@@ -17,6 +17,8 @@ export const cellsOf = (s: string): Cell[] => (s.match(/[^]{3}/g) ?? []).map((c)
 export const EMPTY: Board = { cells: Array<Cell>(OF).fill(null), done: 0, busy: new Set(), experts: null };
 /** The layer the word is at: the first one that still has an expert without an answer. Null once all are in. */
 export const layerOf = (cells: readonly Cell[]): number | null => { const at = cells.indexOf(null); return at < 0 ? null : GLM52.first + Math.floor(at / TOP); };
+/** The place among the 600 of whoever sent the link, from `?after=17`. */
+export const after = (query: string): number | null => { const v = new URLSearchParams(query).get('after'); return v && /^\d{1,3}$/.test(v) && Number(v) < OF ? Number(v) : null; };
 /** Three letters or digits, as an arcade game takes them. */
 export const typed = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3);
 

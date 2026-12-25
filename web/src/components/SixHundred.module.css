@@ -3,6 +3,7 @@
 .head h1 { font-size: clamp(48px, 6.4vw, 96px); line-height: 1; }
 .head h1 > * { display: block; white-space: nowrap; }
 .head :global(.lede) { max-width: 52ch; margin: 0; }
+.head :global(.lede) b { font-weight: 500; color: var(--text); }
 .acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); margin-top: var(--s4); }
 .acts :global(.btn) { min-width: 164px; }
 .size { font-size: 14px; line-height: 1.5; color: var(--text-3); }

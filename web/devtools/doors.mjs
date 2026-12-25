@@ -1,14 +1,17 @@
-// A link with somebody's number in it, /predictable/58/, /which/926/ or /sit/402/, has to show that number when it is pasted into a chat or a post.
+// A link with somebody's number in it, /predictable/58/, /which/926/, /sit/402/ or /600/17/, has to show that number when it is pasted into a chat or a post.
 // Whatever draws the preview reads only the page's head, so each number gets a page that is nothing but a head and sends people on to the real one.
 // Runs at the end of `pnpm build`. The pictures are made beforehand by devtools/door-pictures.mjs.
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const SITE = 'https://quorumchamber.com';
+/** Which expert of its layer each of the 600 is (node/proof/word-600.json). */
+const EXPERTS = JSON.parse(readFileSync(new URL('../src/data/six.json', import.meta.url), 'utf8')), layer = (n) => 3 + Math.floor(n / 8);
 export const DOORS = [
   { page: 'predictable', count: 101, asks: 'beat', title: (n) => `${n}% predictable. And you?`, about: 'That’s how much of one sentence an open AI saw coming. Write one it can’t.', alt: (n) => `${n}% predictable. A page of a hundred words drawn as bars, with ${n} of them in color.` },
   { page: 'which', count: 1024, asks: 'friend', title: (n) => `I’m seat ${n.toLocaleString('en-US')}. Which one are you?`, about: 'Write one line about yourself. An open AI made of 1,024 small experts reads it live and shows you the one your line calls.', alt: (n) => `A ring of 1,024 dots, one for each expert of an open AI, with a line to number ${n.toLocaleString('en-US')}.` },
   { page: 'sit', count: 1024, asks: 'by', title: (n) => `I sat in seat ${n.toLocaleString('en-US')} of an AI. Sit next to me?`, about: 'It’s reading A Christmas Carol out loud. Press one button and your browser works on the words. No wallet, nothing to install.', alt: (n) => `The 1,024 seats of an open AI as dots, with seat ${n.toLocaleString('en-US')} lit up.` },
+  { page: '600', count: 600, asks: 'after', title: (n) => `I ran expert ${EXPERTS[n]} of GLM-5.2’s layer ${layer(n)}. Take the next one?`, about: 'GLM-5.2 asked 600 of its experts for one word. Visitors’ browsers are answering all 600 again, one each. No wallet, nothing to install.', alt: (n) => `The 600 experts GLM-5.2 asked for one word as cells, a column for each layer, with expert ${EXPERTS[n]} of layer ${layer(n)} in white.` },
 ];
 
 export const door = ({ page, asks, title, about, alt }, n) => head({ path: `/${page}/${n}/`, to: `/${page}/?${asks}=${n}`, picture: `${SITE}/doors/${page}/${n}.webp`, title: title(n), about, alt: alt(n) });

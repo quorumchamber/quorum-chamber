@@ -2,9 +2,10 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { doorTo } from '@/lib/doors';
 import { drawSix } from '@/lib/picture';
 import { READ_BYTES, makeSeat } from '@/lib/real';
-import { EMPTY, GLM52, OF, TOP, board, finish, layerOf, sign, solve, take, typed, type Board, type Given } from '@/lib/six';
+import { EMPTY, GLM52, OF, TOP, after, board, finish, layerOf, sign, solve, take, typed, type Board, type Given } from '@/lib/six';
 import { step } from '@/lib/step';
 import { Footer } from './Footer';
 import { Nav } from './Nav';
@@ -22,7 +23,7 @@ const kept = (): number[] => { try { return (localStorage.getItem(MINE) ?? '').s
 
 export function SixHundred() {
   const [b, setB] = useState<Board>(EMPTY), [known, setKnown] = useState(false), [at, setAt] = useState<At>('idle'), [given, setGiven] = useState<Given | null>(null), [came, setCame] = useState(0), [did, setDid] = useState<Did | null>(null), [bad, setBad] = useState('');
-  const [mine, setMine] = useState<ReadonlySet<number>>(new Set()), [name, setName] = useState(''), [signed, setSigned] = useState<string | null>(null), [shy, setShy] = useState(''), [over, setOver] = useState<number | null>(null);
+  const [mine, setMine] = useState<ReadonlySet<number>>(new Set()), [name, setName] = useState(''), [signed, setSigned] = useState<string | null>(null), [shy, setShy] = useState(''), [over, setOver] = useState<number | null>(null), [from, setFrom] = useState<number | null>(null);
   const crew = useRef<Worker[]>([]), test = useRef(false), turn = useRef(0), job = useRef<HTMLElement>(null);
   const dismiss = () => { crew.current.forEach((w) => w.terminate()); crew.current = []; };
 
@@ -31,12 +32,17 @@ export function SixHundred() {
     test.current = new URLSearchParams(window.location.search).has('test');
     if (!test.current) step(matchMedia('(pointer: coarse)').matches ? 'six-phone' : 'six');
     setMine(new Set(kept()));
+    const sent = after(window.location.search);
+    setFrom(sent);
+    if (sent !== null && !test.current) step('passed');
     void look();
     const t = setInterval(() => { if (!document.hidden) void look(); }, EVERY_MS);
     return () => { clearInterval(t); turn.current++; dismiss(); };
   }, [look]);
 
   const busy = at !== 'idle' && at !== 'done', all = b.done === OF, layer = layerOf(b.cells);
+  // Anybody can type a link, so the page only says it when the board does.
+  const friend = from !== null && b.cells[from] != null ? from : null;
   const go = async () => {
     if (busy) return;
     const me = ++turn.current, live = () => me === turn.current;
@@ -96,7 +102,7 @@ export function SixHundred() {
           <header className={s.head}>
             <h1 className="display" data-r=""><span><Words>One word.</Words></span> <span className="lit"><Words>600 experts.</Words></span></h1>
             <div>
-              <p className="lede">GLM-5.2 is an open AI made of 19,200 experts. To write the next word of one sentence it asked 600 of them. We’re having all 600 answered again, each by somebody’s browser. Take one.</p>
+              <p className="lede">{friend !== null && <b>{b.cells[friend] ? `${b.cells[friend]}’s browser` : 'A friend’s browser'} ran expert {b.experts?.[friend]} of layer {GLM52.first + Math.floor(friend / TOP)}. The next one can be yours. </b>}GLM-5.2 is an open AI made of 19,200 experts. To write the next word of one sentence it asked 600 of them. We’re having all 600 answered again, each by somebody’s browser. Take one.</p>
               <div className={s.acts}>
                 <button type="button" className="btn btn-primary" onClick={() => void go()} disabled={busy}>{busy ? 'Yours is on its way' : at === 'done' ? 'Take another' : all ? 'Answer one again' : 'Take an expert'}</button>
                 <span className={s.size}>No wallet, nothing to install. It reads 75 MB, so use wifi.</span>
@@ -137,12 +143,12 @@ export function SixHundred() {
               <h2>{line}</h2>
               <p aria-live="off">{says || 'Each column is a layer. The word passes through all 75, from left to right, and stops at eight experts in each.'}</p>
             </div>
-            <SixCells b={b} mine={mine} now={busy && given ? given.at : null} part={came} point={setOver} />
+            <SixCells b={b} mine={mine} now={busy && given ? given.at : null} part={came} point={setOver} sent={friend} />
             <p className={s.key}><span><i data-is="in" />Answered by a visitor</span><span><i data-is="mine" />By you</span><span><i data-is="busy" />Being loaded</span><span><i />Open</span></p>
           </section>
 
           {at === 'done' && given && (
-            <Picture id="picture" className={s.share} draw={draw} name={`glm-5.2-layer-${given.layer}-expert-${given.expert}.png`} url="https://quorumchamber.com/600/" title="Show them yours" note="The more people take one, the further the word gets."
+            <Picture id="picture" className={s.share} draw={draw} name={`glm-5.2-layer-${given.layer}-expert-${given.expert}.png`} url={doorTo('600', given.at)} title="Show them yours" note="The more people take one, the further the word gets."
               text={`GLM-5.2 asked 600 of its experts for one word.\n\nMy browser just answered for expert ${given.expert} of layer ${given.layer}, and got the same bytes. Take the next one. @quorumchamber`}
               label={`The 600 experts, with ${who} in white.`}>
               Whoever opens the link gets the next expert on the word’s way.

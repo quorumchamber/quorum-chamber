@@ -91,6 +91,21 @@ for (const phone of [false, true]) {
   await p.screenshot({ path: at('4-signed'), fullPage: true });
   const url = await p.locator('#picture canvas').evaluate((c: HTMLCanvasElement) => c.toDataURL('image/png'));
   (await import('node:fs')).writeFileSync(at('picture'), Buffer.from(url.split(',')[1], 'base64'));
+  // The post carries the link of this expert, and whoever opens it is told whose it was.
+  if (!phone) {
+    await p.evaluate(() => { window.open = (u) => { (window as any).opened = String(u); return null; }; });
+    await p.getByRole('button', { name: 'Post it' }).click();
+    await p.waitForFunction(() => (window as any).opened);
+    assert.ok(decodeURIComponent(await p.evaluate(() => (window as any).opened)).endsWith(`https://quorumchamber.com/600/${first}/`));
+  }
+  const f = await visit(phone, `/600/?after=${first}`);
+  await f.getByText(`JH7’s browser ran ${spot}.`).waitFor();
+  assert.equal(await f.locator('[data-sent]').count(), 1);
+  await f.screenshot({ path: at('6-friend') });
+  await f.goto(`${SITE}/600/?after=599`);
+  await f.getByText('of 600 answered.', { exact: false }).waitFor();
+  assert.equal(await f.getByText('browser ran expert').count(), 0);
+  await f.close();
   await p.getByRole('button', { name: 'Take another' }).last().click();
   await p.getByText(`Your browser answered for expert ${experts[first + 1]} of layer`, { exact: false }).waitFor({ timeout: 60_000 });
   assert.equal(crowd.done, FILLED + 2);

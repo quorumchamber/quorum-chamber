@@ -1,10 +1,10 @@
-// The pictures a personal link shows when it is pasted somewhere: one for each percent of /predictable/, one for each seat of /which/ and one for each seat of /sit/.
-// Shot from a local build, so nothing goes to the live site: node devtools/door-pictures.mjs <http://127.0.0.1:3962> <out dir> [percent|seat|sit] [from] [to]
-// devtools/doors.mjs writes the small pages that carry them. Needs cwebp: 2,149 pictures at 10 to 20 KB each instead of 70.
+// The pictures a personal link shows when it is pasted somewhere: one for each percent of /predictable/, one for each seat of /which/, one for each seat of /sit/ and one for each expert of /600/.
+// Shot from a local build, so nothing goes to the live site: node devtools/door-pictures.mjs <http://127.0.0.1:3962> <out dir> [percent|seat|sit|600] [from] [to]
+// devtools/doors.mjs writes the small pages that carry them. Needs cwebp: 2,749 pictures at 10 to 20 KB each instead of 70.
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { execFile } from 'node:child_process';
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { promisify } from 'node:util';
 const { chromium } = createRequire(process.env.PLAYWRIGHT_FROM ?? `${homedir()}/git/still/devtools/`)('playwright');
 const [,, site, out, kind = 'both', from = '0', to = '1023'] = process.argv;
@@ -126,7 +126,41 @@ async function sat() {
     await save(p, `sit/${id}`, ['-lossless', '-z', '9']);
   }
 }
+/** The 600 as cells, a column for each layer, and the one they ran. */
+async function six() {
+  mkdirSync(`${out}/600`, { recursive: true });
+  const p = await room('/600/?test'), experts = JSON.parse(readFileSync(new URL('../src/data/six.json', import.meta.url), 'utf8'));
+  await p.evaluate(() => {
+    const og = document.createElement('div'); og.id = 'og';
+    og.append(document.querySelector('.wordmark').cloneNode(true));
+    og.insertAdjacentHTML('beforeend', '<h1 class="display" style="top:92px;font-size:104px;line-height:1;letter-spacing:-0.045em">I ran a piece of GLM-5.2.</h1><p></p><canvas width="1200" height="630" style="left:0;top:0"></canvas>');
+    document.body.append(og);
+  });
+  for (let at = Number(from); at <= Math.min(Number(to), 599); at++) {
+    await p.evaluate(([at, expert]) => {
+      const g = document.querySelector('#og canvas').getContext('2d'), face = getComputedStyle(document.querySelector('#og h1')).fontFamily, stops = [[139, 92, 246], [77, 141, 255], [39, 189, 214], [58, 224, 143]];
+      const l = Math.floor(at / 8), k = at % 8, hue = (l) => { const t = (Math.round(l / 5) / 14.8) * 3, k = Math.min(2, Math.floor(t)), f = t - k; return stops[k].map((a, j) => Math.round(a + (stops[k + 1][j] - a) * f)); };
+      const X = (l) => 50 + Math.round(l * 14.7), Y = (k) => 250 + k * 32;
+      document.querySelector('#og p').textContent = `Expert ${expert} of layer ${3 + l}. Take the next one.`;
+      g.clearRect(0, 0, 1200, 630);
+      // The number stands beside its cell, on the side with room, and the cells behind it make way.
+      const text = String(expert); g.font = `500 84px ${face}`;
+      const wide = g.measureText(text).width, right = X(l) + 48 + wide < 1140, x = right ? X(l) + 38 : X(l) - 26 - wide, y = Math.min(Math.max(Y(k) + 14, Y(0) + 32), Y(7) - 4);
+      for (let c = 0; c < 75; c++) for (let r = 0; r < 8; r++) {
+        const [a, b] = [X(c), Y(r)];
+        if ((a > x - 22 && a < x + wide + 12 && Math.abs(b + 14 - y) < 47) || (Math.abs(c - l) < 2 && Math.abs(r - k) < 2)) continue;
+        g.fillStyle = `rgb(${hue(c).map((v, j) => Math.round([5, 8, 14][j] + (v - [5, 8, 14][j]) * 0.55))})`;
+        g.beginPath(); g.roundRect(a, b, 11, 28, 3); g.fill();
+      }
+      g.fillStyle = '#fff'; g.beginPath(); g.roundRect(X(l) - 3, Y(k) - 3, 17, 34, 4); g.fill();
+      g.strokeStyle = `rgb(${hue(l)})`; g.lineWidth = 4; g.beginPath(); g.roundRect(X(l) - 10, Y(k) - 10, 31, 48, 9); g.stroke();
+      g.textBaseline = 'middle'; g.fillStyle = '#edf1f7'; g.fillText(text, x, y + 4);
+    }, [at, experts[at]]);
+    await save(p, `600/${at}`, ['-lossless', '-z', '9']);
+  }
+}
 if (kind === 'both' || kind === 'percent') await percents();
 if (kind === 'both' || kind === 'seat') await seats();
 if (kind === 'both' || kind === 'sit') await sat();
+if (kind === 'both' || kind === '600') await six();
 await b.close();
