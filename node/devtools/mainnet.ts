@@ -7,6 +7,7 @@
 //   pnpm mainnet list-model --wallet <admin.json> --weights <weights-root.json> [--id 1] [--yes]
 //   pnpm mainnet list-toy   --wallet <admin.json> [--id 2] [--yes]
 //   pnpm mainnet list-demo  --wallet <admin.json> [--id 3] [--yes]      (the live demo's model)
+//   pnpm mainnet list-flash --wallet <admin.json> [--id 4] [--yes]      (GLM-4.7-Flash)
 //   pnpm mainnet front      --wallet <admin.json> --id 1 --seats <front.json> [--yes]
 //   pnpm mainnet seat-mint  --wallet <admin.json> --mint <CA> [--yes]
 //   pnpm mainnet params     --wallet <admin.json> [--grace <s>] [--min-deposit <usd>] [--price <usd per 1M calls>] [--yes]
@@ -33,6 +34,8 @@ import { TOY, expertBlob, expertBytesOf, expertWeights, seatCountOf } from '../s
 import { GLM_5_2, type WeightsFile } from '../src/model/glm.ts';
 import { moeSeatBytes } from '../src/real/holder.ts';
 import { OLMOE, seatCount } from '../src/real/moe.ts';
+import { FLASH_FLOOR, expertOf } from '../src/glm/floor.ts';
+import { seatBytes } from '../src/glm/q4.ts';
 
 const argv = process.argv.slice(2);
 const cmd = argv[0] ?? 'status';
@@ -232,8 +235,23 @@ async function listDemo() {
   const shown = (JSON.parse(read('../proof/reference.json').toString()) as { weightsRoot: string }).weightsRoot;
   if (prints.length !== seatCount(c) * 32 || root.toString('hex') !== shown) throw new Error('the list of prints does not add up to the root the demo shows');
   console.log(`list-demo ${id}: ${c.name}, ${seatCount(c)} seats, ${moeSeatBytes(c).toLocaleString('en-US')} bytes per expert, root ${shown}`);
+  await listKept(w, { id, name: c.name, weightsRoot: root, layers: c.layers, denseLayers: 0, experts: c.experts, topK: c.topK, hidden: c.hidden, expertBytes: moeSeatBytes(c) });
+}
+
+/** GLM-4.7-Flash: the prints the site serves have to add up to the root in docs/glm-flash, and its shape is the one the floor computes. */
+async function listFlash() {
+  const w = wallet(), id = Number(flag('id') ?? '4'), f = FLASH_FLOOR, seats = (f.layers - f.dense) * f.experts, read = (path: string) => readFileSync(new URL(path, import.meta.url));
+  const file = JSON.parse(read('../../docs/glm-flash/weights-root.json').toString()) as WeightsFile, prints = read('../../web/public/glm-4.7-flash.prints');
+  const root = merkleRoot(Array.from({ length: prints.length / 32 }, (_, i) => prints.subarray(i * 32, i * 32 + 32)));
+  if (prints.length !== seats * 32 || file.leaves !== seats || root.toString('hex') !== file.root) throw new Error('the list of prints does not add up to the root in docs/glm-flash');
+  if (file.layers !== f.layers || file.dense !== f.dense || file.experts !== f.experts || file.topK !== f.called || file.hidden !== f.hidden || file.expertBytes !== seatBytes(expertOf(f))) throw new Error('docs/glm-flash does not describe the model the floor computes');
+  console.log(`list-flash ${id}: ${file.model}, ${seats.toLocaleString('en-US')} seats, ${file.expertBytes.toLocaleString('en-US')} bytes per expert, root ${file.root}`);
+  await listKept(w, { id, name: file.model, weightsRoot: root, layers: f.layers, denseLayers: f.dense, experts: f.experts, topK: f.called, hidden: f.hidden, expertBytes: file.expertBytes });
+}
+
+/** Says what the listing costs before it is sent. */
+async function listKept(w: Keypair, model: Parameters<typeof ins.createModel>[1]) {
   const before = await conn.getBalance(w.publicKey);
-  const model = { id, name: c.name, weightsRoot: root, layers: c.layers, denseLayers: 0, experts: c.experts, topK: c.topK, hidden: c.hidden, expertBytes: moeSeatBytes(c) };
   const tx = new Transaction({ feePayer: w.publicKey, recentBlockhash: (await conn.getLatestBlockhash('confirmed')).blockhash }).add(ins.createModel(w.publicKey, model)), sim = await conn.simulateTransaction(tx.compileMessage(), undefined, [w.publicKey]);
   const left = sim.value.accounts?.[0]?.lamports;
   if (left) console.log(`  costs ${sol(before - left)} (rent and fee) of ${sol(before)}`);
@@ -324,7 +342,7 @@ async function setActive(active: boolean) {
 }
 
 const commands: Record<string, () => Promise<void>> = {
-  status, init, 'list-model': listModel, 'list-toy': listToy, 'list-demo': listDemo, front, 'seat-mint': seatMint, params, admin, accept,
+  status, init, 'list-model': listModel, 'list-toy': listToy, 'list-demo': listDemo, 'list-flash': listFlash, front, 'seat-mint': seatMint, params, admin, accept,
   pause: () => setActive(false), resume: () => setActive(true),
 };
 

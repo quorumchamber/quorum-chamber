@@ -1,0 +1,44 @@
+{
+ "model": "GLM-4.7-Flash",
+ "layers": 47,
+ "dense": 1,
+ "experts": 64,
+ "topK": 4,
+ "hidden": 2048,
+ "expertBytes": 5033984,
+ "leaves": 2944,
+ "root": "2062788c478ec90aa2a863231a459f2e9992003417b1e8cf041eb8343af224d2",
+ "layout": [
+  {
+   "name": "gate",
+   "dtype": "Q4_B64",
+   "shape": [
+    1536,
+    2048
+   ],
+   "bytes": 1677312
+  },
+  {
+   "name": "up",
+   "dtype": "Q4_B64",
+   "shape": [
+    1536,
+    2048
+   ],
+   "bytes": 1677312
+  },
+  {
+   "name": "down",
+   "dtype": "Q4_B64",
+   "shape": [
+    2048,
+    1536
+   ],
+   "bytes": 1679360
+  }
+ ],
+ "files": 48,
+ "revision": "7dd20894a642a0aa287e9827cb1a1f7f91386b67",
+ "run": "github-actions-run-51758159007",
+ "createdAt": "2026-12-25T09:02:34Z"
+}

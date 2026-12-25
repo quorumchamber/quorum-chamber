@@ -1,0 +1,62 @@
+{
+ "model": "zai-org/GLM-4.7-Flash",
+ "revision": "7dd20894a642a0aa287e9827cb1a1f7f91386b67",
+ "run": "github-actions-run-51758159007",
+ "machine": "two cores, 2.4 GB of memory for seats: most of the time is the disk's",
+ "takes": [
+  {
+   "asked": "In two sentences, what is a quorum?",
+   "on": "2026-12-25T09:08:20.137Z",
+   "answer": "A quorum is the minimum number of members required to conduct official business or make binding decisions in a group or organization. It ensures that decisions are made by a representative portion of the membership rather than a small, unrepresentative faction.",
+   "tokens": 47,
+   "calls": 11040,
+   "seats": 1877,
+   "ms": 267946
+  },
+  {
+   "asked": "A train leaves at 14:35 and the trip takes 2 hours 50 minutes. When does it arrive? Answer in one line.",
+   "on": "2026-12-25T09:12:48.851Z",
+   "answer": "The train arrives at 17:25.",
+   "tokens": 9,
+   "calls": 7544,
+   "seats": 1603,
+   "ms": 111822
+  },
+  {
+   "asked": "Write a Python function that returns the longest word in a sentence. Code only.",
+   "on": "2026-12-25T09:14:41.477Z",
+   "answer": "```python\ndef longest_word(sentence):\n    words = sentence.split()\n    if not words:\n        return \"\"\n    return max(words, key=len)\n```",
+   "tokens": 31,
+   "calls": 9200,
+   "seats": 1934,
+   "ms": 183692
+  },
+  {
+   "asked": "Translate into Korean: I will be ten minutes late, please start without me.",
+   "on": "2026-12-25T09:17:45.985Z",
+   "answer": "\uc81c\uac00 10\ubd84 \ub2a6\uac8c \ub3c4\ucc29\ud560 \uc608\uc815\uc774\ub2c8, \uc800 \uc5c6\uc774 \uc2dc\uc791\ud574 \uc8fc\uc138\uc694.",
+   "tokens": 25,
+   "calls": 8096,
+   "seats": 1660,
+   "ms": 132979
+  },
+  {
+   "asked": "Write a short, polite reply that says no: Could you speak at our event next Friday?",
+   "on": "2026-12-25T09:19:59.766Z",
+   "answer": "Thank you for the invitation, but I won't be able to speak at your event next Friday.",
+   "tokens": 20,
+   "calls": 8464,
+   "seats": 1666,
+   "ms": 156250
+  },
+  {
+   "asked": "My sourdough comes out flat. Give me the three most likely reasons.",
+   "on": "2026-12-25T09:22:36.821Z",
+   "answer": "1. **Insufficient fermentation:** The starter wasn't active enough to create enough gas bubbles before baking.\n2. **Weak gluten structure:** The dough wasn't kneaded or rested enough to trap the gas.\n3. **Over-proofing:** The dough was left too long, causing the gas bubbles to collapse before the crust hardened.",
+   "tokens": 67,
+   "calls": 16560,
+   "seats": 1995,
+   "ms": 340175
+  }
+ ]
+}
