@@ -18,13 +18,16 @@
 .result { max-width: 560px; min-height: 252px; margin-top: var(--s6); scroll-margin-top: 88px; }
 .result h2 { margin: 0 0 var(--s4); font-size: clamp(36px, 3.6vw, 52px); font-weight: 500; letter-spacing: -0.04em; line-height: 1.05; }
 .result p { margin: var(--s3) 0 0; font-size: 16px; line-height: 1.6; color: var(--text-2); text-wrap: pretty; }
+.result .both { color: var(--text); }
 .said { margin: 0; font-size: 20px; line-height: 1.5; color: var(--text); text-wrap: pretty; }
 .wait { font-variant-numeric: tabular-nums; }
 .acts { display: flex; flex-wrap: wrap; gap: var(--s3); margin-top: var(--s5); }
 .ring { position: sticky; top: 96px; width: 100%; max-width: 620px; margin-left: auto; aspect-ratio: 1; container-type: inline-size; }
 .ring canvas { width: 100%; height: 100%; cursor: default; }
-.number { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); margin: 0; background: var(--void); font-size: 13cqw; font-weight: 500; letter-spacing: -0.05em; line-height: 1; }
+.number { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); margin: 0; background: var(--void); font-size: 13cqw; font-weight: 500; letter-spacing: -0.05em; line-height: 1; text-align: center; }
+.number small { display: block; margin-top: 0.4em; font-size: max(13px, 3.4cqw); font-weight: 400; letter-spacing: 0; color: var(--text-2); }
 .share { margin-top: var(--s7); }
+.copy { margin-bottom: var(--s3); }
 .how { max-width: 72ch; margin: var(--s7) 0 0; padding-top: var(--s5); border-top: 1px solid var(--line); font-size: 14px; line-height: 1.65; color: var(--text-3); text-wrap: pretty; }
 @media (max-width: 899px) {
   .page { padding-top: var(--s5); }

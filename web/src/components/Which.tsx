@@ -9,7 +9,7 @@ import type { Dot } from '@/lib/ring';
 import { spectrumRgba } from '@/lib/spectrum';
 import { step } from '@/lib/step';
 import { getSubjects, slug, spoken } from '@/lib/subjects';
-import { EXPERTS, LAYERS, MOST, SEATS, pick, question, seatsOf, unpack, whole } from '@/lib/which';
+import { EXPERTS, LAYERS, MOST, SEATS, friendOf, pick, question, seatsOf, together, unpack, whole } from '@/lib/which';
 import { AtlasRing } from './AtlasRing';
 import { Came } from './Came';
 import { Footer } from './Footer';
@@ -25,11 +25,15 @@ const usual = unpack(measured.usual), n = (v: number) => v.toLocaleString('en-US
 const often = (p: number) => (p < 0.01 ? 'under 1%' : `${Math.round(p * 100)}%`);
 
 export function Which() {
-  const [draft, setDraft] = useState(''), [st, setSt] = useState<State>({ at: 'idle' }), [said, setSaid] = useState(''), [calls, setCalls] = useState<number[]>(() => new Array(SEATS).fill(0)), [mine, setMine] = useState<Mine | null>(null), [held, setHeld] = useState(false);
+  const [draft, setDraft] = useState(''), [st, setSt] = useState<State>({ at: 'idle' }), [said, setSaid] = useState(''), [calls, setCalls] = useState<number[]>(() => new Array(SEATS).fill(0)), [mine, setMine] = useState<Mine | null>(null), [held, setHeld] = useState(false), [friend, setFriend] = useState<number | null>(null), [copied, setCopied] = useState(false);
   const abort = useRef<AbortController | null>(null), box = useRef<HTMLInputElement>(null), result = useRef<HTMLDivElement>(null);
   const busy = st.at === 'line' || st.at === 'read';
 
   useEffect(() => () => abort.current?.abort(), []);
+  useEffect(() => {
+    const f = friendOf(window.location.search);
+    if (f !== null) { setFriend(f); step('friend'); }
+  }, []);
 
   const find = async (text: string) => {
     const line = text.trim().replace(/\s+/g, ' ').slice(0, MOST);
@@ -37,7 +41,7 @@ export function Which() {
     const ac = new AbortController(), words: number[][] = [], heat = new Array<number>(SEATS).fill(0);
     let answer = '', broke = '';
     abort.current = ac;
-    setDraft(line); setMine(null); setSaid(''); setHeld(false); setCalls(heat.slice()); setSt({ at: 'line', position: 0 });
+    setDraft(line); setMine(null); setSaid(''); setHeld(false); setCopied(false); setCalls(heat.slice()); setSt({ at: 'line', position: 0 });
     step('ask');
     try {
       await chat({ messages: question(line), maxTokens: 60, temperature: 0 }, {
@@ -75,12 +79,15 @@ export function Which() {
     const max = Math.max(1, ...calls), some = calls.some((v) => v > 0);
     return (id, room) => {
       const size = Math.sqrt(calls[id] / max), t = (id % EXPERTS) / (EXPERTS - 1);
+      if (id === friend && id !== mine?.seat) return { r: room * (some ? 0.95 : 1.35), color: some ? spectrumRgba(t, 1) : '#ffffff' };
       if (!some) return { r: room * 0.42, color: spectrumRgba(t, 0.5) };
       if (mine) return id === mine.seat ? { r: room * 1.35, color: '#ffffff' } : { r: 1 + (room - 1) * size * 0.8, color: `rgba(146, 164, 190, ${0.2 + 0.35 * size})` };
       return calls[id] ? { r: 1.4 + (room - 1.4) * size, color: spectrumRgba(t, 0.42 + 0.58 * size) } : { r: 1, color: 'rgba(146, 164, 190, 0.35)' };
     };
-  }, [calls, mine]);
+  }, [calls, mine, friend]);
   const draw = useCallback((c: HTMLCanvasElement, face: string) => { if (mine) drawWhich(c, mine, face); }, [mine]);
+  const link = mine ? `https://quorumchamber.com/which/?friend=${mine.seat}` : '';
+  const copy = () => void navigator.clipboard?.writeText(link).then(() => setCopied(true), () => {});
   const again = () => { setDraft(''); setMine(null); setSaid(''); setCalls(new Array(SEATS).fill(0)); setSt({ at: 'idle' }); box.current?.focus(); };
 
   return (
@@ -92,7 +99,7 @@ export function Which() {
           <div className={s.top}>
             <div className={s.left}>
               <h1 className="display" data-r=""><Words>Which seat</Words><br /><span className="lit"><Words>are you?</Words></span></h1>
-              <p className="lede">An open AI is made of 1,024 small experts, and every word it writes calls a few of them. Write one line about yourself and see which one it calls for you.</p>
+              <p className="lede">An open AI is made of 1,024 small experts, and every word it writes calls a few of them. {friend === null ? 'Write one line about yourself and see which one it calls for you.' : `Your friend’s line called seat ${n(friend)}. Write one about yourself and see if you two match.`}</p>
               <form className={s.form} onSubmit={(e) => { e.preventDefault(); void find(draft); }}>
                 <div className={s.bar}>
                   <input ref={box} value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="One line about yourself" aria-label="One line about yourself" aria-describedby="which-note" maxLength={MOST} autoComplete="off" enterKeyHint="go" />
@@ -112,6 +119,7 @@ export function Which() {
                 {mine && (
                   <>
                     <p>That answer is {mine.of} tokens long, and the model called seat {n(mine.seat)} for {mine.words} of them. In its answers to other lines it calls that seat for {mine.usual}.{mine.subject && <> Of twelve subjects we tried, it works most on <Link className="link" href={`/atlas/#live/${slug(mine.subject)}`}>{spoken(mine.subject)}</Link>.</>}</p>
+                    {friend !== null && <p className={s.both}>{together(friend, mine, mine.calls)}</p>}
                     <div className={s.acts}>
                       {held
                         ? <Link href={mine.subject ? `/seat/?subject=${slug(mine.subject)}#claim` : '/seat/#claim'} className="btn btn-primary">It has a holder. Take one like it</Link>
@@ -123,15 +131,17 @@ export function Which() {
               </div>
             </div>
             <div className={s.ring}>
-              <AtlasRing rings={LAYERS} per={EXPERTS} seat={mine?.seat ?? null} choose={() => {}} dot={dot} label={mine ? `The model’s 1,024 experts as dots, with a line to seat ${mine.seat}.` : 'The model’s 1,024 experts as dots, in 16 rings.'} />
+              <AtlasRing rings={LAYERS} per={EXPERTS} seat={mine?.seat ?? (busy ? null : friend)} choose={() => {}} dot={dot} label={mine || (friend !== null && !busy) ? `The model’s 1,024 experts as dots, with a line to seat ${mine?.seat ?? friend}.` : 'The model’s 1,024 experts as dots, in 16 rings.'} />
               {mine && <p className={s.number} aria-hidden="true">{n(mine.seat)}</p>}
+              {!mine && !busy && friend !== null && <p className={s.number} aria-hidden="true">{n(friend)}<small>your friend</small></p>}
             </div>
           </div>
           {mine && (
-            <div className={s.share}><Picture id="picture" draw={draw} name={`quorum-seat-${mine.seat}.png`} url="https://quorumchamber.com/which/" title="Show them your seat" note="Your line is written on the picture, so read it once before you share it."
+            <div className={s.share}><Picture id="picture" draw={draw} name={`quorum-seat-${mine.seat}.png`} url={link} title="Show them your seat" note="Your line is written on the picture, so read it once before you share it."
               text={`I told an open AI one thing about me and it called seat ${mine.seat}.\n\nWhich one are you? @quorumchamber`}
+              tools={<button type="button" className={`btn btn-ghost ${s.copy}`} onClick={copy}>{copied ? 'Link copied. Send it to them' : 'Copy a link for a friend'}</button>}
               label={`Seat ${mine.seat} marked on a ring of 1,024 dots, with your line and the model’s answer beside it.`}>
-              Same line, same seat, every time. A friend’s line will most likely call another one.
+              Same line, same seat, every time. Send a friend your link and they’ll see if you two match. It carries your number, not your line.
             </Picture></div>
           )}
           <p className={s.how}>How it picks: the model answers your line, and we count which experts it asks for each token, a word or a piece of one. Your seat is the one it asked far more often than it does in answers to {measured.lines} other lines we tried. That says something about your words, and nothing about you.</p>

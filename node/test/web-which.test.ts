@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 const web = new URL('../../web/src/', import.meta.url);
-const { MOST, SEATS, pick, question, seatsOf, unpack, whole } = (await import(new URL('lib/which.ts', web).href)) as typeof import('../../web/src/lib/which.js');
+const { MOST, SEATS, friendOf, pick, question, seatsOf, together, unpack, whole } = (await import(new URL('lib/which.ts', web).href)) as typeof import('../../web/src/lib/which.js');
 const kept = JSON.parse(readFileSync(new URL('data/which.json', web), 'utf8')) as { lines: number; words: number; usual: string };
 
 test('the seat is the one its number of words is hardest to explain', () => {
@@ -45,4 +45,18 @@ test('an answer that ran out of room ends at its last whole sentence', () => {
   assert.equal(whole('You are the kind of person who'), 'You are the kind of person who…');
   assert.equal(whole('Party time! 🎉'), 'Party time! 🎉');
   assert.equal(whole(''), '');
+});
+
+test('a friend\u2019s link carries a seat number and nothing else is taken from it', () => {
+  assert.equal(friendOf('?friend=926'), 926);
+  assert.equal(friendOf('?friend=0'), 0);
+  for (const q of ['', '?friend=', '?friend=1024', '?friend=-1', '?friend=1e2', '?friend=9.5', '?friend=<b>', '?seat=4']) assert.equal(friendOf(q), null, q);
+});
+
+test('two friends are told the truth about what they share', () => {
+  const calls = new Array<number>(SEATS).fill(0);
+  calls[926] = 12; calls[418] = 3;
+  assert.match(together(926, { seat: 926, of: 13 }, calls), /seat 926 too.*1,024 experts.*same one/);
+  assert.equal(together(418, { seat: 926, of: 13 }, calls), 'Your friend is seat 418. That one worked on 3 of your 13 tokens as well.');
+  assert.equal(together(1011, { seat: 926, of: 13 }, calls), 'Your friend is seat 1,011. Your answer never called that one.');
 });

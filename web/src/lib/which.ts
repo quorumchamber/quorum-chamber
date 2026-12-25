@@ -36,4 +36,17 @@ export function pick(words: number[][], usual: ArrayLike<number>): Yours | null 
   return best;
 }
 
+/** Whose link this is: `?friend=926` was sent by somebody on seat 926. Their number is all a link carries, never their line. */
+export function friendOf(search: string): number | null {
+  const v = new URLSearchParams(search).get('friend') ?? '';
+  return /^\d{1,4}$/.test(v) && Number(v) < SEATS ? Number(v) : null;
+}
+
+/** What two friends have in common. `calls` is how many tokens of your answer each seat worked on. */
+export function together(friend: number, yours: Pick<Yours, 'seat' | 'of'>, calls: ArrayLike<number>): string {
+  const name = friend.toLocaleString('en-US'), c = calls[friend];
+  if (friend === yours.seat) return `Your friend is seat ${name} too. Out of ${SEATS.toLocaleString('en-US')} experts, you two called the same one.`;
+  return `Your friend is seat ${name}. ${c ? `That one worked on ${c} of your ${yours.of} tokens as well.` : 'Your answer never called that one.'}`;
+}
+
 export const unpack = (b64: string) => Float32Array.from(atob(b64), (c) => c.charCodeAt(0) / 200);
