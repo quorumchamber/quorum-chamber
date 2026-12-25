@@ -38,8 +38,12 @@ const BEHIND = 48;
 const DUE = 512;
 /** A guest without a wish gets one of these seats, the ones the book calls for about a third of its tokens. Often enough to watch, and still a part of the text and not all of it. */
 const LIVELY = 24, THIRD = 0.35;
+/** Once somebody is on each of those, the next ones to come get other seats nobody is on, as long as the book calls them this often: twice a minute or so. */
+const LEAST = 0.03;
 /** Seats one computer may take. */
 export const MOST_SEATS = 32;
+/** The most people here at one time, and the most seats they had between them. */
+export type Most = { people: number; seats: number };
 /** How long a guest is new, and how many seats of the others are sent calls in one go. */
 export const NEW_MS = 10 * 60_000, LONG_SEATS = 6;
 
@@ -76,9 +80,12 @@ export class Guests {
   private waiting = false;
   private turnOf = 0;
   private closed = false;
+  most: Most = { people: 0, seats: 0 };
+  /** The seats with somebody on them, as everybody here was last told. Null once somebody came who wasn't told. */
+  private told: number[] | null = null;
 
-  constructor(readonly o: GuestsOptions, before?: { sat: number; answered: number; same: number }) {
-    if (before) ({ sat: this.sat, answered: this.answered, same: this.same } = before);
+  constructor(readonly o: GuestsOptions, before?: { sat: number; answered: number; same: number; most?: Most }) {
+    if (before) ({ sat: this.sat, answered: this.answered, same: this.same, most: this.most = this.most } = before);
     this.say = o.say();
     this.called = new Array<number>(o.seats).fill(0);
   }
@@ -88,10 +95,19 @@ export class Guests {
   /** Those whose computer answers. Somebody may look on first and sit down later. */
   get now() { let n = 0; for (const g of this.here.values()) if (g.answered) n++; return n; }
   get full() { return this.around >= (this.o.most ?? 200); }
+  /** The seats of those whose computer answers, in order. */
+  private taken(): number[] { return [...new Set([...this.here.values()].flatMap((g) => (g.answered ? g.seats : [])))].sort((a, b) => a - b); }
   /** `computers` of them came from a terminal, and `seats` is how many different ones they answer for. */
   view() {
     const at = [...this.here.values()].filter((g) => g.answered);
-    return { title: this.o.title, now: at.length, computers: at.filter((g) => g.computer).length, seats: new Set(at.flatMap((g) => g.seats)).size, sat: this.sat, answered: this.answered, same: this.same };
+    return { title: this.o.title, now: at.length, computers: at.filter((g) => g.computer).length, seats: this.taken().length, sat: this.sat, answered: this.answered, same: this.same, most: { ...this.most } };
+  }
+  /** Tells everybody which seats have somebody on them, when that is not what they were told before. */
+  private tellRoom() {
+    const seats = this.taken(), { told } = this;
+    if (told && seats.length === told.length && seats.every((s, i) => s === told[i])) return;
+    this.told = seats;
+    for (const g of this.here.values()) g.out.event('room', { now: this.now, seats });
   }
   private clock() { return (this.o.clock ?? Date.now)(); }
 
@@ -110,12 +126,13 @@ export class Guests {
   }
   private count(jobs: ExpertJob[]) { for (const j of jobs) this.called[j.seat]++; }
 
-  /** `count` of those seats, the ones with the fewest guests on them first. */
+  /** `count` lively seats, the ones with the fewest guests on them first. */
   private pick(count: number): number[] {
     const { seats, random = Math.random } = this.o, on = new Map<number, number>(), off = (s: number) => Math.abs(this.often(s) - THIRD);
     for (const g of this.here.values()) for (const s of g.seats) on.set(s, (on.get(s) ?? 0) + 1);
-    const all = Array.from({ length: seats }, (_, i) => i), heard = all.filter((s) => this.called[s]).sort((a, b) => off(a) - off(b) || a - b).slice(0, Math.max(LIVELY, count));
-    const luck = new Map((heard.length ? heard : all).map((s) => [s, random()]));
+    const all = Array.from({ length: seats }, (_, i) => i), heard = all.filter((s) => this.called[s]).sort((a, b) => off(a) - off(b) || a - b), pool = heard.slice(0, Math.max(LIVELY, count));
+    if (pool.filter((s) => !on.has(s)).length < count) pool.push(...heard.slice(pool.length).filter((s) => !on.has(s) && this.often(s) >= LEAST).slice(0, Math.max(LIVELY, count)));
+    const luck = new Map((heard.length ? pool : all).map((s) => [s, random()]));
     return [...luck.keys()].sort((a, b) => (on.get(a) ?? 0) - (on.get(b) ?? 0) || luck.get(a)! - luck.get(b)!).slice(0, count);
   }
 
@@ -125,6 +142,7 @@ export class Guests {
     const g: Guest = { id: randomBytes(12).toString('hex'), seats, computer: !!wish.computer, since: this.clock(), out, due: new Map(), answered: 0, same: 0 };
     this.here.set(g.id, g);
     out.event('seat', { id: g.id, seat: seats[0], seats, often: Math.round(this.often(seats[0]) * 1000) / 1000, title: this.o.title, now: this.now, from: this.read - this.behind.length, words: this.behind });
+    this.told = null;
     if (this.waiting) out.event('wait', {});
     this.wake();
     return () => { this.here.delete(g.id); };
@@ -149,6 +167,7 @@ export class Guests {
       this.answered++;
       if (right === print) { g.same++; this.same++; }
     }
+    this.most = { people: Math.max(this.most.people, this.now), seats: Math.max(this.most.seats, this.taken().length) };
     return { answered: g.answered, same: g.same };
   }
 
@@ -193,6 +212,7 @@ export class Guests {
     this.kept = (first ? 0 : this.kept) + part.length;
     this.behind = [...this.behind, ...words].slice(-BEHIND);
     const now = this.now;
+    this.tellRoom();
     for (const g of this.here.values()) {
       if (g.due.size > DUE * Math.ceil(g.seats.length / 8)) { g.out.end(); this.here.delete(g.id); continue; }
       // Somebody who came while this was being read hears the words. Their calls start with the next ones.

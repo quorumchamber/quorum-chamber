@@ -57,7 +57,7 @@ test('a guest is read the book, gets the calls of one seat and comes back with t
     assert.deepEqual(ok, { answered: got.length - 1, same: got.length - 1 });
     // Said twice it counts once, and a wrong one is counted as wrong.
     assert.deepEqual(await (await tell(url, { id, got: [...got.slice(1), [got[0][0], 'ffffffffffffffff'], [999_999, 'x']] })).json(), { answered: got.length, same: got.length - 1 });
-    assert.deepEqual(floor.status().guests, { title: 'A book', now: 1, computers: 0, seats: 1, sat: 1, answered: got.length, same: got.length - 1 });
+    assert.deepEqual(floor.status().guests, { title: 'A book', now: 1, computers: 0, seats: 1, sat: 1, answered: got.length, same: got.length - 1, most: { people: 1, seats: 1 } });
     assert.equal(looked, 0, 'no holder is asked, or paid, for what guests are read');
     leave();
     for (let i = 0; i < 100 && floor.guests!.around; i++) await new Promise((r) => setTimeout(r, 10));
@@ -67,9 +67,13 @@ test('a guest is read the book, gets the calls of one seat and comes back with t
 
     const h = historyOf(floor.status(), null), file = join(mkdtempSync(join(tmpdir(), 'quorum-guests-')), 'h.json');
     writeFileSync(file, JSON.stringify(h));
-    assert.deepEqual(readHistory(file, C)?.guests, { sat: 1, answered: got.length, same: got.length - 1 });
+    assert.deepEqual(readHistory(file, C)?.guests, { sat: 1, answered: got.length, same: got.length - 1, most: { people: 1, seats: 1 } });
     writeFileSync(file, JSON.stringify({ ...h, guests: { sat: 1, answered: 2, same: 3 } }));
     assert.equal(readHistory(file, C), null);
+    // Counts kept before the most at one time was.
+    writeFileSync(file, JSON.stringify({ ...h, guests: { sat: 4, answered: 9, same: 9 } }));
+    const old = new Guests({ title: 'B', tokens: [], say: () => () => '', read: async () => {}, busy: () => false, seats: 1 }, readHistory(file, C)!.guests);
+    assert.deepEqual([old.sat, old.view().most], [4, { people: 0, seats: 0 }]);
   } finally { await close(); }
 });
 
@@ -145,5 +149,40 @@ test('guests are spread over the seats the book calls, the book starts over, and
   for (let i = 0; i < 520; i++) await g.turn();
   assert.equal(all[0].heard.at(-1)!.name, 'end');
   assert.equal(g.around, 0);
+  g.close();
+});
+
+test('everybody hears which seats have somebody on them, once somebody there has answered', async () => {
+  const { g, sit } = room(), a = sit(99), rooms = (x: { heard: Ev[] }) => x.heard.filter((e) => e.name === 'room').map((e) => [e.data.now, e.data.seats]), id = (x: { heard: Ev[] }) => x.heard[0].data.id as string;
+  const answer = (x: { heard: Ev[] }) => g.take(id(x), x.heard.filter((e) => e.name === 'read').flatMap((e) => (e.data.calls as Call[]).map(([k]): [number, string] => [k, 'x'])));
+  await settle();
+  assert.deepEqual(rooms(a), [[0, []]], 'looking on is not sitting');
+  answer(a);
+  await g.turn(); await g.turn();
+  assert.deepEqual(rooms(a), [[0, []], [1, [99]]], 'told once');
+  const b = sit(7);
+  await g.turn();
+  assert.deepEqual(rooms(b), [[1, [99]]], 'whoever comes later is told who is here');
+  answer(b);
+  await g.turn();
+  assert.deepEqual(rooms(b).at(-1), [2, [7, 99]]);
+  a.leave();
+  await g.turn();
+  assert.deepEqual(rooms(b).at(-1), [1, [7]]);
+  assert.deepEqual(g.view().most, { people: 2, seats: 2 }, 'the most at one time stays');
+  g.close();
+});
+
+test('once somebody is on every lively seat the next guests get seats of their own, unless the book hardly calls them', async () => {
+  // Seat s is called by the first 64 - s of 64 tokens, so the higher the seat the quieter.
+  const { g, sit } = room({ tokens: Array.from({ length: 64 }, (_, i) => i), read: async (tokens, _first, note) => {
+    const jobs = tokens.flatMap((t, tok) => Array.from({ length: 64 - t }, (_, seat) => ({ seat, tok })));
+    note({ q: new Int16Array(16), scale: new Float64Array(8), t: 8, n: 2 }, jobs, jobs.map(() => Float32Array.of(0)));
+  } });
+  await g.warm(64);
+  const got = Array.from({ length: 70 }, () => sit().heard[0].data.seat as number), often = (s: number) => (64 - s) / 64;
+  assert.ok(got.slice(0, 24).every((s) => Math.abs(often(s) - 0.35) < 0.25), 'the lively ones go first');
+  assert.equal(new Set(got.slice(0, 63)).size, 63, 'nobody shares while there is another');
+  assert.ok(!got.includes(63), 'the seat called once in 64 tokens is nobody’s');
   g.close();
 });

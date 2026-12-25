@@ -7,9 +7,9 @@
 .acts :global(.btn) { min-width: 164px; font-variant-numeric: tabular-nums; }
 .size { font-size: 14px; line-height: 1.5; color: var(--text-3); }
 .room { display: grid; grid-template-columns: minmax(0, 1fr) 316px; gap: var(--s6); margin-top: var(--s6); }
-.book { min-width: 0; padding: var(--s5) var(--s6) var(--s6); background: var(--deck); border: 1px solid var(--line-2); border-radius: 20px; }
+.book { display: flex; flex-direction: column; min-width: 0; padding: var(--s5) var(--s6) var(--s6); background: var(--deck); border: 1px solid var(--line-2); border-radius: 20px; }
 .says { margin: 0; min-height: 1.5em; font-size: 15px; line-height: 1.5; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.text { display: flex; flex-direction: column; justify-content: flex-end; height: clamp(360px, 48vh, 500px); margin-top: var(--s3); overflow: hidden; -webkit-mask-image: linear-gradient(transparent, #000 38%); mask-image: linear-gradient(transparent, #000 38%); }
+.text { display: flex; flex-direction: column; justify-content: flex-end; flex: 1 0 clamp(360px, 48vh, 500px); margin-top: var(--s3); overflow: hidden; -webkit-mask-image: linear-gradient(transparent, #000 38%); mask-image: linear-gradient(transparent, #000 38%); }
 .text p { flex: none; margin: 0.5em 0 0; font-size: clamp(26px, 3vw, 42px); font-weight: 500; letter-spacing: -0.03em; line-height: 1.32; color: rgba(206, 224, 255, 0.34); text-wrap: wrap; }
 .text span { animation: read 1400ms var(--ease); }
 @keyframes read { from { color: var(--text); } 40% { color: var(--text); } }
@@ -47,7 +47,7 @@
 @media (max-width: 639px) {
   .room { margin-top: var(--s5); }
   .book { padding: var(--s4) var(--s4) var(--s5); border-radius: 16px; }
-  .text { height: 320px; }
+  .text { flex-basis: 320px; }
   .side { grid-template-columns: 112px minmax(0, 1fr); gap: var(--s4); }
   .sums dt { font-size: 14px; }
   .sums dd { font-size: 24px; }

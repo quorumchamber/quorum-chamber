@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { quantBatch } from '../src/real/arena.ts';
 import { printOf, vectorOf } from '../src/real/guests.ts';
 import { rootOf } from '../../web/src/lib/moe.ts';
-import { Page, ROOT, SEATS, wish, work } from '../../web/src/lib/sit.ts';
+import { arrived, Page, ROOT, SEATS, wish, work } from '../../web/src/lib/sit.ts';
 
 test('tokens become words, and an empty line begins a paragraph', () => {
   const p = new Page(), said = ['Mar', 'ley', ' was', ' dead', ':', ' to begin', ' with', '.', '\n', '\n', 'Old', ' Mar', 'ley\nwas', ' as', ' dead'];
@@ -48,4 +48,14 @@ test('the root the page checks seats against is the one its list of fingerprints
   const prints = new Uint8Array(readFileSync(new URL('../../web/public/olmoe.prints', import.meta.url)));
   assert.equal(prints.length, SEATS * 32);
   assert.deepEqual([...(await rootOf(prints))], [...ROOT]);
+});
+
+test('somebody sitting down is said once, and never about yourself or about those who were there first', () => {
+  const at = (...seats: number[]) => ({ now: seats.length, seats });
+  assert.equal(arrived(null, at(5, 9), 1), null);
+  assert.equal(arrived(at(5), at(5), 1), null);
+  assert.equal(arrived(at(5, 9), at(5), 1), null);
+  assert.equal(arrived(at(5), at(5, 7), 7), null);
+  assert.equal(arrived(at(5), at(5, 1012), 7), 'Somebody just sat down in seat 1,012.');
+  assert.equal(arrived(at(), { now: 1, seats: [3, 4, 8] }, null), 'Seat 3 and 2 more just filled.');
 });

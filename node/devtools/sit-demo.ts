@@ -99,6 +99,37 @@ await r.getByText('Seat 300 is a quiet one').waitFor();
 await r.screenshot({ path: join(shots, 'sit-5-quiet.png') });
 await r.getByRole('link', { name: 'Take a busier one' }).click();
 await r.getByRole('button', { name: /^Take seat 92[67]$/ }).waitFor();
+await r.close(); await q.close();
+
+// Others in the room. Nobody else's calls are made up here, so those who come are only marked as having answered.
+const crowd: (() => void)[] = [], comes = (seats: number[], computer = false) => {
+  crowd.push(guests.join({ event: () => {}, end: () => {} } as never, { seats, computer }));
+  ([...(guests as unknown as { here: Map<string, { answered: number }> }).here.values()].at(-1)!).answered = 1;
+};
+for (const phone of [false, true]) {
+  const t = await visit(phone ? '/sit/?by=412' : '/sit/?seat=926', phone);
+  if (!phone) {
+    await t.getByRole('button', { name: 'Take seat 926' }).click();
+    await t.getByText('You’re in.').waitFor({ timeout: 20_000 });
+    // The room is told with the first words read. Whoever is there by then was there first.
+    for (let i = 0; i < 100 && !(await figure(t, 0)); i++) await t.waitForTimeout(100);
+    assert.equal(await t.getByText('People sitting now').count(), 0, 'somebody alone is not told so');
+    comes([412]);
+    await t.getByText('Somebody just sat down in seat 412.').waitFor({ timeout: 8000 });
+    assert.equal(await figure(t, 2), 2);
+    await t.screenshot({ path: join(shots, 'sit-6-two.png') });
+    comes(Array.from({ length: 32 }, (_, i) => 100 + i * 7), true);
+    await t.getByText('Seat 100 and 31 more just filled.').waitFor({ timeout: 8000 });
+    for (let i = 0; i < 30; i++) comes([(i * 337 + 5) % 1024]);
+    await t.waitForTimeout(9000);
+    assert.deepEqual([await figure(t, 2), await figure(t, 3)], [33, 1 + new Set([412, ...Array.from({ length: 32 }, (_, i) => 100 + i * 7), ...Array.from({ length: 30 }, (_, i) => (i * 337 + 5) % 1024)]).size]);
+  } else await t.getByText('Your friend is in seat 412 right now.').waitFor({ timeout: 8000 });
+  await t.waitForTimeout(3000);
+  await t.screenshot({ path: join(shots, phone ? 'sit-7-phone-room.png' : 'sit-7-room.png') });
+  if (phone) { await t.screenshot({ path: join(shots, 'sit-7-phone-room-full.png'), fullPage: true }); assert.equal(await t.evaluate(() => document.documentElement.scrollWidth), 390); }
+  await t.close();
+}
+for (const leave of crowd) leave();
 console.log(`${guests.answered} calls answered by guests, ${guests.same} the same. Pictures in ${shots}`);
 assert.deepEqual(errors.filter((e) => !/ERR_|Failed to load|NetworkError|access control|connection was lost/i.test(e)), []);
 await browser.close();

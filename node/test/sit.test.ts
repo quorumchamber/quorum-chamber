@@ -34,7 +34,7 @@ test('a computer sits down with nothing, on several seats, and answers the same 
     assert.equal(new Set(seats).size, 3);
     assert.equal(ready, 1);
     assert.ok(t.answered >= 40 && t.answered === t.same, JSON.stringify(t));
-    assert.deepEqual({ ...view!, sat: 0, answered: 0, same: 0 }, { title: 'A book', now: 1, computers: 1, seats: 3, sat: 0, answered: 0, same: 0 });
+    assert.deepEqual({ ...view!, sat: 0, answered: 0, same: 0 }, { title: 'A book', now: 1, computers: 1, seats: 3, sat: 0, answered: 0, same: 0, most: { people: 1, seats: 3 } });
     assert.ok(TEXT.repeat(4).includes(heard.slice(0, 30).map((h) => h.text).join('')));
     assert.ok(heard.some((h) => h.seat !== null) && heard.every((h) => h.seat === null || seats.includes(h.seat)));
   } finally { await close(); }

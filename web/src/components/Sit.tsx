@@ -7,7 +7,7 @@ import type { MoeSeats } from '@/lib/moe';
 import { doorTo } from '@/lib/doors';
 import { drawSit } from '@/lib/picture';
 import type { Dot } from '@/lib/ring';
-import { listen, Page, report, ROOT, work, wish, type Call, type Paragraph, type Taken } from '@/lib/sit';
+import { arrived, listen, Page, report, ROOT, work, wish, type Call, type Paragraph, type Room, type Taken } from '@/lib/sit';
 import { spectrumRgba } from '@/lib/spectrum';
 import { step } from '@/lib/step';
 import { EXPERTS, LAYERS } from '@/lib/which';
@@ -24,7 +24,7 @@ import s from './Sit.module.css';
 type At = 'look' | 'bring' | 'sit';
 type Heard = { page: Page; have: string[]; base: number; shown: number; called: Set<number>; done: Set<number>; due: Call[]; worked: number; same: number; before: { answered: number; same: number } };
 
-const PACE_MS = 250, LATE = 24, n = (v: number) => v.toLocaleString('en-US');
+const PACE_MS = 250, LATE = 24, NEWS_MS = 6_000, n = (v: number) => v.toLocaleString('en-US');
 const blank = (): Heard => ({ page: new Page(), have: [], base: 0, shown: 0, called: new Set(), done: new Set(), due: [], worked: 0, same: 0, before: { answered: 0, same: 0 } });
 const any = (set: Set<number>, from: number, to: number) => { for (let i = from; i < to; i++) if (set.has(i)) return true; return false; };
 
@@ -34,8 +34,8 @@ const Para = memo(function Para({ p, h, hue }: { p: Paragraph; h: Heard; hue: st
 });
 
 export function Sit() {
-  const [at, setAt] = useState<At>('look'), [seat, setSeat] = useState<Taken | null>(null), [by, setBy] = useState<number | null>(null), [came, setCame] = useState(0), [now, setNow] = useState(0), [wait, setWait] = useState(false), [away, setAway] = useState(''), [, turn] = useState(0), [flash, setFlash] = useState(0), [kept, setKept] = useState<{ words: { text: string; mine: boolean }[]; worked: number; same: number } | null>(null), [copied, setCopied] = useState(false);
-  const h = useRef<Heard>(blank()), held = useRef<MoeSeats | null>(null), who = useRef<Taken | null>(null), sitting = useRef(false), stop = useRef<AbortController | null>(null), busy = useRef(false), book = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<At>('look'), [seat, setSeat] = useState<Taken | null>(null), [by, setBy] = useState<number | null>(null), [came, setCame] = useState(0), [now, setNow] = useState(0), [room, setRoom] = useState<Room | null>(null), [news, setNews] = useState(''), [wait, setWait] = useState(false), [away, setAway] = useState(''), [, turn] = useState(0), [flash, setFlash] = useState(0), [kept, setKept] = useState<{ words: { text: string; mine: boolean }[]; worked: number; same: number } | null>(null), [copied, setCopied] = useState(false);
+  const h = useRef<Heard>(blank()), held = useRef<MoeSeats | null>(null), who = useRef<Taken | null>(null), sitting = useRef(false), stop = useRef<AbortController | null>(null), busy = useRef(false), was = useRef<Room | null>(null), book = useRef<HTMLDivElement>(null);
 
   /** Answers what is due, one after another, and tells the floor. */
   const answer = useCallback(async () => {
@@ -88,6 +88,12 @@ export function Sit() {
               setNow(d.now); setWait(false);
               void answer();
             },
+            room: (d) => {
+              const say = arrived(was.current, d, who.current?.seat ?? null);
+              was.current = d;
+              setRoom(d); setNow(d.now);
+              if (say) setNews(say);
+            },
             wait: () => setWait(true),
           }, ac.signal);
         } catch (e) {
@@ -112,6 +118,12 @@ export function Sit() {
     }, PACE_MS);
     return () => { gone = true; stop.current?.abort(); clearInterval(pace); document.removeEventListener('visibilitychange', hide); };
   }, [answer]);
+
+  useEffect(() => {
+    if (!news) return;
+    const t = setTimeout(() => setNews(''), NEWS_MS);
+    return () => clearTimeout(t);
+  }, [news]);
 
   const sitDown = async () => {
     const me = who.current;
@@ -142,7 +154,8 @@ export function Sit() {
   useEffect(() => { if (enough && !kept) keep(); }, [enough, kept]);
 
   const id = seat?.seat ?? null, t = id === null ? 0.5 : (id % EXPERTS) / (EXPERTS - 1), hue = spectrumRgba(t, 1);
-  const dot = useMemo<Dot>(() => (i, room) => (i === id ? { r: room * 1.35, color: '#ffffff' } : { r: room * 0.42, color: spectrumRgba((i % EXPERTS) / (EXPERTS - 1), 0.5) }), [id]);
+  const others = useMemo(() => new Set(room?.seats.filter((x) => x !== id)), [room, id]);
+  const dot = useMemo<Dot>(() => (i, most) => (i === id ? { r: most * 1.35, color: '#ffffff' } : others.has(i) ? { r: most * 1.2, color: spectrumRgba((i % EXPERTS) / (EXPERTS - 1), 1) } : { r: most * 0.42, color: spectrumRgba((i % EXPERTS) / (EXPERTS - 1), others.size ? 0.34 : 0.5) }), [id, others]);
   const b = h.current, shown = b.shown - b.base;
   let called = 0;
   for (const c of b.called) if (c < b.shown) called++;
@@ -150,7 +163,7 @@ export function Sit() {
   const link = id === null ? 'https://quorumchamber.com/sit/' : doorTo('sit', id);
   const copy = () => void navigator.clipboard?.writeText(link).then(() => { setCopied(true); step('passed'); }, () => {});
   const quiet = !!seat && seat.often < 0.03 && called < 3;
-  const says = away || (wait ? 'Somebody asked it a question. The book waits for them.' : at === 'bring' ? `Seat ${n(id ?? 0)} is on its way, ${Math.round(came * 100)}%` : quiet && seat ? `Seat ${n(seat.seat)} is a quiet one for this book.` : at === 'sit' ? 'You’re in. Your browser worked on the words in color.' : seat ? `The underlined words called seat ${n(seat.seat)}. Sit down and your browser takes them.` : 'Opening the book');
+  const says = away || (wait ? 'Somebody asked it a question. The book waits for them.' : at === 'bring' ? `Seat ${n(id ?? 0)} is on its way, ${Math.round(came * 100)}%` : news ? news : quiet && seat ? `Seat ${n(seat.seat)} is a quiet one for this book.` : at === 'sit' ? 'You’re in. Your browser worked on the words in color.' : seat ? `The underlined words called seat ${n(seat.seat)}. Sit down and your browser takes them.` : 'Opening the book');
 
   return (
     <>
@@ -161,7 +174,7 @@ export function Sit() {
           <header className={s.head}>
             <h1 className="display" data-r=""><Words>Sit inside</Words> <span className="lit"><Words>an AI.</Words></span></h1>
             <div>
-              <p className="lede">{by === null ? 'It’s reading A Christmas Carol out loud right now. Take one of its 1,024 seats, and whenever a word calls that seat your browser works out the answer. No wallet, no tokens, nothing to install.' : `Your friend sat in seat ${n(by)}. Here’s one for you: the AI is reading A Christmas Carol, and whenever a word calls your seat your browser works out the answer. No wallet, no tokens, nothing to install.`}</p>
+              <p className="lede">{by === null ? 'It’s reading A Christmas Carol out loud right now. Take one of its 1,024 seats, and whenever a word calls that seat your browser works out the answer. No wallet, no tokens, nothing to install.' : `${others.has(by) ? `Your friend is in seat ${n(by)} right now` : `Your friend sat in seat ${n(by)}`}. Here’s one for you: the AI is reading A Christmas Carol, and whenever a word calls your seat your browser works out the answer. No wallet, no tokens, nothing to install.`}</p>
               <div className={s.acts}>
                 {at === 'sit' ? <Link href={`/seat/?seat=${id}#claim`} className="btn btn-primary">Keep seat {n(id ?? 0)}</Link> : <button type="button" className="btn btn-primary" onClick={() => void sitDown()} disabled={!seat || at === 'bring'}>{at === 'bring' ? `${Math.round(came * 100)}%` : seat ? `Take seat ${n(seat.seat)}` : 'Finding you a seat'}</button>}
                 <span className={s.size}>{at === 'sit' ? 'Hold 1,000 $QRM for it and we pay you for calls like these.' : 'It’s 13 MB, and it leaves when you do.'}</span>
@@ -170,20 +183,21 @@ export function Sit() {
           </header>
           <div className={s.room}>
             <div ref={book} className={s.book} style={{ ['--hue' as string]: hue }}>
-              <p className={s.says} role="status">{says}{quiet && !away && !wait && at !== 'bring' && <> <a className="link" href="/sit/">Take a busier one</a></>}</p>
+              <p className={s.says} role="status">{says}{quiet && !away && !wait && !news && at !== 'bring' && <> <a className="link" href="/sit/">Take a busier one</a></>}</p>
               <div className={s.text} aria-label={`${seat?.title ?? 'The book'}, as the AI reads it`}>
                 {b.page.all.map((p) => <Para key={p.key} p={p} h={b} hue={hue} size={p.words.length + (p.words.at(-1)?.text.length ?? 0) / 100} lit={flash} />)}
               </div>
             </div>
             <aside className={s.side}>
               <div className={s.ring}>
-                <AtlasRing rings={LAYERS} per={EXPERTS} seat={id} choose={() => {}} dot={dot} label={id === null ? 'The model’s 1,024 seats as dots.' : `The model’s 1,024 seats as dots, with a line to seat ${id}.`} />
+                <AtlasRing rings={LAYERS} per={EXPERTS} seat={id} choose={() => {}} dot={dot} label={id === null ? 'The model’s 1,024 seats as dots.' : `The model’s 1,024 seats as dots, with a line to seat ${id}.${others.size ? ` ${n(others.size)} more have somebody in them.` : ''}`} />
                 {id !== null && <p className={s.number} aria-hidden="true">{n(id)}</p>}
               </div>
               <dl className={s.sums}>
                 <div><dt>{at === 'sit' ? 'Calls you answered' : 'Calls for this seat'}</dt><dd key={at === 'sit' ? b.worked : called} className="num">{n(at === 'sit' ? b.worked : called)}</dd></div>
                 <div><dt>{at === 'sit' ? 'Same as ours, to the byte' : 'Pieces of text read'}</dt><dd className="num">{n(at === 'sit' ? b.same : Math.max(0, shown))}</dd></div>
                 {now > 1 && <div><dt>People sitting now</dt><dd className="num">{n(now)}</dd></div>}
+                {now > 1 && room && room.seats.length > now && <div><dt>Seats between them</dt><dd className="num">{n(room.seats.length)}</dd></div>}
               </dl>
             </aside>
           </div>

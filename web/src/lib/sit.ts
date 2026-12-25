@@ -8,7 +8,9 @@ export type Call = [k: number, at: number, x: string];
 /** `often`: the part of the book's tokens that call the seat. */
 export type Taken = { id: string; seat: number; often: number; title: string; now: number; from: number; words: string[] };
 export type Part = { from: number; words: string[]; calls: Call[]; now: number };
-export type Hears = { seat?: (d: Taken) => void; read?: (d: Part) => void; wait?: () => void };
+/** The seats somebody's computer answers for right now, and how many people that is. */
+export type Room = { now: number; seats: number[] };
+export type Hears = { seat?: (d: Taken) => void; read?: (d: Part) => void; room?: (d: Room) => void; wait?: () => void };
 
 export const SEATS = OLMOE.layers * OLMOE.experts;
 /** The root of every seat's fingerprint, as model 3 has it on Solana. */
@@ -22,6 +24,13 @@ export async function work(held: Pick<MoeSeats, 'answer'>, seat: number, [k, , x
   if (!out) return null;
   const h = new Uint8Array(await crypto.subtle.digest('SHA-256', out));
   return [k, Array.from(h.subarray(0, 8), (b) => b.toString(16).padStart(2, '0')).join('')];
+}
+
+/** What to say when others sat down since `before`. Null when nobody did, or when the room is heard of for the first time. */
+export function arrived(before: Room | null, after: Room, own: number | null): string | null {
+  const come = before ? after.seats.filter((s) => s !== own && !before.seats.includes(s)) : [], n = (v: number) => v.toLocaleString('en-US');
+  if (!come.length) return null;
+  return come.length === 1 ? `Somebody just sat down in seat ${n(come[0])}.` : `Seat ${n(come[0])} and ${n(come.length - 1)} more just filled.`;
 }
 
 /** Tells the floor what this browser worked out. Null when it no longer knows us. */
