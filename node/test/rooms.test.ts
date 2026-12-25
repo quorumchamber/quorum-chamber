@@ -168,6 +168,29 @@ test('thirty people fit, twelve of them share an answer, those with the fewest w
   rooms.close();
 });
 
+test('a word two seats were called for goes to whoever has fewer, and past a browser that has stopped answering', () => {
+  const { rooms, asked, come } = madeUp(), r = rooms.room('slowphone1', true)!, a = come(r, 'a', 'Ana'), b = come(r, 'b', 'Ben');
+  const [sa, sb] = ['a', 'b'].map((k) => { const p = r.people.get(k)!; r.lend(k, p.seat); return p.seat; });
+  r.say('a', 'hello');
+  const id = a.of('ask')[0].id, write = (n: number, seats: number[], from = 0) => { for (let i = 0; i < n; i++) asked[0].out.event('token', { i: from + i + 1, text: ' word', own: seats.map((seat) => [seat, 'x', 'right']) }); };
+  const color = () => r.turns[0].color, of = (n: number) => color().filter((c) => c === n).length;
+  // Both are asked for every word and neither has answered yet: the words are promised by turns.
+  write(20, [sa, sb]);
+  assert.equal(r.did('b', Array.from({ length: 20 }, (_, at) => [id, at, 0, 'right']))!.same, 20);
+  assert.equal(r.did('a', Array.from({ length: 20 }, (_, at) => [id, at, 0, 'right']))!.same, 20);
+  assert.deepEqual([of(1), of(2)], [10, 10]);
+  // Ana's phone goes into a pocket. Ben gets the words from the moment that shows, and Ana gets some again once it is back.
+  for (let at = 20; at < 120; at++) { write(1, [sa, sb], at); r.did('b', [[id, at, 0, 'right']]); }
+  assert.ok(of(2) >= 10 + 84, `${of(2)} words of 110 in Ben's color`);
+  const before = of(1);
+  r.did('a', Array.from({ length: 100 }, (_, i) => [id, 20 + i, 0, 'right']));
+  assert.ok(of(1) > before && !color().includes(null), 'what it answers late still counts');
+  write(1, [sa, sb], 120); r.did('a', [[id, 120, 0, 'right']]); r.did('b', [[id, 120, 0, 'right']]);
+  assert.equal(color()[120], 1);
+  assert.ok(b.of('did').length > 100);
+  rooms.close();
+});
+
 test('the model is told who is there, and a floor that was started again gives everybody their number back', () => {
   assert.equal(lead(['Ana']), 'You are a witty friend in a group chat with Ana. Answer everybody in two to four short sentences.');
   assert.match(lead(['Ana', 'Ben']), /with Ana and Ben\./);

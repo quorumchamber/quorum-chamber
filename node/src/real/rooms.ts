@@ -23,10 +23,11 @@ export type RoomsOptions = {
 };
 /** Questions asked in rooms, and the most people who lent a seat in one of them at the same time. Our own checks aren't in it. */
 export type RoomsCount = { asked: number; most: number };
-type Person = { id: number; me: string; name: string; seat: number; on: boolean; words: number; calls: number; same: number; test: boolean; out: Out | null; left: number };
+type Person = { id: number; me: string; name: string; seat: number; on: boolean; words: number; calls: number; same: number; test: boolean; out: Out | null; left: number;
+  /** Calls their browser has not answered yet, and how many words it would color with them. */ open: number; owed: number };
 type Turn = { id: number; by: number; name: string; text: string; said: string[]; /** Who colored each token. */ color: (number | null)[]; state: 'line' | 'writing' | 'done' | 'stopped'; note: string };
 /** A call somebody's browser was sent, the right answer, and whether it is theirs to color the token with. */
-type Sent = { right: string; paints: boolean };
+type Sent = { by: Person; right: string; paints: boolean; word: boolean };
 
 /** The live demo's seats in the order a room gives them out: each one adds the most words the ones before it are not called for. The
  *  busiest seats of all calls won't do, because most of those are for reading a question. Heard on 66 answers given to made-up
@@ -40,6 +41,9 @@ const AT_ONCE = 6, TURNS = 60, REMINDED = 4;
 const AWAY_MS = 15_000, EMPTY_MS = 30 * 60_000, PING_MS = 20_000;
 /** Browsers that lend a seat to one answer at most: each is sent some 4 kB a call. */
 const LENT = 12;
+/** A browser with this many calls unanswered (some two seconds of writing) gets no more words that somebody else could color:
+ *  a phone in a pocket would leave them all white. */
+const BEHIND = 32;
 /** Names the model is told. With them it answers as one of the group; without, as a model that talks about itself. */
 const NAMED = 8;
 /** What goes in front of a room's questions. */
@@ -79,11 +83,11 @@ export class Room {
       if (this.people.size >= MOST_PEOPLE) return null;
       const id = as > 0 && as < 1000 && ![...this.people.values()].some((q) => q.id === as) ? as : this.next;
       this.next = Math.max(this.next, id + 1);
-      p = { id, me, name: name || `Guest ${id}`, seat: this.free(), on: false, words: 0, calls: 0, same: 0, test, out, left: 0 };
+      p = { id, me, name: name || `Guest ${id}`, seat: this.free(), on: false, words: 0, calls: 0, same: 0, test, out, left: 0, open: 0, owed: 0 };
       this.people.set(me, p);
     }
     if (name) p.name = name;
-    p.out = out;
+    p.out = out; p.open = p.owed = 0;
     out.event('room', { you: p.id, people: this.list(), turns: this.turns.map(({ id, by, name, text, said, color, state, note }) => ({ id, by, name, text, said, color, state, note })) });
     this.tell('people', this.list());
     const who = p;
@@ -158,11 +162,15 @@ export class Room {
     const at = t.said.push(text) - 1;
     t.color.push(null);
     this.tell('tok', { id: t.id, at, text });
-    // A token can call the seats of several people and has one color: that of whoever has the fewest words so far.
-    const who = lent.filter((p) => p.out && own.some(([seat]) => seat === p.seat)), paints = who.length ? who.reduce((a, b) => (b.words < a.words ? b : a)) : null;
+    // A token can call the seats of several people and has one color: that of whoever has the fewest words so far, those they are
+    // still working on included, and keeps up.
+    const who = lent.filter((p) => p.out && own.some(([seat]) => seat === p.seat)), prompt = who.filter((p) => p.open < BEHIND), word = /\S/.test(text);
+    const paints = who.length ? (prompt.length ? prompt : who).reduce((a, b) => (b.words + b.owed < a.words + a.owed ? b : a)) : null;
     for (const p of who) {
       const calls = own.filter(([seat]) => seat === p.seat);
-      calls.forEach(([, , right], k) => this.sent.set(`${p.id}.${t.id}.${at}.${k}`, { right, paints: p === paints }));
+      calls.forEach(([, , right], k) => this.sent.set(`${p.id}.${t.id}.${at}.${k}`, { by: p, right, paints: p === paints && !k, word }));
+      p.open += calls.length;
+      if (p === paints && word) p.owed++;
       p.out!.event('work', { id: t.id, at, calls: calls.map(([seat, x], k) => [k, seat, x]) });
     }
   }
@@ -177,23 +185,28 @@ export class Room {
       if (!Array.isArray(g)) continue;
       const [id, at, k, print] = g as [number, number, number, string], key = `${p.id}.${id}.${at}.${k}`, s = this.sent.get(key);
       if (!s) continue;
-      this.sent.delete(key);
+      this.settle(key, s);
       p.calls++;
       if (s.right !== print) continue;
       same++; p.same++;
       const t = this.turns.find((x) => x.id === id);
       if (!s.paints || !t || t.color[at] !== null) continue;
       t.color[at] = p.id;
-      if (/\S/.test(t.said[at])) p.words++;
+      if (s.word) p.words++;
       painted.push([id, at]);
     }
     if (same) this.tell('did', { by: p.id, words: p.words, calls: p.calls, same: p.same, painted });
     return { same };
   }
+  private settle(key: string, { by, paints, word }: Sent) {
+    this.sent.delete(key);
+    by.open = Math.max(0, by.open - 1);
+    if (paints && word) by.owed = Math.max(0, by.owed - 1);
+  }
   /** Calls nobody will answer any more. */
   forget() {
     const live = new Set(this.turns.slice(-AT_ONCE * 2).map((t) => t.id));
-    for (const k of this.sent.keys()) if (!live.has(Number(k.split('.')[1]))) this.sent.delete(k);
+    for (const [k, s] of this.sent) if (!live.has(Number(k.split('.')[1]))) this.settle(k, s);
   }
 }
 
