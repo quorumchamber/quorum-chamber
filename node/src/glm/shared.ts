@@ -1,5 +1,6 @@
 // Weights in one copy that every thread reads. A block is one WebAssembly memory of up to 2 GiB that all threads share;
 // each thread runs the kernel on it from an instance of its own, and has a strip at the start for its inputs and its sums.
+import { loadNative, type Native } from './native.ts';
 import { BLOCK, BLOCK_BYTES, kernel, type Kernel } from './q4.ts';
 import { Q4_DOT_SHARED_WASM, Q4_SHARED_WASM } from './q4.shared.ts';
 
@@ -57,31 +58,37 @@ function kernelModule() {
 
 /** One thread's hands in the blocks. */
 export class Hands {
-  private readonly on: { e: Exports; buffer: ArrayBufferLike; ints: Int16Array }[] = [];
+  private readonly on: { e: Exports; buffer: ArrayBufferLike; ints: Int16Array; base: number }[] = [];
+  private readonly native: Native | null;
   private readonly strip: ReturnType<typeof strip>;
   private readonly base: number;
   private readonly pairs: number;
-  constructor(thread: number, widest: number) {
+  /** `native`: the kernel compiled for this machine's chip, if there is one. */
+  constructor(thread: number, widest: number, native?: string | null) {
+    this.native = native ? loadNative(native) : null;
     this.strip = strip(widest);
     this.base = thread * this.strip.bytes;
     this.pairs = kernelModule().kind === 'pairs' ? 1 : 0;
   }
 
   add(mem: WebAssembly.Memory) {
-    this.on.push({ e: new WebAssembly.Instance(kernelModule().module, { env: { mem } }).exports as unknown as Exports, buffer: mem.buffer, ints: new Int16Array(mem.buffer, 0, mem.buffer.byteLength >> 1) });
+    this.on.push({ e: new WebAssembly.Instance(kernelModule().module, { env: { mem } }).exports as unknown as Exports, buffer: mem.buffer, ints: new Int16Array(mem.buffer, 0, mem.buffer.byteLength >> 1), base: this.native?.at(new Uint8Array(mem.buffer)) ?? 0 });
   }
 
   /** Lays `t` vectors of `cols` integers out for the kernel in this block; `from[k]` is where in `q` the k-th starts. */
   take(block: number, q: Int16Array, from: ArrayLike<number>, t: number, cols: number) {
-    const { e, ints } = this.on[block], x = this.base + this.strip.x;
+    const { e, ints, base } = this.on[block], x = this.base + this.strip.x, fix = this.base + this.strip.fix;
     for (let k = 0; k < t; k++) ints.set(q.subarray(from[k], from[k] + cols), (x >> 1) + k * cols);
-    e.split?.(x, (t * cols) / BLOCK, this.base + this.strip.fix);
+    if (this.native) this.native.take(base, x, t, cols, fix);
+    else e.split?.(x, (t * cols) / BLOCK, fix);
   }
 
   /** Exact sums of rows a up to b of the packed matrix at `at`, for the vectors taken last: [vector][row]. `half` 1 leaves the sums of half 0 alone. */
   sums(block: number, at: number, rows: number, cols: number, a: number, b: number, t: number, half: 0 | 1 = 0): Float64Array {
-    const { e, buffer } = this.on[block], n = b - a, out = this.base + this.strip.out + half * t * n * 8;
-    e.matmul(at + (a * cols) / 2, at + (rows * cols) / 2 + (a * cols * 2) / BLOCK, n, cols, this.base + this.strip.x, t, out, this.base + this.strip.fix, this.pairs);
+    const { e, buffer, base } = this.on[block], n = b - a, out = this.base + this.strip.out + half * t * n * 8;
+    const w = at + (a * cols) / 2, s = at + (rows * cols) / 2 + (a * cols * 2) / BLOCK, x = this.base + this.strip.x, fix = this.base + this.strip.fix;
+    if (this.native) this.native.matmul(base, w, s, n, cols, x, t, out, fix);
+    else e.matmul(w, s, n, cols, x, t, out, fix, this.pairs);
     return new Float64Array(buffer, out, t * n);
   }
 

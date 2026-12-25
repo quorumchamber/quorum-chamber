@@ -13,6 +13,7 @@ import { GLM_FLOOR, expertOf, type FloorShape } from './floor.ts';
 import { FloorThreads } from './floor-threads.ts';
 import { SeatHall } from './hall.ts';
 import { LiveGlm, glmWire, tokenBytes } from './live.ts';
+import { buildNative } from './native.ts';
 import { floorBytes, packed, widest } from './packed.ts';
 import { makePrints } from './prints.ts';
 import { GLM_EXPERT, seatBytes } from './q4.ts';
@@ -80,7 +81,7 @@ export async function prepare(o: MachineOptions) {
   // When every seat fits in the memory given, they are kept there once and all threads work on each question. Otherwise each
   // thread keeps some of them and reads the rest off the disk.
   const all = seats.length * seatBytes(expert), whole = !o.shares && room >= all;
-  const floor = await FloorThreads.open(threads, widest(shape), floorBytes(shape, passes) + (whole ? all : 0)), hall = whole ? new SeatHall(floor, expert ?? GLM_EXPERT) : null;
+  const floor = await FloorThreads.open(threads, widest(shape), floorBytes(shape, passes) + (whole ? all : 0), buildNative(join(dir, 'kernel'), log)), hall = whole ? new SeatHall(floor, expert ?? GLM_EXPERT) : null;
   let words: Awaited<ReturnType<typeof withTable>> | undefined;
   const close = async () => { words?.close(); await Promise.all([spare.close(), hall?.close()]); await floor.close(); };
   try {

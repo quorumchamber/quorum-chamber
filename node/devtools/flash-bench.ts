@@ -1,7 +1,7 @@
 // How long GLM-4.7-Flash takes over a word on this machine, and where the time goes. The weights are made up here with the
 // model's own sizes, so nothing is downloaded and the words mean nothing; the work is the same work. A few of its 46 expert
 // layers are built and the rest are counted as more of the same.
-//   npx tsx devtools/flash-bench.ts [--threads 8] [--layers 2] [--words 40] [--prompt 64] [--talks 4] [--apart]
+//   npx tsx devtools/flash-bench.ts [--threads 8] [--layers 2] [--words 40] [--prompt 64] [--talks 4] [--apart] [--wasm]
 import { createHash } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism, cpus, loadavg, tmpdir } from 'node:os';
@@ -11,6 +11,7 @@ import { FLASH_FLOOR, expertOf, type FloorShape, type Source } from '../src/glm/
 import { FloorThreads } from '../src/glm/floor-threads.ts';
 import { SeatHall } from '../src/glm/hall.ts';
 import { LiveGlm } from '../src/glm/live.ts';
+import { buildNative } from '../src/glm/native.ts';
 import { floorBytes, packed, widest } from '../src/glm/packed.ts';
 import { packExpert, seatBytes } from '../src/glm/q4.ts';
 import { seatFile } from '../src/glm/shelf.ts';
@@ -37,7 +38,9 @@ const t0 = performance.now(), one = expert.hidden * expert.inter;
 const kinds = Array.from({ length: 4 }, (_, k) => packExpert(some(`g${k}`, one, 0.03), some(`u${k}`, one, 0.03), some(`d${k}`, one, 0.03), expert));
 const leaves = Array.from({ length: count }, (_, s) => { writeFileSync(seatFile(seats, s), kinds[s % 4]); return leafHash(s, kinds[s % 4]); });
 const spare = new SpareSeats({ dir: seats, prints: Buffer.concat(leaves), root: merkleRoot(leaves), room: Math.max(count, threads * Math.ceil(count / threads)) * seatBytes(expert), threads, shape: expert });
-const floor = await FloorThreads.open(threads, widest(shape), floorBytes(shape) + count * seatBytes(expert));
+/** `--wasm`: without the kernel compiled for this chip. */
+const native = process.argv.includes('--wasm') ? null : buildNative(dir, console.log);
+const floor = await FloorThreads.open(threads, widest(shape), floorBytes(shape) + count * seatBytes(expert), native);
 /** `--apart`: seats on threads of their own, a seat each, the way they are when they don't all fit in memory. */
 const hall = process.argv.includes('--apart') ? null : new SeatHall(floor, expert);
 if (hall) for (let s = 0; s < count; s++) hall.room(s).set(kinds[s % 4]);

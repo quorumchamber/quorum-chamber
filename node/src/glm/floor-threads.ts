@@ -15,7 +15,7 @@ import { seatWork, type SeatDesk } from './hall.ts';
 import { BLOCK, matrixBytes, packPasses, type ExpertShape, type Passes } from './q4.ts';
 import { Hands, SharedWeights, TOGETHER, type Place } from './shared.ts';
 
-type Setup = { ctl: SharedArrayBuffer; page: SharedArrayBuffer; widest: number; threads: number; thread: number };
+type Setup = { ctl: SharedArrayBuffer; page: SharedArrayBuffer; widest: number; threads: number; thread: number; native?: string | null };
 /** A new block of shared memory. */
 type Block = { block: WebAssembly.Memory };
 /** A conversation's layer to keep heads for, one to fill from another, or one to let go of. */
@@ -117,7 +117,7 @@ export class FloorThreads {
   private pasts = 0;
 
   private constructor(private readonly crew: Worker[], setup: Setup, expect: number) {
-    this.hands = new Hands(0, setup.widest);
+    this.hands = new Hands(0, setup.widest, setup.native);
     this.weights = new SharedWeights(setup.threads, setup.widest, expect, (mem) => { this.mail(() => ({ block: mem }), () => this.hands.add(mem)); });
     this.ctl = new Int32Array(setup.ctl);
     this.page = pageOf(setup);
@@ -130,9 +130,9 @@ export class FloorThreads {
     return new FloorThreads([], { ctl: new SharedArrayBuffer(CTL_BYTES), page: new SharedArrayBuffer(pageBytes(widest)), widest, threads: 1, thread: 0 }, 0);
   }
 
-  /** `threads` counts the one that asks. `widest` is the longest row or column any matrix has, `expect` the bytes of weights that will be placed, if known. */
-  static async open(threads: number, widest: number, expect = 0): Promise<FloorThreads> {
-    const setup: Setup = { ctl: new SharedArrayBuffer(CTL_BYTES), page: new SharedArrayBuffer(pageBytes(widest)), widest, threads, thread: 0 };
+  /** `threads` counts the one that asks. `widest` is the longest row or column any matrix has, `expect` the bytes of weights that will be placed, if known, `native` a kernel from src/glm/native.ts. */
+  static async open(threads: number, widest: number, expect = 0, native: string | null = null): Promise<FloorThreads> {
+    const setup: Setup = { ctl: new SharedArrayBuffer(CTL_BYTES), page: new SharedArrayBuffer(pageBytes(widest)), widest, threads, thread: 0, native };
     const crew = Array.from({ length: threads - 1 }, (_, i) => new Worker(new URL(`./floor-threads${extname(import.meta.url)}`, import.meta.url), { workerData: { ...setup, thread: i + 1 } }));
     await Promise.all(crew.map((w) => new Promise((ok, no) => { w.once('message', ok); w.once('error', no); })));
     crew.forEach((w) => { w.on('error', () => {}); w.unref(); });
@@ -226,7 +226,7 @@ function pageOf({ page, widest }: Setup) {
 }
 
 function work(setup: Setup): never {
-  const ctl = new Int32Array(setup.ctl), page = pageOf(setup), hands = new Hands(setup.thread, setup.widest), heads = new OwnHeads(), failed = () => !!Atomics.load(ctl, FAILED);
+  const ctl = new Int32Array(setup.ctl), page = pageOf(setup), hands = new Hands(setup.thread, setup.widest, setup.native), heads = new OwnHeads(), failed = () => !!Atomics.load(ctl, FAILED);
   let seen = 0, desk: SeatDesk | null = null;
   parentPort!.postMessage('here');
   for (;;) {

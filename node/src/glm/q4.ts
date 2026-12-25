@@ -49,14 +49,23 @@ export function kernel(): Kernel {
   return (picked = hardest(want).every((v, i) => v === right[i]) ? want : 'plain');
 }
 
-/** Row sums where every product is as large as it gets, then where signs and sizes are mixed. */
+/** Three inputs and five rows where every product is as large as it gets, then where signs and sizes are mixed. */
+export function hardestInputs() {
+  const rows = 5, cols = 2 * BLOCK, nw = (rows * cols) / 2, ns = (rows * cols * 2) / BLOCK, t = 3;
+  return {
+    rows, cols, t, s: new Uint8Array(ns).fill(255),
+    w: Uint8Array.from({ length: nw }, (_, i) => (i < cols / 2 ? 0x77 : i < cols ? 0x99 : (((i * 37) % 15) + 9) % 16 | ((((i * 53) % 15) + 9) % 16 << 4))),
+    q: Int16Array.from({ length: t * cols }, (_, i) => (i < cols ? ACT_MAX : i < 2 * cols ? -ACT_MAX : ((i * 2477) % (2 * ACT_MAX + 1)) - ACT_MAX)),
+  };
+}
+
+/** What a kernel makes of them. */
 export function hardest(k: Kernel): Float64Array {
-  const rows = 5, cols = 2 * BLOCK, nw = (rows * cols) / 2, ns = (rows * cols * 2) / BLOCK;
-  const mem = new SeatMemory(3, { hidden: cols, inter: rows }, k), w = mem.alloc(nw), s = mem.alloc(ns);
-  mem.u8(w, nw).set(Uint8Array.from({ length: nw }, (_, i) => (i < cols / 2 ? 0x77 : i < cols ? 0x99 : (((i * 37) % 15) + 9) % 16 | ((((i * 53) % 15) + 9) % 16 << 4))));
-  mem.u8(s, ns).fill(255);
-  const q = Int16Array.from({ length: 3 * cols }, (_, i) => (i < cols ? ACT_MAX : i < 2 * cols ? -ACT_MAX : ((i * 2477) % (2 * ACT_MAX + 1)) - ACT_MAX));
-  return mem.sums({ w, s, unit: new Float32Array(rows), rows, cols }, { q, scale: new Float64Array(3), t: 3, n: cols }, 0, 3).slice();
+  const { rows, cols, t, w: weights, s: scales, q } = hardestInputs();
+  const mem = new SeatMemory(t, { hidden: cols, inter: rows }, k), w = mem.alloc(weights.length), s = mem.alloc(scales.length);
+  mem.u8(w, weights.length).set(weights);
+  mem.u8(s, scales.length).set(scales);
+  return mem.sums({ w, s, unit: new Float32Array(rows), rows, cols }, { q, scale: new Float64Array(t), t, n: cols }, 0, t).slice();
 }
 
 /** What one block of memory holds: 2 GiB, about 105 seats. */
