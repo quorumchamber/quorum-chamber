@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { Keypair, PublicKey } from '@solana/web3.js';
 import { signer } from '../src/keys.ts';
+import { makeKey } from '../src/seat/key.ts';
 import type { Replica } from '../src/floor/pool.ts';
 import { Checkpoint } from '../src/glm/checkpoint.ts';
 import { GLM54, chatTokens, introTokens, type Words } from '../src/glm/chat.ts';
@@ -342,4 +343,31 @@ test('a machine that lies inside a guess is caught, and the words come out right
     if (c.server.served.right) inside++;
   }
   assert.ok(inside > 0);
+});
+
+test('a holder\'s app goes before the others and may ask for longer answers, until its share of the day is used', async () => {
+  const { server, url, replicas } = await serve([['north', [0, 1, 2, 3]]], {}, { atOnce: 1, tokensADay: 480, longest: 1_500 }), own = Keypair.generate();
+  replicas[0].nodeKey = own.publicKey;
+  const key = await makeKey(own.publicKey.toBytes(), signer(own.secretKey)), order: string[] = [];
+  const ask = async (who: string, most: number, bearer?: string) => {
+    const r = await fetch(`${url}/v1/chat/completions`, { method: 'POST', headers: bearer ? { authorization: `Bearer ${bearer}` } : {}, body: JSON.stringify({ messages: [{ role: 'user', content: 'hi' }], max_tokens: most }) });
+    order.push(who);
+    return { status: r.status, body: (await r.json()) as { usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number } } };
+  };
+  const left = async () => ((await (await fetch(`${url}/v1/key`, { headers: { authorization: `Bearer ${key}` } })).json()) as { seats: number; of: number; day: { tokens: number; used: number; left: number } });
+  assert.deepEqual([(await left()).day.tokens, (await left()).seats, (await left()).of], [480 * 4 / SEATS, 4, SEATS]);
+  const waiting = async (n: number) => { while (server.status().queue < n) await new Promise((ok) => setImmediate(ok)); }, first = ask('first', 160);
+  await waiting(1);
+  const second = ask('second', 3);
+  await waiting(2);
+  const holder = ask('holder', 3, key);
+  const [a, b, c] = await Promise.all([first, second, holder]);
+  assert.deepEqual(order, ['first', 'holder', 'second']);
+  assert.deepEqual([a.status, b.status, c.status], [200, 200, 200]);
+  assert.equal((await left()).day.used, c.body.usage.total_tokens);
+  const long = await ask('holder', 400, key);
+  assert.equal(long.body.usage.completion_tokens, 400, 'everybody else stops at 160');
+  assert.equal((await left()).day.left, 0);
+  assert.equal((await ask('holder', 400, key)).body.usage.completion_tokens, 160, 'after the share it is an app like any other');
+  await idle(server);
 });

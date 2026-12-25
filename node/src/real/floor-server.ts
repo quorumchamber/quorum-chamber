@@ -5,7 +5,8 @@ import type { AddressInfo } from 'node:net';
 import { AHEAD } from '../ahead.ts';
 import { cors, json, readBody, sseOut, type Out } from '../http.ts';
 import { mcp, Sorry, type Agents } from '../mcp.ts';
-import { openAi, Refused, type Ask } from '../openai.ts';
+import { openAi, refusal, Refused, type Ask } from '../openai.ts';
+import { SeatLane } from '../seat/key.ts';
 import { agents, usualCalls } from './agent.ts';
 import { foresee, MOST_READ, vocabOf, type Vocab } from './foresee.ts';
 import { roomFrom, sameRoom } from './gone.ts';
@@ -74,7 +75,7 @@ export class Contexts {
   }
 }
 /** One question in line. `read`: a sentence to read one word ahead instead of a question. `app` marks one that came from somebody's program or terminal: it waits behind the people on the page. `empty`: seats the asker sent home. */
-type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; app?: boolean; from?: 'terminal' | 'telegram'; /** Its answer is sold (pay.ts), so whoever checks it is paid out of that. */ paid?: boolean; empty?: Uint8Array; read?: number[] };
+type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; app?: boolean; /** The wallet whose seats let this one go first. */ seat?: string; from?: 'terminal' | 'telegram'; /** Its answer is sold (pay.ts), so whoever checks it is paid out of that. */ paid?: boolean; empty?: Uint8Array; read?: number[] };
 
 export type FloorOptions = {
   c: MoeConfig;
@@ -101,6 +102,8 @@ export type FloorOptions = {
   history?: string;
   /** The bot that answers inside Telegram (telegram.ts). There is none when unset. */
   telegram?: { token: string; api?: string };
+  /** Tokens this floor can read and write in a day, dealt out over the seats for the apps of whoever holds them (seat/key.ts). */
+  tokensADay?: number;
 };
 export type House = Awaited<ReturnType<typeof openSecond>>;
 /** How often the chain is asked who holds seats now, about six reads each time. A seat served from a terminal waits this long at most for its first call. */
@@ -114,6 +117,10 @@ const AT_ONCE = 4;
 const MAX_QUEUE = 6;
 const LOOKED_MS = 3_000;
 const MAX_APPS = 2;
+/** Answers being made for one holder's apps, answered or in line. */
+const MAX_HOLDER = 2;
+/** What this floor can read and write in a day, in tokens, for the holders' shares of it: ten a second. */
+const TOKENS_A_DAY = 864_000;
 /** Answers being made for somebody who will pay, answered or in line. */
 const MAX_PAID = 4;
 /** People at a terminal, answered or in line. They wait behind the page and never fill its line. */
@@ -161,6 +168,7 @@ export class FloorServer {
   private met = 0;
   private looking = false;
   private readonly before: ReturnType<typeof readHistory>;
+  private readonly lane: SeatLane;
 
   constructor(readonly o: FloorOptions) {
     this.before = o.history ? readHistory(o.history, o.c) : null;
@@ -169,6 +177,7 @@ export class FloorServer {
     this.telegram = o.telegram ? new Telegram({ ...o.telegram, before: this.before?.telegram, room: this.forTelegram() }) : null;
     this.a = new Arena({ threads: o.threads });
     this.atOnce = o.atOnce ?? AT_ONCE;
+    this.lane = new SeatLane({ of: seatCount(o.c), tokensADay: o.tokensADay ?? TOKENS_A_DAY, held: (machine) => this.behind(machine) });
     if (o.reference) {
       try {
         this.reference = JSON.parse(readFileSync(o.reference, 'utf8'));
@@ -509,29 +518,53 @@ export class FloorServer {
     if (url.pathname === '/mcp') return mcp(req, res, this.agents ??= this.forAgents());
     const [owner, id] = this.o.c.repo.split('/');
     if (this.till && await payDoor(req, res, url.pathname, { till: this.till, id, experts: this.o.c.experts, take: (ask) => this.takeApp(ask, true), looked: () => this.lookedAt() })) return;
-    if (await openAi(req, res, url.pathname, { id, owner, since: this.started, take: (ask) => this.takeApp(ask) })) return;
+    if (req.method === 'GET' && url.pathname === '/v1/key') return this.showKey(req, res);
+    if (await openAi(req, res, url.pathname, { id, owner, since: this.started, take: (ask, key) => this.takeApp(ask, false, key) })) return;
     return json(res, 404, { error: 'not found' });
   }
 
-  private refusal(): Refused | null {
+  /** Whose seats a machine serves. One that isn't known yet may have claimed a moment ago, so the chain is asked again. */
+  private behind(machine: string) {
+    const held = this.house?.behind(machine) ?? null;
+    if (!held && this.house && Date.now() - this.met > CLAIMED_MS) void this.meet();
+    return held;
+  }
+
+  /** What is left of a holder's share today. */
+  private showKey(req: IncomingMessage, res: ServerResponse) {
+    try {
+      const pass = this.lane.read(req.headers.authorization);
+      if (!pass) throw new Refused('send your seat key as "Authorization: Bearer qrm_…"', 401, 'invalid_api_key');
+      return json(res, 200, { model: this.o.c.repo.split('/')[1], ...this.lane.view(pass) });
+    } catch (e) {
+      if (!(e instanceof Refused)) throw e;
+      return json(res, e.status, refusal(e));
+    }
+  }
+
+  private refusal(ahead = false): Refused | null {
     if (this.phase !== 'ready') return new Refused(`the chamber is ${this.phase}: ${this.step}`, 503, 'not_ready');
-    if (this.queue.filter((j) => !j.from).length >= MAX_QUEUE) return new Refused('the chamber is busy; try again in a minute', 429, 'busy');
+    if (!ahead && this.queue.filter((j) => !j.from).length >= MAX_QUEUE) return new Refused('the chamber is busy; try again in a minute', 429, 'busy');
     return null;
   }
 
-  /** A question from an app that speaks OpenAI's format. At most two of them are in line at a time. One that will be paid for waits with the people on the page. */
-  private takeApp(ask: Ask, paid = false) {
-    const no = this.refusal(), all = [...this.active, ...this.queue];
+  /**
+   * A question from an app that speaks OpenAI's format. At most two of them are in line at a time. One that will be paid for
+   * waits with the people on the page, and one with a seat's key goes before everybody while its share of the day lasts.
+   */
+  private takeApp(ask: Ask, paid = false, key?: string) {
+    const pass = this.lane.read(key), ahead = !!pass && this.lane.ahead(pass), no = this.refusal(ahead), all = [...this.active, ...this.queue];
     if (no) throw no;
     if (paid && all.filter((j) => j.paid).length >= MAX_PAID) throw new Refused('four answers are being made for others who pay; try again in a moment', 429, 'busy');
-    if (!paid && all.filter((j) => j.app && !j.from).length >= MAX_APPS) throw new Refused('two apps are already in line; try again in a moment', 429, 'busy');
+    if (ahead && all.filter((j) => j.seat === pass.wallet).length >= MAX_HOLDER) throw new Refused('two of your questions are being answered already; ask again when one is done', 429, 'busy');
+    if (!paid && !ahead && all.filter((j) => j.app && !j.from).length >= MAX_APPS) throw new Refused('two apps are already in line; try again in a moment', 429, 'busy');
     const job = { messages: ask.turns, proof: null, topP: ask.topP ?? TOP_P, ...asked(ask.most, ask.temperature, ask.seed) };
     try {
       this.promptFor(job);
     } catch (e) {
       throw new Refused((e as Error).message, 400, 'context_length_exceeded', 'messages');
     }
-    return (out: Out) => this.join({ ...job, out, gone: false, ...(paid ? { paid } : { app: true }) });
+    return (out: Out) => this.join({ ...job, out: pass ? this.lane.count(pass, out) : out, gone: false, ...(paid ? { paid } : ahead ? { seat: pass.wallet } : { app: true }) });
   }
 
   /** Holders look at an answer while it is being said and are done a moment after it. A quiet one is not waited for. */
@@ -611,10 +644,10 @@ export class FloorServer {
     }));
   }
 
-  /** Puts a job in line, people on the page before apps, and gives back what takes it out again. */
+  /** Puts a job in line, holders' apps first and other apps last, and gives back what takes it out again. */
   private join(job: Job): () => void {
-    const app = this.queue.findIndex((j) => j.app);
-    const at = job.app || app < 0 ? this.queue.length : app;
+    const next = this.queue.findIndex((j) => (job.seat ? !j.seat : j.app));
+    const at = job.app || next < 0 ? this.queue.length : next;
     this.queue.splice(at, 0, job);
     job.out.event('queue', { position: this.active.length < this.atOnce ? 0 : at + 1 });
     this.pump();

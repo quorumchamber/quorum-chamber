@@ -23,6 +23,8 @@ import { askHeaders, packAsk, unpackAsk, type Ask as Packed } from '../seat/ask.
 export type Replica = {
   address: PublicKey;
   authority: PublicKey;
+  /** What the machine itself signs with. */
+  nodeKey?: PublicKey;
   endpoint: string;
   seats: Set<number>;
   frontCount: number;
@@ -403,7 +405,7 @@ export class SeatPool<Copy> {
   async meet(reader: ChainReader, modelId: number, resume?: (fresh: Replica[]) => void | Promise<void>) {
     reader.forget(`nodes:${modelId}`);
     const now = await discover(reader, modelId), fresh = now.filter((r) => !this.o.replicas.some((had) => had.address.equals(r.address)));
-    for (const had of this.o.replicas) { const r = now.find((n) => n.address.equals(had.address)); had.seats = r?.seats ?? new Set(); if (r) had.endpoint = r.endpoint; }
+    for (const had of this.o.replicas) { const r = now.find((n) => n.address.equals(had.address)); had.seats = r?.seats ?? new Set(); if (r) { had.endpoint = r.endpoint; had.nodeKey = r.nodeKey; } }
     await resume?.(fresh);
     this.o.replicas.push(...fresh);
     await this.refresh(reader, modelId);
@@ -498,6 +500,7 @@ export async function discover(reader: ChainReader, modelId: number, labels?: Ma
   return live.map((f, i) => ({
     address: f.address,
     authority: f.node.authority,
+    nodeKey: f.node.nodeKey,
     endpoint: f.node.endpoint.replace(/\/$/, ''),
     seats: new Set(seatsOf(f.node.seats)),
     frontCount: f.node.frontCount,

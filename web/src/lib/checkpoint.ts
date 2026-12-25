@@ -6,7 +6,10 @@ export const GLM_REPO = `https://huggingface.co/zai-org/GLM-5.2/resolve/${GLM_RE
 /** GLM-5.4, whose experts and floor have GLM-5.2's shapes. Its two-byte files, not the smaller ones made for one kind of card. */
 export const GLM54_REVISION = 'a546af7b525aac32187222e5fcff6a67ed960a08';
 export const GLM54_REPO = `https://huggingface.co/zai-org/GLM-5.4-BF16/resolve/${GLM54_REVISION}`;
-/** The first layer that has experts, how many each such layer has, and how many such layers there are. */
+/** GLM-4.7-Flash, whose experts are a quarter of the size. */
+export const FLASH_REVISION = '7dd20894a642a0aa287e9827cb1a1f7f91386b67';
+export const FLASH_REPO = `https://huggingface.co/zai-org/GLM-4.7-Flash/resolve/${FLASH_REVISION}`;
+/** The first layer that has experts, how many each such layer has, and how many such layers there are, in GLM-5.2 and 5.4. */
 export const FIRST = 3, PER = 256, LAYERS = 75;
 
 type Entry = { dtype: string; shape: number[]; data_offsets: [number, number] };

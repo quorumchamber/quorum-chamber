@@ -9,8 +9,8 @@ export type Ask = { turns: Turn[]; most?: number; temperature?: number; topP?: n
 export type Served = {
   /** The name an app asks for, and whose model it is. */
   id: string; owner: string; since: number;
-  /** Looks a question over and throws `Refused`, or gives back what puts it in line. That returns what stops the answer. */
-  take(ask: Ask): (out: Out) => () => void;
+  /** Looks a question over and throws `Refused`, or gives back what puts it in line. That returns what stops the answer. The second is the header an app sends its key in. */
+  take(ask: Ask, authorization?: string): (out: Out) => () => void;
 };
 
 export class Refused extends Error {
@@ -136,7 +136,7 @@ export async function openAi(req: IncomingMessage, res: ServerResponse, path: st
     try { body = JSON.parse((await readBody(req, 256 * 1024)).toString('utf8')); } catch { throw new Refused('the body is not JSON this floor can read'); }
     const ask = readAsk(body, served.id);
     // The answer opens only once the floor has agreed to the question, so a refusal still has its own status.
-    const start = served.take(ask);
+    const start = served.take(ask, req.headers.authorization);
     let quit = () => {};
     quit = start(chatOut(res, served.id, ask, () => quit()));
     res.on('close', () => { if (!res.writableFinished) quit(); });

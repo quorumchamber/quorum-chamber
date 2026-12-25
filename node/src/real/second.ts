@@ -8,6 +8,7 @@ import { keepCalls, recallCalls } from '../floor/carry.ts';
 import { SeatPool, type Replica } from '../floor/pool.ts';
 import { signer } from '../keys.ts';
 import { holderRateBp, owedMicro } from '../pricing.ts';
+import type { Held } from '../seat/key.ts';
 import { Arena, type QBatch } from './arena.ts';
 import { moeVector, moeWire, type MoeRuntime } from './holder.ts';
 import type { History } from './history.ts';
@@ -208,5 +209,10 @@ export async function openSecond(o: HouseOptions) {
       state: r.unseated ? 'short' as const : quietMs !== null ? 'away' as const : 'here' as const, quietMs,
     })).sort((a, b) => b.count - a.count),
   });
-  return { look, pool, meet, view, who, close: () => pool.close() };
+  /** Whose seats this machine serves, for a key it signed: src/seat/key.ts. */
+  const behind = (machine: string): Held | null => {
+    const r = pool.replicas.find((x) => !x.bad && x.seats.size && x.nodeKey?.toBase58() === machine);
+    return r ? { wallet: r.authority.toBase58(), seats: r.seats.size, short: !!r.unseated, quietMs: look.quietMs(r) } : null;
+  };
+  return { look, pool, meet, view, who, behind, close: () => pool.close() };
 }
