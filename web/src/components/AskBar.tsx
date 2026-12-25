@@ -46,7 +46,7 @@ export function AskBar() {
             setWait(false);
           },
           wait: () => setWait(true),
-        }, mine.signal, true);
+        }, mine.signal, { look: true });
       } catch {}
       clearTimeout(enough);
       left -= performance.now() - since;

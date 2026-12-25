@@ -6,9 +6,9 @@ import { takeSeat } from '@/lib/ask';
 import { brand } from '@/lib/brand';
 import type { MoeSeats } from '@/lib/moe';
 import { doorTo } from '@/lib/doors';
-import { drawSit } from '@/lib/picture';
+import { drawSit, type Sat } from '@/lib/picture';
 import type { Dot } from '@/lib/ring';
-import { arrived, listen, Page, report, ROOT, work, wish, type Call, type Paragraph, type Room, type Taken } from '@/lib/sit';
+import { arrived, cover, listen, tint, REACH, WARM, Page, report, ROOT, STRIP, work, wish, type Call, type Cover, type Paragraph, type Room, type Taken } from '@/lib/sit';
 import { spectrumRgba } from '@/lib/spectrum';
 import { step } from '@/lib/step';
 import { EXPERTS, LAYERS } from '@/lib/which';
@@ -23,20 +23,36 @@ import s from './Sit.module.css';
 
 /** look: the book is read, nobody here works. sit: this browser answers. */
 type At = 'look' | 'bring' | 'sit';
-type Heard = { page: Page; have: string[]; base: number; shown: number; called: Set<number>; done: Set<number>; due: Call[]; worked: number; same: number; before: { answered: number; same: number } };
+type Heard = { page: Page; have: string[]; base: number; shown: number; since: number; called: Set<number>; done: Set<number>; room: Map<number, number>; tints: Map<number, number>; here: readonly number[]; due: Call[]; worked: number; same: number; before: { answered: number; same: number } };
 
-const PACE_MS = 250, LATE = 24, NEWS_MS = 6_000, n = (v: number) => v.toLocaleString('en-US');
-const blank = (): Heard => ({ page: new Page(), have: [], base: 0, shown: 0, called: new Set(), done: new Set(), due: [], worked: 0, same: 0, before: { answered: 0, same: 0 } });
+const PACE_MS = 250, LATE = 24, KNOWN = 24, NEWS_MS = 6_000, n = (v: number) => v.toLocaleString('en-US');
+const hueOf = (seat: number) => spectrumRgba((seat % EXPERTS) / (EXPERTS - 1), 1), percent = (v: number) => `${Math.round(v * 100)}%`;
+const blank = (): Heard => ({ page: new Page(), have: [], base: 0, shown: 0, since: 0, called: new Set(), done: new Set(), room: new Map(), tints: new Map(), here: [], due: [], worked: 0, same: 0, before: { answered: 0, same: 0 } });
 const any = (set: Set<number>, from: number, to: number) => { for (let i = from; i < to; i++) if (set.has(i)) return true; return false; };
+/** The seat of somebody else that worked on the word, or null. */
+const colorOf = (h: Heard, seat: number) => tint(h.tints, h.here, seat);
+const theirs = (h: Heard, from: number, to: number) => { for (let i = from; i < to; i++) { const s = h.room.get(i); if (s !== undefined) return s; } return null; };
 
 /** One paragraph of the book. It is drawn again only when it grew or one of its words was worked out. */
 const Para = memo(function Para({ p, h, hue }: { p: Paragraph; h: Heard; hue: string; size: number; lit: number }) {
-  return <p>{p.words.map((w) => <span key={w.from} className={any(h.done, w.from, w.to) ? s.mine : any(h.called, w.from, w.to) ? s.called : undefined} style={any(h.called, w.from, w.to) ? { ['--hue' as string]: hue } : undefined}>{w.text} </span>)}</p>;
+  return <p>{p.words.map((w) => {
+    const done = any(h.done, w.from, w.to), called = any(h.called, w.from, w.to), other = done ? null : theirs(h, w.from, w.to);
+    return <span key={w.from} className={done ? s.mine : other !== null ? s.theirs : called ? s.called : undefined} style={done || called || other !== null ? { ['--hue' as string]: other === null ? hue : colorOf(h, other) } : undefined}>{w.text} </span>;
+  })}</p>;
 });
 
+/** The latest words as marks, each in the color of whoever's computer worked on it. */
+function Marks({ c, color }: { c: Cover; color: (seat: number) => string }) {
+  return (
+    <div className={s.marks} role="img" aria-label={`The last ${c.seats.length} words. ${percent(c.all)} of them have a color.`}>
+      {Array.from({ length: STRIP }, (_, i) => c.seats[i] ?? (i < c.seats.length ? null : undefined)).map((seat, i) => <i key={i} data-on={seat === undefined ? undefined : seat === null ? 'no' : 'yes'} style={typeof seat === 'number' ? { background: color(seat) } : undefined} />)}
+    </div>
+  );
+}
+
 export function Sit() {
-  const [at, setAt] = useState<At>('look'), [seat, setSeat] = useState<Taken | null>(null), [by, setBy] = useState<number | null>(null), [came, setCame] = useState(0), [now, setNow] = useState(0), [room, setRoom] = useState<Room | null>(null), [news, setNews] = useState(''), [wait, setWait] = useState(false), [away, setAway] = useState(''), [, turn] = useState(0), [flash, setFlash] = useState(0), [kept, setKept] = useState<{ words: { text: string; mine: boolean }[]; worked: number; same: number } | null>(null), [copied, setCopied] = useState(false);
-  const h = useRef<Heard>(blank()), held = useRef<MoeSeats | null>(null), who = useRef<Taken | null>(null), sitting = useRef(false), stop = useRef<AbortController | null>(null), busy = useRef(false), was = useRef<Room | null>(null), picked = useRef<number | null>(null), book = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<At>('look'), [seat, setSeat] = useState<Taken | null>(null), [by, setBy] = useState<number | null>(null), [came, setCame] = useState(0), [now, setNow] = useState(0), [room, setRoom] = useState<Room | null>(null), [news, setNews] = useState(''), [wait, setWait] = useState(false), [away, setAway] = useState(''), [, turn] = useState(0), [flash, setFlash] = useState(0), [kept, setKept] = useState<Omit<Sat, 'seat'> | null>(null), [copied, setCopied] = useState(false), [friends, setFriends] = useState<readonly number[]>([]);
+  const h = useRef<Heard>(blank()), held = useRef<MoeSeats | null>(null), who = useRef<Taken | null>(null), sitting = useRef(false), stop = useRef<AbortController | null>(null), busy = useRef(false), was = useRef<Room | null>(null), picked = useRef<number | null>(null), mates = useRef<Set<number>>(new Set()), book = useRef<HTMLDivElement>(null);
 
   /** Answers what is due, one after another, and tells the floor. */
   const answer = useCallback(async () => {
@@ -73,7 +89,7 @@ export function Sit() {
               const b = h.current;
               who.current = d; seatNow = d.seat; rest = 2_000;
               b.before = { answered: b.worked, same: b.same }; b.due = [];
-              if (!b.have.length || d.from > b.base + b.have.length || d.from < b.base) { const { worked, same, before } = b; h.current = { ...blank(), worked, same, before, base: d.from, shown: d.from }; }
+              if (!b.have.length || d.from > b.base + b.have.length || d.from < b.base) { const { worked, same, before } = b; h.current = { ...blank(), worked, same, before, tints: b.tints, here: b.here, base: d.from, shown: d.from, since: d.from + d.words.length }; }
               const c = h.current;
               c.have.splice(d.from - c.base, c.have.length, ...d.words);
               for (; c.shown < c.base + c.have.length; c.shown++) c.page.add(c.shown, c.have[c.shown - c.base]);
@@ -84,19 +100,30 @@ export function Sit() {
               if (d.from !== b.base + b.have.length) return;
               b.have.push(...d.words);
               for (const c of d.calls) { b.called.add(d.from + c[1]); b.due.push([c[0], d.from + c[1], c[2]]); }
+              for (const [i, other] of d.room ?? []) if (!b.room.has(d.from + i)) b.room.set(d.from + i, other);
               // Somebody who only looks can sit down any time, and then does the last few first.
               if (!sitting.current && b.due.length > 12) b.due.splice(0, b.due.length - 12);
               setNow(d.now); setWait(false);
               void answer();
             },
             room: (d) => {
-              const say = arrived(was.current, d, who.current?.seat ?? null);
+              const say = arrived(was.current, { ...d, seats: d.seats.filter((x) => !mates.current.has(x)) }, who.current?.seat ?? null);
               was.current = d;
+              h.current.here = d.seats;
               setRoom(d); setNow(d.now);
               if (say) setNews(say);
             },
+            friend: (d) => {
+              if (mates.current.has(d.seat)) return;
+              mates.current.add(d.seat);
+              setFriends([...mates.current]);
+              setNews(`Your friend just sat down in seat ${n(d.seat)}.`);
+              step('joined');
+              // Whoever sent a link is in another tab, where they sent it.
+              if (document.hidden) document.title = `Your friend is in seat ${n(d.seat)}`;
+            },
             wait: () => setWait(true),
-          }, ac.signal);
+          }, ac.signal, { by: asked.by });
         } catch (e) {
           if (!gone && (e as Error).name !== 'AbortError') setAway(/chair is taken/.test((e as Error).message) ? 'Every guest chair is taken right now. One frees up soon.' : 'The live model can’t be reached right now. Trying again.');
         }
@@ -108,7 +135,7 @@ export function Sit() {
     };
     void run();
     // Nothing is read to a tab nobody looks at, unless it works.
-    const hide = () => { if (document.hidden && !sitting.current) stop.current?.abort(); };
+    const name = document.title, hide = () => { if (!document.hidden) document.title = name; else if (!sitting.current) stop.current?.abort(); };
     document.addEventListener('visibilitychange', hide);
     const pace = setInterval(() => {
       const b = h.current, end = b.base + b.have.length;
@@ -140,6 +167,8 @@ export function Sit() {
       const r = await fetch('/olmoe.prints');
       if (!r.ok) throw new Error('The list of fingerprints did not load.');
       held.current = await loadMoe(OLMOE, { seats: [me.seat], prints: new Uint8Array(await r.arrayBuffer()), root: ROOT, from: new Checkpoint(OLMOE.files), shelf: { get: browserShelf('olmoe').get, put: async () => {} }, heard: (x) => setCame(x.done / x.of) });
+      // What they color is counted from here on.
+      h.current.since = h.current.shown;
       setAt('sit');
       void answer();
     } catch {
@@ -158,21 +187,31 @@ export function Sit() {
   }, [seat, at]);
 
   // The words that are on screen, so a picture shows what was just read.
-  const keep = () => { const b = h.current; setKept({ words: b.page.tail(44).map((w) => ({ text: w.text, mine: any(b.done, w.from, w.to) })), worked: b.worked, same: b.same }); };
+  const keep = () => {
+    const b = h.current, own = who.current?.seat ?? null, words = b.page.tail(44).map((w) => ({ text: w.text, seat: any(b.done, w.from, w.to) ? own : theirs(b, w.from, w.to) })).map(({ text, seat: x }) => ({ text, color: x === null ? null : x === own ? hue : colorOf(b, x) })), along = words.some((w) => w.color !== null && w.color !== hue);
+    setKept({ words, worked: b.worked, same: b.same, others: along ? Math.max(1, now - 1) : 0, room: new Map(along ? [...others].map((x) => [x, colorOf(b, x)]) : []) });
+  };
+
+  const id = seat?.seat ?? null, hue = id === null ? spectrumRgba(0.5, 1) : hueOf(id);
+  const others = useMemo(() => new Set(room?.seats.filter((x) => x !== id)), [room, id]);
+  const dot = useMemo<Dot>(() => (i, most) => (i === id ? { r: most * 1.35, color: '#ffffff' } : others.has(i) ? { r: most * 1.35, color: colorOf(h.current, i) } : { r: most * 0.42, color: spectrumRgba((i % EXPERTS) / (EXPERTS - 1), others.size ? 0.34 : 0.5) }), [id, others]);
   const enough = at === 'sit' && h.current.same >= 12;
   useEffect(() => { if (enough && !kept) keep(); }, [enough, kept]);
 
-  const id = seat?.seat ?? null, t = id === null ? 0.5 : (id % EXPERTS) / (EXPERTS - 1), hue = spectrumRgba(t, 1);
-  const others = useMemo(() => new Set(room?.seats.filter((x) => x !== id)), [room, id]);
-  const dot = useMemo<Dot>(() => (i, most) => (i === id ? { r: most * 1.35, color: '#ffffff' } : others.has(i) ? { r: most * 1.2, color: spectrumRgba((i % EXPERTS) / (EXPERTS - 1), 1) } : { r: most * 0.42, color: spectrumRgba((i % EXPERTS) / (EXPERTS - 1), others.size ? 0.34 : 0.5) }), [id, others]);
   const b = h.current, shown = b.shown - b.base;
   let called = 0;
   for (const c of b.called) if (c < b.shown) called++;
   const draw = useCallback((c: HTMLCanvasElement, face: string) => { if (kept && id !== null) drawSit(c, { ...kept, seat: id }, face); }, [kept, id]);
   const link = id === null ? 'https://quorumchamber.com/sit/' : doorTo('sit', id);
-  const copy = () => void navigator.clipboard?.writeText(link).then(() => { setCopied(true); step('passed'); }, () => {});
+  const invite = () => {
+    step('bring');
+    if (matchMedia('(pointer: coarse)').matches && navigator.share) return void navigator.share({ text: `I’m sitting inside an AI, in seat ${n(id ?? 0)}. Come color in the rest.`, url: link }).catch(() => {});
+    void navigator.clipboard?.writeText(link).then(() => setCopied(true), () => {});
+  };
+  const cov = cover(b.page.all.flatMap((p) => p.words), b.since, at === 'sit' ? id : null, b.done, b.room), known = cov.seats.length >= KNOWN, pair = others.size === 1 && [...friends, by].some((x) => x !== null && others.has(x));
+  const line = at !== 'sit' ? `${now === 1 ? 'Somebody here is' : `${n(now)} people here are`} coloring ${percent(cov.all)} of the words` : !known ? 'Every word you work on leaves a mark here' : others.size ? `You color ${percent(cov.mine)} of the words. ${pair ? 'With your friend' : 'Together'} it’s ${percent(cov.all)}` : `You’re coloring ${percent(cov.mine)} of the words on your own`;
   const quiet = !!seat && seat.often < 0.03 && called < 3;
-  const says = away || (wait ? 'Somebody asked it a question. The book waits for them.' : at === 'bring' ? `Seat ${n(id ?? 0)} is on its way, ${Math.round(came * 100)}%` : news ? news : quiet && seat ? `Seat ${n(seat.seat)} is a quiet one for this book.` : at === 'sit' ? 'You’re in. Your browser worked on the words in color.' : seat ? `The underlined words called seat ${n(seat.seat)}. Sit down and your browser takes them.` : 'Opening the book');
+  const says = away || (wait ? 'Somebody asked it a question. The book waits for them.' : at === 'bring' ? `Seat ${n(id ?? 0)} is on its way, ${Math.round(came * 100)}%` : news ? news : quiet && seat ? `Seat ${n(seat.seat)} is a quiet one for this book.` : at === 'sit' ? (others.size ? `You’re in. Your computer and ${now > 2 ? `${n(now - 1)} others` : 'one other'} worked on the words in color.` : 'You’re in. Your browser worked on the words in color.') : seat ? `The underlined words called seat ${n(seat.seat)}. Sit down and your browser takes them.` : 'Opening the book');
 
   return (
     <>
@@ -209,11 +248,30 @@ export function Sit() {
                 {now > 1 && room && room.seats.length > now && <div><dt>Seats between them</dt><dd className="num">{n(room.seats.length)}</dd></div>}
               </dl>
             </aside>
+            {(at === 'sit' || (others.size > 0 && known)) && (
+              <section className={s.strip}>
+                <div className={s.top}>
+                  <div>
+                    <h2>{line}</h2>
+                    {at === 'sit' && !others.size && <p>Two people reach about {REACH.two}% of the words between them, and four about {REACH.four}%.</p>}
+                  </div>
+                  <button type="button" className="btn btn-ghost" onClick={invite}>{copied ? 'Link copied. Send it to them' : 'Invite a friend'}</button>
+                </div>
+                <Marks c={cov} color={(x) => (x === id ? hue : colorOf(b, x))} />
+                <p className={s.key}>
+                  <span>Each mark is a word</span>
+                  {at === 'sit' && <span><i style={{ background: hue }} />You</span>}
+                  {[...others].slice(0, 4).map((x) => <span key={x}><i style={{ background: colorOf(b, x) }} />{x === by || friends.includes(x) ? 'Your friend' : `Seat ${n(x)}`}</span>)}
+                  {others.size > 4 && <span><i style={{ background: WARM.at(-1) }} />{n(others.size - 4)} more</span>}
+                  <span><i data-on="no" />Called seats nobody here is in</span>
+                </p>
+              </section>
+            )}
           </div>
           {kept && (
             <div className={s.share}><Picture id="picture" draw={draw} name={`quorum-seat-${id}-carol.png`} url={link} title="Show them your part of it" note="It shows the last lines the AI read, with your words in color."
-              text={`I sat inside an open AI while it read A Christmas Carol.\n\nMy browser worked on the words in color. @quorumchamber`}
-              tools={<div className={s.tools}><button type="button" className="btn btn-ghost" onClick={copy}>{copied ? 'Link copied. Send it to them' : 'Copy a link for a friend'}</button><button type="button" className="btn btn-ghost" onClick={keep}>Use the latest lines</button></div>}
+              text={kept.others ? `${n(kept.others + 1)} of us sat inside an open AI while it read A Christmas Carol.\n\nOur computers worked on the words in color. @quorumchamber` : `I sat inside an open AI while it read A Christmas Carol.\n\nMy browser worked on the words in color. @quorumchamber`}
+              tools={<div className={s.tools}><button type="button" className="btn btn-ghost" onClick={keep}>Use the latest lines</button></div>}
               label={`The last lines the AI read. The words seat ${id} worked on are in color.`}>
               Whoever opens your link gets a seat of their own.
             </Picture></div>

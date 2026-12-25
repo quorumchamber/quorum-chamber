@@ -173,6 +173,50 @@ test('everybody hears which seats have somebody on them, once somebody there has
   g.close();
 });
 
+test('everybody is told which words went to the seats of others who answer, and nothing of what those were sent', async () => {
+  // Every token calls seats 5 and 7, every other one 9 too.
+  const { g, sit } = room({ tokens: Array.from({ length: 64 }, (_, i) => i), read: async (tokens, _first, note) => {
+    const jobs = tokens.flatMap((t, tok) => [5, 7, ...(t % 2 ? [9] : [])].map((seat) => ({ seat, tok })));
+    note({ q: new Int16Array(16), scale: new Float64Array(8), t: 8, n: 2 }, jobs, jobs.map(() => Float32Array.of(0)));
+  } });
+  const a = sit(5), b = sit(9), c = sit(9, true), last = (x: { heard: Ev[] }) => x.heard.filter((e) => e.name === 'read').at(-1)!.data as { calls: Call[]; room?: [number, number][] };
+  const answer = (x: { heard: Ev[] }) => g.take(x.heard[0].data.id, last(x).calls.map(([k]): [number, string] => [k, 'x']));
+  await g.turn();
+  assert.equal(last(a).room, undefined, 'nobody has answered yet');
+  answer(b);
+  await g.turn();
+  assert.deepEqual(last(a).room, [1, 3, 5, 7].map((tok) => [tok, 9]));
+  assert.equal(last(b).room, undefined, 'their own are in their calls');
+  answer(a);
+  await g.turn();
+  assert.deepEqual(last(b).room, Array.from({ length: 8 }, (_, tok) => [tok, 5]));
+  assert.deepEqual(last(c).room, last(b).room, 'somebody who listens is told too');
+  b.leave();
+  await g.turn();
+  assert.equal(last(a).room, undefined);
+  g.close();
+});
+
+test('whoever sent a link hears that their friend sat down, and hears it again after a broken connection', async () => {
+  const { g } = room(), heard = (wish: object) => { const all: Ev[] = []; return { all, leave: g.join({ event: (name: string, data: unknown) => void all.push({ name, data }), end() {} } as never, wish) }; };
+  const friends = (x: { all: Ev[] }) => x.all.filter((e) => e.name === 'friend').map((e) => e.data.seat), answer = (x: { all: Ev[] }) => { const read = x.all.filter((e) => e.name === 'read').flatMap((e) => e.data.calls as Call[]); g.take(x.all[0].data.id, [[read[0][0], 'x']]); };
+  const a = heard({ seats: [99] }), other = heard({ seats: [7] });
+  await g.turn();
+  answer(a); answer(other);
+  const b = heard({ seats: [7], by: 99 });
+  await g.turn();
+  assert.deepEqual(friends(a), [], 'opening the link is not sitting down');
+  answer(b);
+  assert.deepEqual([friends(a), friends(other), friends(b)], [[7], [], []]);
+  a.leave();
+  const back = heard({ seats: [99] });
+  await g.turn();
+  assert.deepEqual(friends(back), []);
+  answer(back);
+  assert.deepEqual(friends(back), [7]);
+  g.close();
+});
+
 test('once somebody is on every lively seat the next guests get seats of their own, unless the book hardly calls them', async () => {
   // Seat s is called by the first 64 - s of 64 tokens, so the higher the seat the quieter.
   const { g, sit } = room({ tokens: Array.from({ length: 64 }, (_, i) => i), read: async (tokens, _first, note) => {

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { quantBatch } from '../src/real/arena.ts';
 import { printOf, vectorOf } from '../src/real/guests.ts';
 import { rootOf } from '../../web/src/lib/moe.ts';
-import { arrived, Page, ROOT, SEATS, wish, work } from '../../web/src/lib/sit.ts';
+import { cover, tint, WARM, arrived, Page, ROOT, SEATS, wish, work } from '../../web/src/lib/sit.ts';
 
 test('tokens become words, and an empty line begins a paragraph', () => {
   const p = new Page(), said = ['Mar', 'ley', ' was', ' dead', ':', ' to begin', ' with', '.', '\n', '\n', 'Old', ' Mar', 'ley\nwas', ' as', ' dead'];
@@ -58,4 +58,19 @@ test('somebody sitting down is said once, and never about yourself or about thos
   assert.equal(arrived(at(5), at(5, 7), 7), null);
   assert.equal(arrived(at(5), at(5, 1012), 7), 'Somebody just sat down in seat 1,012.');
   assert.equal(arrived(at(), { now: 1, seats: [3, 4, 8] }, null), 'Seat 3 and 2 more just filled.');
+});
+
+test('the strip has a color for each word somebody worked on, their own first', () => {
+  const word = (from: number, to = from + 1) => ({ from, to, text: 'w' }), words = [word(0), word(1), word(2, 4), word(4), word(5), word(6)];
+  assert.deepEqual(cover(words, 1, 402, new Set([3, 5]), new Map([[2, 7], [4, 9], [0, 9]])), { seats: [null, 402, 9, 402, null], mine: 0.4, all: 0.6 });
+  assert.deepEqual(cover(words, 0, null, new Set([3]), new Map([[3, 7]]), 4), { seats: [7, null, null, null], mine: 0, all: 0.25 }, 'somebody who only looks has none of their own');
+  assert.deepEqual(cover([], 0, 1, new Set(), new Map()), { seats: [], mine: 0, all: 0 });
+});
+
+test('others get warm colors of their own, and a color comes free when its seat is left', () => {
+  const got = new Map<number, number>(), four = [7, 9, 11, 13].map((s, i, all) => tint(got, all.slice(0, i), s));
+  assert.deepEqual(four, WARM.slice(0, 4));
+  assert.equal(tint(got, [7, 9, 11, 13], 15), WARM[4]);
+  assert.equal(tint(got, [7, 11, 13], 17), WARM[1], 'seat 9 has gone');
+  assert.equal(tint(got, [], 9), WARM[1], 'its words keep their color');
 });

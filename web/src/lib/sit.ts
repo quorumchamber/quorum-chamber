@@ -7,17 +7,21 @@ import { OLMOE, type MoeSeats } from './moe.ts';
 export type Call = [k: number, at: number, x: string];
 /** `often`: the part of the book's tokens that call the seat. */
 export type Taken = { id: string; seat: number; often: number; title: string; now: number; from: number; words: string[] };
-export type Part = { from: number; words: string[]; calls: Call[]; now: number };
+/** `room`: tokens of `words` that went to the seats of others here, and to which seat. */
+export type Part = { from: number; words: string[]; calls: Call[]; now: number; room?: [at: number, seat: number][] };
 /** The seats somebody's computer answers for right now, and how many people that is. */
 export type Room = { now: number; seats: number[] };
-export type Hears = { seat?: (d: Taken) => void; read?: (d: Part) => void; room?: (d: Room) => void; wait?: () => void };
+/** `friend`: whoever opened the link of this seat sits in `seat` now. */
+export type Hears = { seat?: (d: Taken) => void; read?: (d: Part) => void; room?: (d: Room) => void; friend?: (d: { seat: number }) => void; wait?: () => void };
 
+/** Words in the strip under the book. */
+export const STRIP = 96;
 export const SEATS = OLMOE.layers * OLMOE.experts;
 /** The root of every seat's fingerprint, as model 3 has it on Solana. */
 export const ROOT = Uint8Array.from('15d884bc77f7db4b227319a0b7019b80dfd88d328b95ebb771d4532dc8bb0842'.match(/../g)!, (h) => parseInt(h, 16));
 
-/** `look`: only to hear the words and which of them call the seat. Those calls have no vector. */
-export const listen = (seat: number | null, on: Hears, signal: AbortSignal, look = false) => told('sit', { ...(seat !== null && { seat }), ...(look && { look }) }, on, signal);
+/** `look`: only to hear the words and which of them call the seat. Those calls have no vector. `by`: the seat of the friend whose link was opened, who then hears that somebody came. */
+export const listen = (seat: number | null, on: Hears, signal: AbortSignal, { look = false, by = null }: { look?: boolean; by?: number | null } = {}) => told('sit', { ...(seat !== null && { seat }), ...(look && { look }), ...(by !== null && { by }) }, on, signal);
 
 /** Works a call out and gives the fingerprint the floor compares: the first eight bytes of its SHA-256. */
 export async function work(held: Pick<MoeSeats, 'answer'>, seat: number, [k, , x]: Call): Promise<[number, string] | null> {
@@ -32,6 +36,34 @@ export function arrived(before: Room | null, after: Room, own: number | null): s
   const come = before ? after.seats.filter((s) => s !== own && !before.seats.includes(s)) : [], n = (v: number) => v.toLocaleString('en-US');
   if (!come.length) return null;
   return come.length === 1 ? `Somebody just sat down in seat ${n(come[0])}.` : `Seat ${n(come[0])} and ${n(come.length - 1)} more just filled.`;
+}
+
+/** The part of the book's words that so many people in lively seats work on between them. Heard on 2026-12-25: 1,205 words, the 22 seats it gave out. */
+export const REACH = { two: 68, four: 89 };
+
+/** Colors for the others in the room. A seat's own color is a cool one, so theirs are warm. The last is for everybody past the first four. */
+export const WARM = ['#ffc44d', '#ff6f5e', '#ff9ee0', '#fff3b8', '#bfae9b'];
+/** The color of somebody else's seat. It keeps the one it got, and one that a seat who left had goes to the next to come. */
+export function tint(got: Map<number, number>, here: Iterable<number>, seat: number): string {
+  let i = got.get(seat);
+  if (i === undefined) {
+    const taken = new Set([...here].filter((s) => s !== seat).map((s) => got.get(s)));
+    i = WARM.findIndex((_, k) => k === WARM.length - 1 || !taken.has(k));
+    got.set(seat, i);
+  }
+  return WARM[i];
+}
+
+/** The latest words read since `since`, and for each the seat that worked on it: this browser's own if it did, else somebody else's, else null. `mine` and `all` are parts of them, 0 to 1. */
+export type Cover = { seats: (number | null)[]; mine: number; all: number };
+export function cover(words: readonly Word[], since: number, own: number | null, done: ReadonlySet<number>, room: ReadonlyMap<number, number>, most = STRIP): Cover {
+  const seats = words.filter((w) => w.from >= since).slice(-most).map((w) => {
+    let other: number | null = null;
+    for (let t = w.from; t < w.to; t++) { if (own !== null && done.has(t)) return own; other ??= room.get(t) ?? null; }
+    return other;
+  });
+  const part = (is: (s: number | null) => boolean) => (seats.length ? seats.filter(is).length / seats.length : 0);
+  return { seats, mine: part((s) => s !== null && s === own), all: part((s) => s !== null) };
 }
 
 /** Tells the floor what this browser worked out. Null when it no longer knows us. */

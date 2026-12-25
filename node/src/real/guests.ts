@@ -25,8 +25,8 @@ export type GuestsOptions = {
   random?: () => number;
   clock?: () => number;
 };
-/** What somebody asked for: seats by their numbers, or how many. `computer`: from a terminal and not a page. `look`: only to hear the book and which words call a seat, as on the front page. They take nobody's chair and can't answer. */
-export type Wish = { seats?: number[]; count?: number; computer?: boolean; look?: boolean };
+/** What somebody asked for: seats by their numbers, or how many. `computer`: from a terminal and not a page. `look`: only to hear the book and which words call a seat, as on the front page. They take nobody's chair and can't answer. `by`: the seat of the friend whose link brought them. */
+export type Wish = { seats?: number[]; count?: number; computer?: boolean; look?: boolean; by?: number };
 
 /** Tokens read at once, and how often. About three words a second, which a person can follow. */
 export const PART = 8, EVERY_MS = 2_000;
@@ -47,7 +47,7 @@ export type Most = { people: number; seats: number };
 /** How long a guest is new, and how many seats of the others are sent calls in one go. */
 export const NEW_MS = 10 * 60_000, LONG_SEATS = 6;
 
-type Guest = { id: string; seats: number[]; computer: boolean; look: boolean; since: number; out: Out; due: Map<number, string>; answered: number; same: number };
+type Guest = { id: string; seats: number[]; by: number | null; computer: boolean; look: boolean; since: number; out: Out; due: Map<number, string>; answered: number; same: number };
 
 export const printOf = (b: Uint8Array) => createHash('sha256').update(b).digest('hex').slice(0, 16);
 const bytesOf = (a: Float32Array) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
@@ -110,6 +110,14 @@ export class Guests {
     this.told = seats;
     for (const g of this.here.values()) g.out.event('room', { now: this.now, seats });
   }
+  /** Somebody just began to answer. Whoever gave them their link hears where they sit, and they hear who came by theirs and is here already, as after a broken connection. */
+  private tellFriends(g: Guest) {
+    for (const o of this.here.values()) {
+      if (o === g || o.look || !o.answered) continue;
+      if (g.by !== null && o.seats.includes(g.by)) o.out.event('friend', { seat: g.seats[0] });
+      if (o.by !== null && g.seats.includes(o.by)) g.out.event('friend', { seat: o.seats[0] });
+    }
+  }
   private clock() { return (this.o.clock ?? Date.now)(); }
 
   /** The part of the book's tokens that call a seat, 0 to 1. */
@@ -140,7 +148,7 @@ export class Guests {
   /** Takes a guest in, on the seat they asked for or on lively ones. Returns what to do when they go. */
   join(out: Out, wish: Wish = {}): () => void {
     const seats = wish.seats?.length ? [...new Set(wish.seats)] : this.pick(wish.count ?? 1);
-    const g: Guest = { id: randomBytes(12).toString('hex'), seats, computer: !!wish.computer, look: !!wish.look, since: this.clock(), out, due: new Map(), answered: 0, same: 0 };
+    const g: Guest = { id: randomBytes(12).toString('hex'), seats, by: wish.by ?? null, computer: !!wish.computer, look: !!wish.look, since: this.clock(), out, due: new Map(), answered: 0, same: 0 };
     this.here.set(g.id, g);
     out.event('seat', { id: g.id, seat: seats[0], seats, often: Math.round(this.often(seats[0]) * 1000) / 1000, title: this.o.title, now: this.now, from: this.read - this.behind.length, words: this.behind });
     this.told = null;
@@ -164,7 +172,7 @@ export class Guests {
       const right = g.due.get(k);
       if (right === undefined) continue;
       g.due.delete(k);
-      if (!g.answered++) this.sat++;
+      if (!g.answered++) { this.sat++; this.tellFriends(g); }
       this.answered++;
       if (right === print) { g.same++; this.same++; }
     }
@@ -195,7 +203,7 @@ export class Guests {
     }
     this.waiting = false;
     const part = o.tokens.slice(this.at, this.at + PART), first = this.at === 0 || this.kept + part.length > (o.memory ?? 512);
-    const on = new Map<number, Guest[]>(), calls = new Map<Guest, [number, number, string, number][]>();
+    const on = new Map<number, Guest[]>(), calls = new Map<Guest, [number, number, string, number][]>(), lit: [number, number][] = [];
     for (const g of [...this.served(), ...[...this.here.values()].filter((v) => v.look)]) for (const s of g.seats) on.set(s, [...(on.get(s) ?? []), g]);
     await o.read(part, first, (x, jobs, outs) => {
       this.count(jobs);
@@ -203,6 +211,7 @@ export class Guests {
         const all = on.get(seat), who = all?.filter((g) => !g.look);
         for (const g of all ?? []) if (g.look) calls.set(g, [...(calls.get(g) ?? []), [0, tok, '', seat]]);
         if (!who?.length) return;
+        if (who.some((g) => g.answered)) lit.push([tok, seat]);
         const k = ++this.calls, right = printOf(bytesOf(outs[i])), vector = vectorOf(x, tok).toString('base64');
         for (const g of who) { g.due.set(k, right); calls.set(g, [...(calls.get(g) ?? []), [k, tok, vector, seat]]); }
       });
@@ -218,7 +227,9 @@ export class Guests {
     for (const g of this.here.values()) {
       if (g.due.size > DUE * Math.ceil(g.seats.length / 8)) { g.out.end(); this.here.delete(g.id); continue; }
       // Somebody who came while this was being read hears the words. Their calls start with the next ones.
-      g.out.event('read', { from, words, calls: calls.get(g) ?? [], now });
+      // `room`: which words went to the seats of others, without what they were sent.
+      const room = lit.filter(([, seat]) => !g.seats.includes(seat));
+      g.out.event('read', { from, words, calls: calls.get(g) ?? [], now, ...(room.length && { room }) });
     }
     return part.length;
   }

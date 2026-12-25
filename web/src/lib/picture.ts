@@ -173,29 +173,30 @@ export function drawPredictable(c: HTMLCanvasElement, t: { words: readonly Fores
   sign('quorumchamber.com/predictable', left);
 }
 
-/** What the AI was reading while somebody sat in, their words in color, and the seat that worked on them. */
-export type Sat = { seat: number; words: readonly { text: string; mine: boolean }[]; worked: number; same: number };
+/** What the AI was reading while somebody sat in, and for each word the color of the seat that worked on it. `others`: people who were there too. `room`: their seats, with the color of each. */
+export type Sat = { seat: number; words: readonly { text: string; color: string | null }[]; worked: number; same: number; others: number; room: ReadonlyMap<number, string> };
+const FEW = ['Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
 export function drawSit(c: HTMLCanvasElement, t: Sat, face: string): void {
   const { g, say, sign } = card(c, face), left = 70, wide = 930, room = 500, hue = spectrumRgba((t.seat % EXPERTS) / (EXPERTS - 1), 1);
   const lay = (size: number) => {
-    const rows: { x: number; text: string; mine: boolean }[][] = [[]];
+    const rows: { x: number; text: string; color: string | null }[][] = [[]];
     g.font = `500 ${size}px ${face}`;
     const gap = g.measureText(' ').width;
     let x = 0;
     for (const w of t.words) {
       const own = g.measureText(plain(w.text)).width;
       if (x && x + own > wide) { rows.push([]); x = 0; }
-      rows.at(-1)!.push({ x, text: plain(w.text), mine: w.mine });
+      rows.at(-1)!.push({ x, text: plain(w.text), color: w.color });
       x += own + gap;
     }
     return { rows, step: size * 1.32 };
   };
   let size = 88, l = lay(size);
   while (size > 34 && l.rows.length * l.step > room) l = lay((size -= 2));
-  l.rows.forEach((r, k) => r.forEach((w) => say(w.text, left + w.x, 66 + l.step * (k + 0.76), `500 ${size}px ${face}`, w.mine ? hue : 'rgba(206, 224, 255, 0.42)')));
+  l.rows.forEach((r, k) => r.forEach((w) => say(w.text, left + w.x, 66 + l.step * (k + 0.76), `500 ${size}px ${face}`, w.color ?? 'rgba(206, 224, 255, 0.42)')));
 
   const ring = orbit(1290, 316, 246, LAYERS, EXPERTS), [x, y] = orbitXY(ring, Math.floor(t.seat / EXPERTS), t.seat % EXPERTS), far = Math.hypot(x - ring.cx, y - ring.cy), from = (ring.r0 * 0.92) / far;
-  drawRing(g, ring, (id, r) => ({ r: Math.max(1, r * 0.42), color: spectrumRgba((id % EXPERTS) / (EXPERTS - 1), 0.5) }));
+  drawRing(g, ring, (id, r) => (t.room.has(id) ? { r: r * 1.5, color: t.room.get(id)! } : { r: Math.max(1, r * 0.42), color: spectrumRgba((id % EXPERTS) / (EXPERTS - 1), t.room.size ? 0.36 : 0.5) }));
   g.strokeStyle = hue; g.lineWidth = 2; g.beginPath(); g.moveTo(ring.cx + (x - ring.cx) * from, ring.cy + (y - ring.cy) * from); g.lineTo(x, y); g.stroke();
   g.fillStyle = '#05070d'; g.beginPath(); g.arc(x, y, 17, 0, Math.PI * 2); g.fill();
   g.beginPath(); g.arc(x, y, 16, 0, Math.PI * 2); g.stroke();
@@ -203,7 +204,7 @@ export function drawSit(c: HTMLCanvasElement, t: Sat, face: string): void {
   say(n(t.seat), ring.cx, ring.cy + 14, `500 62px ${face}`, '#edf1f7', 'center');
   say('my seat', ring.cx, ring.cy + 42, `400 20px ${face}`, '#a7b1c0', 'center');
 
-  say('My browser did the words in color.', left, 684, `500 62px ${face}`, '#edf1f7');
+  say(t.others ? `${FEW[t.others - 1] ?? n(t.others + 1)} of us did the words in color.` : 'My browser did the words in color.', left, 684, `500 62px ${face}`, '#edf1f7');
   say(`An open AI was reading A Christmas Carol. ${n(t.worked)} of its calls came to me${t.same === t.worked ? ', every answer right to the byte.' : `, ${n(t.same)} right to the byte.`}`, left + 2, 734, `400 25px ${face}`, '#a7b1c0');
   sign('quorumchamber.com/sit', left);
 }

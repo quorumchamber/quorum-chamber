@@ -669,10 +669,10 @@ export class FloorServer {
   /** {seat?}: reads the book to somebody and sends them the calls of that seat, for as long as they stay. */
   private async sitDown(req: IncomingMessage, res: ServerResponse) {
     if (!this.guests) return json(res, 503, { error: 'nobody is reading here right now' });
-    let seats: unknown[], count: unknown, computer: unknown, look: unknown;
+    let seats: unknown[], count: unknown, computer: unknown, look: unknown, by: unknown;
     try {
-      const b = JSON.parse((await readBody(req, 1024)).toString('utf8') || '{}') as { seat?: unknown; seats?: unknown; count?: unknown; computer?: unknown; look?: unknown };
-      ({ count = 1, computer, look } = b);
+      const b = JSON.parse((await readBody(req, 1024)).toString('utf8') || '{}') as { seat?: unknown; seats?: unknown; count?: unknown; computer?: unknown; look?: unknown; by?: unknown };
+      ({ count = 1, computer, look, by } = b);
       seats = Array.isArray(b.seats) ? b.seats : b.seat === undefined || b.seat === null ? [] : [b.seat];
     } catch {
       return json(res, 400, { error: 'body must be JSON: {seat}, {seats} or {count}' });
@@ -682,7 +682,7 @@ export class FloorServer {
     const none = seats.find((s) => !(Number.isInteger(s) && (s as number) >= 0 && (s as number) < seatCount(this.o.c)));
     if (none !== undefined) return json(res, 400, { error: `there is no seat ${String(none).slice(0, 20)}` });
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
-    const leave = this.guests.join(sseOut(res), { seats: seats as number[], count: count as number, computer: computer === true, look: look === true });
+    const leave = this.guests.join(sseOut(res), { seats: seats as number[], count: count as number, computer: computer === true, look: look === true, ...(Number.isInteger(by) && { by: by as number }) });
     res.on('close', leave);
   }
 
