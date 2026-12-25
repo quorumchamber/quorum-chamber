@@ -80,24 +80,24 @@ test('settings an app sends out of habit are fine', () => {
   assert.deepEqual([a.most, a.stream, a.usage, a.seed], [5, false, false, undefined]);
 });
 
-test('people on the page go before apps, a third app is turned away, and one who leaves frees the line', async () => {
+test('people on the page go before apps, a seventh app is turned away, and one who leaves frees the line', async () => {
   const { floor } = room, leave = new AbortController(), long = { ...ASK, max_tokens: 200, stream: true };
   const usual = floor.atOnce;
   floor.atOnce = 1; // so a line forms
   const one = ask(long, leave.signal).then((r) => r.text()).catch(() => 'left');
   while (!floor.active.length) await new Promise((r) => setTimeout(r, 2));
-  const two = ask(ASK);
-  while (floor.queue.length < 1) await new Promise((r) => setTimeout(r, 2));
-  const three = await ask(ASK);
-  assert.equal(three.status, 429); assert.equal(three.headers.get('retry-after'), '20'); assert.equal((await three.json()).error.type, 'rate_limit_error');
+  const two = [1, 2, 3, 4, 5].map(() => ask(ASK));
+  while (floor.queue.length < 5) await new Promise((r) => setTimeout(r, 2));
+  const seven = await ask(ASK);
+  assert.equal(seven.status, 429); assert.equal(seven.headers.get('retry-after'), '20'); assert.equal((await seven.json()).error.type, 'rate_limit_error');
   const person = native({ prompt: 'hello', maxTokens: 2 });
-  while (floor.queue.length < 2) await new Promise((r) => setTimeout(r, 2));
-  assert.deepEqual(floor.queue.map((j) => j.app ?? false), [false, true]);
+  while (floor.queue.length < 6) await new Promise((r) => setTimeout(r, 2));
+  assert.deepEqual(floor.queue.map((j) => j.app ?? false), [false, true, true, true, true, true]);
   const first = floor.active[0];
   leave.abort();
   assert.equal(await one, 'left');
   assert.equal((await person).at(-1)!.event, 'done');
-  assert.equal((await two).status, 200);
+  assert.deepEqual((await Promise.all(two)).map((r) => r.status), [200, 200, 200, 200, 200]);
   assert.equal(first.gone, true);
   assert.equal(floor.active.length, 0); assert.equal(floor.queue.length, 0);
   floor.atOnce = usual;

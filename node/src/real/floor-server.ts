@@ -24,7 +24,7 @@ import { payDoor } from './pay.ts';
 import { Reader } from './reader.ts';
 import { Rounds, type House } from './second.ts';
 import { Chamber, CaughtLying, discoverMachines, type Machine } from './chamber.ts';
-import { chatIds, forward, generate, LocalExperts, loadFloor, placeOf, prefill, seatCount, seatOf, Session, shared, type FloorW, type MoeConfig, type Route } from './moe.ts';
+import { chatIds, forward, generate, LocalExperts, loadFloor, placeOf, prefill, seatCount, seatOf, Session, shared, Together, type FloorW, type MoeConfig, type Route } from './moe.ts';
 import type { TensorSource } from './source.ts';
 import { Telegram, type TgRoom } from './telegram.ts';
 import type { Till, TillCount } from './till.ts';
@@ -95,6 +95,8 @@ export type FloorOptions = {
   native?: RowsKernel | null;
   /** Conversations answered at the same time. The rest wait in line. */
   atOnce?: number;
+  /** Shared rounds under way at the same time (Together, moe.ts), two when unset; with 0 every conversation goes by itself. */
+  rounds?: number;
   /** Words tried in one pass when the conversation repeats itself; 0 tries none. */
   ahead?: number;
   /** What usually comes next in a chat, to try that too. */
@@ -118,10 +120,11 @@ export type { House };
 
 /** How far people get, from the first page to a seat (web/src/lib/step.ts). Nothing is kept here: the host counts requests by path. */
 const STEP = /^\/v1\/step\/[a-z]{2,12}(-phone)?$/;
-const AT_ONCE = 4;
-const MAX_QUEUE = 6;
+/** Their next words go through the layers in shared rounds (Together, moe.ts). A long conversation holds a quarter of a gigabyte. */
+const AT_ONCE = 16;
+const MAX_QUEUE = 16;
 const LOOKED_MS = 3_000;
-const MAX_APPS = 2;
+const MAX_APPS = 6;
 /** What this floor can read and write in a day, in tokens, for the holders' shares of it: ten a second. */
 export const TOKENS_A_DAY = 864_000;
 /** Answers being made for somebody who will pay, answered or in line. */
@@ -149,6 +152,7 @@ export class FloorServer {
   error: string | null = null;
   readonly a: Arena;
   floor: FloorW | null = null;
+  together: Together | null = null;
   tok: Tokenizer | null = null;
   audit: LocalExperts | null = null;
   chamber: Chamber | null = null;
@@ -211,6 +215,7 @@ export class FloorServer {
       this.step = 'tokenizer';
       this.tok = new Tokenizer(await this.o.source.readJson('tokenizer.json'));
       this.floor = await loadFloor(this.a, this.o.source, c, (s) => (this.step = s));
+      if (this.o.rounds !== 0) this.together = new Together(this.a, this.floor, this.o.rounds);
       this.step = 'audit copies';
       this.audit = new LocalExperts(this.a, c);
       await this.audit.load(this.o.source, this.auditSeats(), 4);
@@ -346,7 +351,7 @@ export class FloorServer {
       audit: { seats: this.audit ? [...this.audit.held.keys()] : [], checked: (this.before?.checked ?? 0) + (ch?.checked ?? 0), identical: (this.before?.identical ?? 0) + (ch?.identical ?? 0) },
       proof: this.proof.map((r) => ({ seed: r.seed, prompt: r.prompt, maxNew: r.maxNew, temperature: r.temperature, topP: r.topP, text: r.text, fingerprint: r.fingerprint, ms: r.ms, reference: ref.find((x) => x.seed === r.seed)?.fingerprint ?? null })),
       reference: this.reference ? { machine: this.reference.machine ?? null, weightsRoot: this.reference.weightsRoot ?? null } : null,
-      queue: this.queue.length + this.active.length, answering: this.active.length, atOnce: this.atOnce,
+      queue: this.queue.length + this.active.length, answering: this.active.length, atOnce: this.atOnce, most: this.together?.most ?? 0,
       served: this.served,
       seatCalls: seatStats(this.seatCallsFor()),
       tab: ch?.tab.toBase58() ?? null,
@@ -421,7 +426,7 @@ export class FloorServer {
     const t0 = performance.now(), worked = from?.workMs ?? 0;
     let n = 0;
     let firstMs = 0;
-    const r = await generate(this.a, this.floor!, ids, own ? own.hear(talk.call) : talk.call, { maxNew: job.maxNew, temperature: job.temperature, topP: job.topP, seed: job.seed, ahead: this.o.ahead ?? AHEAD, usual: this.o.usual }, (s) => {
+    const r = await generate(this.a, this.floor!, ids, own ? own.hear(talk.call) : talk.call, { maxNew: job.maxNew, temperature: job.temperature, topP: job.topP, seed: job.seed, ahead: this.o.ahead ?? AHEAD, usual: this.o.usual, together: this.together ?? undefined }, (s) => {
       if (job.gone) throw new Error('the asker left');
       if (!job.empty) for (const routes of [s.routes, s.wasted ?? []]) countSeatCalls(this.seatCallsFor(), routes);
       if (s.prefill) {
@@ -538,7 +543,7 @@ export class FloorServer {
   }
 
   /**
-   * A question from an app that speaks OpenAI's format. At most two of them are in line at a time. One that will be paid for
+   * A question from an app that speaks OpenAI's format. At most six of them are in line at a time. One that will be paid for
    * waits with the people on the page, and one with a seat's key goes before everybody while its share of the day lasts.
    */
   private takeApp(ask: Ask, paid = false, key?: string) {
@@ -546,7 +551,7 @@ export class FloorServer {
     if (no) throw no;
     if (paid && all.filter((j) => j.paid).length >= MAX_PAID) throw new Refused('four answers are being made for others who pay; try again in a moment', 429, 'busy');
     if (ahead && this.lane.full(pass, all)) throw new Refused('two of your questions are being answered already; ask again when one is done', 429, 'busy');
-    if (!paid && !ahead && all.filter((j) => j.app && !j.from).length >= MAX_APPS) throw new Refused('two apps are already in line; try again in a moment', 429, 'busy');
+    if (!paid && !ahead && all.filter((j) => j.app && !j.from).length >= MAX_APPS) throw new Refused('six apps are already in line; try again in a moment', 429, 'busy');
     const job = { messages: ask.turns, proof: null, topP: ask.topP ?? TOP_P, ...asked(ask.most, ask.temperature, ask.seed) };
     try {
       this.promptFor(job);

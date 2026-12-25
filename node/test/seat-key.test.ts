@@ -118,13 +118,16 @@ test('on the floor, a holder\'s app is answered while others are turned away, an
   assert.equal((await fetch(`${room.url}/v1/key`)).status, 401);
   const fresh = (await (await mine()).json()) as { seats: number; day: { tokens: number; used: number } };
   assert.deepEqual([fresh.seats, fresh.day.used], [2, 0]);
-  const long = [ask(undefined, { max_tokens: 190 }), ask(undefined, { max_tokens: 190 })];
-  await new Promise((r) => setTimeout(r, 60));
-  assert.equal((await ask()).status, 429, 'two other apps fill the line for apps');
+  const usual = room.floor.atOnce;
+  room.floor.atOnce = 4; // so a line forms
+  const long = Array.from({ length: 6 }, () => ask(undefined, { max_tokens: 190 }));
+  while (room.floor.active.length + room.floor.queue.length < 6) await new Promise((r) => setTimeout(r, 2));
+  assert.equal((await ask()).status, 429, 'six other apps fill the line for apps');
   const r = await ask(key), got = (await r.json()) as { usage: { total_tokens: number } };
   assert.equal(r.status, 200);
   assert.equal(((await (await mine()).json()) as typeof fresh).day.used, got.usage.total_tokens);
   await Promise.all(long.map(async (l) => (await l).arrayBuffer()));
+  room.floor.atOnce = usual;
   held = null;
   const gone = await ask(key);
   assert.equal(gone.status, 403);

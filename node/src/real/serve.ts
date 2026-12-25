@@ -87,7 +87,7 @@ if (mode === 'seat') {
   }) : undefined;
   // Which token usually follows which, for this model's tokenizer (devtools/ngram/build.py).
   const often = join(here, 'usual.bin'), usual = c === MODELS.olmoe && env.QUORUM_USUAL !== 'none' && existsSync(often) ? new Usual(readFileSync(often)) : undefined;
-  const f = new FloorServer({ till, telegram: env.QUORUM_TG_TOKEN ? { token: env.QUORUM_TG_TOKEN } : undefined, book, c, source, seatUrls: urls, pricePerMCalls, creditMicro, host, port, threads, native, second, atOnce: env.QUORUM_AT_ONCE ? Number(env.QUORUM_AT_ONCE) : undefined, ahead: env.QUORUM_AHEAD ? Number(env.QUORUM_AHEAD) : undefined, reference: env.QUORUM_REFERENCE ?? join(here, '../../proof/reference.json'), history, crowd: existsSync(WORD) ? WORD : undefined, usual });
+  const f = new FloorServer({ till, telegram: env.QUORUM_TG_TOKEN ? { token: env.QUORUM_TG_TOKEN } : undefined, book, c, source, seatUrls: urls, pricePerMCalls, creditMicro, host, port, threads, native, second, atOnce: env.QUORUM_AT_ONCE ? Number(env.QUORUM_AT_ONCE) : undefined, rounds: env.QUORUM_ROUNDS ? Number(env.QUORUM_ROUNDS) : undefined, ahead: env.QUORUM_AHEAD ? Number(env.QUORUM_AHEAD) : undefined, reference: env.QUORUM_REFERENCE ?? join(here, '../../proof/reference.json'), history, crowd: existsSync(WORD) ? WORD : undefined, usual });
   await f.listen();
   console.log(`floor: listening on ${host}:${port}, ${urls.length} seat machines, ${f.a.threads} threads, weights from ${source.label}`);
   await f.boot();

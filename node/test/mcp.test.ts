@@ -119,14 +119,14 @@ test('an agent that sends something wrong hears what to change', async () => {
   }
 });
 
-test('agents wait in line like other apps, two at a time, and one that leaves is taken out', async () => {
+test('agents wait in line like other apps, six at a time, and one that leaves is taken out', async () => {
   const ask = (onReq?: (r: ReturnType<typeof request>) => void) => {
     const params = { name: 'ask_open_model', arguments: { question: 'tell me something long', max_tokens: 200 } };
     return send('POST', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { ...params, _meta: meta } }, { 'mcp-protocol-version': NOW, 'mcp-method': 'tools/call', 'mcp-name': 'ask_open_model' }, onReq);
   };
-  const four = await Promise.all([ask(), ask(), ask(), ask()]), said = four.map((r) => r.body.result);
-  assert.ok(said.filter((r) => !r.isError).length >= 2);
-  for (const r of said.filter((x) => x.isError)) assert.match(r.content[0].text, /two apps are already in line/);
+  const nine = await Promise.all(Array.from({ length: 9 }, () => ask())), said = nine.map((r) => r.body.result);
+  assert.ok(said.filter((r) => !r.isError).length >= 6);
+  for (const r of said.filter((x) => x.isError)) assert.match(r.content[0].text, /six apps are already in line/);
   let mine: ReturnType<typeof request>;
   const gone = ask((r) => { mine = r; }).then(() => 'answered', () => 'left');
   await new Promise((r) => setTimeout(r, 5));

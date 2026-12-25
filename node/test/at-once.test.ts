@@ -84,8 +84,8 @@ test('in a shared round a conversation whose seats fail ends alone, and those wh
   assert.deepEqual([x.fingerprint, y.fingerprint], [(await generate(a, floor, long, own.call, o)).fingerprint, alone[1].fingerprint]);
 });
 
-test('people who ask together are answered together, with the words they would get alone', async () => {
-  const room = await randomChamber(), asks = [0, 1, 2, 3, 4, 5].map((i) => ({ prompt: `question ${i} for the chamber`, maxTokens: 30, seed: `s${i}` }));
+for (const atOnce of [4, undefined]) test(`people who ask together are answered together, with the words they would get alone, ${atOnce ?? 'sixteen'} at a time`, async () => {
+  const room = await randomChamber({ atOnce }), asks = [0, 1, 2, 3, 4, 5].map((i) => ({ prompt: `question ${i} for the chamber`, maxTokens: 30, seed: `s${i}` }));
   after(() => room.close());
   type Ev = { event: string; data: any };
   let most = 0;
@@ -98,7 +98,8 @@ test('people who ask together are answered together, with the words they would g
   const look = setInterval(() => { most = Math.max(most, room.floor.active.length); }, 1);
   const together = await Promise.all(asks.map(say));
   clearInterval(look);
-  assert.equal(most, 4);
+  assert.equal(most, atOnce ?? 6);
+  assert.ok(room.floor.status().most >= 2, 'they went through the layers together');
   together.forEach((t, i) => {
     const [x, y] = [alone[i].at(-1)!, t.at(-1)!], words = (evs: Ev[]) => evs.filter((e) => e.event === 'token').map((e) => [e.data.id, e.data.e]);
     assert.equal(y.event, 'done');
@@ -109,7 +110,7 @@ test('people who ask together are answered together, with the words they would g
     assert.equal(y.data.checked, y.data.identical);
   });
   assert.equal(room.floor.active.length, 0);
-  assert.equal(together.filter((t) => t.some((e) => e.event === 'queue' && e.data.position > 0)).length, 2, 'the last two waited in line');
+  assert.equal(together.filter((t) => t.some((e) => e.event === 'queue' && e.data.position > 0)).length, atOnce ? 2 : 0, 'the last two waited in line, when there was one');
 });
 
 for (const known of [false, true]) test(`words tried early change nothing but the number of trips${known ? ', guessed from a table too' : ''}`, async () => {
