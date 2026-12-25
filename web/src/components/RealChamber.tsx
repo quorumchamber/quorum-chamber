@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import REF from '@/data/reference.json';
+import { leaveTold } from '@/lib/carry';
 import { takeAsk } from '@/lib/ask';
 import { STARTERS } from '@/lib/questions';
 import { chat, FLOOR, getStatus, short, usd, verifyVoucher, type DoneEv, type StartEv, type Status, type TokenEv, type VoucherEv } from '@/lib/floor';
@@ -33,6 +34,8 @@ function total(items) {
 type Tok = { text: string; e: number[][]; m: number[][]; ms: number; pass?: [number, number] };
 /** How long a word took, or that it came with others. */
 const took = ({ ms, pass }: Tok) => (pass?.[0] ? 'same trip as the word before' : pass && pass[1] > 1 ? `${ms} ms for ${pass[1]} words` : `${ms} ms`);
+/** Tokens with something to read in them. An answer of a word or two says nothing about speed. */
+const said = (toks: Tok[]) => toks.filter((k) => k.text).length;
 type UserTurn = { role: 'user'; text: string };
 type BotTurn = { role: 'assistant'; toks: Tok[]; queue: number | null; prefillMs: number | null; done: DoneEv | null; error: string | null; /** Seats left empty for this answer. */ home: number };
 type Turn = UserTurn | BotTurn;
@@ -460,8 +463,8 @@ export function RealChamber() {
                   {t.error && <p className={s.err}>{t.error}</p>}
                   {t.done && (
                     <p className={s.meta}>
-                      <span>{t.toks.filter((k) => k.text).length} tokens</span>
-                      <span>{t.done.tokPerSec.toFixed(1)} tok/s</span>
+                      <span>{said(t.toks) === 1 ? '1 token' : `${said(t.toks)} tokens`}</span>
+                      {said(t.toks) >= 8 && <span>{t.done.tokPerSec.toFixed(1)} tok/s</span>}
                       <span>first word {(t.done.firstMs / 1000).toFixed(1)} s</span>
                       {t.done.right && t.done.passes ? <span title="When an answer repeats something already on the page, the floor tries several words in one trip and keeps the ones the model agrees with"><i className={s.key} />{t.done.passes} trips to the seats, tinted words came together</span> : null}
                       {t.done.promptTokens ? <span title="Prompt tokens the floor had already read, from the intro or the turns before, and did not read again">read {t.done.promptTokens - (t.done.reused ?? 0)} new of {t.done.promptTokens} prompt tokens</span> : null}
@@ -472,6 +475,7 @@ export function RealChamber() {
                       <span title={t.done.fingerprint}>fingerprint {t.done.fingerprint.slice(0, 12)}</span>
                       {is && <Leaned toks={t.toks} is={is} />}
                       {ti === turns.length - 1 && <a href="#picture">See this answer as a picture</a>}
+                      <Link href="/word/" onClick={() => { const q = turns[ti - 1]; leaveTold(q?.role === 'user' ? q.text : '', t.toks); }}>Follow a word of it to Solana</Link>
                     </p>
                   )}
                 </div>

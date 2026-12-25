@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import told from '@/data/told.json';
-import { brand } from '@/lib/brand';
+import { takeTold } from '@/lib/carry';
 import { chat } from '@/lib/floor';
 import { books, fold, hashAt, hex, SEATS, TAB, unpackTold, wordsOf, type Books, type Token } from '@/lib/wordtrace';
 import { step } from '@/lib/step';
@@ -40,6 +40,16 @@ export function WordTrace() {
     const look = () => books(ac.signal).then(setChain, () => { if (!ac.signal.aborted) setLost((v) => v || 'Solana’s public address didn’t answer. The account is linked below, so you can still compare.'); });
     void look();
     return () => { ac.abort(); stop.current?.abort(); };
+  }, []);
+
+  // An answer brought over from the live page takes the kept one's place, open at its longest word.
+  useEffect(() => {
+    const own = takeTold();
+    if (!own) return;
+    const said = wordsOf(own.tokens);
+    if (!said.length) return;
+    setTokens(own.tokens); setAsked(own.q); setMine(true);
+    setAt(said.reduce((best, w, i) => (w.text.length > said[best].text.length ? i : best), 0));
   }, []);
 
   useEffect(() => {
