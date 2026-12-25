@@ -1,5 +1,5 @@
-// Brings the seats of the live demo's model into this browser: read from the model authors' files, packed here, checked
-// against the root on chain, and kept so the next visit reads nothing.
+// Brings a model's seats into this browser: read from the model authors' files, packed here, checked against the root on
+// chain, and kept so the next visit reads nothing. `loadMoe` is the live demo's model; glmTab.ts has the GLM ones.
 import type { Checkpoint } from './checkpoint.ts';
 import { MoeSeats, packSeat, partNames, print, readBytes, rootOf, tensorOf, type Shape } from './moe.ts';
 
@@ -19,28 +19,45 @@ export type LoadOptions = {
 
 const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
 
-export async function loadMoe(shape: Shape, o: LoadOptions): Promise<MoeSeats> {
-  const total = shape.layers * shape.experts, sitting = new MoeSeats(shape), of = readBytes(shape);
+/** What differs from one model to the next. */
+export type Kind<S> = {
+  total: number;
+  /** Bytes read from the model's files for one seat. */
+  of: number;
+  /** The seat's matrices in those files, and their sizes. */
+  parts: (seat: number) => { name: string; rows: number; cols: number }[];
+  pack: (raw: Uint8Array<ArrayBuffer>[]) => Uint8Array<ArrayBuffer>;
+  print: (seat: number, bytes: Uint8Array) => Promise<Uint8Array>;
+  sitting: S;
+};
+
+export const loadMoe = (shape: Shape, o: LoadOptions): Promise<MoeSeats> => loadSeats({
+  total: shape.layers * shape.experts, of: readBytes(shape), sitting: new MoeSeats(shape), pack: (raw) => packSeat(raw, shape), print: (_, bytes) => print(bytes),
+  parts: (seat) => partNames.map((part) => ({ name: tensorOf(shape, seat, part), ...(part === 'down_proj' ? { rows: shape.hidden, cols: shape.inter } : { rows: shape.inter, cols: shape.hidden }) })),
+}, o);
+
+export async function loadSeats<S extends { sit(seat: number, bytes: Uint8Array): void }>(k: Kind<S>, o: LoadOptions): Promise<S> {
+  const { total, of, sitting } = k;
   if (o.prints.length !== total * 32 || !same(await rootOf(o.prints), o.root)) throw new Error('The list of fingerprints is not the one on chain.');
   for (const seat of o.seats) {
     if (!Number.isInteger(seat) || seat < 0 || seat >= total) throw new Error(`There is no seat ${seat}.`);
     o.signal?.throwIfAborted();
     const right = o.prints.subarray(seat * 32, seat * 32 + 32), kept = await o.shelf.get(seat).catch(() => null);
-    if (kept && same(await print(kept), right)) {
+    if (kept && same(await k.print(seat, kept), right)) {
       sitting.sit(seat, kept);
       o.heard?.({ seat, at: 'kept', done: of, of });
       continue;
     }
     let done = 0;
     o.from.heard = (n) => { done += n; o.heard?.({ seat, at: 'reading', done: Math.min(done, of), of }); };
-    const raw = await Promise.all(partNames.map(async (part) => {
-      const e = await o.from.find(tensorOf(shape, seat, part)), [rows, cols] = part === 'down_proj' ? [shape.hidden, shape.inter] : [shape.inter, shape.hidden];
+    const raw = await Promise.all(k.parts(seat).map(async ({ name, rows, cols }) => {
+      const e = await o.from.find(name);
       if (e.dtype !== 'BF16' || e.shape[0] !== rows || e.shape[1] !== cols) throw new Error(`Seat ${seat} is not laid out the way this model is.`);
       return o.from.get(e.file, e.from, e.to);
     }));
     o.signal?.throwIfAborted();
-    const bytes = packSeat(raw, shape);
-    if (!same(await print(bytes), right)) throw new Error(`Seat ${seat} does not match its fingerprint on chain.`);
+    const bytes = k.pack(raw);
+    if (!same(await k.print(seat, bytes), right)) throw new Error(`Seat ${seat} does not match its fingerprint on chain.`);
     sitting.sit(seat, bytes);
     // A browser that is out of room still serves the seat. It reads it again next time.
     await o.shelf.put(seat, bytes).catch(() => {});

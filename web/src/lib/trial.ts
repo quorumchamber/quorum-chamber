@@ -1,12 +1,13 @@
 // The arithmetic of one GLM-5.2 seat, for a browser tab: node/src/glm/q4.ts with what a page can't have taken out.
 // The weights are made up here from a fixed seed, in GLM-5.2's exact shape, so nothing is downloaded and every computer
-// should give the same bytes. node/test/web-trial.test.ts holds this file and the node's own code together.
+// should give the same bytes. node/test/web-trial.test.ts holds this file and the node's own code together. glmTab.ts puts
+// real seats of a smaller GLM through the same arithmetic.
 import { silu } from './exp.ts';
 import { Q4_DOT_WASM, Q4_WASM } from './q4.wasm.ts';
 
 export const HIDDEN = 6144, INTER = 2048;
 const BLOCK = 64, PAGE = 65536, ACT_MAX = 2047;
-const matrixBytes = (rows: number, cols: number) => (rows * cols) / 2 + (rows * cols * 2) / BLOCK + rows * 4;
+export const matrixBytes = (rows: number, cols: number) => (rows * cols) / 2 + (rows * cols * 2) / BLOCK + rows * 4;
 export const SEAT_BYTES = 2 * matrixBytes(INTER, HIDDEN) + matrixBytes(HIDDEN, INTER);
 
 /** First bytes of the SHA-256 of the made-up seat's answer to the made-up input, as the node computes it. */
@@ -64,11 +65,13 @@ export class TrialSeat {
   private readonly fixPtr: number;
   private readonly outPtr: number;
 
-  constructor(readonly runs: Kernel) {
+  /** `runs` may change between 'dot' and 'pairs' later: they are two ways through one module and read the same memory. */
+  constructor(public runs: Kernel, readonly hidden = HIDDEN, readonly inter = INTER) {
     this.e = new WebAssembly.Instance(new WebAssembly.Module(bytes(runs === 'plain' ? Q4_WASM : Q4_DOT_WASM))).exports as unknown as Exports;
-    this.inPtr = this.alloc(HIDDEN * 2);
-    this.fixPtr = this.alloc((HIDDEN * 16) / BLOCK);
-    this.outPtr = this.alloc(HIDDEN * 8);
+    const wide = Math.max(hidden, inter);
+    this.inPtr = this.alloc(wide * 2);
+    this.fixPtr = this.alloc((wide * 16) / BLOCK);
+    this.outPtr = this.alloc(wide * 8);
   }
 
   private alloc(n: number): number {
@@ -88,7 +91,8 @@ export class TrialSeat {
       at += matrixBytes(rows, cols);
       return { w, s, unit, rows, cols };
     };
-    return { gate: put(INTER, HIDDEN), up: put(INTER, HIDDEN), down: put(HIDDEN, INTER) };
+    const { hidden, inter } = this;
+    return { gate: put(inter, hidden), up: put(inter, hidden), down: put(hidden, inter) };
   }
 
   private times(m: Matrix, x: { q: Int16Array; scale: number }): Float64Array {
@@ -101,9 +105,12 @@ export class TrialSeat {
   }
 
   /** One call: 6,144 numbers in, 6,144 numbers out. */
-  answer(h: Held, input: ArrayLike<number>): Float32Array {
-    const x = squeeze(input), g = this.times(h.gate, x), u = this.times(h.up, x), mid = new Float64Array(INTER);
-    for (let i = 0; i < INTER; i++) mid[i] = silu(g[i]) * u[i];
+  answer = (h: Held, input: ArrayLike<number>): Float32Array => this.work(h, squeeze(input));
+
+  /** The same, for a vector that already came as twelve-bit integers. */
+  work(h: Held, x: { q: Int16Array; scale: number }): Float32Array {
+    const g = this.times(h.gate, x), u = this.times(h.up, x), mid = new Float64Array(this.inter);
+    for (let i = 0; i < mid.length; i++) mid[i] = silu(g[i]) * u[i];
     return Float32Array.from(this.times(h.down, squeeze(mid)));
   }
 }

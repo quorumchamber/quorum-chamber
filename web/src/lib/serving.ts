@@ -1,12 +1,13 @@
 // The seats this browser is serving. It lives outside the page, so moving around the site doesn't stop it, and only one
 // tab at a time does it: another one waits and takes over when the first is closed.
 import { b58decode, b58encode } from './b58';
-import { DEMO_MODEL, OPEN_MODEL } from './chain';
+import { DEMO_MODEL, FLASH_MODEL, OPEN_MODEL } from './chain';
 import { RELAY, places, standing, type Places, type Standing } from './claim';
 import { getHolders } from './floor';
 import { step } from './step';
 import { WORTH, balance, chainReads, empty, payOut, terms, type Signer } from './payout';
 import { keptKey, readNotes, saveNotes, serveFor, signWith, type Kept } from './tabKey';
+import type { LoadOptions } from './moeLoad';
 import { TabSeat, link, toySeats, type TabRuntime } from './tabSeat';
 
 export type Serving = {
@@ -56,19 +57,25 @@ async function patiently<T>(ask: () => Promise<T>, signal: AbortSignal): Promise
   return null;
 }
 
-/** What the seats compute with. The practice model is made from a seed; the demo's is read from the model's own files and checked against the chain. */
+/** How a real model's seats get into this tab, and what the list of its fingerprints is called on this site. */
+const load = {
+  [DEMO_MODEL]: { name: 'olmoe', open: async () => { const [{ loadMoe }, { OLMOE }] = await Promise.all([import('./moeLoad'), import('./moe')]); return { files: OLMOE.files, seats: (o: LoadOptions) => loadMoe(OLMOE, o) }; } },
+  [FLASH_MODEL]: { name: 'glm-4.7-flash', open: async () => { const { FLASH, loadGlm } = await import('./glmTab'); return { files: FLASH.files, seats: (o: LoadOptions) => loadGlm(FLASH, o) }; } },
+};
+
+/** What the seats compute with. The practice model is made from a seed; a real one is read from the model's own files and checked against the chain. */
 async function weights(model: number, seats: number[], root: Uint8Array, signal: AbortSignal): Promise<TabRuntime | null> {
-  if (model !== DEMO_MODEL) return toySeats(seats);
-  const [{ loadMoe, browserShelf, tidy }, { OLMOE }, { Checkpoint }] = await Promise.all([import('./moeLoad'), import('./moe'), import('./checkpoint')]);
+  if (model !== DEMO_MODEL && model !== FLASH_MODEL) return toySeats(seats);
+  const { name, open } = load[model], [{ files, seats: read }, { browserShelf, tidy }, { Checkpoint }] = await Promise.all([open(), import('./moeLoad'), import('./checkpoint')]);
   set({ at: 'loading', seats, loaded: 0 });
-  void tidy('olmoe', seats).catch(() => {});
+  void tidy(name, seats).catch(() => {});
   for (let ms = 5_000; !signal.aborted; ms = Math.min(ms * 2, 120_000)) {
     try {
-      const r = await fetch('/olmoe.prints', { signal: AbortSignal.timeout(30_000) });
+      const r = await fetch(`/${name}.prints`, { signal: AbortSignal.timeout(30_000) });
       if (!r.ok) throw new Error('The list of fingerprints did not load.');
       const here = new Set<number>();
-      return await loadMoe(OLMOE, {
-        seats, prints: new Uint8Array(await r.arrayBuffer()), root, from: new Checkpoint(OLMOE.files), shelf: browserShelf('olmoe'), signal,
+      return await read({
+        seats, prints: new Uint8Array(await r.arrayBuffer()), root, from: new Checkpoint(files), shelf: browserShelf(name), signal,
         heard: (s) => { if (s.at !== 'reading') here.add(s.seat); if (!signal.aborted) set({ loaded: here.size + (s.at === 'reading' ? Math.min(s.done / s.of, 0.99) : 0), trouble: '' }); },
       });
     } catch (e) {

@@ -10,6 +10,8 @@ export const ATA_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
 export const OPEN_MODEL = 2;
 /** The live demo's model: its seats look at the demo's answers a second time. */
 export const DEMO_MODEL = 3;
+/** GLM-4.7-Flash's number on chain once it is listed. Nothing on the site offers it before that. */
+export const FLASH_MODEL = 4;
 
 const P = (1n << 255n) - 19n;
 const mod = (a: bigint) => ((a % P) + P) % P;
