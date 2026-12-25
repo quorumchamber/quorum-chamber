@@ -8,9 +8,11 @@
 //   npx tsx devtools/glm-word.ts prompt.json state.json out.json      (state.json is written after every layer; run again to go on;
 //                                                                      STOP=9 stops before layer 9, MINUTES=150 after so long)
 // prompt.json is {"text": "...", "tokens": [...]}. .github/workflows/glm-word.yml runs it: about an hour on a free server for ten words.
+// KEEP=<folder> keeps what every token sent its experts, layer by layer, and the SHA-256 of what each of them answered.
 // `page` in the result is what it would have said after each word of the sentence, next to the word that was there.
 import { fork, type ChildProcess } from 'node:child_process';
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Checkpoint, FLASH_REPO, GLM54_REPO, GLM_REPO } from '../src/glm/checkpoint.ts';
 import { FLASH_FLOOR, FloorLayer, GLM54_FLOOR, GLM_FLOOR, LapGate, chances, embed, nextToken, reading, way, type FloorShape, type Picks } from '../src/glm/floor.ts';
@@ -76,6 +78,7 @@ async function main([promptFile, stateFile, outFile]: string[]) {
     const a = layer.attend(seated, byA[i], first === undefined ? undefined : byA[first]).map((x) => ({ x, ...layer.route(x) })), b = layer.attend(full, byB[i], first === undefined ? undefined : byB[first]).map((x) => ({ x, ...layer.route(x) }));
     const wanted = [...new Set([...a, ...b].flatMap((t) => [...(t.picks?.keys() ?? [])]))].sort((p, q) => p - q);
     const callers = (v: { picks: Picks | null }[], e: number) => v.flatMap((t, i) => (t.picks?.has(e) ? [i] : []));
+    const answered = a.map((): Record<number, string> => ({}));
     const fromSeats = a.map(() => new Map<number, Float64Array>()), fromFull = b.map(() => new Map<number, Float64Array>());
     const queue = wanted.map((e): Job => ({ layer: l, expert: e, asked: callers(a, e).map((i) => encodeInput(a[i].shown)), shown: callers(b, e).map((i) => b[i].shown) }));
     await new Promise<void>((ok) => {
@@ -83,12 +86,18 @@ async function main([promptFile, stateFile, outFile]: string[]) {
       if (!left) return ok();
       const give = (c: ChildProcess) => { const j = queue.shift(); if (j) c.send(j); };
       crew.forEach((c) => { c.removeAllListeners('message'); c.on('message', (r: Done) => {
-        callers(a, r.expert).forEach((i, k) => { if (r.answers[k].length !== vectorBytes(s.hidden)) throw new Error('short answer'); fromSeats[i].set(r.expert, decodeOutput(r.answers[k], s.hidden)); });
+        callers(a, r.expert).forEach((i, k) => { if (r.answers[k].length !== vectorBytes(s.hidden)) throw new Error('short answer'); answered[i][r.expert] = createHash('sha256').update(r.answers[k]).digest('hex'); fromSeats[i].set(r.expert, decodeOutput(r.answers[k], s.hidden)); });
         callers(b, r.expert).forEach((i, k) => fromFull[i].set(r.expert, r.full[k]));
         st.seatMs += r.ms; st.checked += Number(r.checked);
         if (--left) give(c); else ok();
       }); for (let i = 0; i < AHEAD; i++) give(c); });
     });
+    if (process.env.KEEP && wanted.length) {
+      mkdirSync(process.env.KEEP, { recursive: true });
+      const name = `${process.env.KEEP}/${l}${lap ? `-${lap}` : ''}`;
+      writeFileSync(`${name}.bin`, Buffer.concat(a.map((t) => encodeInput(t.shown))));
+      writeFileSync(`${name}.json`, JSON.stringify(answered));
+    }
     seated = a.map((t, i) => layer.finish(t.x, t.shown, t.picks, fromSeats[i])); full = b.map((t, i) => layer.finish(t.x, t.shown, t.picks, fromFull[i]));
     if (closes !== undefined) { seated = seated.map((x, t) => gates[closes].close(cameA[t], x)); full = full.map((x, t) => gates[closes].close(cameB[t], x)); }
     const calls = a.reduce((n, t) => n + (t.picks?.size ?? 0), 0), same = a.reduce((n, t, i) => n + [...(t.picks?.keys() ?? [])].filter((e) => b[i].picks!.has(e)).length, 0), match = cosine(full.at(-1)!, seated.at(-1)!);
