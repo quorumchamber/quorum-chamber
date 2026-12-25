@@ -16,7 +16,8 @@ export const SEATS = OLMOE.layers * OLMOE.experts;
 /** The root of every seat's fingerprint, as model 3 has it on Solana. */
 export const ROOT = Uint8Array.from('15d884bc77f7db4b227319a0b7019b80dfd88d328b95ebb771d4532dc8bb0842'.match(/../g)!, (h) => parseInt(h, 16));
 
-export const listen = (seat: number | null, on: Hears, signal: AbortSignal) => told('sit', seat === null ? {} : { seat }, on, signal);
+/** `look`: only to hear the words and which of them call the seat. Those calls have no vector. */
+export const listen = (seat: number | null, on: Hears, signal: AbortSignal, look = false) => told('sit', { ...(seat !== null && { seat }), ...(look && { look }) }, on, signal);
 
 /** Works a call out and gives the fingerprint the floor compares: the first eight bytes of its SHA-256. */
 export async function work(held: Pick<MoeSeats, 'answer'>, seat: number, [k, , x]: Call): Promise<[number, string] | null> {

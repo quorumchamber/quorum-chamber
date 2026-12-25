@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { AskBar } from './AskBar';
 import { LivePill } from './LivePill';
 import { Contract } from './Contract';
@@ -62,7 +61,7 @@ export function Hero() {
       </div>
 
       <div className={`wrap ${s.copy}`}>
-        <div data-r="" style={{ ['--rd' as string]: '40ms' }}><LivePill /></div>
+        <div className={s.pill} data-r="" style={{ ['--rd' as string]: '40ms' }}><LivePill /></div>
         <h1 className={`display ${s.h1}`} data-r="" style={{ ['--rd' as string]: '120ms' }}>
           <Words>Big AI doesn’t fit on your laptop.</Words>
           <span className={`${s.second} lit`}><Words>It fits on all of ours.</Words></span>
@@ -72,7 +71,6 @@ export function Hero() {
         </p>
         <div className={s.ask} data-r="" style={{ ['--rd' as string]: '660ms' }}><AskBar /></div>
         <div className={s.ctas} data-r="" style={{ ['--rd' as string]: '760ms' }}>
-          <Link href="/sit/" className="btn btn-ghost">Try a seat, no wallet</Link>
           {launched && <Contract compact className={s.ca} />}
           <DownloadsLine className={s.ca} />
         </div>

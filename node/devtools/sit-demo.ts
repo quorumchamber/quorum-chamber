@@ -40,6 +40,32 @@ async function visit(path: string, phone = false) {
 }
 const figure = async (p: any, i: number) => Number(((await p.locator('aside dd').nth(i).textContent()) as string).replace(/\D/g, ''));
 
+// The front page reads the same book, and "Take seat" there is the only press it takes.
+for (const phone of [true, false]) {
+  const f = await visit('/', phone), take = f.getByRole('link', { name: /^Take seat 92[67]$/ });
+  await take.waitFor();
+  await f.waitForTimeout(9000);
+  await f.screenshot({ path: join(shots, phone ? 'front-phone.png' : 'front.png') });
+  assert.ok((await f.locator('form [class*="called"]').count()) > 2, 'words that call the seat');
+  assert.deepEqual([guests.around, guests.now], [1, 0]);
+  if (phone) { assert.equal(await f.evaluate(() => document.documentElement.scrollWidth), 390); await f.close(); continue; }
+  now.busy = true;
+  await f.getByText('Answering somebody').waitFor({ timeout: 8000 });
+  now.busy = false;
+  await f.getByText('Reading A Christmas Carol', { exact: true }).waitFor({ timeout: 8000 });
+  await f.evaluate(() => scrollTo(0, 4000));
+  await until('nobody to be read to once it is out of sight', () => guests.around === 0);
+  await f.evaluate(() => scrollTo(0, 0));
+  await until('the reading to go on', () => guests.around === 1);
+  const seat = (await take.textContent())!.replace(/\D/g, '');
+  await take.click();
+  await f.getByText('You’re in.').waitFor({ timeout: 30_000 });
+  assert.equal(new URL(f.url()).search, `?seat=${seat}`);
+  await until('its answers', () => guests.now === 1);
+  await f.close();
+  await until('it to be gone', () => guests.around === 0);
+}
+
 const p = await visit('/sit/?seat=926');
 await p.getByRole('button', { name: 'Take seat 926' }).waitFor();
 await p.waitForTimeout(6000);

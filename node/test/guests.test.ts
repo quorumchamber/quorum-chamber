@@ -85,7 +85,7 @@ test('a floor without a book has no chairs for guests', async () => {
 const room = (more: Partial<GuestsOptions> = {}) => {
   const seen: { tokens: number[]; first: boolean }[] = [], g = new Guests({ title: 'B', tokens: Array.from({ length: 40 }, (_, i) => i), say: () => (t) => ` ${t}`, busy: () => false, seats: 100, everyMs: 1e9, random: () => 0,
     read: async (tokens, first, note) => { seen.push({ tokens, first }); note({ q: Int16Array.of(1, 2, 3, 4), scale: Float64Array.of(0.5, 0.25), t: 2, n: 2 }, [{ seat: 99, tok: 1 }, { seat: 7, tok: 0 }], [Float32Array.of(1, 2), Float32Array.of(3, 4)]); }, ...more });
-  const sit = (seat?: number) => { const heard: Ev[] = [], leave = g.join({ event: (name, data) => heard.push({ name, data }), end: () => heard.push({ name: 'end', data: null }) }, seat === undefined ? {} : { seats: [seat] }); return { heard, leave }; };
+  const sit = (seat?: number, look = false) => { const heard: Ev[] = [], leave = g.join({ event: (name, data) => heard.push({ name, data }), end: () => heard.push({ name: 'end', data: null }) }, { ...(seat === undefined ? {} : { seats: [seat] }), look }); return { heard, leave }; };
   return { g, seen, sit };
 };
 const settle = () => new Promise((r) => setTimeout(r, 5));
@@ -142,7 +142,7 @@ test('guests are spread over the seats the book calls, the book starts over, and
   assert.deepEqual(seats, [7, 99, 7]);
   assert.deepEqual(all.map((x) => x.heard[0].data.often), [0.125, 0.125, 0.125]);
   assert.equal(all[0].heard[0].data.from, 0, 'what was read to nobody is not told');
-  assert.equal(g.full, true);
+  assert.deepEqual([g.full(), g.full(true)], [true, false]);
   await settle();
   for (let i = 0; i < 5; i++) await g.turn();
   assert.deepEqual(seen.map((s) => [s.tokens[0], s.first]), [[0, true], [8, false], [16, true], [24, false], [32, true], [0, true]]);
@@ -184,5 +184,29 @@ test('once somebody is on every lively seat the next guests get seats of their o
   assert.ok(got.slice(0, 24).every((s) => Math.abs(often(s) - 0.35) < 0.25), 'the lively ones go first');
   assert.equal(new Set(got.slice(0, 63)).size, 63, 'nobody shares while there is another');
   assert.ok(!got.includes(63), 'the seat called once in 64 tokens is nobody’s');
+  g.close();
+});
+
+test('somebody who only listens hears the words that call a seat, takes nobody’s chair and can’t answer', async () => {
+  const { g, sit } = room({ most: 2 }), a = sit(99, true), b = sit(99);
+  await settle();
+  const calls = (x: { heard: Ev[] }) => x.heard.filter((e) => e.name === 'read').flatMap((e) => e.data.calls as Call[]);
+  assert.deepEqual(calls(a).map((c) => c.slice(0, 3)), [[0, 1, '']]);
+  assert.equal(calls(b).length, 1);
+  assert.ok(calls(b)[0][2].length > 8);
+  assert.deepEqual(g.take(a.heard[0].data.id, [[0, 'x'], [1, 'x']]), { answered: 0, same: 0 });
+  assert.deepEqual([sit(7, true), sit(7, true), sit(7, true)].map((x) => x.heard[0].data.seat), [7, 7, 7]);
+  assert.deepEqual([g.full(), g.full(true)], [false, true]);
+  sit(7);
+  assert.equal(g.full(), true);
+  assert.equal(g.now, 0);
+  g.close();
+});
+
+test('listeners don’t push a guest off the lively seats', async () => {
+  const { g, sit } = room();
+  await g.warm(24);
+  const heard = sit(undefined, true).heard[0].data.seat;
+  assert.equal(sit().heard[0].data.seat, heard);
   g.close();
 });

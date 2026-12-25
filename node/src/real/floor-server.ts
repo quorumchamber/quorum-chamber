@@ -669,20 +669,20 @@ export class FloorServer {
   /** {seat?}: reads the book to somebody and sends them the calls of that seat, for as long as they stay. */
   private async sitDown(req: IncomingMessage, res: ServerResponse) {
     if (!this.guests) return json(res, 503, { error: 'nobody is reading here right now' });
-    if (this.guests.full) return json(res, 429, { error: 'every guest chair is taken; try again in a few minutes' });
-    let seats: unknown[], count: unknown, computer: unknown;
+    let seats: unknown[], count: unknown, computer: unknown, look: unknown;
     try {
-      const b = JSON.parse((await readBody(req, 1024)).toString('utf8') || '{}') as { seat?: unknown; seats?: unknown; count?: unknown; computer?: unknown };
-      ({ count = 1, computer } = b);
+      const b = JSON.parse((await readBody(req, 1024)).toString('utf8') || '{}') as { seat?: unknown; seats?: unknown; count?: unknown; computer?: unknown; look?: unknown };
+      ({ count = 1, computer, look } = b);
       seats = Array.isArray(b.seats) ? b.seats : b.seat === undefined || b.seat === null ? [] : [b.seat];
     } catch {
       return json(res, 400, { error: 'body must be JSON: {seat}, {seats} or {count}' });
     }
+    if (this.guests.full(look === true)) return json(res, 429, { error: 'every guest chair is taken; try again in a few minutes' });
     if (seats.length > MOST_SEATS || !(Number.isInteger(count) && (count as number) >= 1 && (count as number) <= MOST_SEATS)) return json(res, 400, { error: `a guest takes 1 to ${MOST_SEATS} seats` });
     const none = seats.find((s) => !(Number.isInteger(s) && (s as number) >= 0 && (s as number) < seatCount(this.o.c)));
     if (none !== undefined) return json(res, 400, { error: `there is no seat ${String(none).slice(0, 20)}` });
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
-    const leave = this.guests.join(sseOut(res), { seats: seats as number[], count: count as number, computer: computer === true });
+    const leave = this.guests.join(sseOut(res), { seats: seats as number[], count: count as number, computer: computer === true, look: look === true });
     res.on('close', leave);
   }
 

@@ -25,8 +25,8 @@ export type GuestsOptions = {
   random?: () => number;
   clock?: () => number;
 };
-/** What somebody asked for: seats by their numbers, or how many. `computer`: from a terminal and not a page. */
-export type Wish = { seats?: number[]; count?: number; computer?: boolean };
+/** What somebody asked for: seats by their numbers, or how many. `computer`: from a terminal and not a page. `look`: only to hear the book and which words call a seat, as on the front page. They take nobody's chair and can't answer. */
+export type Wish = { seats?: number[]; count?: number; computer?: boolean; look?: boolean };
 
 /** Tokens read at once, and how often. About three words a second, which a person can follow. */
 export const PART = 8, EVERY_MS = 2_000;
@@ -47,7 +47,7 @@ export type Most = { people: number; seats: number };
 /** How long a guest is new, and how many seats of the others are sent calls in one go. */
 export const NEW_MS = 10 * 60_000, LONG_SEATS = 6;
 
-type Guest = { id: string; seats: number[]; computer: boolean; since: number; out: Out; due: Map<number, string>; answered: number; same: number };
+type Guest = { id: string; seats: number[]; computer: boolean; look: boolean; since: number; out: Out; due: Map<number, string>; answered: number; same: number };
 
 export const printOf = (b: Uint8Array) => createHash('sha256').update(b).digest('hex').slice(0, 16);
 const bytesOf = (a: Float32Array) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
@@ -94,7 +94,8 @@ export class Guests {
   get around() { return this.here.size; }
   /** Those whose computer answers. Somebody may look on first and sit down later. */
   get now() { let n = 0; for (const g of this.here.values()) if (g.answered) n++; return n; }
-  get full() { return this.around >= (this.o.most ?? 200); }
+  /** Guest chairs and places to listen from are counted apart, so that a busy front page never keeps anybody from sitting down. */
+  full(look = false) { let n = 0; for (const g of this.here.values()) if (g.look === look) n++; return n >= (this.o.most ?? 200) * (look ? 2 : 1); }
   /** The seats of those whose computer answers, in order. */
   private taken(): number[] { return [...new Set([...this.here.values()].flatMap((g) => (g.answered ? g.seats : [])))].sort((a, b) => a - b); }
   /** `computers` of them came from a terminal, and `seats` is how many different ones they answer for. */
@@ -129,7 +130,7 @@ export class Guests {
   /** `count` lively seats, the ones with the fewest guests on them first. */
   private pick(count: number): number[] {
     const { seats, random = Math.random } = this.o, on = new Map<number, number>(), off = (s: number) => Math.abs(this.often(s) - THIRD);
-    for (const g of this.here.values()) for (const s of g.seats) on.set(s, (on.get(s) ?? 0) + 1);
+    for (const g of this.here.values()) if (!g.look) for (const s of g.seats) on.set(s, (on.get(s) ?? 0) + 1);
     const all = Array.from({ length: seats }, (_, i) => i), heard = all.filter((s) => this.called[s]).sort((a, b) => off(a) - off(b) || a - b), pool = heard.slice(0, Math.max(LIVELY, count));
     if (pool.filter((s) => !on.has(s)).length < count) pool.push(...heard.slice(pool.length).filter((s) => !on.has(s) && this.often(s) >= LEAST).slice(0, Math.max(LIVELY, count)));
     const luck = new Map((heard.length ? pool : all).map((s) => [s, random()]));
@@ -139,7 +140,7 @@ export class Guests {
   /** Takes a guest in, on the seat they asked for or on lively ones. Returns what to do when they go. */
   join(out: Out, wish: Wish = {}): () => void {
     const seats = wish.seats?.length ? [...new Set(wish.seats)] : this.pick(wish.count ?? 1);
-    const g: Guest = { id: randomBytes(12).toString('hex'), seats, computer: !!wish.computer, since: this.clock(), out, due: new Map(), answered: 0, same: 0 };
+    const g: Guest = { id: randomBytes(12).toString('hex'), seats, computer: !!wish.computer, look: !!wish.look, since: this.clock(), out, due: new Map(), answered: 0, same: 0 };
     this.here.set(g.id, g);
     out.event('seat', { id: g.id, seat: seats[0], seats, often: Math.round(this.often(seats[0]) * 1000) / 1000, title: this.o.title, now: this.now, from: this.read - this.behind.length, words: this.behind });
     this.told = null;
@@ -150,7 +151,7 @@ export class Guests {
 
   /** Who is sent calls this time. Everybody new is; those who have been here a while take turns, so that a hundred computers left on all night cost no more to talk to than a few. */
   private served(): Set<Guest> {
-    const now = this.clock(), long = [...this.here.values()].filter((g) => now - g.since > NEW_MS), out = new Set([...this.here.values()].filter((g) => now - g.since <= NEW_MS));
+    const now = this.clock(), all = [...this.here.values()].filter((g) => !g.look), long = all.filter((g) => now - g.since > NEW_MS), out = new Set(all.filter((g) => now - g.since <= NEW_MS));
     for (let room = LONG_SEATS, i = 0; i < long.length && room > 0; i++) { const g = long[(this.turnOf + i) % long.length]; out.add(g); room -= g.seats.length; if (room <= 0) this.turnOf = (this.turnOf + i + 1) % long.length; }
     return out;
   }
@@ -195,12 +196,13 @@ export class Guests {
     this.waiting = false;
     const part = o.tokens.slice(this.at, this.at + PART), first = this.at === 0 || this.kept + part.length > (o.memory ?? 512);
     const on = new Map<number, Guest[]>(), calls = new Map<Guest, [number, number, string, number][]>();
-    for (const g of this.served()) for (const s of g.seats) on.set(s, [...(on.get(s) ?? []), g]);
+    for (const g of [...this.served(), ...[...this.here.values()].filter((v) => v.look)]) for (const s of g.seats) on.set(s, [...(on.get(s) ?? []), g]);
     await o.read(part, first, (x, jobs, outs) => {
       this.count(jobs);
       jobs.forEach(({ seat, tok }, i) => {
-        const who = on.get(seat);
-        if (!who) return;
+        const all = on.get(seat), who = all?.filter((g) => !g.look);
+        for (const g of all ?? []) if (g.look) calls.set(g, [...(calls.get(g) ?? []), [0, tok, '', seat]]);
+        if (!who?.length) return;
         const k = ++this.calls, right = printOf(bytesOf(outs[i])), vector = vectorOf(x, tok).toString('base64');
         for (const g of who) { g.due.set(k, right); calls.set(g, [...(calls.get(g) ?? []), [k, tok, vector, seat]]); }
       });

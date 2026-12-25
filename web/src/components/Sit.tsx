@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { takeSeat } from '@/lib/ask';
 import { brand } from '@/lib/brand';
 import type { MoeSeats } from '@/lib/moe';
 import { doorTo } from '@/lib/doors';
@@ -35,7 +36,7 @@ const Para = memo(function Para({ p, h, hue }: { p: Paragraph; h: Heard; hue: st
 
 export function Sit() {
   const [at, setAt] = useState<At>('look'), [seat, setSeat] = useState<Taken | null>(null), [by, setBy] = useState<number | null>(null), [came, setCame] = useState(0), [now, setNow] = useState(0), [room, setRoom] = useState<Room | null>(null), [news, setNews] = useState(''), [wait, setWait] = useState(false), [away, setAway] = useState(''), [, turn] = useState(0), [flash, setFlash] = useState(0), [kept, setKept] = useState<{ words: { text: string; mine: boolean }[]; worked: number; same: number } | null>(null), [copied, setCopied] = useState(false);
-  const h = useRef<Heard>(blank()), held = useRef<MoeSeats | null>(null), who = useRef<Taken | null>(null), sitting = useRef(false), stop = useRef<AbortController | null>(null), busy = useRef(false), was = useRef<Room | null>(null), book = useRef<HTMLDivElement>(null);
+  const h = useRef<Heard>(blank()), held = useRef<MoeSeats | null>(null), who = useRef<Taken | null>(null), sitting = useRef(false), stop = useRef<AbortController | null>(null), busy = useRef(false), was = useRef<Room | null>(null), picked = useRef<number | null>(null), book = useRef<HTMLDivElement>(null);
 
   /** Answers what is due, one after another, and tells the floor. */
   const answer = useCallback(async () => {
@@ -147,6 +148,14 @@ export function Sit() {
       setAway('The seat didn’t arrive. Its file comes from Hugging Face, so check the connection and try once more.');
     }
   };
+
+  // Somebody who pressed "Take seat" on the front page has said yes already.
+  useEffect(() => { picked.current ??= takeSeat(); }, []);
+  useEffect(() => {
+    if (!seat || at !== 'look' || picked.current !== seat.seat) return;
+    picked.current = null;
+    void sitDown();
+  }, [seat, at]);
 
   // The words that are on screen, so a picture shows what was just read.
   const keep = () => { const b = h.current; setKept({ words: b.page.tail(44).map((w) => ({ text: w.text, mine: any(b.done, w.from, w.to) })), worked: b.worked, same: b.same }); };

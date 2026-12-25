@@ -37,13 +37,13 @@ export async function room(seats: number[]) {
   const floor = async (req: IncomingMessage, res: ServerResponse, path = req.url!) => {
     if (req.method === 'OPTIONS') return void res.writeHead(204, open).end();
     if (path === '/v1/sit') {
-      const { seat, seats: wanted = seat == null ? [] : [seat], count, computer } = await body(req);
+      const { seat, seats: wanted = seat == null ? [] : [seat], count, computer, look } = await body(req);
       res.writeHead(200, { ...open, 'content-type': 'text/event-stream' });
-      const leave = guests.join({ event: (name: string, d: unknown) => void res.write(`event: ${name}\ndata: ${JSON.stringify(d)}\n\n`), end: () => void res.end() } as never, { seats: wanted, count, computer });
+      const leave = guests.join({ event: (name: string, d: unknown) => void res.write(`event: ${name}\ndata: ${JSON.stringify(d)}\n\n`), end: () => void res.end() } as never, { seats: wanted, count, computer, look });
       return void res.on('close', leave);
     }
     if (path === '/v1/sat') { const { id, got } = await body(req), r = guests.take(id, got); return void res.writeHead(r ? 200 : 404, { ...open, 'content-type': 'application/json' }).end(JSON.stringify(r ?? { error: 'gone' })); }
-    res.writeHead(200, { ...open, 'content-type': 'application/json' }).end('{}');
+    res.writeHead(path === '/v1/status' ? 503 : 200, { ...open, 'content-type': 'application/json' }).end('{}');
   };
   /** A piece of the published file, as a range request has it. */
   const piece = (range: string | undefined) => { const m = /bytes=(\d+)-(\d+)/.exec(range ?? ''), a = Number(m?.[1] ?? 0), b = Math.min(Number(m?.[2] ?? files.file.length - 1), files.file.length - 1); return { bytes: files.file.subarray(a, b + 1), range: `bytes ${a}-${b}/${files.file.length}` }; };
