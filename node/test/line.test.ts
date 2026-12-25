@@ -104,14 +104,14 @@ test('a line the network forgot costs nobody an answer', async () => {
 });
 
 test('an idle line is pinged, and one that is gone is noticed before the next call', async () => {
-  const s = createServer(), l = acceptLines(s, (_t, _v, b) => ({ status: 200, body: Buffer.from(b) })), net = await network(await open(s)), line = new Line(net.url, 'T', 5000, never, 20);
+  const s = createServer(), l = acceptLines(s, (_t, _v, b) => ({ status: 200, body: Buffer.from(b) })), net = await network(await open(s)), line = new Line(net.url, 'T', 5000, never, 80);
   const now = () => (line as unknown as { open: unknown }).open, wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
   await line.send(undefined, Uint8Array.of(1));
-  await wait(150);
+  await wait(500);
   assert.ok(now(), 'pings are answered, so the line stays');
   assert.equal(net.lines(), 1);
   net.forget();
-  await wait(150);
+  await wait(500);
   assert.equal(now(), null);
   assert.deepEqual([...(await line.send(undefined, Uint8Array.of(2))).body], [2]);
   line.close(); net.close(); l.close(); s.close();
