@@ -87,14 +87,13 @@ export function Record() {
   const totalPaid = BigInt(R.tab.paid);
   const date = new Date(R.generatedAt).toISOString().slice(0, 10);
   return (
-    <section id="record" className={`section ${s.record}`}>
+    <section className={`section ${s.record}`}>
       <div className="wrap">
-        <p className="kicker">The record</p>
         <div className={s.top}>
           <h2 className="display"><Words>Rehearsed end to end.</Words><br /><span className="lit"><Words>Every number below came out of it.</Words></span></h2>
           <div>
             <p className="lede">
-              The real program on a local Solana validator, real token accounts, six seat servers, one user with one tab. The model is the toy you just ran in the chamber above. Prices were scaled up {SCALE.toLocaleString('en-US')}× so the amounts are readable, and a {R.latencyMs} ms network delay was injected on every call.
+              The real program on a local Solana validator, real token accounts, six seat servers, one user with one tab. The model is the toy that runs in the chamber on the front page. Prices were scaled up {SCALE.toLocaleString('en-US')}× so the amounts are readable, and a {R.latencyMs} ms network delay was injected on every call.
             </p>
             <p className="note">Run {date} · program {short(R.programId, 6)} · weights root {short(R.model.weightsRoot, 10)}</p>
           </div>

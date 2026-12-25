@@ -6,9 +6,9 @@ import { Holders } from '@/components/Holders';
 import { LiveChamber } from '@/components/LiveChamber';
 import { Nav } from '@/components/Nav';
 import { Numbers } from '@/components/Numbers';
-import { Record } from '@/components/Record';
 import { Roadmap } from '@/components/Roadmap';
 import { SixStrip } from '@/components/SixStrip';
+import { SoFar } from '@/components/SoFar';
 import { Split } from '@/components/Split';
 import { TakeASeat } from '@/components/TakeASeat';
 import { What } from '@/components/What';
@@ -22,10 +22,10 @@ export default function Home() {
         <Hero />
         <What />
         <SixStrip />
+        <SoFar />
         <Split />
         <Holders />
         <LiveChamber />
-        <Record />
         <Numbers />
         <Roadmap />
         <TakeASeat />

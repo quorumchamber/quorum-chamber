@@ -38,7 +38,7 @@ export type Second = { model: number; tab: string; share: number; pricePerMCalls
 export type Reading = { title: string; at: number; on: boolean; line: string };
 
 /** People who sat down without a wallet, and how what they worked out compared with the demo's own answers. */
-export type Guests = { title: string; now: number; sat: number; answered: number; same: number };
+export type Guests = { title: string; now: number; sat: number; answered: number; same: number; /** How many words of the book got a color, by visitors only. */ book?: { words: number; done: number } };
 
 export type Status = {
   model: { name: string; repo: string; revision: string; license: string; layers: number; experts: number; topK: number; seats: number };
