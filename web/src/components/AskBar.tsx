@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { leaveAsk } from '@/lib/ask';
@@ -18,7 +19,8 @@ export function AskBar() {
         <button type="submit" className="btn btn-primary">Ask</button>
       </div>
       <div className={s.tries} role="group" aria-label="Or ask one of these">
-        {STARTERS.map((x) => <button key={x.label} type="button" className={s.try} title={x.q} onClick={() => go(x.q)}>{x.label}</button>)}
+        <Link href="/which/" className={`${s.try} ${s.which}`}>Which seat are you?</Link>
+        {STARTERS.slice(0, 2).map((x) => <button key={x.label} type="button" className={s.try} title={x.q} onClick={() => go(x.q)}>{x.label}</button>)}
       </div>
       <p id="ask-note" className={s.note}>A smaller open model, OLMoE 7B, answers for now. Leave out anything private.</p>
     </form>

@@ -2,6 +2,7 @@
 import { spoken } from './subjects';
 import { CX, CY, FLOOR_HEX, SEAT_HEX, SEATS } from '@/components/Mark';
 import { fold, inLayers, plain } from './fold';
+import { orbitXY } from './hemi';
 import { drawRing, orbit, type Dot } from './ring';
 import { spectrumRgba } from './spectrum';
 
@@ -112,4 +113,31 @@ export function drawSeats(c: HTMLCanvasElement, t: Held, face: string): void {
   row(name, where, 686);
   if (t.calls) row(t.calls === 1 ? 'Call answered' : 'Calls answered', n(t.calls), 732);
   sign('quorumchamber.com/seat');
+}
+
+/** `usual`: how often the seat works on a word anyway, as people say it. */
+export type Mine = { seat: number; line: string; said: string; calls: number[]; words: number; of: number; usual: string; subject: string | null };
+
+/** Somebody's line about themselves, and the seat the model called for it. */
+export function drawWhich(c: HTMLCanvasElement, t: Mine, face: string): void {
+  const { g, say, row, sign } = card(c, face), ring = orbit(450, H / 2, 396, LAYERS, EXPERTS), max = Math.max(1, ...t.calls), color = spectrumRgba((t.seat % EXPERTS) / (EXPERTS - 1));
+  drawRing(g, ring, (id, room) => { const size = Math.sqrt(t.calls[id] / max); return { r: 1.3 + (room - 1.3) * size * 0.75, color: `rgba(146, 164, 190, ${0.24 + 0.36 * size})` }; });
+  const [x, y] = orbitXY(ring, Math.floor(t.seat / EXPERTS), t.seat % EXPERTS), far = Math.hypot(x - ring.cx, y - ring.cy), at = (d: number) => [ring.cx + ((x - ring.cx) * d) / far, ring.cy + ((y - ring.cy) * d) / far] as const;
+  g.strokeStyle = color; g.lineWidth = 2; g.beginPath(); g.moveTo(...at(ring.r0 * 0.86)); g.lineTo(x, y); g.stroke();
+  g.fillStyle = '#05070d'; g.beginPath(); g.arc(x, y, 25, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.arc(x, y, 24, 0, Math.PI * 2); g.stroke();
+  g.fillStyle = color; g.beginPath(); g.arc(x, y, 15, 0, Math.PI * 2); g.fill();
+  say(n(t.seat), 450, 474, `500 112px ${face}`, '#edf1f7', 'center');
+  say('is my seat', 450, 516, `400 26px ${face}`, '#a7b1c0', 'center');
+
+  let top = 140;
+  g.font = `500 52px ${face}`;
+  for (const l of fold(plain(t.line), RIGHT - LEFT, 4, (s) => g.measureText(s).width)) { say(l, LEFT, top, `500 52px ${face}`, '#edf1f7'); top += 60; }
+  top += 16;
+  g.font = `400 28px ${face}`;
+  for (const l of fold(plain(t.said), RIGHT - LEFT, 5, (s) => g.measureText(s).width)) { say(l, LEFT, top, `400 28px ${face}`, '#a7b1c0'); top += 40; }
+  row('Tokens it worked on', `${t.words} of ${t.of}`, 640);
+  row('In answers to other lines', `${t.usual} of tokens`, 686);
+  row('Called most for', t.subject ? spoken(t.subject) : 'a bit of everything', 732);
+  sign('quorumchamber.com/which');
 }

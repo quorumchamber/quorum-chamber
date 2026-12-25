@@ -300,6 +300,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
                 </select>
               </div>
             )}
+            {model === DEMO_MODEL && first === null && !done && where !== 'other' && <p className="note">Not sure which? <Link className="link" href="/which/">Write one line about yourself</Link> and the model picks one for you.</p>}
             {first !== null && !done && (
               <p className={s.first}>
                 <span>{shut ? `Seat ${n(first)} is on the front bench, which needs ${n(st!.frontMin)} ${ticker}.` : <>Starting with seat <b className="num">{n(first)}</b>, the one you picked.</>}</span>

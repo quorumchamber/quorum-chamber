@@ -19,5 +19,6 @@
   transition: border-color 160ms var(--ease), color 160ms var(--ease);
 }
 .try:hover { border-color: var(--air); color: var(--text); }
+a.which { display: inline-flex; align-items: center; border-color: var(--air); color: var(--text); text-decoration: none; }
 @media (pointer: coarse) { .try { min-height: 44px; } }
 .note { margin: var(--s3) 0 0; padding-left: 2px; font-size: 13px; line-height: 1.5; color: var(--text-3); text-wrap: pretty; }

@@ -1,8 +1,8 @@
 import { FLOOR } from './floor';
 
-/** home, live, seat, run, runnew, models: a page was opened, run and runnew for GLM-5.2 and GLM-5.4. pick: somebody chose their computer's memory. ask: a first question went to the live demo. post: somebody went to X with what their computer holds. look, look-phone: the claim box came into view. short: the wallet holds less than one seat's worth. no: declined in the wallet. open: the tab answers. */
-export type Page = 'home' | 'live' | 'seat' | 'run' | 'runnew' | 'models';
-export type Step = `${Page}${'' | '-phone'}` | 'ask' | 'pick' | 'post' | 'look' | 'look-phone' | 'send' | 'wallet' | 'short' | 'sign' | 'no' | 'fail' | 'claimed' | 'open';
+/** home, live, seat, run, runnew, models: a page was opened, run and runnew for GLM-5.2 and GLM-5.4. pick: somebody chose their computer's memory. ask: a first question went to the live demo. found: it told somebody their seat. post: somebody went to X with what their computer holds. look, look-phone: the claim box came into view. short: the wallet holds less than one seat's worth. no: declined in the wallet. open: the tab answers. */
+export type Page = 'home' | 'live' | 'seat' | 'run' | 'runnew' | 'models' | 'which';
+export type Step = `${Page}${'' | '-phone'}` | 'ask' | 'found' | 'pick' | 'post' | 'look' | 'look-phone' | 'send' | 'wallet' | 'short' | 'sign' | 'no' | 'fail' | 'claimed' | 'open';
 
 const sent = new Set<Step>();
 
