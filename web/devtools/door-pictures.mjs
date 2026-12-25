@@ -1,6 +1,6 @@
-// The pictures a personal link shows when it is pasted somewhere: one for each percent of /predictable/ and one for each seat of /which/.
-// Shot from a local build, so nothing goes to the live site: node devtools/door-pictures.mjs <http://127.0.0.1:3962> <out dir> [percent|seat] [from] [to]
-// devtools/doors.mjs writes the small pages that carry them. Needs cwebp: 1,125 pictures at 20 KB each instead of 70.
+// The pictures a personal link shows when it is pasted somewhere: one for each percent of /predictable/, one for each seat of /which/ and one for each seat of /sit/.
+// Shot from a local build, so nothing goes to the live site: node devtools/door-pictures.mjs <http://127.0.0.1:3962> <out dir> [percent|seat|sit] [from] [to]
+// devtools/doors.mjs writes the small pages that carry them. Needs cwebp: 2,149 pictures at 10 to 20 KB each instead of 70.
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { execFile } from 'node:child_process';
@@ -26,10 +26,10 @@ async function room(path) {
   await p.evaluate(() => document.fonts.ready);
   return p;
 }
-const save = async (p, name) => {
+const save = async (p, name, how = ['-m', '6', '-q', '52']) => {
   const png = `${out}/${name}.png`;
   await p.screenshot({ path: png });
-  await run('cwebp', ['-quiet', '-m', '6', '-q', '52', png, '-o', `${out}/${name}.webp`]);
+  await run('cwebp', ['-quiet', ...how, png, '-o', `${out}/${name}.webp`]);
   rmSync(png);
 };
 
@@ -93,6 +93,40 @@ async function seats() {
     }
   }));
 }
-if (kind !== 'seat') await percents();
-if (kind !== 'percent') await seats();
+/** Every seat as a dot, sixteen rows of sixty-four, and the one they sat in. */
+async function sat() {
+  mkdirSync(`${out}/sit`, { recursive: true });
+  const p = await room('/sit/');
+  await p.evaluate(() => {
+    const og = document.createElement('div'); og.id = 'og';
+    og.append(document.querySelector('.wordmark').cloneNode(true));
+    og.insertAdjacentHTML('beforeend', '<h1 class="display" style="top:84px;font-size:132px;line-height:1;letter-spacing:-0.055em">I sat inside an AI.</h1><p>Sit next to me.</p><canvas width="1200" height="630" style="left:0;top:0"></canvas>');
+    document.body.append(og);
+  });
+  for (let id = Number(from); id <= Number(to); id++) {
+    await p.evaluate((id) => {
+      const g = document.querySelector('#og canvas').getContext('2d'), face = getComputedStyle(document.querySelector('#og h1')).fontFamily, stops = [[139, 92, 246], [77, 141, 255], [39, 189, 214], [58, 224, 143]];
+      const hue = (e) => { const t = (e / 63) * 3, k = Math.min(2, Math.floor(t)), f = t - k; return stops[k].map((a, j) => Math.round(a + (stops[k + 1][j] - a) * f)); };
+      const X = (e) => 58 + e * 17, Y = (l) => 266 + l * 17, me = [X(id % 64), Y(Math.floor(id / 64))];
+      g.clearRect(0, 0, 1200, 630);
+      // The number stands beside its dot, on the side with room, and the dots behind it make way.
+      const text = id.toLocaleString('en-US'); g.font = `500 74px ${face}`;
+      const wide = g.measureText(text).width, right = me[0] + 40 + wide < 1130, x = right ? me[0] + 34 : me[0] - 34 - wide, y = Math.min(Math.max(me[1], Y(0) + 28), Y(15) - 28);
+      // Sixteen shades and whole pixels, so the file stays small.
+      for (let l = 0; l < 16; l++) for (let e = 0; e < 64; e++) {
+        const [a, b] = [X(e), Y(l)];
+        if ((a > x - 12 && a < x + wide + 12 && Math.abs(b - y) < 38) || Math.hypot(a - me[0], b - me[1]) < 28) continue;
+        g.fillStyle = `rgb(${hue(Math.round(Math.floor(e / 4) * 4.2)).map((v, k) => Math.round([5, 8, 14][k] + (v - [5, 8, 14][k]) * 0.6))})`;
+        g.beginPath(); g.arc(a, b, 4.6, 0, 7); g.fill();
+      }
+      g.fillStyle = '#fff'; g.beginPath(); g.arc(me[0], me[1], 12, 0, 7); g.fill();
+      g.strokeStyle = `rgb(${hue(id % 64)})`; g.lineWidth = 4; g.beginPath(); g.arc(me[0], me[1], 19, 0, 7); g.stroke();
+      g.textBaseline = 'middle'; g.fillStyle = '#edf1f7'; g.fillText(text, x, y + 4);
+    }, id);
+    await save(p, `sit/${id}`, ['-lossless', '-z', '9']);
+  }
+}
+if (kind === 'both' || kind === 'percent') await percents();
+if (kind === 'both' || kind === 'seat') await seats();
+if (kind === 'both' || kind === 'sit') await sat();
 await b.close();

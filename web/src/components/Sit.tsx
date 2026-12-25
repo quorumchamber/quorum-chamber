@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MoeSeats } from '@/lib/moe';
+import { doorTo } from '@/lib/doors';
 import { drawSit } from '@/lib/picture';
 import type { Dot } from '@/lib/ring';
 import { listen, Page, report, ROOT, work, wish, type Call, type Paragraph, type Taken } from '@/lib/sit';
@@ -144,7 +145,7 @@ export function Sit() {
   let called = 0;
   for (const c of b.called) if (c < b.shown) called++;
   const draw = useCallback((c: HTMLCanvasElement, face: string) => { if (kept && id !== null) drawSit(c, { ...kept, seat: id }, face); }, [kept, id]);
-  const link = `https://quorumchamber.com/sit/${id === null ? '' : `?by=${id}`}`;
+  const link = id === null ? 'https://quorumchamber.com/sit/' : doorTo('sit', id);
   const copy = () => void navigator.clipboard?.writeText(link).then(() => { setCopied(true); step('passed'); }, () => {});
   const quiet = !!seat && seat.often < 0.03 && called < 3;
   const says = away || (wait ? 'Somebody asked it a question. The book waits for them.' : at === 'bring' ? `Seat ${n(id ?? 0)} is on its way, ${Math.round(came * 100)}%` : quiet && seat ? `Seat ${n(seat.seat)} is a quiet one for this book.` : at === 'sit' ? 'You’re in. Your browser worked on the words in color.' : seat ? `The underlined words called seat ${n(seat.seat)}. Sit down and your browser takes them.` : 'Opening the book');

@@ -5,13 +5,14 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { DOORS, door } from '../../web/devtools/doors.mjs';
 import { doorTo } from '../../web/src/lib/doors.ts';
 import { friendIn } from '../../web/src/lib/predictable.ts';
+import { wish } from '../../web/src/lib/sit.ts';
 import { friendOf, SEATS } from '../../web/src/lib/which.ts';
 
-type Door = { page: 'predictable' | 'which'; count: number };
-const read = { predictable: friendIn, which: friendOf }, all = DOORS as Door[];
+type Door = { page: 'predictable' | 'which' | 'sit'; count: number };
+const read = { predictable: friendIn, which: friendOf, sit: (q: string) => wish(q).by }, all = DOORS as Door[];
 const tag = (html: string, name: string) => html.match(new RegExp(`<meta (?:name|property)="${name}" content="([^"]*)">`))?.[1];
 
-test('every percent and every seat has a door', () => assert.deepEqual(all.map((d) => [d.page, d.count]), [['predictable', 101], ['which', SEATS]]));
+test('every percent and every seat has a door', () => assert.deepEqual(all.map((d) => [d.page, d.count]), [['predictable', 101], ['which', SEATS], ['sit', SEATS]]));
 
 test('a door says its number, shows its own picture and leads to a page that reads the number', () => {
   for (const d of all) for (const n of [0, 1, 58, d.count - 1]) {
