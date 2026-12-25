@@ -120,14 +120,16 @@ test('a crowd waits in line for memory, not for luck: everybody is answered, and
   const alone: string[] = [];
   for (const q of asks) { const all = await say(q), start = all.find((e) => e.event === 'start')!; alone.push(all.at(-1)!.data.fingerprint); fills.push(start.data.promptTokens + q.maxTokens); }
   // Room for five of the longest.
-  const most = (room.floor.o.room = 5 * Math.max(...fills)), floor = room.floor as unknown as { active: { fills?: number }[] };
+  const most = (room.floor.o.room = 5 * Math.max(...fills)), floor = room.floor as unknown as { active: { fills?: number }[]; contexts: { size: number; items: { s: { tokens: number[] } }[] } };
+  assert.ok(floor.contexts.size > 0, 'some of the finished ones are kept');
   let held = 0, people = 0;
-  const look = setInterval(() => { held = Math.max(held, floor.active.reduce((n, j) => n + (j.fills ?? 0), 0)); people = Math.max(people, floor.active.length); }, 1);
+  // A conversation that has just ended may be counted twice for a moment: as going on and as kept.
+  const look = setInterval(() => { held = Math.max(held, floor.active.reduce((n, j) => n + (j.fills ?? 0), 0) + floor.contexts.items.reduce((n, x) => n + x.s.tokens.length, 0)); people = Math.max(people, floor.active.length); }, 1);
   const together = await Promise.all(asks.map(say));
   clearInterval(look);
   assert.deepEqual(together.map((t) => t.at(-1)!.data.fingerprint), alone);
   assert.ok(people >= 5 && people < 24, `${people} at once`);
-  assert.ok(held <= most, `${held} tokens in room for ${most}`);
+  assert.ok(held <= most + Math.max(...fills), `${held} tokens in room for ${most}`);
   assert.ok(together.filter((t) => t[0].data.position > 0).length >= 24 - people, 'the others were told they were in line');
 });
 

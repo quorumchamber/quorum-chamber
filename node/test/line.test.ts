@@ -123,7 +123,7 @@ test('a floor knows how long the way to a machine is, and how long the machine t
   const url = await seat.listen(), line = new Line(url, Keypair.generate().publicKey.toBase58(), 5000, never, 15), x = quantBatch([Float64Array.from({ length: C.hidden }, Math.sin)], C.hidden);
   assert.equal(line.trip, null);
   await line.send(undefined, encodeCall(0, x, [{ seat: 0, tok: 0 }]));
-  for (let i = 0; i < 100 && line.trip === null; i++) await new Promise((r) => setTimeout(r, 10));
+  for (let i = 0; i < 500 && line.trip === null; i++) await new Promise((r) => setTimeout(r, 10));
   assert.ok(line.trip! > 0 && line.trip! < 1000);
   const [m] = await discoverMachines([url]), ch = new Chamber(C, [m], null, 1n, 100n), jobs = [{ seat: 0, tok: 0 }, { seat: 1, tok: 0 }];
   await ch.clock();

@@ -76,6 +76,12 @@ export class Contexts {
     this.items.push({ s, at: Date.now() });
     if (this.items.length > this.max) this.items.shift();
   }
+
+  /** Forgets the oldest until the rest come to no more than this many tokens: people who are waiting need the memory more. */
+  leave(tokens: number) {
+    let all = this.items.reduce((n, x) => n + x.s.tokens.length, 0);
+    while (all > tokens) all -= this.items.shift()!.s.tokens.length;
+  }
 }
 /** One question in line. `read`: a sentence to read one word ahead instead of a question. `app` marks one that came from somebody's program or terminal: it waits behind the people on the page. `empty`: seats the asker sent home. */
 type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; fills?: number; app?: boolean; /** Who goes first with this one: the wallet that holds the seats or a friend it lent them to, and how many seats. */ seat?: string; seats?: number; from?: 'terminal' | 'telegram'; /** Its answer is sold (pay.ts), so whoever checks it is paid out of that. */ paid?: boolean; empty?: Uint8Array; read?: number[]; /** Seats the asker's own tab holds (own.ts). */ own?: number[] };
@@ -124,8 +130,8 @@ export type { House };
 const STEP = /^\/v1\/step\/[a-z]{2,12}(-phone)?$/;
 /** People answered at the same time at most. Their next words go through the layers in shared rounds (Together, moe.ts). */
 const AT_ONCE = 100;
-/** Tokens their conversations may come to between them. Each takes a quarter of a megabyte here, so all of these are 4.3 GB. */
-const ROOM = 16_384;
+/** Tokens their conversations and the finished ones that are kept may come to between them. Each takes a quarter of a megabyte here, so all of these are 5.1 GB. */
+const ROOM = 19_456;
 const MAX_QUEUE = 64;
 const LOOKED_MS = 3_000;
 const MAX_APPS = 6;
@@ -383,9 +389,13 @@ export class FloorServer {
     if (job.fills === undefined) try { job.fills = this.promptFor(job).length + job.maxNew; } catch { job.fills = 0; } // it is told what is wrong when its turn comes
     return job.fills;
   }
+  /** The tokens there is memory for beside the conversations going on. */
+  private get left(): number {
+    return this.active.reduce((n, j) => n - this.fills(j), this.o.room ?? ROOM);
+  }
   /** Whether it can start now: there is a place for it, and memory for everything it may say. */
   private fits(job: Job): boolean {
-    return this.active.length < this.atOnce && (!this.active.length || this.active.reduce((n, j) => n + this.fills(j), this.fills(job)) <= (this.o.room ?? ROOM));
+    return this.active.length < this.atOnce && (!this.active.length || this.fills(job) <= this.left);
   }
 
   private pump() {
@@ -393,6 +403,7 @@ export class FloorServer {
     while (this.queue.length && this.fits(this.queue[0])) {
       const job = this.queue.shift()!;
       this.active.push(job);
+      this.contexts.leave(Math.max(0, this.left));
       this.queue.forEach((j, i) => j.out.event('queue', { position: i + 1 }));
       void this.answer(job);
     }
