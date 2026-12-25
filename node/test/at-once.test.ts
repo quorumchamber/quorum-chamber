@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 import { Usual } from '../src/ahead.ts';
 import { Arena } from '../src/real/arena.ts';
 import { CaughtLying, Chamber, discoverMachines } from '../src/real/chamber.ts';
-import { LocalExperts, generate, loadFloor, seatCount, type FloorW, type GenStep } from '../src/real/moe.ts';
+import { LocalExperts, Together, generate, loadFloor, seatCount, type FloorW, type GenStep } from '../src/real/moe.ts';
 import { RealSeat, bandSeats } from '../src/real/seat.ts';
 import { C, Random, randomChamber } from './random-moe.ts';
 import { table } from './usual-table.ts';
@@ -34,13 +34,15 @@ async function counted() {
   return new Usual(table([...seen.values()]));
 }
 
-test('six conversations at once say what each would say alone, on credit that holds one call at a time', async () => {
+for (const rounds of [0, 1, 2]) test(`six conversations at once say what each would say alone, on credit that holds one call at a time${rounds ? `, ${rounds} shared rounds under way` : ''}`, async () => {
+  const together = rounds ? new Together(a, floor, rounds) : undefined;
   // A call here asks for up to 20 seats of one machine, and the credit is 20 calls.
   const { seats, machines, chamber, close } = await chamberOf(20n, 1_000_000n, [0, 9, 20, 33, 47]), bills = prompts.map(() => 0n);
   const alone: Awaited<ReturnType<typeof generate>>[] = [];
   for (const [i, p] of prompts.entries()) alone.push(await generate(a, floor, p, own.call, opts(i)));
   const talks = prompts.map((_, i) => chamber.talk((_m, v) => { bills[i]++; assert.ok(v.cumulative > 0n); }));
-  const said = await Promise.all(prompts.map((p, i) => generate(a, floor, p, talks[i].call, opts(i))));
+  const said = await Promise.all(prompts.map((p, i) => generate(a, floor, p, talks[i].call, { ...opts(i), together })));
+  if (together) assert.ok(together.most >= Math.floor(6 / rounds), String(together.most));
   said.forEach((s, i) => assert.equal(s.fingerprint, alone[i].fingerprint, `conversation ${i}`));
   for (const m of machines) {
     assert.equal(talks.reduce((n, t) => n + t.callsTo(m), 0n), m.calls, 'every call belongs to one conversation');
@@ -54,15 +56,32 @@ test('six conversations at once say what each would say alone, on credit that ho
   await close();
 });
 
-test('a machine caught in one conversation ends every other that used it, and not one that starts after', async () => {
+for (const shared of [false, true]) test(`a machine caught in one conversation ends every other that used it, and not one that starts after${shared ? ', in shared rounds' : ''}`, async () => {
+  const together = shared ? new Together(a, floor) : undefined;
   const { seats, machines, chamber, close } = await chamberOf(100_000n, 1n, EVERY.filter((s) => s % 7 === 0)), talks = prompts.map(() => chamber.talk());
   let words = 0;
-  const ends = await Promise.allSettled(prompts.map((p, i) => generate(a, floor, p, talks[i].call, { ...opts(i), maxNew: 200 }, () => { if (++words === 40) seats[1].o.lie = true; })));
+  const ends = await Promise.allSettled(prompts.map((p, i) => generate(a, floor, p, talks[i].call, { ...opts(i), maxNew: 200, together }, () => { if (++words === 40) seats[1].o.lie = true; })));
   for (const e of ends) assert.ok(e.status === 'rejected' && e.reason instanceof CaughtLying && e.reason.machine === machines[1], String((e as PromiseRejectedResult).reason));
   assert.match(machines[1].bad!, /wrong/);
   assert.deepEqual([machines[0].bad, machines[2].bad], [undefined, undefined]);
   await assert.rejects(generate(a, floor, prompts[0], chamber.talk().call, opts(0)), /no machine holds seat/);
   await close();
+});
+
+test('in a shared round a conversation whose seats fail ends alone, and those who join late or guess ahead get their own words', async () => {
+  const together = new Together(a, floor), usual = await counted(), alone = await Promise.all(prompts.map((p, i) => generate(a, floor, p, own.call, opts(i)))), read = { chunk: 64 };
+  let layers = 0;
+  const broken: typeof own.call = (l, x, jobs) => (++layers > 90 ? Promise.reject(new Error('gone home')) : own.call(l, x, jobs));
+  const ends = await Promise.allSettled(prompts.map(async (p, i) => {
+    if (i > 3) await new Promise((r) => setTimeout(r, 40 * (i - 3)));
+    return generate(a, floor, p, i === 2 ? broken : own.call, { ...opts(i), ...read, together, ...(i % 2 ? { ahead: 6, usual } : {}) });
+  }));
+  ends.forEach((e, i) => (i === 2 ? assert.match(String((e as PromiseRejectedResult).reason), /gone home/) : assert.equal((e as PromiseFulfilledResult<(typeof alone)[0]>).value?.fingerprint, alone[i].fingerprint, `conversation ${i}`)));
+  assert.ok(together.most > 1);
+  // A question longer than a round is read on its own, and its answer is the same.
+  const long = Array.from({ length: 100 }, (_, k) => (k * 13) % 256), o = { ...opts(9), chunk: 32 };
+  const [x, y] = await Promise.all([generate(a, floor, long, own.call, { ...o, together }), generate(a, floor, prompts[1], own.call, { ...opts(1), together })]);
+  assert.deepEqual([x.fingerprint, y.fingerprint], [(await generate(a, floor, long, own.call, o)).fingerprint, alone[1].fingerprint]);
 });
 
 test('people who ask together are answered together, with the words they would get alone', async () => {

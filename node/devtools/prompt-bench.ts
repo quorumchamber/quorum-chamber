@@ -4,31 +4,15 @@ import { cpus, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildNative, loadNative } from '../src/native.ts';
 import { Arena, matmul, quantBatch, type QMatrix } from '../src/real/arena.ts';
-import { pastOn, Rows } from '../src/real/past.ts';
-import { forward, OLMOE as c, prefill, runExpert, Session, subBatch, type FloorW } from '../src/real/moe.ts';
+import { pastOn } from '../src/real/past.ts';
+import { forward, OLMOE as c, prefill, runExpert, Session, subBatch } from '../src/real/moe.ts';
 import { encodeCall } from '../src/real/wire.ts';
+import { madeFloor } from './made-floor.ts';
 
 const nums = process.argv.slice(2).filter((v) => /^\d+$/.test(v)).map(Number), threads = nums[0] ?? 4, tokens = nums[1] ?? 512, hk = c.heads * c.headDim;
 const file = process.argv.includes('--wasm') ? null : buildNative(join(tmpdir(), 'chamber-bench'), console.log), native = file ? loadNative(file) : null;
 pastOn(native);
-const a = new Arena({ threads, native });
-a.reserve(2 * c.vocab * c.hidden + c.layers * 4 * hk * c.hidden + (1 << 20));
-let h = 1;
-const made = (rows: number, cols: number): QMatrix => {
-  const ptr = a.alloc(rows * cols), w = a.i8(ptr, rows * cols);
-  for (let i = 0; i < w.length; i++) w[i] = ((h = Math.imul(h, 1103515245) + 12345) >>> 16) % 255 - 127;
-  return { ptr, rows, cols, scale: new Float64Array(rows).fill(1 / (127 * Math.sqrt(cols))) };
-};
-const ones = (n: number) => new Float64Array(n).fill(1);
-const f: FloorW = {
-  c, embed: made(c.vocab, c.hidden), head: made(c.vocab, c.hidden), norm: ones(c.hidden),
-  layers: Array.from({ length: c.layers }, () => ({
-    inNorm: ones(c.hidden), postNorm: ones(c.hidden), q: made(hk, c.hidden), k: made(hk, c.hidden), v: made(hk, c.hidden), o: made(c.hidden, hk),
-    qNorm: ones(hk), kNorm: ones(hk),
-  })),
-  routers: new Rows(Array.from({ length: c.layers }, () => Float64Array.from({ length: c.experts * c.hidden }, (_, i) => Math.fround(Math.sin(i) / 45))), c.experts, c.hidden),
-  invFreq: Float64Array.from({ length: c.headDim / 2 }, (_, i) => 1 / Math.pow(c.theta, (2 * i) / c.headDim)),
-};
+const { a, f } = madeFloor(threads, native);
 console.log(`${cpus()[0]?.model}; node ${process.version}; ${threads} threads; ${native ? native.name : 'wasm'}`);
 const time = async (run: () => unknown) => { const at = performance.now(); await run(); return performance.now() - at; };
 const nothing = new Float32Array(c.hidden), CHUNK = 64, xs = quantBatch(Array.from({ length: CHUNK }, (_, k) => Float64Array.from({ length: c.hidden }, (_, i) => Math.cos(i * 1.7 + k))), c.hidden);

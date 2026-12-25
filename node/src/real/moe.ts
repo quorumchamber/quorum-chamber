@@ -207,6 +207,15 @@ export class ShardedExperts {
   call: ExpertCall = async (_layer, x, jobs) => this.answer(x, jobs);
 }
 
+/** Some vectors of each of these batches, one after the other in a new one. */
+export function joined(some: { x: QBatch; toks: number[] }[]): QBatch {
+  if (some.length === 1) return subBatch(some[0].x, some[0].toks);
+  const { n } = some[0].x, t = some.reduce((s, o) => s + o.toks.length, 0), q = new Int16Array(t * n), scale = new Float64Array(t);
+  let k = 0;
+  for (const { x, toks } of some) for (const tok of toks) { q.set(x.q.subarray(tok * n, (tok + 1) * n), k * n); scale[k++] = x.scale[tok]; }
+  return { q, scale, t, n };
+}
+
 export function subBatch(x: QBatch, toks: number[]): QBatch {
   const q = new Int16Array(toks.length * x.n);
   const scale = new Float64Array(toks.length);
@@ -360,30 +369,40 @@ class Way {
  * for every token, the seats each layer called. With `each`, the logits after every token too.
  */
 export async function forward(a: Arena, f: FloorW, s: Session, tokens: number[], experts: ExpertCall, each = false): Promise<Forward> {
-  const r = await pass(a, f, s, s.pos, tokens, experts, each ? 'each' : 'last');
+  const [r] = await pass(a, f, [{ s, from: s.pos, tokens, experts, say: each ? 'each' : 'last' }]);
   s.pos += tokens.length;
   s.tokens.push(...tokens);
   return r;
 }
 
-/** One chunk's way through every layer, starting at position `from`. `say`: which words' logits are wanted. */
-async function pass(a: Arena, f: FloorW, s: Session, from: number, tokens: number[], experts: ExpertCall, say: 'each' | 'last' | 'none', before?: Way, mine?: Way): Promise<Forward> {
-  const c = f.c;
-  const t = tokens.length;
+/** The next words of one conversation, starting at position `from`. `say`: which of them its logits are wanted after. */
+type Part = { s: Session; from: number; tokens: number[]; experts: ExpertCall; say: 'each' | 'last' | 'none' };
+
+/**
+ * One way through every layer, for one conversation or several. The weights are read once for all of them. What a word
+ * becomes depends on its own conversation only, so the bits are the same in any company.
+ */
+async function pass(a: Arena, f: FloorW, parts: Part[], before?: Way, mine?: Way): Promise<Forward[]> {
+  const c = f.c, tokens = parts.flatMap((p) => p.tokens), t = tokens.length;
   let since = performance.now();
-  /** Everything here between two waits is this machine's own work. */
-  const away = async <T>(p: Promise<T>) => { s.workMs += performance.now() - since; const r = await p; since = performance.now(); return r; };
-  if (from + t > c.maxCtx) throw new Error(`context is full (${c.maxCtx} tokens)`);
-  const n = c.hidden, hk = c.heads * c.headDim, kept = kvDim(c) / c.headDim, half = c.headDim / 2;
+  /** Everything here between two waits is this machine's own work, shared by the words it was for. */
+  const spent = () => { const ms = performance.now() - since; for (const p of parts) p.s.workMs += (ms * p.tokens.length) / t; };
+  const away = async <T>(p: Promise<T>) => { spent(); try { return await p; } finally { since = performance.now(); } };
+  for (const p of parts) if (p.from + p.tokens.length > c.maxCtx) throw new Error(`context is full (${c.maxCtx} tokens)`);
+  const n = c.hidden, hk = c.heads * c.headDim, kv = kvDim(c), kept = kv / c.headDim, half = c.headDim / 2;
+  /** Where each conversation's words begin among all of them, and the place of every word in its own conversation. */
+  const starts: number[] = [], places: number[] = [];
+  for (const p of parts) { starts.push(places.length); p.tokens.forEach((_, i) => places.push(p.from + i)); }
   /** The words, one after the other. */
   const x = new Float64Array(t * n), word = (v: Float64Array, i: number) => v.subarray(i * n, (i + 1) * n);
+  const of = (v: Float64Array, i: number, wide: number) => v.subarray(starts[i] * wide, (starts[i] + parts[i].tokens.length) * wide);
   tokens.forEach((tok, i) => {
     const row = a.i8(f.embed.ptr + tok * n, n), sc = f.embed.scale[tok], to = word(x, i);
     for (let d = 0; d < n; d++) to[d] = row[d] * sc;
   });
   const routes: Route[][] = tokens.map(() => []);
   const inv = 1 / Math.sqrt(c.headDim);
-  const angle = (of: (v: number) => number) => Float64Array.from({ length: t * half }, (_, i) => of((from + Math.floor(i / half)) * f.invFreq[i % half]));
+  const angle = (f64: (v: number) => number) => Float64Array.from({ length: t * half }, (_, i) => f64(places[Math.floor(i / half)] * f.invFreq[i % half]));
   const cos = angle(Math.cos), sin = angle(Math.sin);
 
   for (let l = 0; l < c.layers; l++) {
@@ -393,23 +412,31 @@ async function pass(a: Arena, f: FloorW, s: Session, from: number, tokens: numbe
     place(a, q, w.qNorm, c, c.heads, cos, sin);
     place(a, k, w.kNorm, c, kept, cos, sin);
     // Each word looks no further than itself, so it makes no difference that the ones after it are there already.
-    s.past.putAll(l, from, k, v, a.job);
-    const seen = s.past.attendAll(l, q, from + 1, inv, a.job);
+    parts.forEach(({ s, from }, i) => s.past.putAll(l, from, of(k, i, kv), of(v, i, kv), a.job));
+    const looks = Past.attendEach(l, parts.map(({ s, from }, i) => ({ past: s.past, queries: of(q, i, hk), count: from + 1 })), inv, a.job);
     mine?.passed();
+    let seen = looks[0];
+    if (looks.length > 1) { seen = new Float64Array(t * hk); looks.forEach((o, i) => seen.set(o, starts[i] * hk)); }
     const proj = matmul(a, w.o, narrow(a, seen, hk).x);
     for (let d = 0; d < x.length; d++) x[d] += proj[d];
 
     const { y: xn, x: sent } = narrow(a, x, n, w.postNorm, c.eps), gates = f.routers.timesAll(l, xn, a.job), { stride } = f.routers;
-    const jobs: ExpertJob[] = [];
-    const rs = tokens.map((_, i) => {
-      const r = route(c, gates.subarray(i * stride, (i + 1) * stride), l, s.gone);
-      routes[i].push(r);
-      for (const seat of r.seats) jobs.push({ seat, tok: i });
-      return r;
+    const rs: Route[] = [], asked = parts.map((p, i) => {
+      const from = starts[i], jobs: ExpertJob[] = [];
+      p.tokens.forEach((_, tok) => {
+        const r = route(c, gates.subarray((from + tok) * stride, (from + tok + 1) * stride), l, p.s.gone);
+        routes[from + tok].push(r);
+        rs.push(r);
+        for (const seat of r.seats) jobs.push({ seat, tok });
+      });
+      const part: QBatch = parts.length === 1 ? sent : { q: sent.q.subarray(from * n, (from + p.tokens.length) * n), scale: sent.scale.subarray(from, from + p.tokens.length), t: p.tokens.length, n };
+      return p.experts(l, part, jobs).then((outs) => {
+        if (outs.length !== jobs.length) throw new Error(`layer ${l}: asked for ${jobs.length} expert answers, got ${outs.length}`);
+        if (outs.some((o) => o.length !== n)) throw new Error(`layer ${l}: an expert answer has the wrong size`);
+        return outs;
+      });
     });
-    const outs = await away(experts(l, sent, jobs));
-    if (outs.length !== jobs.length) throw new Error(`layer ${l}: asked for ${jobs.length} expert answers, got ${outs.length}`);
-    if (outs.some((o) => o.length !== n)) throw new Error(`layer ${l}: an expert answer has the wrong size`);
+    const outs = (await away(Promise.all(asked))).flat();
     const many = rs[0].seats.length;
     if (a.job && rs.every((r) => r.seats.length === many)) {
       const where = Float64Array.from(outs, (o) => a.place(o)), weights = Float64Array.from(rs.flatMap((r) => r.weights));
@@ -426,11 +453,72 @@ async function pass(a: Arena, f: FloorW, s: Session, from: number, tokens: numbe
       for (let d = 0; d < n; d++) to[d] += y[d];
     }
   }
-  if (say === 'none') { s.workMs += performance.now() - since; return { logits: new Float64Array(0), routes, after: [] }; }
-  const ends = say === 'each' ? x : word(x, t - 1), all = matmul(a, f.head, narrow(a, ends, n, f.norm, c.eps).x), size = f.head.rows;
-  const after = Array.from({ length: ends.length / n }, (_, i) => all.slice(i * size, (i + 1) * size));
-  s.workMs += performance.now() - since;
-  return { logits: after.at(-1)!, routes, after: say === 'each' ? after : [] };
+  // The words whose logits somebody wants, one after the other.
+  const ends = parts.map((p, i) => (p.say === 'none' ? [] : p.say === 'last' ? [starts[i] + p.tokens.length - 1] : p.tokens.map((_, k) => starts[i] + k))), all = ends.flat(), size = f.head.rows;
+  let last = x;
+  if (all.length < t) { last = new Float64Array(all.length * n); all.forEach((at, i) => last.set(word(x, at), i * n)); }
+  const said = all.length ? matmul(a, f.head, narrow(a, last, n, f.norm, c.eps).x) : last;
+  let at = 0;
+  const out = parts.map((p, i): Forward => {
+    const after = ends[i].map(() => said.slice(at * size, ++at * size));
+    return { logits: after.at(-1) ?? new Float64Array(0), routes: routes.slice(starts[i], starts[i] + p.tokens.length), after: p.say === 'each' ? after : [] };
+  });
+  spent();
+  return out;
+}
+
+/** Words that go through the layers in one round at most, and a question short enough to be read in one with everybody's next words. */
+const ROUND = 64, SHORT = 32;
+
+/**
+ * Conversations going at the same time, moved along together: everybody's next word goes through the layers in one round, so
+ * the weights are read once for all of them and a machine gets one call instead of one from each. While a round waits for its
+ * seats, another one works.
+ */
+export class Together {
+  private waiting: { part: Part; ok: (r: Forward) => void; no: (e: Error) => void }[] = [];
+  /** Rounds under way, and the conversations in them. */
+  private under = 0;
+  private count = 0;
+  private soon = false;
+  /** The most conversations that ever shared a round. */
+  most = 0;
+
+  constructor(private readonly a: Arena, private readonly f: FloorW, private readonly rounds = 2) {}
+
+  /** What `forward` does, in company. */
+  async forward(s: Session, tokens: number[], experts: ExpertCall, each = false): Promise<Forward> {
+    const r = await new Promise<Forward>((ok, no) => {
+      this.waiting.push({ part: { s, from: s.pos, tokens, experts, say: each ? 'each' : 'last' }, ok, no });
+      this.plan();
+    });
+    s.pos += tokens.length;
+    s.tokens.push(...tokens);
+    return r;
+  }
+
+  /** The next round starts when everything that is happening now has happened, so whoever is about to ask is in it. */
+  private plan() {
+    if (this.soon || !this.waiting.length || this.under >= this.rounds) return;
+    this.soon = true;
+    setImmediate(() => { this.soon = false; this.start(); });
+  }
+
+  private start() {
+    // As many as leave the other rounds as full as this one.
+    const known = this.waiting.length + this.count, seats = Math.ceil(known / this.rounds), now: typeof this.waiting = [];
+    let words = 0;
+    while (this.waiting.length && now.length < seats && (!now.length || words + this.waiting[0].part.tokens.length <= ROUND)) { const w = this.waiting.shift()!; words += w.part.tokens.length; now.push(w); }
+    this.under++;
+    this.count += now.length;
+    this.most = Math.max(this.most, now.length);
+    void pass(this.a, this.f, now.map((w) => w.part)).then((all) => all.forEach((r, i) => now[i].ok(r)), async (e: Error) => {
+      // One of them leaned on a machine that failed. The others go on by themselves, from where they were.
+      if (now.length === 1) return now[0].no(e);
+      for (const w of now) await pass(this.a, this.f, [w.part]).then(([r]) => w.ok(r), w.no);
+    }).finally(() => { this.under--; this.count -= now.length; this.plan(); });
+    this.plan();
+  }
 }
 
 /** sfc32 seeded from a string: the same seed draws the same numbers everywhere. */
@@ -502,8 +590,8 @@ export function sample(logits: Float64Array, temperature: number, topP: number, 
   return ids[cut - 1];
 }
 
-/** `ahead`: words tried in one pass at most, when the conversation repeats itself or `usual` knows what comes next (src/ahead.ts). The answer and its fingerprint are the same without it. */
-export type GenOptions = { maxNew: number; temperature: number; topP: number; seed: string; chunk?: number; ahead?: number; usual?: Usual };
+/** `ahead`: words tried in one pass at most, when the conversation repeats itself or `usual` knows what comes next (src/ahead.ts). The answer and its fingerprint are the same without it. `together`: whom it shares its rounds with. */
+export type GenOptions = { maxNew: number; temperature: number; topP: number; seed: string; chunk?: number; ahead?: number; usual?: Usual; together?: Together };
 /** `place`: which word of its pass this is, of how many. The first carries the pass's time and what its wrong guesses called. */
 export type GenStep = { index: number; token: number; routes: Route[][]; prefill: boolean; ms: number; place?: [number, number]; wasted?: Route[][] };
 export type GenResult = { tokens: number[]; fingerprint: string; session: Session; reused: number; ahead: Ahead['tally'] };
@@ -533,7 +621,7 @@ export async function prefill(a: Arena, f: FloorW, s: Session, tokens: number[],
     for (let i = 0; i < tokens.length; i += chunk) {
       if (under.length === TOGETHER) await land();
       const part = tokens.slice(i, i + chunk), mine = new Way(), from = s.pos + under.reduce((n, u) => n + u.part.length, 0);
-      const run = pass(a, f, s, from, part, experts, i + chunk >= tokens.length ? 'last' : 'none', before, mine);
+      const run = pass(a, f, [{ s, from, tokens: part, experts, say: i + chunk >= tokens.length ? 'last' : 'none' }], before, mine).then(([r]) => r);
       run.catch((e: Error) => mine.failed(e));
       under.push({ part, run });
       before = mine;
@@ -566,11 +654,17 @@ export async function generate(a: Arena, f: FloorW, prompt: number[], experts: E
     out.push(sample(logits, o.temperature, o.topP, rand));
     return out.at(-1)!;
   };
-  let next = draw((await prefill(a, f, s, prompt.slice(reused), experts, o.chunk ?? 64, onStep))!.logits, s.pos);
+  const fresh = prompt.slice(reused), began = performance.now();
+  let read: Forward;
+  if (o.together && fresh.length <= Math.min(SHORT, o.chunk ?? SHORT)) {
+    read = await o.together.forward(s, fresh, experts);
+    await onStep?.({ index: reused, token: prompt.at(-1)!, routes: read.routes, prefill: true, ms: performance.now() - began });
+  } else read = (await prefill(a, f, s, fresh, experts, o.chunk ?? 64, onStep))!;
+  let next = draw(read.logits, s.pos);
   while (next !== undefined && !f.c.eos.includes(next)) {
     const t0 = performance.now(), at = s.pos, first = out.length - 1;
     const guesses = ahead.guess([...s.tokens, next], Math.min(o.maxNew - out.length, f.c.maxCtx - at - 1)), said = [next, ...guesses];
-    const r = await forward(a, f, s, said, experts, true);
+    const r = await (o.together ? o.together.forward(s, said, experts, true) : forward(a, f, s, said, experts, true));
     // Every word is drawn from the numbers it would have been drawn from alone, so the first wrong guess is where it goes on.
     let n = 1;
     while ((next = draw(r.after[n - 1], at + n)) !== undefined && n <= guesses.length && next === said[n] && !f.c.eos.includes(next)) n++;

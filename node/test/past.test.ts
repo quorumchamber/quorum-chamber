@@ -85,6 +85,21 @@ test(`${on}: neighbouring words looking back together get the bits each gets alo
   await a?.close();
 });
 
+test(`${on}: conversations of different lengths looking back in one job get the bits each gets alone`, async () => {
+  pastOn(kernel);
+  const a = kernel ? new Arena({ threads: 3, native: kernel }) : null, s = { layers: 2, heads: 4, headDim: 16, maxCtx: 120 }, hk = 64, inv = 1 / 4;
+  const some = [[1, 1], [97, 1], [40, 5], [8, 2], [120, 1]].map(([count, t]) => {
+    const past = new Past({ ...s, maxCtx: s.maxCtx + count });
+    for (let i = 0; i < count + t - 1; i++) past.put(1, i, vec(hk), vec(hk));
+    return { past, queries: vec(t * hk), count };
+  });
+  const each = some.map((o) => bits(o.past.attendAll(1, o.queries, o.count, inv)));
+  assert.deepEqual(Past.attendEach(1, some, inv).map(bits), each);
+  if (a) assert.deepEqual(Past.attendEach(1, some, inv, (kind, what, pieces) => a.job!(kind, what, pieces, 1e9)).map(bits), each, 'on three threads');
+  assert.throws(() => Past.attendEach(1, [some[0], { ...some[1], count: 9_999 }], inv), /there is room for/);
+  await a?.close();
+});
+
 test(`${on}: rows times a vector give the bits of the plain loops, and refuse numbers float32 cannot hold`, () => {
   pastOn(kernel);
   const rows = 11, cols = 9, tables = [0, 1].map(() => vec(rows * cols).map(Math.fround)), r = new Rows(tables, rows, cols);

@@ -131,8 +131,31 @@ export class Past {
       for (let i = 0; i < t; i++) all.set(this.attend(layer, queries.subarray(i * hk, (i + 1) * hk), count + i, inv), i * heads * wide);
       return all;
     }
-    (share ?? alone(own))(1, [placeOf(own, queries), placeOf(own, this.f32) + 4 * this.at(layer, 0), this.head, this.keys, n, wide, heads, heads / kept, t, count, inv, placeOf(own, all)], heads, heads * (n + wide) * t * count);
+    (share ?? alone(own))(1, this.asks(own, layer, queries, count, inv, all), heads, heads * (n + wide) * t * count);
     return all;
+  }
+
+  /** Where everything a job needs to have these queries answered lies. */
+  private asks(own: PastKernel, layer: number, queries: Float64Array, count: number, inv: number, all: Float64Array) {
+    const { heads, headDim: n } = this.c;
+    return [placeOf(own, queries), placeOf(own, this.f32) + 4 * this.at(layer, 0), this.head, this.keys, n, this.wide, heads, heads / this.kept, queries.length / (heads * n), count, inv, placeOf(own, all)];
+  }
+
+  /** `attendAll` for several conversations, in one job. Each looks at its own words only, so the bits are those of asking one by one. */
+  static attendEach(layer: number, some: { past: Past; queries: Float64Array; count: number }[], inv: number, share?: Share): Float64Array[] {
+    const { own, c: { heads, headDim: n }, wide } = some[0].past;
+    if (!own || some.length === 1) return some.map((s) => s.past.attendAll(layer, s.queries, s.count, inv, share));
+    let work = 0;
+    const outs = some.map(({ past, queries, count }) => {
+      const t = queries.length / (heads * n);
+      if (past.c.heads !== heads) throw new Error('conversations of two models cannot look back together');
+      if (count + t - 1 > past.c.maxCtx) throw new Error(`there is room for ${past.c.maxCtx} words`);
+      work += heads * (n + wide) * t * count;
+      return new Float64Array(t * heads * wide);
+    });
+    const table = Float64Array.from(some.flatMap(({ past, queries, count }, i) => past.asks(own, layer, queries, count, inv, outs[i])));
+    (share ?? alone(own))(9, [placeOf(own, table), heads], some.length * heads, work);
+    return outs;
   }
 
   /** `put` for neighbouring words, the first at `pos`, their keys and values one after the other. */

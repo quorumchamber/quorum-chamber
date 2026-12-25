@@ -551,6 +551,12 @@ static napi_value node_mix(napi_env env, napi_callback_info info) {
 // job(kind, twelve numbers, from, to): a piece of one of the jobs the floor's threads share (real/arena.ts). Memory is given by whole addresses.
 #define P(T, i) ((T *)(uintptr_t)v[i])
 #define U(i) ((uint32_t)v[i])
+// One head looks back. The numbers are those of job 1.
+static void head(const double *v, uint32_t h) {
+  const uint32_t n = U(5), wide = U(6), heads = U(7);
+  const float *k = P(float, 2) + (size_t)(h / U(8)) * (size_t)v[3];
+  look(P(double, 1) + (size_t)h * n, (size_t)heads * n, k, k + (size_t)v[4], n, wide, U(9), U(10), v[11], P(double, 12) + (size_t)h * wide, (size_t)heads * wide);
+}
 static napi_value node_job(napi_env env, napi_callback_info info) {
   double v[15];
   if (!numbers(env, info, 15, v)) return NULL;
@@ -558,11 +564,10 @@ static napi_value node_job(napi_env env, napi_callback_info info) {
   if (v[0] == 1) {
     // Heads look back: 1 queries, 2 the first head's keys, 3 floats from one kept head to the next, 4 its values after its keys, 5 a key's width,
     // 6 a value's, 7 heads, 8 heads a key, 9 words, 10 how far the first looks, 11 inv, 12 the answers
-    const uint32_t n = U(5), wide = U(6), heads = U(7);
-    for (uint32_t h = from; h < to; h++) {
-      const float *k = P(float, 2) + (size_t)(h / U(8)) * (size_t)v[3];
-      look(P(double, 1) + (size_t)h * n, (size_t)heads * n, k, k + (size_t)v[4], n, wide, U(9), U(10), v[11], P(double, 12) + (size_t)h * wide, (size_t)heads * wide);
-    }
+    for (uint32_t h = from; h < to; h++) head(v, h);
+  } else if (v[0] == 9) {
+    // The same for several conversations: 1 the twelve numbers of each, 2 heads
+    for (uint32_t i = from; i < to; i++) head(P(double, 1) + (size_t)(i / U(2)) * 12 - 1, i % U(2));
   } else if (v[0] == 2) {
     // Words evened out and made integers: 1 x, 2 weights or 0, 3 width, 4 eps, 5 the evened numbers (when there are weights), 6 integers, 7 scales
     const uint32_t n = U(3);

@@ -11,7 +11,7 @@ import { signer, type Sign } from '../keys.ts';
 import { Line, type Reply } from '../line.ts';
 import { owedMicro } from '../pricing.ts';
 import type { QBatch } from './arena.ts';
-import { subBatch, type ExpertCall, type ExpertJob, type LocalExperts, type MoeConfig } from './moe.ts';
+import { joined, type ExpertCall, type ExpertJob, type LocalExperts, type MoeConfig } from './moe.ts';
 import { decodeOutputs, encodeCall } from './wire.ts';
 
 export type Machine = {
@@ -28,6 +28,11 @@ export type Machine = {
   work?: { asked: number; busyMs: number; ms: number | null };
   bad?: string;
 };
+
+/** One conversation's part of what goes to a machine. */
+type Due = { t: Talk; layer: number; x: QBatch; jobs: ExpertJob[]; ok: (outs: Float32Array[]) => void; no: (e: Error) => void };
+/** Seat calls put into one envelope at most, unless a single conversation asks for more: they run on credit together. */
+const MOST_JOBS = 128;
 
 export type LayerEvent = { layer: number; jobs: ExpertJob[]; by: number[]; ms: number };
 
@@ -95,6 +100,7 @@ export class Chamber {
   private readonly waiting = new Map<Machine, (() => void)[]>();
   private readonly caught = new Map<Machine, CaughtLying>();
   private readonly lines = new Map<Machine, Line>();
+  private readonly due = new Map<Machine, Due[]>();
 
   constructor(
     readonly c: MoeConfig,
@@ -168,10 +174,39 @@ export class Chamber {
     return this.machines.find((m) => !m.bad && m.seats.has(seat)) ?? null;
   }
 
-  private async send(t: Talk, m: Machine, layer: number, x: QBatch, jobs: ExpertJob[]): Promise<Float32Array[]> {
-    const toks = [...new Set(jobs.map((j) => j.tok))].sort((a, b) => a - b);
-    const at = new Map(toks.map((t, i) => [t, i]));
-    const body = new Uint8Array(encodeCall(layer, subBatch(x, toks), jobs.map((j) => ({ seat: j.seat, tok: at.get(j.tok)! }))));
+  /** What conversations ask of one machine in the same moment, for the same layer, goes out as one call. */
+  private send(t: Talk, m: Machine, layer: number, x: QBatch, jobs: ExpertJob[]): Promise<Float32Array[]> {
+    return new Promise((ok, no) => {
+      const mine: Due = { t, layer, x, jobs, ok, no }, due = this.due.get(m);
+      if (due) return void due.push(mine);
+      this.due.set(m, [mine]);
+      queueMicrotask(() => {
+        const all = this.due.get(m)!;
+        this.due.delete(m);
+        for (const l of new Set(all.map((d) => d.layer))) {
+          let load: Due[] = [];
+          const go = () => { const now = load; load = []; if (now.length) void this.deliver(m, l, now).catch((e: Error) => now.forEach((d) => d.no(e))); };
+          for (const d of all) if (d.layer === l) { if (load.length && !this.together(load.reduce((n, o) => n + o.jobs.length, d.jobs.length))) go(); load.push(d); }
+          go();
+        }
+      });
+    });
+  }
+
+  /** Whether so many calls of several conversations may go in one envelope: a machine answers it whole, on credit. */
+  private together(calls: number) {
+    return calls <= MOST_JOBS && owedMicro(BigInt(calls), this.pricePerMCalls, 0) <= this.creditMicro;
+  }
+
+  private async deliver(m: Machine, layer: number, all: Due[]) {
+    const some = all.map((d) => ({ x: d.x, toks: [...new Set(d.jobs.map((j) => j.tok))].sort((a, b) => a - b) })), jobs: ExpertJob[] = [];
+    let first = 0;
+    all.forEach((d, i) => {
+      const at = new Map(some[i].toks.map((t, k) => [t, first + k]));
+      for (const j of d.jobs) jobs.push({ seat: j.seat, tok: at.get(j.tok)! });
+      first += some[i].toks.length;
+    });
+    const body = new Uint8Array(encodeCall(layer, joined(some), jobs)), t = (all.find((d) => d.t.onVoucher) ?? all[0]).t;
     const line = this.line(m);
     const n = BigInt(jobs.length);
     // A voucher covers calls already answered. Those still in the air run on credit, so they have to fit in it together.
@@ -180,7 +215,7 @@ export class Chamber {
     const voucher = unpaid * 2n > this.creditMicro && this.owed(m) > m.paid ? this.voucher(t, m) : undefined;
     const t0 = performance.now();
     this.flying.set(m, this.inAir(m) + n);
-    t.calls.set(m, t.callsTo(m));
+    for (const d of all) d.t.calls.set(m, d.t.callsTo(m));
     try {
       let res = await line.send(voucher, body);
       // Another conversation's voucher can still be on its way when this call arrives, so the refusal is answered with the total.
@@ -190,8 +225,8 @@ export class Chamber {
       m.ms += performance.now() - t0;
       m.requests++;
       m.calls += n;
-      t.calls.set(m, t.callsTo(m) + n);
-      return outs;
+      let at = 0;
+      for (const d of all) { d.t.calls.set(m, d.t.callsTo(m) + BigInt(d.jobs.length)); d.ok(outs.slice(at, at += d.jobs.length)); }
     } finally {
       this.flying.set(m, this.inAir(m) - n);
       const next = this.waiting.get(m) ?? [];
