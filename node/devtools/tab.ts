@@ -33,6 +33,8 @@ async function main() {
     await localRelay(page, relayUrl);
     await standIn(page, conn, holder, 'Test wallet', () => { asked++; });
     await page.goto(`${SITE}/seat/#claim`);
+    // The wallet shows once the page runs. A click before that is lost.
+    await page.getByRole('button', { name: 'Test wallet' }).waitFor();
     await page.getByText('Practice model', { exact: true }).click();
     return page;
   };

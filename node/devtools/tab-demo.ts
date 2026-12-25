@@ -205,6 +205,9 @@ async function main() {
   await page.getByText(/^Costs /).waitFor();
   await shot('demo-1-ready');
   // A subject from the atlas: the two seats picked are the ones the model called most for it.
+  // On a phone the settings are folded under the claim.
+  const unfold = async () => { if (PHONE) await page.getByText('More choices').click(); };
+  await unfold();
   await page.locator('#claim-like').selectOption('medicine');
   await page.getByText(/^Seats [\d, ]+, all called most for medicine, backed by/).waitFor();
   const chosen = (await page.getByText(/^Seats [\d, ]+, all called most for medicine/).textContent())!.match(/\d+/g)!.slice(0, 2).map(Number);
@@ -290,6 +293,7 @@ async function main() {
 
   // Going over to the practice model pays out what is waiting first.
   await page.getByRole('button', { name: 'Test wallet' }).click();
+  await unfold();
   await page.getByText('Practice model', { exact: true }).click();
   await page.getByText('This browser answers for one model at a time').waitFor();
   await page.locator('#claim-count').fill('8');

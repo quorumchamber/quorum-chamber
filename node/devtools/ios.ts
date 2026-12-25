@@ -79,7 +79,7 @@ const shim = (o: { address: string; key: number[]; relay: string; seats: number;
       const back = await got(db.transaction('s').objectStore('s').get('k'));
       say('keeps a key', [String(back), (await crypto.subtle.sign('Ed25519', back, new Uint8Array(1))).byteLength]);
     } catch (e) { say('keeps a key', String(e)); }
-    const mine = await see('a wallet or seats', () => button(/^Test wallet$/) || /are open in this tab/.test(box()?.innerText ?? ''));
+    const mine = await see('a wallet or seats', () => button(/^(Connect )?Test wallet$/) || /are open in this tab/.test(box()?.innerText ?? ''));
     if (mine !== true) {
       await goto(mine); tap(mine);
       await see('the price', () => /Costs /.test(box().innerText));

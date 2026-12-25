@@ -94,11 +94,24 @@
 .legend i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: rgba(206, 224, 255, 0.62); }
 .after { margin: var(--s4) 0 0; }
 
-@media (prefers-reduced-motion: reduce) { .fig circle { transition: none; } }
+/* A phone: one thing to do first, and the settings folded under it. */
+.pay { margin: var(--s4) 0 0; text-wrap: pretty; }
+.ask { margin-bottom: var(--s4); }
+.more { margin-top: var(--s4); border-top: 1px solid var(--line); }
+.more summary { display: flex; align-items: center; justify-content: space-between; min-height: 48px; font-size: 15px; color: var(--text-2); list-style: none; cursor: pointer; }
+.more summary::-webkit-details-marker { display: none; }
+.more summary::after { content: ''; width: 7px; height: 7px; margin-right: 4px; border: solid var(--text-3); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) translate(-2px, -2px); transition: transform 160ms var(--ease); }
+.more[open] summary { margin-bottom: var(--s3); color: var(--text); }
+.more[open] summary::after { transform: rotate(225deg) translate(-2px, -2px); }
+.more summary:focus-visible { outline: 2px solid var(--air); outline-offset: 2px; border-radius: var(--r-sm); }
+.more > .part:last-child { padding-bottom: 0; margin-bottom: 0; border-bottom: 0; }
+
+@media (prefers-reduced-motion: reduce) { .more summary::after { transition: none; } .fig circle { transition: none; } }
 @media (max-width: 960px) {
   .block { margin-top: var(--s9); }
   .box { grid-template-columns: minmax(0, 1fr); gap: var(--s5); padding: var(--s5); }
   .fig { order: -1; }
+  .start .fig { order: 0; }
 }
 @media (max-width: 480px) {
   .fig b { font-size: 30px; }
