@@ -63,6 +63,23 @@ test('8-bit weights too: one thread or three, rows split anywhere, and after the
   }
 });
 
+test('ten thousand small products one after the other, some threads always late: no row is done twice or left out', async (t) => {
+  const file = built[0].file;
+  for (const native of file ? [null, loadNative(file)] : [null]) {
+    const a = new Arena({ native, threads: 4, minThreadWork: 1, scratchInBytes: 1 << 16, scratchOutBytes: 1 << 16 }), alone = new Arena({ scratchInBytes: 1 << 16, scratchOutBytes: 1 << 16 });
+    try {
+      const w = Float32Array.from({ length: 512 * 1024 }, () => (draw(20001) - 10000) / 10000), x = Array.from({ length: 6 }, (_, i) => quantBatch([Float64Array.from({ length: 1024 }, (_, k) => Math.sin(k * (i + 1)))], 1024));
+      const shapes = [512, 3, 257, 1].map((rows) => [quantMatrix(a, w.subarray(0, rows * 1024), rows, 1024), quantMatrix(alone, w.subarray(0, rows * 1024), rows, 1024)] as const);
+      const right = shapes.map(([, m]) => x.map((v) => Buffer.from(matmul(alone, m, v).buffer)));
+      for (let i = 0; i < 10_000; i++) {
+        const s = i % 4, k = i % 6, got = matmul(a, shapes[s][0], x[k]);
+        if (!Buffer.from(got.buffer).equals(right[s][k])) assert.fail(`product ${i} on ${native?.name ?? 'wasm'}`);
+        if (i % 1000 === 0) await new Promise((r) => setTimeout(r, 5)); // long enough for the threads to fall asleep
+      }
+    } finally { await a.close(); await alone.close(); }
+  }
+});
+
 test('a chamber on compiled kernels, floor and seats, says what one on WebAssembly says', async (t) => {
   if (!built[0].file) return t.skip('no compiler here');
   const prints: string[][] = [];

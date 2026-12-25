@@ -42,8 +42,23 @@ function compiled(native: RowsKernel, mem: WebAssembly.Memory): Kernels {
   };
 }
 
-// One worker: wait for a job in its control block, run its rows on the shared memory, mark the job done.
-// Slots: 0 job number (-1 stops), 1-8 matmul_rows arguments, 9 last job done.
+// The threads' control block. A job is put up in this order: what to do, no piece done yet, and last how many pieces there
+// are to take. Pieces are taken by counting that number down, so the number a thread gets says by itself whether there was
+// one: a thread that wakes late, even between two jobs, takes nothing or takes a piece of the job that is really there.
+const GO = 0, LEFT = 1, DONE = 2, PIECES = 3, STEP = 4, WHAT = 5, SLOTS = 12;
+/** Fewer weights than this aren't worth a piece of their own. */
+const PIECE = 1 << 18;
+/** Turns a thread looks for the next product before it sleeps: a layer's come one after the other, and waking takes longer than one of them. */
+const SPIN = 20_000;
+/** Takes pieces of rows until none are left. Runs in the arena's own thread, and as text in the others. */
+function takeRows(c: Int32Array, rows: Kernels['matmul_rows']) {
+  for (let i = Atomics.sub(c, 1, 1) - 1; i >= 0; i = Atomics.sub(c, 1, 1) - 1) {
+    const step = c[4], all = c[6];
+    rows(c[5], all, c[7], c[8], c[9], c[10], i * step, Math.min(all, (i + 1) * step));
+    if (Atomics.add(c, 2, 1) + 1 === c[3]) Atomics.notify(c, 2);
+  }
+}
+
 const WORKER = `
 const { workerData } = require('node:worker_threads');
 const { mod, mem, ctl, file } = workerData;
@@ -54,15 +69,12 @@ if (file) {
   const base = m.exports.at(new Uint8Array(mem.buffer));
   rows = (...a) => m.exports.rows8(base, ...a);
 }
-const c = new Int32Array(ctl);
-let seen = 0;
-for (;;) {
-  Atomics.wait(c, 0, seen);
-  seen = Atomics.load(c, 0);
+const c = new Int32Array(ctl), take = ${takeRows.toString()};
+for (let seen = 0;;) {
+  for (let turns = 0; Atomics.load(c, ${GO}) === seen; turns++) if (turns > ${SPIN}) Atomics.wait(c, ${GO}, seen);
+  seen = Atomics.load(c, ${GO});
   if (seen < 0) break;
-  rows(c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8]);
-  Atomics.store(c, 9, seen);
-  Atomics.notify(c, 9);
+  take(c, rows);
 }
 `;
 
@@ -71,16 +83,13 @@ for (;;) {
  * sum whichever thread computes it, so a threaded floor gives the same bits as a single-threaded one.
  */
 class Pool {
-  private ctl: Int32Array[] = [];
-  private workers: Worker[] = [];
-  private job = 0;
+  private readonly ctl = new Int32Array(new SharedArrayBuffer(SLOTS * 4));
+  private readonly workers: Worker[] = [];
 
   constructor(mod: WebAssembly.Module, mem: WebAssembly.Memory, n: number, file?: string) {
     for (let i = 0; i < n; i++) {
-      const c = new Int32Array(new SharedArrayBuffer(10 * 4));
-      const w = new Worker(WORKER, { eval: true, workerData: { mod, mem, ctl: c.buffer, file } });
+      const w = new Worker(WORKER, { eval: true, workerData: { mod, mem, ctl: this.ctl.buffer, file } });
       w.unref();
-      this.ctl.push(c);
       this.workers.push(w);
     }
   }
@@ -90,31 +99,21 @@ class Pool {
   }
 
   run(k: Kernels, w: number, rows: number, cols: number, x: number, t: number, out: number) {
-    const parts = Math.min(this.size, rows);
-    const per = Math.ceil(rows / parts);
-    const job = ++this.job;
-    const used: Int32Array[] = [];
-    for (let i = 1; i < parts; i++) {
-      const r0 = i * per;
-      const r1 = Math.min(rows, r0 + per);
-      if (r0 >= r1) break;
-      const c = this.ctl[i - 1];
-      c.set([w, rows, cols, x, t, out, r0, r1], 1);
-      Atomics.store(c, 0, job);
-      Atomics.notify(c, 0);
-      used.push(c);
-    }
-    k.matmul_rows(w, rows, cols, x, t, out, 0, Math.min(rows, per));
-    for (const c of used) {
-      for (let d = Atomics.load(c, 9); d !== job; d = Atomics.load(c, 9)) Atomics.wait(c, 9, d);
-    }
+    const c = this.ctl, step = Math.ceil(rows / Math.max(1, Math.min(rows, this.size * 4, Math.ceil((rows * cols * t) / PIECE)))), pieces = Math.ceil(rows / step);
+    c.set([w, rows, cols, x, t, out], WHAT);
+    c[PIECES] = pieces;
+    c[STEP] = step;
+    Atomics.store(c, DONE, 0);
+    Atomics.store(c, LEFT, pieces);
+    Atomics.store(c, GO, (c[GO] + 1) & 0x3fffffff);
+    Atomics.notify(c, GO);
+    takeRows(c, k.matmul_rows);
+    for (let turns = 0, d = Atomics.load(c, DONE); d < pieces; d = Atomics.load(c, DONE)) if (turns++ > SPIN) Atomics.wait(c, DONE, d);
   }
 
   close() {
-    for (const c of this.ctl) {
-      Atomics.store(c, 0, -1);
-      Atomics.notify(c, 0);
-    }
+    Atomics.store(this.ctl, GO, -1);
+    Atomics.notify(this.ctl, GO);
     return Promise.all(this.workers.map((w) => w.terminate()));
   }
 }
