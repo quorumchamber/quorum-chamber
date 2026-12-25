@@ -1,0 +1,2 @@
+.cmd { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s2) var(--s2) var(--s2) var(--s4); background: var(--void); border: 1px solid var(--line-2); border-radius: var(--r); }
+.cmd code { min-width: 0; overflow-wrap: anywhere; font-family: var(--mono); font-size: 14px; color: var(--text); }

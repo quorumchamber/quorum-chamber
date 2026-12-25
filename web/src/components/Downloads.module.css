@@ -14,8 +14,8 @@
 .bars i { flex: 1; min-width: 2px; border-radius: 2px 2px 0 0; background: rgba(206, 224, 255, 0.2); transition: height 600ms var(--ease); }
 .bars i:last-child { background: var(--spectrum); }
 .ends { display: flex; justify-content: space-between; gap: var(--s2); margin: var(--s2) 0 0; padding-top: var(--s2); border-top: 1px solid var(--line); font-size: 12px; color: var(--text-3); white-space: nowrap; }
-.cmd { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); margin-top: var(--s5); padding: var(--s2) var(--s2) var(--s2) var(--s4); background: var(--void); border: 1px solid var(--line-2); border-radius: var(--r); }
-.cmd code { min-width: 0; overflow-wrap: anywhere; font-family: var(--mono); font-size: 14px; color: var(--text); }
+.cmd { margin-top: var(--s5); }
+.cmd p { margin: var(--s3) 0 0; font-size: 14px; color: var(--text-2); text-wrap: pretty; }
 
 @media (prefers-reduced-motion: reduce) { .bars i { transition: none; } }
 @media (max-width: 960px) { .box { padding: var(--s5); } }

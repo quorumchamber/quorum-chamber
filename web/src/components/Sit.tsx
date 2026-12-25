@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { brand } from '@/lib/brand';
 import type { MoeSeats } from '@/lib/moe';
 import { doorTo } from '@/lib/doors';
 import { drawSit } from '@/lib/picture';
@@ -12,6 +13,7 @@ import { step } from '@/lib/step';
 import { EXPERTS, LAYERS } from '@/lib/which';
 import { AtlasRing } from './AtlasRing';
 import { Came } from './Came';
+import { CopyLine } from './CopyLine';
 import { Footer } from './Footer';
 import { Nav } from './Nav';
 import { Picture } from './Picture';
@@ -192,6 +194,15 @@ export function Sit() {
               label={`The last lines the AI read. The words seat ${id} worked on are in color.`}>
               Whoever opens your link gets a seat of their own.
             </Picture></div>
+          )}
+          {brand.npxLive && (
+            <div className={s.term}>
+              <div>
+                <h2>Sit from a terminal</h2>
+                <p>Paste this on a computer with Node 22 or newer and press Enter. It takes a seat like this one and shows the book as it works. For eight seats at once, add <code>sit --seats 8</code> to the end.</p>
+              </div>
+              <CopyLine text={`npx ${brand.npm}`} label="Copy the command" />
+            </div>
           )}
           <div className={s.how}>
             <p>An AI like this is made of experts, and each word it reads or writes calls a few of them. Your browser has one, checked against its fingerprint on Solana. When a word calls it, the browser gets 2,048 numbers, does the expert’s arithmetic and sends back a fingerprint of the answer.</p>

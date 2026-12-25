@@ -1,14 +1,14 @@
 'use client';
 
-import { useState } from 'react';
 import { brand } from '@/lib/brand';
 import { useDownloads } from '@/lib/npm';
+import { CopyLine } from './CopyLine';
 import { Roll } from './Roll';
 import s from './Downloads.module.css';
 
 const n = (v: number) => v.toLocaleString('en-US');
 const date = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
-const INSTALL = `npm install -g ${brand.npm}`;
+const COMMAND = brand.npxLive ? `npx ${brand.npm}` : `npm install -g ${brand.npm}`;
 
 /** One line for the top of the page. */
 export function DownloadsLine({ className = '' }: { className?: string }) {
@@ -23,11 +23,8 @@ export function DownloadsLine({ className = '' }: { className?: string }) {
 
 /** The count, day by day, and the command that adds one. */
 export function Downloads() {
-  const { days, total } = useDownloads(), [copied, setCopied] = useState(false);
+  const { days, total } = useDownloads();
   const top = Math.max(...days.map(([, v]) => v)), [last, latest] = days[days.length - 1];
-  const copy = async () => {
-    await navigator.clipboard.writeText(INSTALL).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1600); }, () => {});
-  };
   return (
     <div className={`panel ${s.box}`}>
       <div className={s.top}>
@@ -44,8 +41,8 @@ export function Downloads() {
         </div>
       </div>
       <div className={s.cmd}>
-        <code>{INSTALL}</code>
-        <button type="button" className="contract-b" onClick={() => void copy()} aria-label="Copy the install command">{copied ? 'Copied' : 'Copy'}</button>
+        <CopyLine text={COMMAND} label={brand.npxLive ? 'Copy the command' : 'Copy the install command'} />
+        {brand.npxLive && <p>Paste it into a terminal and press Enter. That computer takes a seat inside the live model, with no wallet.</p>}
       </div>
     </div>
   );

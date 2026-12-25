@@ -26,6 +26,11 @@
 .sums dd { margin: 0; font-size: 28px; font-weight: 500; letter-spacing: -0.03em; line-height: 1; color: var(--text); font-variant-numeric: tabular-nums; }
 .share { margin-top: var(--s7); }
 .tools { display: flex; flex-wrap: wrap; gap: var(--s2); margin-bottom: var(--s3); }
+.term { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(280px, 1fr); gap: var(--s6); align-items: center; margin-top: var(--s7); padding-top: var(--s5); border-top: 1px solid var(--line-2); }
+.term h2 { margin: 0 0 var(--s2); font-size: 22px; font-weight: 500; letter-spacing: -0.02em; }
+.term p { margin: 0; max-width: 60ch; font-size: 15px; line-height: 1.65; color: var(--text-2); text-wrap: pretty; }
+.term p code { font-family: var(--mono); font-size: 0.92em; color: var(--text); white-space: nowrap; }
+@media (pointer: coarse) { .term { display: none; } }
 .how { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s6); margin-top: var(--s7); padding-top: var(--s5); border-top: 1px solid var(--line-2); }
 .how p { margin: 0; font-size: 15px; line-height: 1.65; color: var(--text-2); text-wrap: pretty; }
 @media (max-width: 1023px) {
@@ -37,7 +42,7 @@
 @media (max-width: 899px) {
   .page { padding-top: var(--s5); }
   .head { grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
-  .how { grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
+  .term, .how { grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
 }
 @media (max-width: 639px) {
   .room { margin-top: var(--s5); }
