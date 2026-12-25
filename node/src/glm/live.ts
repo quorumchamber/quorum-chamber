@@ -5,8 +5,9 @@
 // The floor's half is 17B weights: 70 GB of memory as they were published, 9.7 or 18.9 packed (src/glm/packed.ts).
 import type { Wire } from '../floor/pool.ts';
 import { SeatPool, type PoolOptions } from '../floor/pool.ts';
-import { Ahead } from '../ahead.ts';
-import { FloorLayer, GLM_FLOOR, HEAD_STEP, LapGate, asPublished, chances, embed, goOn, nextToken, reading, way, type FloorShape, type Keepers, type Mats, type Reading, type Source, type Stop } from './floor.ts';
+import { WORTH, type Ahead } from '../ahead.ts';
+import { FloorLayer, GLM_FLOOR, HEAD_STEP, LapGate, asPublished, chances, embed, goOn, nextToken, reading, thoughts, wanted, way, type FloorShape, type Keepers, type Mats, type Reading, type Source, type Stop } from './floor.ts';
+import type { Home } from './guess.ts';
 import { GlmRuntime, decodeOutput, encodeInput, vectorBytes } from './runtime.ts';
 
 /** Answers in one request: 197 KB of them, which the relay carries. */
@@ -57,21 +58,21 @@ export const tokenBytes = (s: FloorShape = GLM_FLOOR) => way(s).length * s.heads
 export type Begun = { tokens: number[]; pasts: Reading[] };
 
 /** `keepers` are the threads that keep the conversations; without them this thread does. */
-export type LiveOptions = { shape?: FloorShape; mats?: Mats; keepers?: Keepers; onLayer?: (layer: number) => void };
+export type LiveOptions = { shape?: FloorShape; mats?: Mats; keepers?: Keepers; onLayer?: (layer: number) => void; home?: Home };
 
 export class LiveGlm {
   private readonly way: Stop[];
 
   private constructor(
     private readonly from: Source, private readonly head: Mats, private readonly layers: FloorLayer[], private readonly gates: LapGate[],
-    readonly s: FloorShape, private readonly keepers?: Keepers,
+    readonly s: FloorShape, private readonly keepers?: Keepers, private readonly home?: Home,
   ) { this.way = way(s); }
 
-  static async open(from: Source, { shape: s = GLM_FLOOR, mats = asPublished(from), keepers, onLayer }: LiveOptions = {}): Promise<LiveGlm> {
+  static async open(from: Source, { shape: s = GLM_FLOOR, mats = asPublished(from), keepers, onLayer, home }: LiveOptions = {}): Promise<LiveGlm> {
     const layers: FloorLayer[] = [];
     for (let l = 0; l < s.layers; l++) { layers.push(await FloorLayer.read(from, l, s, mats)); onLayer?.(l); }
     const gates = await Promise.all(Array.from({ length: s.loop?.laps ?? 0 }, (_, lap) => LapGate.read(from, lap, s)));
-    return new LiveGlm({ vector: once((...a) => from.vector(...a)), rows: once((...a) => from.rows(...a)) }, once(mats), layers, gates, s, keepers);
+    return new LiveGlm({ vector: once((...a) => from.vector(...a)), rows: once((...a) => from.rows(...a)) }, once(mats), layers, gates, s, keepers, home);
   }
 
   pool(o: Omit<PoolOptions<GlmRuntime>, 'wire'>): SeatPool<GlmRuntime> {
@@ -88,7 +89,7 @@ export class LiveGlm {
   /**
    * Reads the prompt, many tokens at a time, then writes `n` tokens, calling the pool's seats for every expert the gates pick.
    * A prompt that starts with `begun`, or with its first `count` tokens, goes on from there; with `last` nobody else will. With
-   * `ahead`, words the conversation has said before are tried early. `keep` gets what was read, and closes it when it is done with it.
+   * `ahead`, words the conversation has said before are tried early, or what the model's own guesser thinks comes next when it is at home here. `keep` gets what was read, and closes it when it is done with it.
    */
   say(
     prompt: number[], n: number, pool: SeatPool<GlmRuntime>, onToken?: (t: Said, i: number, ms: number) => void, stops: number[] = [],
@@ -98,7 +99,29 @@ export class LiveGlm {
     if (prompt.length + n - 1 > this.s.window) throw new Error(`this floor reads ${this.s.window} tokens at most`);
     if (begun && !startsWith(prompt, begun.tokens.slice(0, count))) throw new Error('this prompt does not start with what was read before it');
     const pasts = this.way.map((_, l) => goOn(this.s, begun?.pasts[l], prompt.length + n, this.keepers, count, last)), close = () => pasts.forEach((p) => p.past.close?.());
-    const back = (to: number) => pasts.forEach((p) => { p.count = to; });
+    // The guesser goes on from the big model's thought at every token read here, and its own memory of them.
+    const home = ahead && this.home, trail: Float64Array[] = [], mine = home?.guesser.room(prompt.length - count + n);
+    const back = (to: number) => {
+      pasts.forEach((p) => { p.count = to; });
+      trail.length = Math.min(trail.length, to - count);
+      if (mine) mine.count = Math.min(mine.count, Math.max(0, to - count - 1));
+    };
+    const guess = async (said: number[], left: number): Promise<number[]> => {
+      const { guesser, ask } = home!, tokens = [...prompt.slice(count), ...said], out: number[] = [], most = Math.min(left, ahead!.most), read = mine!.count;
+      if (most < 1) return out;
+      const words = await embed(this.from, tokens.slice(read + 1), this.s);
+      let thought = (await guesser.think(words.map((word, i) => ({ thought: trail[read + i], word, kept: mine! })), ask)).at(-1)!;
+      const known = mine!.count;
+      for (let sure = 1; ;) {
+        const best = chances((await wanted(this.from, [thought], this.s, HEAD_STEP, this.head))[0], 1)[0];
+        if ((sure *= best.chance) < WORTH) break;
+        if (out.push(best.token) === most) break;
+        [thought] = await guesser.think([{ thought, word: (await embed(this.from, [best.token], this.s))[0], kept: mine! }], ask);
+      }
+      mine!.count = known;
+      return out;
+    };
+    const follow = async (xs: Float64Array[]) => { if (home) trail.push(...await thoughts(this.from, xs, this.s)); };
     const wants = async (xs: Float64Array[]) => (await nextToken(this.from, xs, this.s, HEAD_STEP, this.head)).map((l) => chances(l, 1)[0]);
     return pool.drive(prompt.slice(count), n, {
       most: READ,
@@ -107,14 +130,16 @@ export class LiveGlm {
       back,
       step: async (read, answers): Promise<Said> => {
         const { xs, calls } = await this.pass(read, pasts, pool);
+        await follow(xs);
         if (!answers) return { read, next: -1, chance: 0, calls };
         const [best] = await wants([xs.at(-1)!]);
         return { read, next: best.token, chance: best.chance, calls };
       },
       ahead: ahead && {
-        guess: (said, left) => ahead.guess([...prompt, ...said], left),
+        guess: (said, left) => (home ? guess(said, left) : ahead.guess([...prompt, ...said], left)),
         step: async (read) => {
           const { xs, calls } = await this.pass(read, pasts, pool);
+          await follow(xs);
           return (await wants(xs)).map((best, i) => ({ read: [read[i]], next: best.token, chance: best.chance, calls: i ? [] : calls }));
         },
         keep: (from, tokens) => back(from + tokens),

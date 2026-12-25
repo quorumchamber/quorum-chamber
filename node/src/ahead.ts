@@ -11,7 +11,7 @@ export const AHEAD = 8;
 const LEAST = 3, LONGEST = 12;
 
 /** A guess goes along when it is at least this likely to be right, with all the ones before it. */
-const WORTH = 0.3;
+export const WORTH = 0.3;
 
 /** The longest and latest earlier copy of the last tokens: how many of them it has, and where the one after it is. */
 function copy(tokens: ArrayLike<number>, least: number): { length: number; next: number } | null {

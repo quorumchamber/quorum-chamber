@@ -10,14 +10,15 @@ import { buildNative } from '../native.ts';
 import { Rounds, openHouse, type HouseOptions } from '../real/second.ts';
 import { leafHash, merkleRoot } from '../model/merkle.ts';
 import { Checkpoint, LAYERS, PER } from './checkpoint.ts';
-import { GLM_FLOOR, expertOf, type FloorShape } from './floor.ts';
+import { GLM_FLOOR, expertOf, type FloorShape, type Mats, type Source } from './floor.ts';
 import { FloorThreads } from './floor-threads.ts';
+import { Guesser, type Home } from './guess.ts';
 import { SeatHall } from './hall.ts';
 import { LiveGlm, glmWire, tokenBytes } from './live.ts';
 import { floorBytes, packed, widest } from './packed.ts';
 import { makePrints } from './prints.ts';
-import { GLM_EXPERT, seatBytes } from './q4.ts';
-import { GlmRuntime, encodeInput } from './runtime.ts';
+import { GLM_EXPERT, packExpert, seatBytes } from './q4.ts';
+import { GlmRuntime, decodeOutput, encodeInput } from './runtime.ts';
 import { GlmServer, type GlmServerOptions } from './server.ts';
 import { SHARE_CREDIT, SHARE_PRICE, meetShares } from './share.ts';
 import { PRINT, seatFile } from './shelf.ts';
@@ -40,6 +41,8 @@ export type MachineOptions = Omit<GlmServerOptions, 'live' | 'pool' | 'onAnswere
   threads: number;
   /** Floor weights packed once or twice. */
   passes?: 1 | 2;
+  /** The model's own guesser goes ahead of it (src/glm/guess.ts). Its experts stay here, in memory: 5.1 GB in GLM-5.2. */
+  guess?: boolean;
   source?: Checkpoint;
   /** GLM-5.4, GLM-4.7-Flash, or a smaller model for tests. Without it, GLM-5.2. */
   shape?: FloorShape;
@@ -68,6 +71,24 @@ function claim(dir: string, model: string) {
   }
 }
 
+/** The guesser with all its experts, packed like seats, from the folder or from the model. */
+async function atHome(from: Source, mats: Mats, { source, dir, s }: { source: Checkpoint; dir: string; s: FloorShape }): Promise<Home> {
+  const shape = expertOf(s), first = (s.layers - s.dense) * s.experts, held = new GlmRuntime('guesser', shape), size = { hidden: s.hidden, inter: s.inter };
+  mkdirSync(dir, { recursive: true });
+  for (let e = 0; e < s.experts; e++) {
+    const file = join(dir, `${e}`), n = (m: string) => `model.layers.${s.layers}.mlp.experts.${e}.${m}_proj.weight`;
+    let kept: Buffer | null = null;
+    try { kept = readFileSync(file); } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err; }
+    let bytes: Uint8Array | undefined = kept?.subarray(0, -32);
+    if (!kept || !leafHash(first + e, bytes!).equals(kept.subarray(-32))) {
+      bytes = packExpert(await source.matrix(n('gate'), s.inter, s.hidden), await source.matrix(n('up'), s.inter, s.hidden), await source.matrix(n('down'), s.hidden, s.inter), size);
+      writeFileSync(`${file}.part`, Buffer.concat([bytes, leafHash(first + e, bytes)])); renameSync(`${file}.part`, file);
+    }
+    held.sit(first + e, bytes!);
+  }
+  return { guesser: await Guesser.read(from, s, mats), ask: async (e, shown) => shown.map((x) => decodeOutput(held.answer([first + e], encodeInput(x))!, s.hidden)) };
+}
+
 /** Fills the disk: what is there and right stays, the rest is read from the published files. */
 export async function prepare(o: MachineOptions) {
   const { dir, threads, room, passes = 2, source = new Checkpoint(), shape, log = () => {} } = o, expert = shape && expertOf(shape);
@@ -81,14 +102,16 @@ export async function prepare(o: MachineOptions) {
   // When every seat fits in the memory given, they are kept there once and all threads work on each question. Otherwise each
   // thread keeps some of them and reads the rest off the disk.
   const all = seats.length * seatBytes(expert), whole = !o.shares && room >= all;
-  const floor = await FloorThreads.open(threads, widest(shape), floorBytes(shape, passes) + (whole ? all : 0), buildNative(join(dir, 'kernel'), log)), hall = whole ? new SeatHall(floor, expert ?? GLM_EXPERT) : null;
+  const floor = await FloorThreads.open(threads, widest(shape), floorBytes(shape && o.guess ? { ...shape, layers: shape.layers + 2 } : shape ?? (o.guess ? { ...GLM_FLOOR, layers: GLM_FLOOR.layers + 2 } : undefined), passes) + (whole ? all : 0), buildNative(join(dir, 'kernel'), log)), hall = whole ? new SeatHall(floor, expert ?? GLM_EXPERT) : null;
   let words: Awaited<ReturnType<typeof withTable>> | undefined;
   const close = async () => { words?.close(); await Promise.all([spare.close(), hall?.close()]); await floor.close(); };
   try {
     if (!o.shares) await spare.fill(seats, now('on disk'), hall?.room.bind(hall));
     if (hall) { await spare.close(); log('every seat is in memory'); }
     words = await withTable(source, join(dir, 'floor', 'words'), shape ?? GLM_FLOOR);
-    const live = await LiveGlm.open(words, { shape, mats: packed(source, { shape, passes, dir: join(dir, 'floor'), threads: floor }), keepers: floor, onLayer: (l) => { if (l % 10 === 9) log(`floor: ${l + 1} layers`); } });
+    const mats = packed(source, { shape, passes, dir: join(dir, 'floor'), threads: floor }), home = o.guess ? await atHome(words, mats, { source, dir: join(dir, 'guesser'), s: shape ?? GLM_FLOOR }) : undefined;
+    if (home) log('the guesser is at home');
+    const live = await LiveGlm.open(words, { shape, mats, home, keepers: floor, onLayer: (l) => { if (l % 10 === 9) log(`floor: ${l + 1} layers`); } });
     log('floor ready');
     return { spare: hall ?? spare, live, close };
   } catch (e) { await close(); throw e; }

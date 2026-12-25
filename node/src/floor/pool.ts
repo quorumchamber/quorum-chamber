@@ -92,7 +92,7 @@ export type Machine<T, Mark> = {
   /** For a model that can read words before it has said them. */
   ahead?: {
     /** Words that may come after these, `left` at most. */
-    guess: (said: number[], left: number) => number[];
+    guess: (said: number[], left: number) => number[] | Promise<number[]>;
     /** The last word and the guesses in one step, and what the model says after each of them. */
     step: (tokens: number[]) => Promise<T[]>;
     /** Keeps the first `tokens` of what was read since `from` and forgets the rest. */
@@ -462,7 +462,7 @@ export class SeatPool<Copy> {
       this.touched = new Set();
       const t0 = performance.now();
       try {
-        const guesses = i >= reads && m.ahead ? m.ahead.guess(traces.slice(reads - 1).map((t) => t.next), total - i - 1) : [];
+        const guesses = i >= reads && m.ahead ? await m.ahead.guess(traces.slice(reads - 1).map((t) => t.next), total - i - 1) : [];
         const said = guesses.length ? await m.ahead!.step([...inputs[i], ...guesses]) : [await m.step(inputs[i], i + 1 >= reads)];
         for (const r of this.shared.caught.keys()) if (this.touched.has(r) || touched.some((set) => set?.has(r))) this.honest(r);
         const ms = performance.now() - t0, wrong = guesses.findIndex((g, k) => g !== said[k].next || m.stop?.(g)), right = wrong < 0 ? guesses.length : wrong;

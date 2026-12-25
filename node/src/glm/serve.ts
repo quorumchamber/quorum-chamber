@@ -7,6 +7,7 @@
 // dollars a million. HOLDERS=first asks them before this machine, which costs a round trip in every layer.
 // With MACHINES=<url,url,…>, TAB and SESSION set the seats are held by machines of our own instead: src/glm/share.ts.
 // TOKENS_A_DAY=600000 deals that many out over the seats, for the apps of whoever holds them: src/seat/key.ts.
+// GUESS=1 lets the model's own guesser go ahead of it, for machines that are a trip away: src/glm/guess.ts.
 // PREPARE=1 only fills the disk.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism, totalmem } from 'node:os';
@@ -51,7 +52,7 @@ const holders = () => ({ model: Number(env('MODEL')), reader: new ChainReader(ne
 // The port is taken before anything is read, so a host that waits for one doesn't give up on a machine that is still loading.
 const early = front = process.env.PREPARE === '1' ? null : await openEarly(Number(env('PORT', '8080')), env('HOST', '127.0.0.1'), model.speech.name);
 const o: MachineOptions = {
-  dir, threads, room, passes, atOnce, together, log, tokensADay: process.env.TOKENS_A_DAY ? Number(process.env.TOKENS_A_DAY) : undefined, intro: process.env.INTRO ?? intro(model.speech.name, (whole.layers - whole.dense) * whole.experts), shape: model.shape, speech: model.speech, source: new Checkpoint(model.repo), root: process.env.ROOT ?? model.root,
+  dir, threads, room, passes, guess: process.env.GUESS === '1', atOnce, together, log, tokensADay: process.env.TOKENS_A_DAY ? Number(process.env.TOKENS_A_DAY) : undefined, intro: process.env.INTRO ?? intro(model.speech.name, (whole.layers - whole.dense) * whole.experts), shape: model.shape, speech: model.speech, source: new Checkpoint(model.repo), root: process.env.ROOT ?? model.root,
   prints: list ? await kept('prints', list) : undefined, words: new Tokenizer(JSON.parse((await kept('tokenizer.json', `${model.repo}/tokenizer.json`)).toString())),
   shares: process.env.MACHINES ? { urls: env('MACHINES').split(','), tab: new PublicKey(env('TAB')), session: Uint8Array.from(JSON.parse(env('SESSION'))) } : undefined,
   ...(process.env.MODEL && (process.env.HOLDERS === 'first' ? { chain: holders() } : { house: { ...holders(), share: Number(env('SHARE', '1')), dailyMicro: dollars('DAILY', '1'), pricePerMCalls: dollars('PRICE', '2'), midday: true } })),

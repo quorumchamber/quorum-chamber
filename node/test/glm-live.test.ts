@@ -8,7 +8,9 @@ import { signer } from '../src/keys.ts';
 import { verifyVoucher } from '../src/chain/voucher.ts';
 import type { Replica, SwarmEvent } from '../src/floor/pool.ts';
 import { Checkpoint } from '../src/glm/checkpoint.ts';
-import { FloorLayer, chances, embed, nextToken, type FloorShape } from '../src/glm/floor.ts';
+import { Ahead } from '../src/ahead.ts';
+import { FloorLayer, chances, embed, nextToken, reading, thoughts, type FloorShape } from '../src/glm/floor.ts';
+import type { Home } from '../src/glm/guess.ts';
 import { LiveGlm } from '../src/glm/live.ts';
 import { packExpert, seatBytes } from '../src/glm/q4.ts';
 import { GlmRuntime, decodeOutput, encodeInput } from '../src/glm/runtime.ts';
@@ -25,7 +27,7 @@ const { shape: s, tokens: PROMPT } = JSON.parse(at('expected.json').toString()) 
 const PRICE = 2_000_000_000n, CREDIT = 200_000n, N = 12, SEATS = (s.layers - s.dense) * s.experts, ALL = [...Array(SEATS).keys()], shape = { hidden: s.hidden, inter: s.inter };
 let site: Awaited<ReturnType<typeof serveFiles>>, live: LiveGlm, load: (seats: number[]) => Promise<GlmRuntime>, spare: (dir: string) => SpareSeats, alone: number[];
 /** What one machine holding everything says, reading the whole sentence again for every token. */
-let byItself: (prompt: number[], n: number) => Promise<number[]>;
+let byItself: (prompt: number[], n: number) => Promise<number[]>, through: (tokens: number[]) => Promise<Float64Array[]>;
 
 before(async () => {
   site = await serveFiles({ '/model.safetensors': at('model.safetensors'), '/model.safetensors.index.json': at('model.safetensors.index.json') });
@@ -40,11 +42,15 @@ before(async () => {
   live = await LiveGlm.open(from, { shape: s });
 
   const all = await load(ALL), layers = await Promise.all(Array.from({ length: s.layers }, (_, i) => FloorLayer.read(from, i, s)));
+  through = async (tokens) => {
+    let xs = await embed(from, tokens, s);
+    layers.forEach((l, i) => { xs = l.attend(xs).map((x) => { const { shown, picks } = l.route(x); return l.finish(x, shown, picks, new Map([...(picks?.keys() ?? [])].map((e) => [e, decodeOutput(all.answer([(i - s.dense) * s.experts + e], encodeInput(shown))!, s.hidden)]))); }); });
+    return xs;
+  };
   byItself = async (prompt, n) => {
     const said = [...prompt];
     for (let k = 0; k < n; k++) {
-      let xs = await embed(from, said, s);
-      layers.forEach((l, i) => { xs = l.attend(xs).map((x) => { const { shown, picks } = l.route(x); return l.finish(x, shown, picks, new Map([...(picks?.keys() ?? [])].map((e) => [e, decodeOutput(all.answer([(i - s.dense) * s.experts + e], encodeInput(shown))!, s.hidden)]))); }); });
+      const xs = await through(said);
       said.push(chances((await nextToken(from, [xs.at(-1)!], s))[0], 1)[0].token);
     }
     return said.slice(prompt.length);
@@ -155,4 +161,45 @@ test('a request that names seats for more vectors than it brings is refused and 
     assert.deepEqual(Buffer.from(both), Buffer.concat(alone));
     assert.equal(c.seats[0].served, 6);
   } finally { await c.close(); }
+});
+
+/** A guesser that knows how the sentence goes on, but for the guesses `slip` picks. It holds the floor to what a guesser is given. */
+async function knowing(slip: (n: number) => boolean): Promise<{ live: LiveGlm; asked: () => number }> {
+  const from = new Checkpoint(site.base, 1), all = [...PROMPT, ...alone], truth = await thoughts(from, await through(all), s), words = await embed(from, all, s);
+  const alike = (a: Float64Array, b: Float64Array) => { const dot = (x: Float64Array, y: Float64Array) => x.reduce((t, v, i) => t + v * y[i], 0); return dot(a, b) / Math.sqrt(dot(a, a) * dot(b, b)); };
+  let asked = 0;
+  const guesser: Home['guesser'] = {
+    room: (n) => reading(s, n),
+    think: async (steps) => steps.map(({ thought, word, kept }) => {
+      const at = kept.count++, sure = asked++ && slip(asked);
+      assert.ok(kept.count <= kept.room, 'no more words than there is room for');
+      // Going on from a wrong guess of its own it is somewhere else, and may say what it likes.
+      if (alike(word, words[at + 1]) < 0.9999) return truth[0].map((v) => v * 1e4);
+      assert.ok(alike(thought, truth[at]) > 0.9999, `the thought at word ${at}`);
+      return truth[sure ? at : at + 1].map((v) => v * 1e4);
+    }),
+  };
+  return { live: await LiveGlm.open(from, { shape: s, home: { guesser, ask: async () => [] } }), asked: () => asked };
+}
+
+test('with the model\'s own guesser at home the same sentence takes fewer trips', async () => {
+  const c = await chamber([['all', ALL]], { probation: 0, crossCheck: 0 }), sure = await knowing(() => false), ahead = new Ahead(3);
+  try {
+    const said = await sure.live.say(PROMPT, N, c.pool, undefined, [], undefined, ahead);
+    assert.deepEqual(said.tokens, alone);
+    assert.equal(said.traces.filter((t) => t.calls.length).length, 1 + Math.ceil((N - 1) / 4), 'the prompt, and then four words a trip');
+    assert.deepEqual([ahead.tally.tried, ahead.tally.right], [8, 8]);
+  } finally { await c.close(); }
+});
+
+test('its wrong guesses change nothing, nor does a machine that lies while it guesses', async () => {
+  for (const lie of [undefined, { east: 9 }]) for (const every of [2, 3, 5]) {
+    const c = await chamber(HALVES, { lie, crossCheck: 1 }), some = await knowing((n) => n % every === 0);
+    try {
+      const said = await some.live.say(PROMPT, N, c.pool, undefined, [], undefined, new Ahead(4));
+      assert.deepEqual(said.tokens, alone);
+      assert.ok(some.asked() > 0 && (!lie || said.rewinds >= 1));
+      assert.ok(said.traces.filter((t) => t.calls.length).length < N);
+    } finally { await c.close(); }
+  }
 });

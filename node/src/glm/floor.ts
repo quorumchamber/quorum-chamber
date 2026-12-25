@@ -44,7 +44,7 @@ export function way({ layers, loop }: FloorShape): Stop[] {
 export type Source = Pick<Checkpoint, 'vector' | 'rows'>;
 /** A matrix the floor can multiply by, however its weights are kept. `many` gives what `times` would for each, reading the weights fewer times. */
 export type Mat = { times(x: Float64Array): Float64Array; many?(xs: Float64Array[]): Float64Array[] };
-const each = (m: Mat, xs: Float64Array[]) => (m.many ? m.many(xs) : xs.map((x) => m.times(x)));
+export const each = (m: Mat, xs: Float64Array[]) => (m.many ? m.many(xs) : xs.map((x) => m.times(x)));
 /** Rows `a` to `b` of a named matrix, or all of them. */
 export type Mats = (name: string, rows: number, cols: number, a?: number, b?: number) => Promise<Mat>;
 type Mlp = { g: Mat; u: Mat; d: Mat };
@@ -227,9 +227,20 @@ export const embed = (from: Source, tokens: number[], s: FloorShape = GLM_FLOOR)
 /** The output head is read this many words at a time. */
 export const HEAD_STEP = 8192;
 
+/** A token's vector after the last layer, evened out: what the output head reads, and the guesser (src/glm/guess.ts). */
+export async function thoughts(from: Source, xs: Float64Array[], s: FloorShape = GLM_FLOOR): Promise<Float64Array[]> {
+  const norm = await from.vector('model.norm.weight', s.hidden);
+  return xs.map((x) => rmsNorm(x, norm, s.eps));
+}
+
 /** How strongly the model wants each token of its vocabulary next, read off the last token's vector. */
 export async function nextToken(from: Source, xs: Float64Array[], s: FloorShape = GLM_FLOOR, step = HEAD_STEP, mats: Mats = asPublished(from)): Promise<Float64Array[]> {
-  const norm = await from.vector('model.norm.weight', s.hidden), hs = xs.map((x) => rmsNorm(x, norm, s.eps)), out = xs.map(() => new Float64Array(s.vocab));
+  return wanted(from, await thoughts(from, xs, s), s, step, mats);
+}
+
+/** The same, off a thought. */
+export async function wanted(from: Source, hs: Float64Array[], s: FloorShape = GLM_FLOOR, step = HEAD_STEP, mats: Mats = asPublished(from)): Promise<Float64Array[]> {
+  const out = hs.map(() => new Float64Array(s.vocab));
   for (let r = 0; r < s.vocab; r += step) {
     const to = Math.min(s.vocab, r + step), w = await mats('lm_head.weight', s.vocab, s.hidden, r, to);
     each(w, hs).forEach((v, i) => out[i].set(v, r));

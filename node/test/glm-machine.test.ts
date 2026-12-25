@@ -70,6 +70,24 @@ test('a machine without memory for every seat says the same, reading the others 
   assert.ok(some.spare.served.read > 3 && !lines.includes('every seat is in memory'));
 });
 
+test('with the model\'s guesser at home it says the same, and the second start packs the guesser\'s experts no more', async () => {
+  // The small test model has no guesser, so its last layer plays one, on made-up numbers where that layer has nothing.
+  class Longer extends Checkpoint {
+    private last(name: string) { return name.replace(`layers.${s.layers}.`, `layers.${s.layers - 1}.`).replace(/(enorm|hnorm|shared_head\.norm)\./, 'input_layernorm.'); }
+    async rows(name: string, a: number, b: number, rows: number, cols: number) { return name.includes('eh_proj') ? Float32Array.from({ length: (b - a) * cols }, (_, i) => Math.sin(i + a) / 9) : super.rows(this.last(name), a, b, rows, cols); }
+    vector(name: string, size: number) { return super.vector(this.last(name), size); }
+  }
+  const dir = room(), plain = await openGlm(options(room())), right = said(await ask(await plain.server.listen())), lines: string[] = [];
+  for (const start of [1, 2]) {
+    const before = site.seen.bytes, m = await openGlm(options(dir, { guess: true, source: new Longer(site.base, 1), log: (l) => lines.push(l) })), files = readdirSync(join(dir, 'guesser'));
+    assert.equal(said(await ask(await m.server.listen())), right);
+    assert.equal(files.length, s.experts);
+    if (start === 2) assert.ok(site.seen.bytes - before < s.experts * seatBytes(shape), 'its experts were read again');
+    await m.close();
+  }
+  assert.equal(lines.filter((l) => l === 'the guesser is at home').length, 2);
+});
+
 test('its port answers while the model is still loading, says how far it is, and then takes questions at the same address', async () => {
   const front = await openEarly(0, '127.0.0.1', 'GLM-4.7-Flash'), dir = room(), read = async (path: string, init?: RequestInit) => { const r = await fetch(`${front.url}${path}`, init); return { status: r.status, retry: r.headers.get('retry-after'), said: await r.json() as Record<string, any> }; };
   const m = await openGlm(options(dir, { log: (l) => { front.step = l; } }));
