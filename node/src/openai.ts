@@ -17,7 +17,7 @@ export class Refused extends Error {
   constructor(message: string, readonly status = 400, readonly code: string | null = null, readonly param: string | null = null) { super(message); }
 }
 
-const refusal = (e: Refused) => ({ error: { message: e.message, type: e.status === 429 ? 'rate_limit_error' : e.status >= 500 ? 'server_error' : 'invalid_request_error', param: e.param, code: e.code } });
+export const refusal = (e: Refused) => ({ error: { message: e.message, type: e.status === 429 ? 'rate_limit_error' : e.status >= 500 ? 'server_error' : 'invalid_request_error', param: e.param, code: e.code } });
 const STOPPED = new Refused('this answer stopped before its end; please ask again', 500, 'stopped');
 const CHANGED = new Refused('a machine was caught answering wrong, and words you already have came out different without it; please ask again', 500, 'words_changed');
 
@@ -60,8 +60,11 @@ export function readAsk(body: unknown, id: string): Ask & { stream: boolean; usa
   };
 }
 
-/** A floor's events, both floors' names for them, as one OpenAI answer. `quit` is called when nobody can use the rest. */
-export function chatOut(res: ServerResponse, id: string, { stream, usage }: { stream: boolean; usage: boolean }, quit: () => void): Out {
+/**
+ * A floor's events, both floors' names for them, as one OpenAI answer. `quit` is called when nobody can use the rest.
+ * `whole` takes an answer that isn't sent as it comes, instead of `res`.
+ */
+export function chatOut(res: ServerResponse, id: string, { stream, usage }: { stream: boolean; usage: boolean }, quit: () => void, whole = (status: number, body: Record<string, unknown>) => { if (!res.destroyed) json(res, status, body); }): Out {
   const head = { id: `chatcmpl-${randomBytes(12).toString('hex')}`, created: Math.floor(Date.now() / 1000), model: id };
   const calls: Record<string, number> = {};
   // What a model thinks before it answers goes out beside the answer, under the name the makers of such models use.
@@ -72,7 +75,7 @@ export function chatOut(res: ServerResponse, id: string, { stream, usage }: { st
   const fail = (e: Refused) => {
     if (over) return;
     over = true;
-    if (stream) write(refusal(e)); else if (!res.destroyed) json(res, e.status, refusal(e));
+    if (stream) write(refusal(e)); else whole(e.status, refusal(e));
   };
   // A line that begins with a colon is ignored by every reader; it keeps a waiting connection open.
   const waiting = stream ? setInterval(() => { if (!res.destroyed && !res.writableEnded) res.write(': waiting\n\n'); }, 15_000) : undefined;
@@ -106,14 +109,14 @@ export function chatOut(res: ServerResponse, id: string, { stream, usage }: { st
       if (d.checked !== undefined) extra = { checked: d.checked, identical: d.identical, fingerprint: d.fingerprint };
       const quorum = { seat_calls: calls, ...extra }, finish = stop ? 'stop' : 'length';
       over = true;
-      if (!stream) return json(res, 200, { ...head, object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: said, ...(thought && { reasoning_content: thought }) }, finish_reason: finish }], usage: spent(), quorum });
+      if (!stream) return whole(200, { ...head, object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: said, ...(thought && { reasoning_content: thought }) }, finish_reason: finish }], usage: spent(), quorum });
       chunk({}, finish, { quorum });
       if (usage) write({ ...head, object: 'chat.completion.chunk', choices: [], usage: spent() });
       write('[DONE]');
     },
     end() {
       fail(STOPPED);
-      if (!res.writableEnded) res.end();
+      if (stream && !res.writableEnded) res.end();
     },
   };
 }

@@ -63,6 +63,8 @@ export class CaughtLying extends Error {
 /** One conversation's side of the chamber: what it called, who it leaned on, and how its answers checked. */
 export class Talk {
   readonly calls = new Map<Machine, bigint>();
+  /** Holders who looked at it again and got the same bytes: their wallet, and for how many calls. It fills up a moment after the answer. */
+  readonly looked = new Map<string, number>();
   checked = 0;
   identical = 0;
   /** Time spent waiting on seat machines after the floor's own work for the layer was done. */
@@ -85,7 +87,7 @@ export class Chamber {
   identical = 0;
   onLayer?: (e: LayerEvent) => void;
   /** Every answer the floor went on with, after it was checked here. */
-  onAnswers?: (x: QBatch, jobs: ExpertJob[], outs: Float32Array[]) => void;
+  onAnswers?: (x: QBatch, jobs: ExpertJob[], outs: Float32Array[], t: Talk) => void;
   /** Seat calls sent to a machine and not answered yet, over all conversations, and who waits for one to land. */
   private readonly flying = new Map<Machine, bigint>();
   private readonly waiting = new Map<Machine, (() => void)[]>();
@@ -235,7 +237,7 @@ export class Chamber {
     });
     this.trusted(t);
     this.onLayer?.({ layer, jobs, by, ms: performance.now() - t0 });
-    if (!t.alone) this.onAnswers?.(x, jobs, out);
+    if (!t.alone) this.onAnswers?.(x, jobs, out, t);
     return out;
   }
 }

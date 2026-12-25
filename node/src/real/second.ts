@@ -41,7 +41,7 @@ const AT_ONCE = 64;
 /** How long a machine that didn't answer is left alone. */
 const REST_MS = 60_000;
 
-type Waiting = { seat: number; x: QBatch; out: Float32Array };
+type Waiting = { seat: number; x: QBatch; out: Float32Array; looked?: Map<string, number> };
 
 export class SecondLook {
   asked = 0;
@@ -106,11 +106,11 @@ export class SecondLook {
   }
 
   /** Takes note of a finished layer. Costs the conversation a copy of the vectors it picks and nothing else. */
-  note = (x: QBatch, jobs: ExpertJob[], outs: Float32Array[]) => {
+  note = (x: QBatch, jobs: ExpertJob[], outs: Float32Array[], t?: { looked: Map<string, number> }) => {
     const { pool, share, random = Math.random, most = 2_000 } = this.o;
     jobs.forEach(({ seat, tok }, i) => {
       if (this.line.length >= most || random() >= share || !pool.holds(seat, this.away)) return;
-      this.line.push({ seat, x: { q: x.q.slice(tok * x.n, (tok + 1) * x.n), scale: Float64Array.of(x.scale[tok]), t: 1, n: x.n }, out: outs[i].slice() });
+      this.line.push({ seat, x: { q: x.q.slice(tok * x.n, (tok + 1) * x.n), scale: Float64Array.of(x.scale[tok]), t: 1, n: x.n }, out: outs[i].slice(), looked: t?.looked });
     });
     if (this.line.length && !this.running) this.running = this.run().finally(() => { this.running = null; });
   };
@@ -124,7 +124,7 @@ export class SecondLook {
     await new Promise((go) => setImmediate(go));
     while (this.line.length) {
       if (this.spent) { this.line.length = 0; break; }
-      const some = this.line.splice(0, AT_ONCE).map((w) => ({ seat: w.seat, x: moeVector(w.x, 0), known: Float64Array.from(w.out) }));
+      const some = this.line.splice(0, AT_ONCE).map((w) => ({ seat: w.seat, x: moeVector(w.x, 0), known: Float64Array.from(w.out), same: w.looked && ((by: Replica) => { const who = by.authority.toBase58(); w.looked!.set(who, (w.looked!.get(who) ?? 0) + 1); }) }));
       const r = await this.o.pool.recheck(some, this.o.truth, this.away);
       this.asked += r.asked;
       this.askedToday += BigInt(r.asked);

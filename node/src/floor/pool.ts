@@ -372,7 +372,7 @@ export class SeatPool<Copy> {
    * holder that says something else is settled by `truth`: whoever was wrong, the holder is only let go if it was the holder.
    * Machines `but` names are left alone, and one that doesn't answer is handed back instead of stopping the others.
    */
-  async recheck(asks: { seat: number; x: Float64Array; known: Float64Array }[], truth: (seat: number, x: Float64Array) => Promise<Float64Array>, but?: (r: Replica) => boolean) {
+  async recheck(asks: { seat: number; x: Float64Array; known: Float64Array; same?: (by: Replica) => void }[], truth: (seat: number, x: Float64Array) => Promise<Float64Array>, but?: (r: Replica) => boolean) {
     const plan = new Map<Replica, typeof asks>(), out = { asked: 0, same: 0, caught: [] as { by: Replica; seat: number }[], ours: [] as number[], silent: [] as { by: Replica; why: string }[] };
     for (const a of asks) {
       const cands = this.eligible(a.seat).filter((r) => !but?.(r));
@@ -384,10 +384,10 @@ export class SeatPool<Copy> {
       let at = 0;
       try {
         for (const part of this.requests(mine.map((a) => ({ seats: [a.seat], x: a.x })))) for (const said of await this.call(by, -1, part)) {
-          const { seat, x, known } = mine[at++];
+          const { seat, x, known, same: agreed } = mine[at++];
           out.asked++;
           by.checked = (by.checked ?? 0) + 1;
-          if (same(said, known)) { out.same++; continue; }
+          if (same(said, known)) { out.same++; agreed?.(by); continue; }
           if (same(said, await truth(seat, x))) { out.ours.push(seat); continue; }
           this.drop(by, seat, 'audit');
         }

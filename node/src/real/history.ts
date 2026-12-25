@@ -2,6 +2,7 @@
 // before a new version goes out (devtools/history.ts) and it goes on from them.
 import { readFileSync } from 'node:fs';
 import { seatCount, type MoeConfig } from './moe.ts';
+import type { TillCount } from './till.ts';
 
 export type Served = { chats: number; tokens: number; ms: number; reusedTokens: number; passes: number; tried: number; right: number };
 export type History = {
@@ -15,6 +16,8 @@ export type History = {
   served: Served;
   /** Guests who answered at least once, and what they answered. */
   guests?: { sat: number; answered: number; same: number };
+  /** Answers sold (till.ts). */
+  till?: TillCount;
   /** The second look: answers asked for and found the same, and how many calls each holder's machine was signed for, by node, on that tab. */
   second?: { tab: string; asked: number; same: number; calls: Record<string, string>; /** Micro USDC earned on that day (days since 1970, UTC). */ today?: { day: number; micro: string } };
 };
@@ -32,7 +35,7 @@ export function readHistory(path: string, c: MoeConfig): History | null {
   }
 }
 
-type Counted = { model: { name: string }; upSecs: number; since?: string; audit: { checked: number; identical: number }; served: Served; seatCalls: { calls: number[] }; guests?: { sat: number; answered: number; same: number } | null; second: { tab: string; asked: number; same: number; todayMicro?: string } | null };
+type Counted = { model: { name: string }; upSecs: number; since?: string; audit: { checked: number; identical: number }; served: Served; seatCalls: { calls: number[] }; guests?: { sat: number; answered: number; same: number } | null; till?: TillCount | null; second: { tab: string; asked: number; same: number; todayMicro?: string } | null };
 type Seated = { holders: { node: string; calls: string }[] } | null;
 
 /** The totals of a running floor, from what it says about itself. */
@@ -40,6 +43,7 @@ export function historyOf(s: Counted, who: Seated, now = Date.now()): History {
   return {
     model: s.model.name, since: s.since ?? new Date(now - s.upSecs * 1000).toISOString(), read: new Date(now).toISOString(),
     seatCalls: s.seatCalls.calls, checked: s.audit.checked, identical: s.audit.identical, served: s.served,
+    ...(s.till ? { till: { answers: s.till.answers, micro: s.till.micro, toSeatsMicro: s.till.toSeatsMicro, last: s.till.last } } : {}),
     ...(s.guests ? { guests: { sat: s.guests.sat, answered: s.guests.answered, same: s.guests.same } } : {}),
     ...(s.second ? { second: { tab: s.second.tab, asked: s.second.asked, same: s.second.same, calls: Object.fromEntries((who?.holders ?? []).filter((h) => h.calls !== '0').map((h) => [h.node, h.calls])),
       ...(s.second.todayMicro ? { today: { day: Math.floor(now / 86_400_000), micro: s.second.todayMicro } } : {}) } } : {}),

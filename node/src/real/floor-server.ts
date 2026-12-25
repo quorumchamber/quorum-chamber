@@ -16,11 +16,13 @@ import { readFileSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { Arena } from './arena.ts';
 import { maskRpc } from '../chain/reader.ts';
+import { payDoor } from './pay.ts';
 import { Reader } from './reader.ts';
 import type { openSecond } from './second.ts';
 import { Chamber, CaughtLying, discoverMachines, type Machine } from './chamber.ts';
 import { chatIds, forward, generate, LocalExperts, loadFloor, placeOf, prefill, seatCount, seatOf, Session, shared, type FloorW, type MoeConfig, type Route } from './moe.ts';
 import type { TensorSource } from './source.ts';
+import type { Till, TillCount } from './till.ts';
 import { HOW, MOST_WORDS, questionIn, termOut } from './term.ts';
 import { Tokenizer } from './tokenizer.ts';
 
@@ -70,7 +72,7 @@ export class Contexts {
   }
 }
 /** One question in line. `read`: a sentence to read one word ahead instead of a question. `app` marks one that came from somebody's program or terminal: it waits behind the people on the page. `empty`: seats the asker sent home. */
-type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; app?: boolean; terminal?: boolean; empty?: Uint8Array; read?: number[] };
+type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; app?: boolean; terminal?: boolean; /** Its answer is sold (pay.ts), so whoever checks it is paid out of that. */ paid?: boolean; empty?: Uint8Array; read?: number[] };
 
 export type FloorOptions = {
   c: MoeConfig;
@@ -91,6 +93,8 @@ export type FloorOptions = {
   second?: () => Promise<House>;
   /** What to read between questions while a holder is there to be paid for checking it (reader.ts). */
   book?: { title: string; text: string; everyMs?: number; guestMs?: number };
+  /** Sells answers at `/pay/` (till.ts). Closed when unset. */
+  till?: (before?: TillCount) => Till;
   /** A file with the totals an earlier floor had counted (history.ts). */
   history?: string;
 };
@@ -104,7 +108,10 @@ const LOOK_MS = 120_000, CLAIMED_MS = 30_000;
 const STEP = /^\/v1\/step\/[a-z]{2,12}(-phone)?$/;
 const AT_ONCE = 4;
 const MAX_QUEUE = 6;
+const LOOKED_MS = 3_000;
 const MAX_APPS = 2;
+/** Answers being made for somebody who will pay, answered or in line. */
+const MAX_PAID = 4;
 /** People at a terminal, answered or in line. They wait behind the page and never fill its line. */
 const MAX_TERMINALS = 10;
 const MAX_PROMPT = 800;
@@ -143,6 +150,7 @@ export class FloorServer {
   house: House | null = null;
   reader: Reader | null = null;
   guests: Guests | null = null;
+  readonly till: Till | null;
   private meeting: ReturnType<typeof setTimeout> | null = null;
   private reading: ReturnType<typeof setInterval> | null = null;
   private met = 0;
@@ -152,6 +160,7 @@ export class FloorServer {
   constructor(readonly o: FloorOptions) {
     this.before = o.history ? readHistory(o.history, o.c) : null;
     if (this.before) { this.seatCalls = [...this.before.seatCalls]; this.served = { ...this.served, ...this.before.served }; }
+    this.till = o.till?.(this.before?.till) ?? null;
     this.a = new Arena({ threads: o.threads });
     this.atOnce = o.atOnce ?? AT_ONCE;
     if (o.reference) {
@@ -348,6 +357,8 @@ export class FloorServer {
       reading: this.reader?.view() ?? null,
       /** People who sat down without a wallet, and how their answers compared. */
       guests: this.guests?.view() ?? null,
+      /** Answers sold, and the last payments. Null while the till is closed. */
+      till: this.till?.view() ?? null,
       /** A question may name seats to leave empty. */
       rooms: true,
     };
@@ -441,6 +452,7 @@ export class FloorServer {
       checked: talk.checked, identical: talk.identical, ...r.ahead,
       machines: ch.machines.map((m) => ({ ...machineView(ch, m), thisChat: talk.callsTo(m).toString() })),
       proof: job.proof ? this.proofCheck(job.proof, r.fingerprint) : null,
+      ...(job.paid ? { looked: talk.looked } : {}),
     });
   }
 
@@ -487,6 +499,7 @@ export class FloorServer {
     if (req.method === 'GET' && /^\/ask(\/|$)/.test(url.pathname)) return this.terminal(req, res, url);
     if (url.pathname === '/mcp') return mcp(req, res, this.agents ??= this.forAgents());
     const [owner, id] = this.o.c.repo.split('/');
+    if (this.till && await payDoor(req, res, url.pathname, { till: this.till, id, experts: this.o.c.experts, take: (ask) => this.takeApp(ask, true), looked: () => this.lookedAt() })) return;
     if (await openAi(req, res, url.pathname, { id, owner, since: this.started, take: (ask) => this.takeApp(ask) })) return;
     return json(res, 404, { error: 'not found' });
   }
@@ -497,18 +510,26 @@ export class FloorServer {
     return null;
   }
 
-  /** A question from an app that speaks OpenAI's format. At most two of them are in line at a time. */
-  private takeApp(ask: Ask) {
-    const no = this.refusal();
+  /** A question from an app that speaks OpenAI's format. At most two of them are in line at a time. One that will be paid for waits with the people on the page. */
+  private takeApp(ask: Ask, paid = false) {
+    const no = this.refusal(), all = [...this.active, ...this.queue];
     if (no) throw no;
-    if ([...this.active, ...this.queue].filter((j) => j.app && !j.terminal).length >= MAX_APPS) throw new Refused('two apps are already in line; try again in a moment', 429, 'busy');
+    if (paid && all.filter((j) => j.paid).length >= MAX_PAID) throw new Refused('four answers are being made for others who pay; try again in a moment', 429, 'busy');
+    if (!paid && all.filter((j) => j.app && !j.terminal).length >= MAX_APPS) throw new Refused('two apps are already in line; try again in a moment', 429, 'busy');
     const job = { messages: ask.turns, proof: null, topP: ask.topP ?? TOP_P, ...asked(ask.most, ask.temperature, ask.seed) };
     try {
       this.promptFor(job);
     } catch (e) {
       throw new Refused((e as Error).message, 400, 'context_length_exceeded', 'messages');
     }
-    return (out: Out) => this.join({ ...job, out, gone: false, app: true });
+    return (out: Out) => this.join({ ...job, out, gone: false, ...(paid ? { paid } : { app: true }) });
+  }
+
+  /** Holders look at an answer while it is being said and are done a moment after it. A quiet one is not waited for. */
+  private async lookedAt() {
+    let t: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([this.house?.look.done(), new Promise<void>((r) => { t = setTimeout(r, LOOKED_MS); })]);
+    clearTimeout(t);
   }
 
   private agents: Agents | null = null;

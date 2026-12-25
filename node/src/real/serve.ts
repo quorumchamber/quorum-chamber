@@ -9,12 +9,15 @@
 // Between questions such a floor reads A Christmas Carol, so that a holder who is there has something to check (reader.ts).
 // QUORUM_BOOK=none leaves it closed. QUORUM_HOUSE_PRICE, dollars per million calls, is what the house pays when that is more than the program's price.
 //
+// QUORUM_TILL_KEY (base58) and QUORUM_TILL_TO open the till: an answer costs QUORUM_TILL_PRICE dollars (0.01) over x402 at
+// /pay/ (till.ts). The key pays the network's fees and needs a little SOL; the money goes to the wallet QUORUM_TILL_TO names.
+//
 // QUORUM_WEIGHTS_DIR=/path reads a local copy of the model instead of the Hugging Face mirror: the whole chamber
 // then runs on a network with no internet.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Connection, PublicKey } from '@solana/web3.js';
+import { Connection, Keypair, PublicKey } from '@solana/web3.js';
 import bs58 from 'bs58';
 import { ChainReader } from '../chain/reader.ts';
 import { merkleRoot } from '../model/merkle.ts';
@@ -25,7 +28,11 @@ import { chatIds, floorBytes, generate, loadFloor, MODELS, seatCount, ShardedExp
 import { RealSeat, parseSeats } from './seat.ts';
 import { openSecond } from './second.ts';
 import { FolderSource, HubSource, type TensorSource } from './source.ts';
+import { Till, type TillCount } from './till.ts';
 import { Tokenizer } from './tokenizer.ts';
+
+/** Circle's, on Solana. */
+const USDC = new PublicKey('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v');
 
 const here = dirname(fileURLToPath(import.meta.url));
 const env = process.env;
@@ -56,7 +63,12 @@ if (mode === 'seat') {
     midday: true, onTrouble: (line) => console.log(`second look: ${line}`),
   }) : undefined;
   const book = second && env.QUORUM_BOOK !== 'none' ? { title: 'A Christmas Carol', text: readFileSync(join(here, 'carol.txt'), 'utf8') } : undefined;
-  const f = new FloorServer({ book, c, source, seatUrls: urls, pricePerMCalls, creditMicro, host, port, threads, second, atOnce: env.QUORUM_AT_ONCE ? Number(env.QUORUM_AT_ONCE) : undefined, ahead: env.QUORUM_AHEAD ? Number(env.QUORUM_AHEAD) : undefined, reference: env.QUORUM_REFERENCE ?? join(here, '../../proof/reference.json'), history });
+  // Reads are few: a blockhash for each sealed answer at most, whether a holder has a USDC account, and the payment itself.
+  const till = env.QUORUM_TILL_KEY ? (before?: TillCount) => new Till({
+    before, conn: new Connection(env.QUORUM_RPC!, 'confirmed'), key: Keypair.fromSecretKey(bs58.decode(env.QUORUM_TILL_KEY!)), payTo: new PublicKey(env.QUORUM_TILL_TO!), usdc: USDC,
+    priceMicro: BigInt(Math.round(Number(env.QUORUM_TILL_PRICE ?? 0.01) * 1e6)), model: Number(env.QUORUM_HOUSE_MODEL ?? 3), url: 'https://quorumchamber.com/pay/v1/chat/completions',
+  }) : undefined;
+  const f = new FloorServer({ till, book, c, source, seatUrls: urls, pricePerMCalls, creditMicro, host, port, threads, second, atOnce: env.QUORUM_AT_ONCE ? Number(env.QUORUM_AT_ONCE) : undefined, ahead: env.QUORUM_AHEAD ? Number(env.QUORUM_AHEAD) : undefined, reference: env.QUORUM_REFERENCE ?? join(here, '../../proof/reference.json'), history });
   await f.listen();
   console.log(`floor: listening on ${host}:${port}, ${urls.length} seat machines, ${f.a.threads} threads, weights from ${source.label}`);
   await f.boot();
