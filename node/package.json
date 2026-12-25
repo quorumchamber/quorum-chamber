@@ -22,6 +22,7 @@
   "files": [
     "dist",
     "!dist/glm/floor-threads.js",
+    "!dist/glm/guess.js",
     "!dist/glm/hall.js",
     "!dist/glm/kept.js",
     "!dist/glm/live.js",
