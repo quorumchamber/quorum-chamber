@@ -15,15 +15,14 @@ import { join } from 'node:path';
 import { Keypair } from '@solana/web3.js';
 import { getAssociatedTokenAddressSync } from '@solana/spl-token';
 import { ins, pda } from '../src/chain/program.ts';
-import { ChainReader } from '../src/chain/reader.ts';
 import { sendIxs } from '../src/chain/send.ts';
 import { merkleTree } from '../src/model/merkle.ts';
 import { Arena, quantBatch } from '../src/real/arena.ts';
 import { moeSeatBytes } from '../src/real/holder.ts';
 import { LocalExperts, OLMOE as C, expertLeaf, seatCount } from '../src/real/moe.ts';
 import { openSecond } from '../src/real/second.ts';
-import type { TensorSource } from '../src/real/source.ts';
-import { Relay, RELAY_URL } from '../src/relay/relay.ts';
+import { Relay } from '../src/relay/relay.ts';
+import { Near, Noise, published } from './noise.ts';
 import { localRelay, localRpc, standIn, testChain, until } from './testchain.ts';
 
 const SITE = process.env.SITE ?? 'http://localhost:3941', shots = process.argv[2] ?? mkdtempSync(join(tmpdir(), 'quorum-shots-'));
@@ -31,45 +30,6 @@ mkdirSync(shots, { recursive: true });
 const engine = createRequire(`${homedir()}/git/still/devtools/`)('playwright')[process.env.ENGINE ?? 'chromium'];
 const PHONE = process.env.PHONE === '1';
 const U = 1_000_000n, MODEL = 3, CHAIN_PRICE = 1n, HOUSE_PRICE = 100n * U;
-
-/** Experts of the real size whose weights are noise, the same for the same name. */
-class Noise implements TensorSource {
-  readonly label = 'noise';
-  private readonly made = new Map<string, Uint8Array>();
-  async info(name: string) {
-    const shape = name.includes('down_proj') ? [C.hidden, C.inter] : [C.inter, C.hidden];
-    return { dtype: 'BF16', shape, start: 0, end: shape[0] * shape[1] * 2, shard: 'mem' };
-  }
-  async read(name: string) {
-    const had = this.made.get(name);
-    if (had) return had.slice();
-    let h = 2166136261;
-    for (const ch of name) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
-    const n = C.hidden * C.inter, f = new Float32Array(n), u = new Uint32Array(f.buffer), out = new Uint8Array(n * 2);
-    for (let i = 0; i < n; i++) { h = (Math.imul(h ^ (h >>> 15), 2246822519) + 0x9e3779b9) >>> 0; f[i] = ((h / 4294967296) * 2 - 1) / 40; }
-    for (let i = 0; i < n; i++) { out[2 * i] = (u[i] >>> 16) & 255; out[2 * i + 1] = u[i] >>> 24; }
-    this.made.set(name, out);
-    return out.slice();
-  }
-  async readJson<T>(): Promise<T> { throw new Error('no files here'); }
-}
-
-/** The three tensors of each of these seats as a published file: the index, the header and the bytes by range. */
-async function published(source: Noise, seats: number[]) {
-  const names = seats.flatMap((s) => ['gate_proj', 'up_proj', 'down_proj'].map((p) => `model.layers.${Math.floor(s / C.experts)}.mlp.experts.${s % C.experts}.${p}.weight`));
-  const table: Record<string, unknown> = {}, parts: Uint8Array[] = [];
-  let at = 0;
-  for (const name of names) { const b = await source.read(name), i = await source.info(name); table[name] = { dtype: i.dtype, shape: i.shape, data_offsets: [at, at + b.length] }; at += b.length; parts.push(b); }
-  const head = Buffer.from(JSON.stringify(table)), size = Buffer.alloc(8);
-  size.writeBigUInt64LE(BigInt(head.length));
-  return { index: JSON.stringify({ weight_map: Object.fromEntries(names.map((n) => [n, 'a.safetensors'])) }), file: Buffer.concat([size, head, ...parts]) };
-}
-
-/** Reads the chain, and finds the relay here instead of where the claim says it is. */
-class Near extends ChainReader {
-  constructor(conn: ConstructorParameters<typeof ChainReader>[0], private readonly url: string) { super(conn, undefined, 0); }
-  override async nodes(id: number) { return (await super.nodes(id)).map((n) => ({ ...n, node: { ...n.node, endpoint: n.node.endpoint.replace(RELAY_URL, this.url) } })); }
-}
 
 /** What a phone's camera would read off the page: the code's own squares, sampled from the picture and decoded by macOS. */
 async function readCode(page: any): Promise<string> {
@@ -118,10 +78,16 @@ async function main() {
   };
   let second: Awaited<ReturnType<typeof openSecond>> | null = null;
   await dress(page);
-  // What keeps a screen on, counted: a phone that goes dark stops reading and answering.
+  // What keeps a screen on, counted. Like an iPhone, it says no until the page has been tapped once.
   await page.addInitScript(`{
-    let held = 0;
-    const request = async () => { let gone = false; held++; return { release: async () => { if (!gone) { gone = true; held--; } } }; };
+    let held = 0, tapped = false, last = -1e9;
+    addEventListener('click', (e) => { if (e.isTrusted) last = performance.now(); }, true);
+    const request = async () => {
+      tapped ||= performance.now() - last < 1000;
+      if (!tapped) throw new DOMException('Permission was denied', 'NotAllowedError');
+      let gone = false; held++;
+      return { addEventListener() {}, release: async () => { if (!gone) { gone = true; held--; } } };
+    };
     Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } });
     Object.defineProperty(window, 'screenHeld', { get: () => held });
   }`);
@@ -134,7 +100,7 @@ async function main() {
   await page.goto(`${SITE}/seat/#claim`);
   await page.getByRole('button', { name: 'Test wallet' }).click();
   await page.getByText(/^Costs /).waitFor();
-  assert.equal(await page.locator('#claim-count').getAttribute('max'), '64', 'a tab takes 64 seats of this model at most');
+  assert.equal(await page.locator('#claim-count').getAttribute('max'), PHONE ? '32' : '64', 'the most seats of this model a tab takes');
   if (process.env.PICTURE) {
     // The box a holder fills in, for a post: PICTURE=64 npx tsx devtools/tab-demo.ts <dir>
     await page.addStyleTag({ content: 'header { position: static !important; }' });
@@ -212,6 +178,9 @@ async function main() {
   await page.reload();
   await page.getByText('Your 2 seats are open in this tab').waitFor({ timeout: 20_000 });
   assert.equal(pieces, before);
+  // Nobody has touched this page yet, so the phone says what it needs and one tap anywhere is enough.
+  await lit(false);
+  if (PHONE) { await page.getByText('Tap anywhere to keep the screen on.').click(); await lit(true); await page.getByText('The screen stays on by itself.').waitFor(); }
   await second.meet();
   await talk(100, 2);
   assert.equal(second.view().asked, 400);

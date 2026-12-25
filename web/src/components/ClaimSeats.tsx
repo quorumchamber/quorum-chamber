@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { b58encode } from '@/lib/b58';
 import { brand, tradeUrl } from '@/lib/brand';
 import { inWallet } from '@/lib/byPhone';
+import { mayLight } from '@/lib/lit';
 import { DEMO_MODEL, OPEN_MODEL, walletKey } from '@/lib/chain';
 import { allowed, ENOUGH, landed, most, pick, places, prepare, standing, type Places, type Standing } from '@/lib/claim';
 import { getHolders, takenBy, type Holders } from '@/lib/floor';
@@ -26,6 +27,8 @@ const short = (k: string) => `${k.slice(0, 4)}…${k.slice(-4)}`;
 const START = 8;
 /** A seat of the demo's model is read once, 12.6 MB each, and 6.3 MB of it stays in the browser. More than this is work for a machine of its own. */
 const TAB_MOST = 64;
+/** A phone has less memory to spare and may be paying for the 12.6 MB a seat. */
+const PHONE_MOST = 32;
 const MODELS = [[DEMO_MODEL, 'Live demo model'], [OPEN_MODEL, 'Practice model']] as const;
 /** A key that lives in a browser gets no more SOL than its first payouts need: it goes with the browser's data. */
 const TAB_FEE = BigInt(ENOUGH);
@@ -130,7 +133,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   const here = where === 'here', byBrowser = here || forTab, address = here ? own : machine;
   const key = useMemo(() => walletKey(address), [address]);
   const nodeKey = key ? address.trim() : '';
-  const can = st ? Math.min(most(st), byBrowser && model === DEMO_MODEL ? TAB_MOST : Infinity) : 0;
+  const can = st ? Math.min(most(st), byBrowser && model === DEMO_MODEL ? (here && phone ? PHONE_MOST : TAB_MOST) : Infinity) : 0;
   const first = model === DEMO_MODEL ? asked : null, shut = first !== null && !!st && !allowed(st).includes(first);
   const subject = model === DEMO_MODEL && is ? is.names.findIndex((v) => slug(v) === like) : -1;
   const fans = useMemo(() => (is && subject >= 0 ? leaning(is, subject) : []), [is, subject]);
@@ -170,6 +173,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   }, [st, who, key, seats, same, phase.at, fee]);
 
   const pickWallet = async (w: Wallet) => {
+    if (here) mayLight();
     setWhy('');
     try {
       const c = await connect(w);
@@ -186,6 +190,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   const claim = async () => {
     if (!st || !who || !key) return;
     const want = seats;
+    if (here) mayLight();
     step('sign');
     failed.current = false;
     setWhy('');
@@ -201,6 +206,8 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
       // The floor looks for the new holder now, so the computer that waits hears of it sooner.
       if (forTab) void getHolders(who.account.address).catch(() => {});
       setPhase({ at: 'done', sig, seats: want });
+      // On a phone the box that shows the seats at work is above the screen by now.
+      if (here && phone) window.setTimeout(() => box.current?.querySelector('[data-at]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 900);
       step('claimed');
     } catch (e) {
       failed.current = true;
