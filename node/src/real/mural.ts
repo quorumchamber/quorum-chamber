@@ -51,6 +51,14 @@ export class Mural {
   bytes(): Buffer { const b = Buffer.alloc(this.words * 2); this.by.forEach((s, i) => b.writeUInt16LE(s, i * 2)); return b; }
 }
 
+/** What two savings of the book have between them. A word with a color in both keeps the older one. */
+export function joined(older: Kept | undefined, newer: Kept): Kept {
+  if (older?.words !== newer.words) return newer;
+  const by = unpack(older.by), more = unpack(newer.by), out = Buffer.alloc(newer.words * 2);
+  for (let i = 0; i < newer.words; i++) out.writeUInt16LE(by[i] || more[i], i * 2);
+  return { ...newer, by: pack(out) };
+}
+
 export const pack = (bytes: Uint8Array) => deflateRawSync(bytes, { level: 9 }).toString('base64');
 export function unpack(by: string): Uint16Array {
   const b = inflateRawSync(Buffer.from(by, 'base64'));

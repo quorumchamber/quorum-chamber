@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { Mural, pack, unpack } from '../src/real/mural.ts';
+import { joined, Mural, pack, unpack } from '../src/real/mural.ts';
 
 const text = readFileSync(new URL('../src/real/carol.txt', import.meta.url), 'utf8');
 /** Pieces cut the way a tokenizer cuts them: a word with the space before it, a long one in several, line breaks by themselves. */
@@ -34,4 +34,12 @@ test('colors are kept, packed small, and read back only for the same book', () =
 
 test('the page has the same book', () => {
   assert.equal(readFileSync(new URL('../../web/public/carol.txt', import.meta.url), 'utf8'), text);
+});
+
+test('two savings of the book make one, and the older color of a word stays', () => {
+  const kept = (...by: number[]) => ({ words: 4, by: pack(new Uint8Array(Uint16Array.from(by).buffer)), at: by.length }), both = joined(kept(5, 0, 7, 0), { ...kept(9, 3, 0, 0), at: 12 });
+  assert.deepEqual([[...unpack(both.by)], both.at, both.words], [[5, 3, 7, 0], 12, 4]);
+  const other = { ...kept(1, 0, 0, 0), words: 9 };
+  assert.equal(joined(other, both), both, 'another book');
+  assert.equal(joined(undefined, both), both);
 });
