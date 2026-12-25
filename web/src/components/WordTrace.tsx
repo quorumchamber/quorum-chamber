@@ -5,14 +5,14 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import told from '@/data/told.json';
 import { brand } from '@/lib/brand';
 import { chat } from '@/lib/floor';
-import { books, fold, hashAt, hex, SEATS, TAB, unpackTold, wordsOf, type Books, type Token } from '@/lib/onchain';
+import { books, fold, hashAt, hex, SEATS, TAB, unpackTold, wordsOf, type Books, type Token } from '@/lib/wordtrace';
 import { step } from '@/lib/step';
 import { Came } from './Came';
 import { Footer } from './Footer';
 import { Nav } from './Nav';
 import { WordFold } from './WordFold';
 import { Words } from './Words';
-import s from './Onchain.module.css';
+import s from './WordTrace.module.css';
 
 const KEPT = unpackTold(told), n = (v: number) => v.toLocaleString('en-US'), account = (a: string) => `https://solscan.io/account/${a}`;
 /** How long a word stays before the next one takes its turn, until somebody presses one. */
@@ -24,7 +24,7 @@ function Digits({ of, live }: { of: string | null; live?: boolean }) {
   return <code className={s.digits} data-live={live || undefined}>{(of ? eights(of) : Array<string>(8).fill('········')).map((p, i) => <span key={i}>{p}</span>)}</code>;
 }
 
-export function Onchain() {
+export function WordTrace() {
   const [tokens, setTokens] = useState<Token[]>(KEPT), [asked, setAsked] = useState(told.q), [draft, setDraft] = useState(''), [at, setAt] = useState(START), [mine, setMine] = useState(false);
   const [talk, setTalk] = useState<'idle' | 'line' | 'busy'>('idle'), [why, setWhy] = useState(''), [rows, setRows] = useState<{ all: Uint8Array[]; ms: number } | null>(null), [chain, setChain] = useState<Books | null>(null), [lost, setLost] = useState('');
   const stop = useRef<AbortController | null>(null), words = useMemo(() => wordsOf(tokens), [tokens]), word = words[Math.min(at, words.length - 1)];
@@ -70,7 +70,7 @@ export function Onchain() {
   const top = rows ? hex(rows.all.at(-1)!) : null, same = !!top && !!chain && top === chain.root, seat = word?.seats[Math.floor(word.seats.length / 2)] ?? 0;
   return (
     <>
-      <Came to="onchain" />
+      <Came to="word" />
       <Nav solid />
       <main className={s.page}>
         <div className="wrap">
@@ -110,12 +110,12 @@ export function Onchain() {
           )}
 
           <section className={s.books}>
-            <h2 className="display">What’s on Solana</h2>
+            <h2 className="display">What the number is for</h2>
+            <p>The multiplying runs on people’s computers. Solana holds the one number all of them have to match.</p>
             <dl>
-              <div><dt>The weights</dt><dd>One number stands for all 1,024 seats. Change a single bit in any of them and it folds to a different one. <a href={account(chain?.model ?? 'ET2uKgUB3Y5LxBVP1srfh6z6HkpWazrq8PX4Ec6wNBeR')} target="_blank" rel="noopener noreferrer">See the account</a></dd></div>
-              <div><dt>The seats</dt><dd>Which wallet holds which seat. Taking one is a single signature, and anybody can read the list. <Link href="/seat/#seated">See who’s seated</Link></dd></div>
-              <div><dt>The pay</dt><dd>{chain ? `$${(Number(chain.setAside) / 1e6).toFixed(2)} of USDC` : 'USDC'} set aside for holders who work this model’s calls out again. <a href={account(TAB)} target="_blank" rel="noopener noreferrer">See the account</a></dd></div>
-              <div><dt>What stays off</dt><dd>The multiplying, which is far too much for any chain. Computers do it, a holder’s computer does the same calls again, and the answers have to match to the byte. Your question isn’t written to Solana either.</dd></div>
+              <div><dt>Joining in</dt><dd>A holder’s computer folds its own copy of a seat up to this number before it takes a single call, so it doesn’t matter who the file came from. <Link href="/seat/">Take a seat</Link></dd></div>
+              <div><dt>Swapping an expert</dt><dd>Nobody can slip in a cheaper one. If a single bit differs anywhere in the 1,024 seats, a different number comes out. <a href={account(chain?.model ?? 'ET2uKgUB3Y5LxBVP1srfh6z6HkpWazrq8PX4Ec6wNBeR')} target="_blank" rel="noopener noreferrer">See the model’s account</a></dd></div>
+              <div><dt>Checking an answer</dt><dd>A holder’s computer does the same call again, and the two results have to match to the byte. We pay for that from {chain ? `$${(Number(chain.setAside) / 1e6).toFixed(2)} of USDC` : 'USDC'} we put in an account on Solana. <a href={account(TAB)} target="_blank" rel="noopener noreferrer">See what’s in it</a></dd></div>
             </dl>
           </section>
 

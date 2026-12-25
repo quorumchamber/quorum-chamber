@@ -1,9 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useRef } from 'react';
-import { SEATS } from '@/lib/onchain';
+import { SEATS } from '@/lib/wordtrace';
 import { spectrum } from '@/lib/spectrum';
-import s from './Onchain.module.css';
+import s from './WordTrace.module.css';
 
 const ROWS = Math.log2(SEATS) + 1, TOP = 26, FAN = 108, FOOT = 18, TAKES = 1500;
 const mix = (t: number, white: number, a: number) => { const [r, g, b] = spectrum(t).map((v) => Math.round(v + (255 - v) * white)); return `rgba(${r}, ${g}, ${b}, ${a})`; };

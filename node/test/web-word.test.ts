@@ -1,4 +1,4 @@
-// The page at /onchain/ folds the fingerprints itself and reads the model's account itself. Both have to agree with what this
+// The page at /word/ folds the fingerprints itself and reads the model's account itself. Both have to agree with what this
 // package puts on chain.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { merkleTree } from '../src/model/merkle.ts';
 
 const web = new URL('../../web/', import.meta.url), site = (file: string) => import(new URL(`src/lib/${file}`, web).href);
-const { fold, hashAt, hex, unpackTold, wordsOf, EXPERTS, LAYERS, SEATS } = await site('onchain.ts'), { ROOT } = await site('sit.ts');
+const { fold, hashAt, hex, unpackTold, wordsOf, EXPERTS, LAYERS, SEATS } = await site('wordtrace.ts'), { ROOT } = await site('sit.ts');
 const prints = new Uint8Array(readFileSync(new URL('public/olmoe.prints', web))), told = JSON.parse(readFileSync(new URL('src/data/told.json', web), 'utf8'));
 const leaves = (b: Uint8Array) => Array.from({ length: b.length / 32 }, (_, i) => Buffer.from(b.subarray(i * 32, i * 32 + 32)));
 

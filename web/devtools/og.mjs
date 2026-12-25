@@ -1,5 +1,5 @@
-// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-predictable, og-sit, og-together, og-agents, og-onchain, og-cent, og-shipped, og-poem, og-run, og-runnew.
-// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home seat live atlas models memory which predictable sit together agents onchain cent shipped poem run runnew]
+// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-predictable, og-sit, og-together, og-agents, og-word, og-cent, og-shipped, og-poem, og-run, og-runnew.
+// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home seat live atlas models memory which predictable sit together agents word cent shipped poem run runnew]
 // `live` and `which` ask the real demo something and shoot what it lights up. PLAYWRIGHT_FROM=<dir>/ says where playwright lives.
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -218,10 +218,10 @@ const make = {
     await p.waitForTimeout(300);
     await save(p, 'og-sit');
   },
-  async onchain() {
-    const p = await open('/onchain/', 1440, 1300);
+  async word() {
+    const p = await open('/word/', 1440, 1300);
     await p.getByText('The same number.').waitFor({ timeout: 60_000 });
-    await p.addStyleTag({ content: '[class*="Onchain-module"][class*="fold"] { width: 760px !important; height: 600px !important; }' });
+    await p.addStyleTag({ content: '[class*="WordTrace-module"][class*="fold"] { width: 760px !important; height: 600px !important; }' });
     await p.getByRole('button', { name: 'gravity', exact: true }).click();
     await p.waitForTimeout(2200);
     const src = await p.locator('main canvas').evaluate((c) => c.toDataURL('image/png'));
@@ -230,7 +230,7 @@ const make = {
     await card(p, ['Follow a word', 'down to', 'Solana.'], [{ src, css: 'left:500px;top:14px;width:760px' }]);
     await relight(p);
     await p.waitForTimeout(300);
-    await save(p, 'og-onchain');
+    await save(p, 'og-word');
   },
   /** Needs a floor that sells answers, so it's shot from a local site with `centRoom` (node/devtools/cent-room.ts) behind it. */
   async cent() {
