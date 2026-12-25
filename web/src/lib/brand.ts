@@ -12,7 +12,7 @@ export const brand = {
   /** The published package serves the live demo's model (0.1.6). When false, a machine is offered it only by a link that says its node can. */
   nodeDemo: true,
   /** The published package opens on a seat when it is run bare, and has `quorum key` (0.1.7). When false, nothing on the site says `npx`. */
-  npxLive: false as boolean,
+  npxLive: true as boolean,
   npmUrl: 'https://www.npmjs.com/package/quorumchamber',
   x: 'https://x.com/quorumchamber' as string | null,
   explorer: 'https://explorer.solana.com/address/GhCsXjfVD7nZdTnwYTYBMG2LpvATy7i6Ht1e5NVWr5jK',
