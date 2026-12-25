@@ -20,8 +20,11 @@ import { merkleTree } from '../src/model/merkle.ts';
 import { Arena, quantBatch } from '../src/real/arena.ts';
 import { moeSeatBytes } from '../src/real/holder.ts';
 import { LocalExperts, OLMOE as C, expertLeaf, seatCount } from '../src/real/moe.ts';
+import { Refused, refusal } from '../src/openai.ts';
 import { openSecond } from '../src/real/second.ts';
 import { Relay } from '../src/relay/relay.ts';
+import { TOKENS_A_DAY } from '../src/real/floor-server.ts';
+import { SeatLane } from '../src/seat/key.ts';
 import { Near, Noise, published } from './noise.ts';
 import { localRelay, localRpc, standIn, testChain, until } from './testchain.ts';
 
@@ -61,11 +64,21 @@ async function main() {
   /** A page whose chain, relay, model files and list of holders are all in this process. */
   const dress = async (page: any) => {
     page.on('pageerror', (e: Error) => errors.push(e.message));
-    page.on('console', (m: { type(): string; text(): string }) => { if (m.type() === 'error') errors.push(m.text()); });
+    page.on('console', (m: { type(): string; text(): string; location(): { url: string } }) => { if (m.type() === 'error' && !m.location().url.endsWith('/v1/key')) errors.push(m.text()); });
     await localRpc(page);
     await localRelay(page, relayUrl);
     await page.route('**/olmoe.prints', (r: any) => r.fulfill({ status: 200, body: Buffer.concat(leaves) }));
     await page.route('**/v1/holders**', async (r: any) => { if (r.request().url().endsWith(`?wallet=${holder.publicKey.toBase58()}`)) announced++; await second?.meet(); await r.fulfill({ status: 200, headers: open, contentType: 'application/json', body: JSON.stringify(second ? { ...second.who(), ageMs: 0 } : null) }); });
+    // The key the tab makes, read the way the floor reads it: by its signature, and from the seats on this chain.
+    await page.route('**/v1/key', async (r: any) => {
+      if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { ...open, 'access-control-allow-headers': 'authorization' } });
+      const header = await r.request().headerValue('authorization').catch(() => null);
+      await second?.meet();
+      let status = 200, json: object;
+      try { json = { model: C.name, ...lane.view(lane.read(header)!) }; }
+      catch (e) { if (!(e instanceof Refused)) throw e; status = e.status; json = refusal(e); }
+      await r.fulfill({ status, headers: open, json }).catch(() => {}); // the page may be gone by now
+    });
     await page.route('https://huggingface.co/**', async (r: any) => {
       const range = /bytes=(\d+)-(\d+)/.exec(r.request().headers().range ?? '');
       if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: open });
@@ -77,6 +90,7 @@ async function main() {
     });
   };
   let second: Awaited<ReturnType<typeof openSecond>> | null = null;
+  const lane = new SeatLane({ of: total, tokensADay: TOKENS_A_DAY, held: (machine) => second?.behind(machine) ?? null });
   await dress(page);
   // What keeps a screen on, counted. Like an iPhone, it says no until the page has been tapped once.
   await page.addInitScript(`{
@@ -165,6 +179,13 @@ async function main() {
   assert.equal(await figure(0), '200');
   assert.equal(await figure(1), '$0.02', 'the page counts what the house signed for, not the price on chain');
   await shot('demo-3-earned');
+  // The same two seats are this holder's own share of the model, by a key the tab made without asking the wallet.
+  await page.getByText('Your 2 seats are a share of the model').waitFor({ timeout: 25_000 });
+  await page.getByText('0 of 1,687 tokens used today').waitFor();
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t: string) => { (window as any).copied = t; } } }));
+  await page.getByRole('button', { name: 'Copy the API key' }).click();
+  const pass = lane.read(`Bearer ${await page.evaluate(() => (window as any).copied)}`)!;
+  assert.deepEqual([pass.wallet, pass.seats, pass.share, lane.ahead(pass)], [holder.publicKey.toBase58(), 2, 1687, true]);
   await page.getByRole('button', { name: /^Collect \$/ }).click();
   await page.waitForFunction(() => document.querySelectorAll('#claim dl dd')[2].textContent !== '$0', null, { timeout: 20_000 });
   assert.equal(await purse(), 20_000n);
