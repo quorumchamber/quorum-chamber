@@ -33,6 +33,7 @@ import { FloorServer, PROOF_PROMPTS, type ProofRun } from './floor-server.ts';
 import { readHistory } from './history.ts';
 import { chatIds, floorBytes, generate, loadFloor, MODELS, seatCount, ShardedExperts } from './moe.ts';
 import { RealSeat, parseSeats } from './seat.ts';
+import { pastOn } from './past.ts';
 import { openSecond } from './second.ts';
 import { FolderSource, HubSource, type TensorSource } from './source.ts';
 import { Till, type TillCount } from './till.ts';
@@ -52,6 +53,7 @@ const pricePerMCalls = BigInt(env.QUORUM_PRICE_PER_M ?? '1000000');
 const creditMicro = BigInt(env.QUORUM_CREDIT_MICRO ?? '600');
 const mode = process.argv[2];
 const kernel = env.QUORUM_NATIVE === 'none' || mode === 'reference' ? null : buildNative(join(tmpdir(), 'quorum-kernel'), console.log), native = kernel ? loadNative(kernel) : null;
+pastOn(native);
 
 if (mode === 'seat') {
   const seats = parseSeats(c, env.QUORUM_SEATS ?? 'band:0/1');

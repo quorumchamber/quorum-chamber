@@ -1,7 +1,16 @@
 // Attention's kernel against the plain loops it replaced: not close, the same bits.
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { Past, Rows } from '../src/real/past.ts';
+import { after, test } from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildNative, loadNative } from '../src/native.ts';
+import { Past, pastOn, Rows } from '../src/real/past.ts';
+
+const dir = mkdtempSync(join(tmpdir(), 'past-')), files = (process.arch === 'x64' ? [[], ['-mno-avx512f']] : [[]]).map((more) => buildNative(dir, () => {}, more));
+/** WebAssembly, and whatever compiles for this chip (src/native.c). */
+const kernels = [null, ...files.flatMap((f) => (f ? [loadNative(f)] : []))];
+after(() => { pastOn(null); rmSync(dir, { recursive: true, force: true }); });
 
 const c = { layers: 2, heads: 3, headDim: 11, valueDim: 6, maxCtx: 41 }, hk = c.heads * c.headDim, hv = c.heads * c.valueDim;
 let h = 7;
@@ -25,7 +34,10 @@ function plain(keys: Float32Array[], values: Float32Array[], query: Float64Array
   return out;
 }
 
-test('attention gives the bits of the plain loops at every length, also after a copy and after going back', () => {
+for (const kernel of kernels) {
+const on = kernel?.name ?? 'wasm';
+test(`${on}: attention gives the bits of the plain loops at every length, also after a copy and after going back`, () => {
+  pastOn(kernel);
   let past = new Past(c);
   const inv = 1 / Math.sqrt(c.headDim), keys: Float32Array[][] = [[], []], values: Float32Array[][] = [[], []];
   const read = (pos: number) => {
@@ -52,7 +64,8 @@ test('attention gives the bits of the plain loops at every length, also after a 
   assert.throws(() => past.copy(other, 31), /room for 30/);
 });
 
-test('rows times a vector give the bits of the plain loops, and refuse numbers float32 cannot hold', () => {
+test(`${on}: rows times a vector give the bits of the plain loops, and refuse numbers float32 cannot hold`, () => {
+  pastOn(kernel);
   const rows = 11, cols = 9, tables = [0, 1].map(() => vec(rows * cols).map(Math.fround)), r = new Rows(tables, rows, cols);
   for (const [t, w] of tables.entries()) {
     const x = vec(cols), want = new Float64Array(rows);
@@ -62,7 +75,8 @@ test('rows times a vector give the bits of the plain loops, and refuse numbers f
   assert.throws(() => new Rows([Float64Array.of(0.1)], 1, 1), /float32/);
 });
 
-test('heads that share keys and values read the bits they would with a copy each, and an uneven share is refused', () => {
+test(`${on}: heads that share keys and values read the bits they would with a copy each, and an uneven share is refused`, () => {
+  pastOn(kernel);
   const few = new Past({ layers: 2, heads: 6, kvHeads: 2, headDim: 8, maxCtx: 20 }), each = new Past({ layers: 2, heads: 6, headDim: 8, maxCtx: 20 });
   const spread = (x: Float64Array) => Float64Array.from({ length: 48 }, (_, i) => x[(i < 24 ? 0 : 8) + (i % 8)]);
   for (let pos = 0; pos < 20; pos++) for (const l of [0, 1]) {
@@ -74,4 +88,16 @@ test('heads that share keys and values read the bits they would with a copy each
   again.copy(few, 11);
   assert.equal(bits(again.attend(1, q, 11, 0.3)), bits(each.attend(1, q, 11, 0.3)));
   assert.throws(() => new Past({ layers: 1, heads: 6, kvHeads: 4, headDim: 8, maxCtx: 8 }), /cannot share 4 keys evenly/);
+});
+}
+
+test('at the sizes the live models have, every kernel gives the bits of the first', () => {
+  for (const [heads, headDim, valueDim] of [[16, 128, 128], [20, 64, 256], [4, 24, 14]]) {
+    const all = kernels.map((k) => { pastOn(k); return new Past({ layers: 1, heads, headDim, valueDim, maxCtx: 150 }); });
+    for (let pos = 0; pos < 150; pos++) {
+      const k = vec(heads * headDim), v = vec(heads * valueDim), q = pos % 10 === 9 ? vec(heads * headDim) : null;
+      all.forEach((p) => p.put(0, pos, k, v));
+      if (q) assert.equal(new Set(all.map((p) => bits(p.attend(0, q, pos + 1, 0.1)))).size, 1, `${heads} heads of ${headDim} and ${valueDim}, ${pos + 1} words`);
+    }
+  }
 });

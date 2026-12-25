@@ -7,8 +7,9 @@ import { constants, cpus } from 'node:os';
 import { join, resolve } from 'node:path';
 import { hardest, hardestInputs } from './glm/q4.ts';
 import { ACT_MAX, W_MAX, type RowsKernel } from './real/arena.ts';
+import { Past, pastOn, type PastKernel } from './real/past.ts';
 
-export type Native = RowsKernel & {
+export type Native = RowsKernel & PastKernel & {
   take(base: number, x: number, t: number, cols: number, fix: number): void;
   matmul(base: number, w: number, s: number, rows: number, cols: number, x: number, t: number, out: number, fix: number): void;
 };
@@ -21,7 +22,7 @@ export function buildNative(dir: string, log: (line: string) => void = () => {},
     const chip = `${process.platform} ${process.arch} ${cpus()[0]?.model}`, file = join(resolve(dir), `kernel-${createHash('sha256').update(readFileSync(from)).update([chip, ...more].join(' ')).digest('hex').slice(0, 16)}.node`);
     if (!existsSync(file)) {
       mkdirSync(dir, { recursive: true });
-      const how = ['-O3', '-march=native', '-std=gnu11', '-fPIC', '-shared', '-fvisibility=hidden', ...more, ...(process.platform === 'darwin' ? ['-undefined', 'dynamic_lookup'] : [])];
+      const how = ['-O3', '-march=native', '-std=gnu11', '-ffp-contract=off', '-fPIC', '-shared', '-fvisibility=hidden', ...more, ...(process.platform === 'darwin' ? ['-undefined', 'dynamic_lookup'] : [])];
       const made = spawnSync(process.env.CC ?? 'cc', [...how, '-o', `${file}.part`, from.pathname], { encoding: 'utf8', timeout: 60_000 });
       if (made.status !== 0) throw new Error((made.stderr || made.error?.message || 'the compiler stopped').trim().split('\n')[0]);
       renameSync(`${file}.part`, file);
@@ -60,5 +61,16 @@ function agrees(k: Native): boolean {
   new Int8Array(mem, 0, cols).fill(-W_MAX);
   new Int16Array(mem, cols, cols * 5).forEach((_, i, x) => { x[i] = i < cols * 3 ? ACT_MAX : -ACT_MAX; });
   k.rows8(base, 0, 1, cols, cols, 5, sums.byteOffset, 0, 1);
-  return sums.every((v, i) => v === (i < 3 ? -1 : 1) * W_MAX * ACT_MAX * cols);
+  if (!sums.every((v, i) => v === (i < 3 ? -1 : 1) * W_MAX * ACT_MAX * cols)) return false;
+  // Forty words of attention, where a sum added in any other order, or rounded once instead of twice, ends in other bits.
+  const look = (kernel: Native | null) => {
+    pastOn(kernel);
+    try {
+      const past = new Past({ layers: 1, heads: 2, headDim: 16, valueDim: 10, maxCtx: 64 }), some = (n: number, at: number) => Float64Array.from({ length: n }, (_, i) => Math.fround(Math.sin(i * 12.9898 + at * 78.233) * 3));
+      for (let i = 0; i < 40; i++) past.put(0, i, some(32, i), some(20, i + 100));
+      return past.attend(0, some(32, 777), 40, 0.25);
+    } finally { pastOn(null); }
+  };
+  const want = look(null);
+  return look(k).every((v, i) => v === want[i]);
 }

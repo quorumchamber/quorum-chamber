@@ -5,12 +5,13 @@ import { cpus, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildNative, loadNative } from '../src/native.ts';
 import { Arena, matmul, quantBatch, type QMatrix } from '../src/real/arena.ts';
-import { Rows } from '../src/real/past.ts';
+import { pastOn, Rows } from '../src/real/past.ts';
 import { forward, OLMOE as c, runExpert, Session, type FloorW } from '../src/real/moe.ts';
 
 const threads = Number(process.argv[2] ?? 4), hk = c.heads * c.headDim;
 /** `--wasm`: without the kernel compiled for this chip. */
 const file = process.argv.includes('--wasm') ? null : buildNative(join(tmpdir(), 'chamber-bench'), console.log), native = file ? loadNative(file) : null;
+pastOn(native);
 const a = new Arena({ threads, native });
 a.reserve(2 * c.vocab * c.hidden + c.layers * 4 * hk * c.hidden + (1 << 20));
 let h = 1;

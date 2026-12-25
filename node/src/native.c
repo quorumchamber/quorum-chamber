@@ -2,6 +2,8 @@
 // time; this is for our own machines, which compile it for the chip they have (src/native.ts). The sums are exact
 // integers, so these are the same ones.
 //
+// The last two are attention's, which is not in integers: they keep the order of every addition instead.
+//
 // First the 4-bit weights of glm/q4.wat, then the 8-bit ones of real/kernels.wat. For the 4-bit ones a 12-bit input is split as x = 128 * hi + lo, lo 0..127 and hi -16..15, and a weight w is read as w + 8, 1..15; -8 times a
 // block's inputs is put right at the end. A block's scale s is taken in two bytes, because then everything fits: four (or
 // eight) products are at most 7,620 (15,240) in the low part and stay 16-bit, s's low byte times 128 is at most 32,640, and
@@ -216,6 +218,75 @@ static void rows8(const int8_t *w, uint32_t rows, uint32_t cols, const int16_t *
   }
 }
 
+// real/past.wat: attention over the words already read, in float64 and in the same order, so the same bits. Multiply and add
+// stay two steps; the compiler is told not to fuse them (-ffp-contract=off).
+#if defined(__AVX512VNNI__) && defined(__AVX512BW__)
+#define PARTS 1
+typedef __m512d D;
+#define ZERO _mm512_setzero_pd()
+#define ALL _mm512_set1_pd
+#define WIDEN(p) _mm512_cvtps_pd(_mm256_loadu_ps(p))
+#define TIMES _mm512_mul_pd
+#define AND _mm512_add_pd
+#define GET _mm512_loadu_pd
+#define PUT _mm512_storeu_pd
+#elif defined(__AVX2__)
+#define PARTS 2
+typedef __m256d D;
+#define ZERO _mm256_setzero_pd()
+#define ALL _mm256_set1_pd
+#define WIDEN(p) _mm256_cvtps_pd(_mm_loadu_ps(p))
+#define TIMES _mm256_mul_pd
+#define AND _mm256_add_pd
+#define GET _mm256_loadu_pd
+#define PUT _mm256_storeu_pd
+#else
+#define PARTS 4
+typedef float64x2_t D;
+#define ZERO vdupq_n_f64(0)
+#define ALL vdupq_n_f64
+#define WIDEN(p) vcvt_f64_f32(vld1_f32(p))
+#define TIMES vmulq_f64
+#define AND vaddq_f64
+#define GET vld1q_f64
+#define PUT vst1q_f64
+#endif
+#define LANES (8 / PARTS)
+// out[8b + j] = sum over d of q[d] * k[b][d][j]. Several blocks go side by side, so that no sum keeps the others waiting.
+INLINE void blocks_of(const double *q, const float *k, size_t n, const int B, double *out) {
+  D a[4][4];
+  for (int b = 0; b < B; b++) for (int p = 0; p < PARTS; p++) a[b][p] = ZERO;
+  for (size_t d = 0; d < n; d++) {
+    const D x = ALL(q[d]);
+#pragma GCC unroll 4
+    for (int b = 0; b < B; b++)
+#pragma GCC unroll 4
+      for (int p = 0; p < PARTS; p++) a[b][p] = AND(a[b][p], TIMES(x, WIDEN(k + (b * n + d) * 8 + p * LANES)));
+  }
+  for (int b = 0; b < B; b++) for (int p = 0; p < PARTS; p++) PUT(out + b * 8 + p * LANES, a[b][p]);
+}
+static void score(const double *q, const float *k, uint32_t n, uint32_t blocks, double *out) {
+  uint32_t b = 0;
+  for (; b + 4 <= blocks; b += 4) blocks_of(q, k + (size_t)b * 8 * n, n, 4, out + b * 8);
+  for (; b < blocks; b++) blocks_of(q, k + (size_t)b * 8 * n, n, 1, out + b * 8);
+}
+// out[d] = out[d] + p[0] * v[0][d] + p[1] * v[1][d] + ..., added in that order.
+INLINE void words(const double *p, const float *v, size_t n, const int W, double *out) {
+  size_t d = 0;
+  for (; d + LANES <= n; d += LANES) {
+    D a = GET(out + d);
+#pragma GCC unroll 8
+    for (int w = 0; w < W; w++) a = AND(a, TIMES(ALL(p[w]), WIDEN(v + w * n + d)));
+    PUT(out + d, a);
+  }
+  for (; d < n; d++) for (int w = 0; w < W; w++) out[d] = out[d] + p[w] * (double)v[w * n + d];
+}
+static void mix(const double *p, const float *v, uint32_t n, uint32_t count, double *out) {
+  uint32_t w = 0;
+  for (; w + 8 <= count; w += 8) words(p + w, v + (size_t)w * n, n, 8, out);
+  for (; w < count; w++) words(p + w, v + (size_t)w * n, n, 1, out);
+}
+
 // Node's side. These few declarations are Node-API's own, which keeps them the same from version to version; written out, no
 // headers have to be there where this is compiled.
 typedef struct napi_env__ *napi_env;
@@ -267,10 +338,22 @@ static napi_value node_rows8(napi_env env, napi_callback_info info) {
   if (numbers(env, info, 9, v)) { uint8_t *base = (uint8_t *)(uintptr_t)v[0]; rows8((int8_t *)AT(1), (uint32_t)v[2], (uint32_t)v[3], (int16_t *)AT(4), (uint32_t)v[5], (int32_t *)AT(6), (uint32_t)v[7], (uint32_t)v[8]); }
   return NULL;
 }
+// score(base, q, k, n, blocks, out)
+static napi_value node_score(napi_env env, napi_callback_info info) {
+  double v[6];
+  if (numbers(env, info, 6, v)) { uint8_t *base = (uint8_t *)(uintptr_t)v[0]; score((double *)AT(1), (float *)AT(2), (uint32_t)v[3], (uint32_t)v[4], (double *)AT(5)); }
+  return NULL;
+}
+// mix(base, p, v, n, count, out)
+static napi_value node_mix(napi_env env, napi_callback_info info) {
+  double v[6];
+  if (numbers(env, info, 6, v)) { uint8_t *base = (uint8_t *)(uintptr_t)v[0]; mix((double *)AT(1), (float *)AT(2), (uint32_t)v[3], (uint32_t)v[4], (double *)AT(5)); }
+  return NULL;
+}
 __attribute__((visibility("default"))) napi_value napi_register_module_v1(napi_env env, napi_value exports) {
-  const struct { const char *name; napi_callback f; } all_of[] = {{"at", where}, {"take", node_take}, {"matmul", node_matmul}, {"rows8", node_rows8}};
+  const struct { const char *name; napi_callback f; } all_of[] = {{"at", where}, {"take", node_take}, {"matmul", node_matmul}, {"rows8", node_rows8}, {"score", node_score}, {"mix", node_mix}};
   napi_value v;
-  for (int i = 0; i < 4; i++) { napi_create_function(env, all_of[i].name, (size_t)-1, all_of[i].f, NULL, &v); napi_set_named_property(env, exports, all_of[i].name, v); }
+  for (int i = 0; i < 6; i++) { napi_create_function(env, all_of[i].name, (size_t)-1, all_of[i].f, NULL, &v); napi_set_named_property(env, exports, all_of[i].name, v); }
   napi_create_string_utf8(env, NAME, (size_t)-1, &v);
   napi_set_named_property(env, exports, "name", v);
   return exports;

@@ -9,11 +9,23 @@ type Kernels = {
 };
 let compiled: WebAssembly.Module | undefined;
 
+/** The same two on a kernel compiled for this machine's chip (src/native.ts). */
+export type PastKernel = {
+  at(view: Uint8Array): number;
+  score(base: number, q: number, k: number, n: number, blocks: number, out: number): void;
+  mix(base: number, p: number, v: number, n: number, count: number, out: number): void;
+};
+let own: PastKernel | null = null;
+/** Every conversation this thread opens from now on uses it. */
+export function pastOn(kernel: PastKernel | null) { own = kernel; }
+
 /** A kernel over `bytes` of fresh memory. The size is fixed, so views on it stay good. */
 function open(bytes: number): Kernels {
   const k = new WebAssembly.Instance((compiled ??= new WebAssembly.Module(Buffer.from(PAST_WASM, 'base64')))).exports as unknown as Kernels;
   k.mem.grow(Math.ceil(bytes / 65536) - 1 || 1);
-  return k;
+  if (!own) return k;
+  const { mem } = k, here = own, base = here.at(new Uint8Array(mem.buffer));
+  return { mem, score: (q, w, n, blocks, out) => here.score(base, q, w, n, blocks, out), mix: (p, v, n, count, out) => here.mix(base, p, v, n, count, out) };
 }
 
 /** `headDim` is how wide a key is, and a value too unless `valueDim` says otherwise. With `kvHeads`, neighbouring heads

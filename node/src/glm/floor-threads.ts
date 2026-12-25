@@ -10,7 +10,8 @@
 import { extname } from 'node:path';
 import { Worker, isMainThread, parentPort, receiveMessageOnPort, workerData } from 'node:worker_threads';
 import type { QBatch } from '../real/arena.ts';
-import { Past, type PastShape } from '../real/past.ts';
+import { loadNative } from '../native.ts';
+import { Past, pastOn, type PastShape } from '../real/past.ts';
 import { seatWork, type SeatDesk } from './hall.ts';
 import { BLOCK, matrixBytes, packPasses, type ExpertShape, type Passes } from './q4.ts';
 import { Hands, SharedWeights, TOGETHER, type Place } from './shared.ts';
@@ -118,6 +119,7 @@ export class FloorThreads {
 
   private constructor(private readonly crew: Worker[], setup: Setup, expect: number) {
     this.hands = new Hands(0, setup.widest, setup.native);
+    if (setup.native) pastOn(loadNative(setup.native));
     this.weights = new SharedWeights(setup.threads, setup.widest, expect, (mem) => { this.mail(() => ({ block: mem }), () => this.hands.add(mem)); });
     this.ctl = new Int32Array(setup.ctl);
     this.page = pageOf(setup);
@@ -226,6 +228,7 @@ function pageOf({ page, widest }: Setup) {
 }
 
 function work(setup: Setup): never {
+  if (setup.native) pastOn(loadNative(setup.native));
   const ctl = new Int32Array(setup.ctl), page = pageOf(setup), hands = new Hands(setup.thread, setup.widest, setup.native), heads = new OwnHeads(), failed = () => !!Atomics.load(ctl, FAILED);
   let seen = 0, desk: SeatDesk | null = null;
   parentPort!.postMessage('here');
