@@ -52,7 +52,7 @@ export function Loop() {
         <dl className={s.sums}>
           <div><dt>Calls to experts for one word</dt><dd className="num"><Roll value={looped ? RUN['5.4'].calls : RUN['5.2'].calls} live /></dd></div>
           <div><dt>Memory for the whole model</dt><dd className="num">{Math.round(WHOLE_GB)} GB</dd></div>
-          <div><dt>What {twice} layers more would have added</dt><dd className="num">{SAVED_GB} GB</dd></div>
+          <div><dt>What {twice} extra layers would add</dt><dd className="num">{SAVED_GB} GB</dd></div>
         </dl>
       </figure>
       <p className={`note ${s.note}`}>Each block is a layer, and the bright one is a word on its way. The layers in color are the ones GLM-5.4 takes twice. Straight through is how GLM-5.2 does it. Memory is for the model packed to 4 bits, and the last number counts the experts alone.</p>
