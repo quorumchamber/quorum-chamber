@@ -172,3 +172,38 @@ export function drawPredictable(c: HTMLCanvasElement, t: { words: readonly Fores
   say('In color: the AI saw the word coming. In amber: what it expected instead.', left + 4, 790, `400 23px ${face}`, '#a7b1c0');
   sign('quorumchamber.com/predictable', left);
 }
+
+/** What the AI was reading while somebody sat in, their words in color, and the seat that worked on them. */
+export type Sat = { seat: number; words: readonly { text: string; mine: boolean }[]; worked: number; same: number };
+export function drawSit(c: HTMLCanvasElement, t: Sat, face: string): void {
+  const { g, say, sign } = card(c, face), left = 70, wide = 930, room = 500, hue = spectrumRgba((t.seat % EXPERTS) / (EXPERTS - 1), 1);
+  const lay = (size: number) => {
+    const rows: { x: number; text: string; mine: boolean }[][] = [[]];
+    g.font = `500 ${size}px ${face}`;
+    const gap = g.measureText(' ').width;
+    let x = 0;
+    for (const w of t.words) {
+      const own = g.measureText(plain(w.text)).width;
+      if (x && x + own > wide) { rows.push([]); x = 0; }
+      rows.at(-1)!.push({ x, text: plain(w.text), mine: w.mine });
+      x += own + gap;
+    }
+    return { rows, step: size * 1.32 };
+  };
+  let size = 88, l = lay(size);
+  while (size > 34 && l.rows.length * l.step > room) l = lay((size -= 2));
+  l.rows.forEach((r, k) => r.forEach((w) => say(w.text, left + w.x, 66 + l.step * (k + 0.76), `500 ${size}px ${face}`, w.mine ? hue : 'rgba(206, 224, 255, 0.42)')));
+
+  const ring = orbit(1290, 316, 246, LAYERS, EXPERTS), [x, y] = orbitXY(ring, Math.floor(t.seat / EXPERTS), t.seat % EXPERTS), far = Math.hypot(x - ring.cx, y - ring.cy), from = (ring.r0 * 0.92) / far;
+  drawRing(g, ring, (id, r) => ({ r: Math.max(1, r * 0.42), color: spectrumRgba((id % EXPERTS) / (EXPERTS - 1), 0.5) }));
+  g.strokeStyle = hue; g.lineWidth = 2; g.beginPath(); g.moveTo(ring.cx + (x - ring.cx) * from, ring.cy + (y - ring.cy) * from); g.lineTo(x, y); g.stroke();
+  g.fillStyle = '#05070d'; g.beginPath(); g.arc(x, y, 17, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.arc(x, y, 16, 0, Math.PI * 2); g.stroke();
+  g.fillStyle = hue; g.beginPath(); g.arc(x, y, 10, 0, Math.PI * 2); g.fill();
+  say(n(t.seat), ring.cx, ring.cy + 14, `500 62px ${face}`, '#edf1f7', 'center');
+  say('my seat', ring.cx, ring.cy + 42, `400 20px ${face}`, '#a7b1c0', 'center');
+
+  say('My browser did the words in color.', left, 684, `500 62px ${face}`, '#edf1f7');
+  say(`An open AI was reading A Christmas Carol. ${n(t.worked)} of its calls came to me${t.same === t.worked ? ', every answer right to the byte.' : `, ${n(t.same)} right to the byte.`}`, left + 2, 734, `400 25px ${face}`, '#a7b1c0');
+  sign('quorumchamber.com/sit', left);
+}

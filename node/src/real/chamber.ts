@@ -67,7 +67,8 @@ export class Talk {
   identical = 0;
   /** Time spent waiting on seat machines after the floor's own work for the layer was done. */
   waitMs = 0;
-  constructor(private readonly ch: Chamber, readonly onVoucher?: (m: Machine, v: Voucher) => void) {}
+  /** `alone`: its answers are not handed on, so no holder is asked and paid to look at them again. */
+  constructor(private readonly ch: Chamber, readonly onVoucher?: (m: Machine, v: Voucher) => void, readonly alone = false) {}
 
   callsTo(m: Machine) {
     return this.calls.get(m) ?? 0n;
@@ -184,8 +185,8 @@ export class Chamber {
   call: ExpertCall = (layer, x, jobs) => this.ask(this.unheard, layer, x, jobs);
   private readonly unheard: Talk = new Talk(this);
 
-  talk(onVoucher?: (m: Machine, v: Voucher) => void) {
-    return new Talk(this, onVoucher);
+  talk(onVoucher?: (m: Machine, v: Voucher) => void, alone = false) {
+    return new Talk(this, onVoucher, alone);
   }
 
   async ask(t: Talk, layer: number, x: QBatch, jobs: ExpertJob[]): Promise<Float32Array[]> {
@@ -234,7 +235,7 @@ export class Chamber {
     });
     this.trusted(t);
     this.onLayer?.({ layer, jobs, by, ms: performance.now() - t0 });
-    this.onAnswers?.(x, jobs, out);
+    if (!t.alone) this.onAnswers?.(x, jobs, out);
     return out;
   }
 }

@@ -13,6 +13,8 @@ export type History = {
   checked: number;
   identical: number;
   served: Served;
+  /** Guests who answered at least once, and what they answered. */
+  guests?: { sat: number; answered: number; same: number };
   /** The second look: answers asked for and found the same, and how many calls each holder's machine was signed for, by node, on that tab. */
   second?: { tab: string; asked: number; same: number; calls: Record<string, string>; /** Micro USDC earned on that day (days since 1970, UTC). */ today?: { day: number; micro: string } };
 };
@@ -23,14 +25,14 @@ const whole = (v: unknown): v is number => typeof v === 'number' && Number.isFin
 export function readHistory(path: string, c: MoeConfig): History | null {
   try {
     const h = JSON.parse(readFileSync(path, 'utf8')) as History;
-    const fits = h.model === c.name && h.seatCalls.length === seatCount(c) && h.seatCalls.every(whole) && whole(h.checked) && whole(h.identical) && h.identical <= h.checked && !Number.isNaN(Date.parse(h.since)) && Object.values(h.served).every(whole);
+    const fits = h.model === c.name && h.seatCalls.length === seatCount(c) && h.seatCalls.every(whole) && whole(h.checked) && whole(h.identical) && h.identical <= h.checked && !Number.isNaN(Date.parse(h.since)) && Object.values(h.served).every(whole) && (!h.guests || ([h.guests.sat, h.guests.answered, h.guests.same].every(whole) && h.guests.same <= h.guests.answered));
     return fits ? h : null;
   } catch {
     return null;
   }
 }
 
-type Counted = { model: { name: string }; upSecs: number; since?: string; audit: { checked: number; identical: number }; served: Served; seatCalls: { calls: number[] }; second: { tab: string; asked: number; same: number; todayMicro?: string } | null };
+type Counted = { model: { name: string }; upSecs: number; since?: string; audit: { checked: number; identical: number }; served: Served; seatCalls: { calls: number[] }; guests?: { sat: number; answered: number; same: number } | null; second: { tab: string; asked: number; same: number; todayMicro?: string } | null };
 type Seated = { holders: { node: string; calls: string }[] } | null;
 
 /** The totals of a running floor, from what it says about itself. */
@@ -38,6 +40,7 @@ export function historyOf(s: Counted, who: Seated, now = Date.now()): History {
   return {
     model: s.model.name, since: s.since ?? new Date(now - s.upSecs * 1000).toISOString(), read: new Date(now).toISOString(),
     seatCalls: s.seatCalls.calls, checked: s.audit.checked, identical: s.audit.identical, served: s.served,
+    ...(s.guests ? { guests: { sat: s.guests.sat, answered: s.guests.answered, same: s.guests.same } } : {}),
     ...(s.second ? { second: { tab: s.second.tab, asked: s.second.asked, same: s.second.same, calls: Object.fromEntries((who?.holders ?? []).filter((h) => h.calls !== '0').map((h) => [h.node, h.calls])),
       ...(s.second.todayMicro ? { today: { day: Math.floor(now / 86_400_000), micro: s.second.todayMicro } } : {}) } } : {}),
   };

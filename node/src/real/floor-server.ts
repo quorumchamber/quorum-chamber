@@ -9,6 +9,7 @@ import { openAi, Refused, type Ask } from '../openai.ts';
 import { agents } from './agent.ts';
 import { foresee, MOST_READ, vocabOf, type Vocab } from './foresee.ts';
 import { roomFrom, sameRoom } from './gone.ts';
+import { Guests } from './guests.ts';
 import { readHistory } from './history.ts';
 import { countSeatCalls, seatStats } from './seat-stats.ts';
 import { readFileSync } from 'node:fs';
@@ -89,7 +90,7 @@ export type FloorOptions = {
   /** Holders of the same seats who look at a share of the answers again, paid from a tab on chain. */
   second?: () => Promise<House>;
   /** What to read between questions while a holder is there to be paid for checking it (reader.ts). */
-  book?: { title: string; text: string; everyMs?: number };
+  book?: { title: string; text: string; everyMs?: number; guestMs?: number };
   /** A file with the totals an earlier floor had counted (history.ts). */
   history?: string;
 };
@@ -141,6 +142,7 @@ export class FloorServer {
   readonly contexts = new Contexts();
   house: House | null = null;
   reader: Reader | null = null;
+  guests: Guests | null = null;
   private meeting: ReturnType<typeof setTimeout> | null = null;
   private reading: ReturnType<typeof setInterval> | null = null;
   private met = 0;
@@ -193,6 +195,7 @@ export class FloorServer {
       this.step = 'ready';
       console.log(`floor ready: ${machines.length} machines, proof ${this.proof.map((r) => r.fingerprint.slice(0, 12)).join(' ')}`);
       this.pump();
+      this.welcome();
       if (this.o.second) void this.meet();
     } catch (e) {
       this.phase = 'error';
@@ -234,6 +237,21 @@ export class FloorServer {
     });
     this.reading = setInterval(() => void this.reader!.turn().catch((e: Error) => console.error('reading:', maskRpc(e.message))), book.everyMs ?? 10_000);
     this.reading.unref();
+  }
+
+  /** Opens the room for guests, who are read the same book from its first page. */
+  private welcome() {
+    const { c, book } = this.o, tok = this.tok!, ch = this.chamber!;
+    if (!book) return;
+    let mind = new Session(c), talk = ch.talk(undefined, true);
+    this.guests = new Guests({
+      title: book.title, tokens: tok.encode(book.text), say: () => tok.stream(), seats: seatCount(c), calls: () => this.seatCallsFor(), perToken: c.layers * c.topK, everyMs: book.guestMs,
+      busy: () => this.active.length + this.queue.length > 0,
+      read: (tokens, first, note) => {
+        if (first) { mind = new Session(c); talk = ch.talk(undefined, true); }
+        return prefill(this.a, this.floor!, mind, tokens, async (layer, x, jobs) => { const outs = await talk.call(layer, x, jobs); note(x, jobs, outs); return outs; }, 64);
+      },
+    }, this.before?.guests);
   }
 
   /** Who holds the demo's model. Answers with what is known and looks at the chain again behind it. */
@@ -327,6 +345,8 @@ export class FloorServer {
       tab: ch?.tab.toBase58() ?? null,
       second: this.house?.view() ?? null,
       reading: this.reader?.view() ?? null,
+      /** People who sat down without a wallet, and how their answers compared. */
+      guests: this.guests?.view() ?? null,
       /** A question may name seats to leave empty. */
       rooms: true,
     };
@@ -460,6 +480,8 @@ export class FloorServer {
     if (req.method === 'GET' && url.pathname === '/v1/holders') return json(res, 200, this.seated(url.searchParams.get('wallet')));
     if (req.method === 'POST' && url.pathname === '/v1/chat') return this.enqueue(req, res);
     if (req.method === 'POST' && url.pathname === '/v1/foresee') return this.enqueueRead(req, res);
+    if (req.method === 'POST' && url.pathname === '/v1/sit') return this.sitDown(req, res);
+    if (req.method === 'POST' && url.pathname === '/v1/sat') return this.worked(req, res);
     if (req.method === 'GET' && STEP.test(url.pathname)) { res.writeHead(204, { 'cache-control': 'no-store' }); return void res.end(); }
     if (req.method === 'GET' && /^\/ask(\/|$)/.test(url.pathname)) return this.terminal(req, res, url);
     if (url.pathname === '/mcp') return mcp(req, res, this.agents ??= this.forAgents());
@@ -598,6 +620,35 @@ export class FloorServer {
     res.on('close', () => { if (!res.writableFinished) leave(); });
   }
 
+  /** {seat?}: reads the book to somebody and sends them the calls of that seat, for as long as they stay. */
+  private async sitDown(req: IncomingMessage, res: ServerResponse) {
+    if (!this.guests) return json(res, 503, { error: 'nobody is reading here right now' });
+    if (this.guests.full) return json(res, 429, { error: 'every guest chair is taken; try again in a few minutes' });
+    let seat: unknown;
+    try {
+      seat = (JSON.parse((await readBody(req, 1024)).toString('utf8') || '{}') as { seat?: unknown }).seat ?? undefined;
+    } catch {
+      return json(res, 400, { error: 'body must be JSON: {seat}' });
+    }
+    if (seat !== undefined && !(Number.isInteger(seat) && (seat as number) >= 0 && (seat as number) < seatCount(this.o.c))) return json(res, 400, { error: `there is no seat ${String(seat).slice(0, 20)}` });
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+    const leave = this.guests.join(sseOut(res), seat as number | undefined);
+    res.on('close', leave);
+  }
+
+  /** {id, got: [[call, fingerprint], …]}: what a guest worked out. */
+  private async worked(req: IncomingMessage, res: ServerResponse) {
+    let body: { id?: unknown; got?: unknown };
+    try {
+      body = JSON.parse((await readBody(req, 32 * 1024)).toString('utf8'));
+    } catch {
+      return json(res, 400, { error: 'body must be JSON: {id, got}' });
+    }
+    const got = Array.isArray(body?.got) ? body.got.filter((g): g is [number, string] => Array.isArray(g) && typeof g[0] === 'number' && typeof g[1] === 'string') : [];
+    const so = this.guests?.take(String(body?.id), got);
+    return so ? json(res, 200, so) : json(res, 404, { error: 'you are not sitting here' });
+  }
+
   private server: Server | null = null;
 
   listen(): Promise<string> {
@@ -616,6 +667,7 @@ export class FloorServer {
     if (this.meeting) clearTimeout(this.meeting);
     if (this.reading) clearInterval(this.reading);
     this.house?.close();
+    this.guests?.close();
     this.chamber?.close();
     this.server?.closeAllConnections();
     return new Promise((r) => (this.server ? this.server.close(() => r()) : r()));

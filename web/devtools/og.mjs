@@ -1,5 +1,5 @@
-// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-predictable, og-together, og-agents, og-shipped, og-poem, og-run, og-runnew.
-// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home seat live atlas models memory which predictable together agents shipped poem run runnew]
+// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-predictable, og-sit, og-together, og-agents, og-shipped, og-poem, og-run, og-runnew.
+// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home seat live atlas models memory which predictable sit together agents shipped poem run runnew]
 // `live` and `which` ask the real demo something and shoot what it lights up. PLAYWRIGHT_FROM=<dir>/ says where playwright lives.
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -203,6 +203,20 @@ const make = {
     await relight(p);
     await p.waitForTimeout(300);
     await save(p, 'og-which');
+  },
+  /** The book as the demo reads it at that moment, the words that called seat 926 in color. Asks nobody to sit down. */
+  async sit() {
+    const p = await open('/sit/?seat=926', 1440, 1000);
+    await p.getByRole('button', { name: 'Take seat 926' }).waitFor({ timeout: 60_000 });
+    await p.addStyleTag({ content: '[class*="Sit-module"][class*="called"] { color: var(--hue) !important; text-decoration: none !important; animation: none !important; } [class*="Sit-module"][class*="__text"] { -webkit-mask-image: none !important; mask-image: none !important; width: 560px; height: 420px !important; } [class*="Sit-module"][class*="__text"] p { font-size: 44px !important; line-height: 1.28 !important; color: #5d6779 !important; } [class*="Sit-module"][class*="__book"] { background: none !important; border: 0 !important; }' });
+    await p.waitForFunction(() => document.querySelectorAll('[class*="Sit-module"][class*="called"]').length > 14 && document.querySelector('[class*="Sit-module"][class*="__text"] p:last-child').textContent.length > 150, null, { timeout: 120_000 });
+    const src = `data:image/png;base64,${(await p.locator('[class*="Sit-module"][class*="__text"]').screenshot()).toString('base64')}`;
+    await p.setViewportSize({ width: 1200, height: 630 });
+    await p.addStyleTag({ content: `${CSS} #og h1 { font-size: 92px !important; }` });
+    await card(p, ['Sit inside', 'an AI.'], [{ src, css: 'left:596px;top:105px;width:560px' }]);
+    await relight(p);
+    await p.waitForTimeout(300);
+    await save(p, 'og-sit');
   },
   async agents() {
     const p = await open('/which/', 1500, 1300);

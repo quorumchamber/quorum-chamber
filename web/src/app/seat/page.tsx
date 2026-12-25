@@ -172,7 +172,7 @@ export default function SeatPage() {
             </p>
             <div className={s.ctas}>
               <a href={brand.mint ? '#claim' : '#try'} className="btn btn-primary">{brand.mint ? <><span className={s.byMouse}>Hold a seat in this tab</span><span className={s.byHand}>Hold a seat on this phone</span></> : 'Try a seat here'}</a>
-              <a href={brand.mint ? '#try' : '#steps'} className="btn btn-ghost">{brand.mint ? 'Try one without a wallet' : 'Follow the steps'}</a>
+              {brand.mint ? <Link href="/sit/" className="btn btn-ghost">Try one without a wallet</Link> : <a href="#steps" className="btn btn-ghost">Follow the steps</a>}
             </div>
             <p className={s.status}>
               <span className={s.dot} aria-hidden="true" />

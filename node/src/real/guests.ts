@@ -1,0 +1,169 @@
+// People who sit down for a few minutes with nothing: no wallet, no tokens, no install. While at least one of them is here,
+// the demo reads a book out loud. Its own machines answer first, as for anybody's question, and every guest is sent the calls
+// of one seat and has to come back with the same bytes. Guests only ever see the book, never a question somebody asked.
+import { createHash, randomBytes } from 'node:crypto';
+import type { Out } from '../http.ts';
+import type { QBatch } from './arena.ts';
+import type { ExpertJob } from './moe.ts';
+
+/** Hears a finished layer. `tok` in a job is the place of the token in the part being read. */
+export type Note = (x: QBatch, jobs: ExpertJob[], outs: Float32Array[]) => void;
+export type GuestsOptions = {
+  title: string;
+  /** The whole book, as the model reads it. */
+  tokens: number[];
+  /** Gives the text of token after token. */
+  say: () => (token: number) => string;
+  /** Reads these after the ones before. `first` starts on a clean memory. */
+  read: (tokens: number[], first: boolean, note: Note) => Promise<unknown>;
+  /** True while a person is being answered or waiting to be. */
+  busy: () => boolean;
+  seats: number;
+  /** How often each seat was called so far, and the calls a token makes over all of them. */
+  calls: () => readonly number[];
+  perToken: number;
+  everyMs?: number;
+  most?: number;
+  memory?: number;
+  random?: () => number;
+};
+
+/** Tokens read at once, and how often. About three words a second, which a person can follow. */
+export const PART = 8, EVERY_MS = 2_000;
+/** Words a new guest is shown from before they came. */
+const BEHIND = 48;
+/** Answers waited for from one guest. One that falls further behind has gone. */
+const DUE = 512;
+/** Seats a guest without a wish is given one of: the ones the model calls most, so that something happens. */
+const LIVELY = 64;
+
+type Guest = { id: string; seat: number; out: Out; due: Map<number, string>; answered: number; same: number };
+
+export const printOf = (b: Uint8Array) => createHash('sha256').update(b).digest('hex').slice(0, 16);
+const bytesOf = (a: Float32Array) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+/** A token's vector the way a seat takes it: a float64 scale, then its integers. */
+export function vectorOf(x: QBatch, tok: number): Buffer {
+  const b = Buffer.alloc(8 + x.n * 2);
+  b.writeDoubleLE(x.scale[tok], 0);
+  for (let i = 0, from = tok * x.n; i < x.n; i++) b.writeInt16LE(x.q[from + i], 8 + i * 2);
+  return b;
+}
+
+export class Guests {
+  /** Guests who answered at least once, and what all of them answered. */
+  sat = 0;
+  answered = 0;
+  same = 0;
+  /** Tokens read since this began. A token keeps this number for every guest. */
+  private read = 0;
+  private at = 0;
+  private kept = 0;
+  private calls = 0;
+  private readonly here = new Map<string, Guest>();
+  private behind: string[] = [];
+  private say: (token: number) => string;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private waiting = false;
+  private closed = false;
+
+  constructor(readonly o: GuestsOptions, before?: { sat: number; answered: number; same: number }) {
+    if (before) ({ sat: this.sat, answered: this.answered, same: this.same } = before);
+    this.say = o.say();
+  }
+
+  /** Everybody the book is read to. */
+  get around() { return this.here.size; }
+  /** Those whose computer answers. Somebody may look on first and sit down later. */
+  get now() { let n = 0; for (const g of this.here.values()) if (g.answered) n++; return n; }
+  get full() { return this.around >= (this.o.most ?? 200); }
+  view() { return { title: this.o.title, now: this.now, sat: this.sat, answered: this.answered, same: this.same }; }
+
+  /** How many of its words a seat works on, 0 to 1. */
+  private often(seat: number) {
+    const all = this.o.calls(), words = all.reduce((n, v) => n + v, 0) / this.o.perToken;
+    return words ? all[seat] / words : 0;
+  }
+
+  /** One of the lively seats with the fewest guests on it. */
+  private pick(): number {
+    const { seats, random = Math.random } = this.o, calls = this.o.calls(), on = new Map<number, number>();
+    for (const g of this.here.values()) on.set(g.seat, (on.get(g.seat) ?? 0) + 1);
+    const some = Array.from({ length: seats }, (_, i) => i).sort((a, b) => (calls[b] ?? 0) - (calls[a] ?? 0)).slice(0, LIVELY), few = Math.min(...some.map((s) => on.get(s) ?? 0)), free = some.filter((s) => (on.get(s) ?? 0) === few);
+    return free[Math.min(free.length - 1, Math.floor(random() * free.length))];
+  }
+
+  /** Takes a guest in, on the seat they asked for or a lively one. Returns what to do when they go. */
+  join(out: Out, wish?: number): () => void {
+    const g: Guest = { id: randomBytes(12).toString('hex'), seat: wish ?? this.pick(), out, due: new Map(), answered: 0, same: 0 };
+    this.here.set(g.id, g);
+    out.event('seat', { id: g.id, seat: g.seat, often: Math.round(this.often(g.seat) * 1000) / 1000, title: this.o.title, now: this.now, from: this.read - this.behind.length, words: this.behind });
+    if (this.waiting) out.event('wait', {});
+    this.wake();
+    return () => { this.here.delete(g.id); };
+  }
+
+  /** What a guest worked out: the number of a call and the fingerprint of its answer. Null for somebody who isn't here. */
+  take(id: string, got: readonly (readonly [number, string])[]): { answered: number; same: number } | null {
+    const g = this.here.get(id);
+    if (!g) return null;
+    for (const [k, print] of got) {
+      const right = g.due.get(k);
+      if (right === undefined) continue;
+      g.due.delete(k);
+      if (!g.answered++) this.sat++;
+      this.answered++;
+      if (right === print) { g.same++; this.same++; }
+    }
+    return { answered: g.answered, same: g.same };
+  }
+
+  private wake() {
+    if (this.timer || this.closed) return;
+    const go = async () => {
+      await this.turn().catch((e: Error) => console.error('reading to guests:', e.message));
+      this.timer = this.around && !this.closed ? setTimeout(() => void go(), this.o.everyMs ?? EVERY_MS) : null;
+      this.timer?.unref();
+    };
+    this.timer = setTimeout(() => void go(), 0);
+  }
+
+  /** Reads the next few words to whoever is here, unless a person is waiting for an answer. Returns the tokens read. */
+  async turn(): Promise<number> {
+    const { o } = this;
+    if (!this.around) return 0;
+    if (o.busy()) {
+      if (!this.waiting) for (const g of this.here.values()) g.out.event('wait', {});
+      this.waiting = true;
+      return 0;
+    }
+    this.waiting = false;
+    const part = o.tokens.slice(this.at, this.at + PART), first = this.at === 0 || this.kept + part.length > (o.memory ?? 512);
+    const on = new Map<number, Guest[]>(), calls = new Map<Guest, [number, number, string][]>();
+    for (const g of this.here.values()) on.set(g.seat, [...(on.get(g.seat) ?? []), g]);
+    await o.read(part, first, (x, jobs, outs) => jobs.forEach(({ seat, tok }, i) => {
+      const who = on.get(seat);
+      if (!who) return;
+      const k = ++this.calls, right = printOf(bytesOf(outs[i])), vector = vectorOf(x, tok).toString('base64');
+      for (const g of who) { g.due.set(k, right); calls.set(g, [...(calls.get(g) ?? []), [k, tok, vector]]); }
+    }));
+    const words = part.map((t) => this.say(t)), from = this.read;
+    this.read += part.length;
+    this.at = (this.at + part.length) % o.tokens.length;
+    this.kept = (first ? 0 : this.kept) + part.length;
+    this.behind = [...this.behind, ...words].slice(-BEHIND);
+    const now = this.now;
+    for (const g of this.here.values()) {
+      if (g.due.size > DUE) { g.out.end(); this.here.delete(g.id); continue; }
+      // Somebody who came while this was being read hears the words. Their calls start with the next ones.
+      g.out.event('read', { from, words, calls: calls.get(g) ?? [], now });
+    }
+    return part.length;
+  }
+
+  close() {
+    this.closed = true;
+    if (this.timer) clearTimeout(this.timer);
+    for (const g of this.here.values()) g.out.end();
+    this.here.clear();
+  }
+}

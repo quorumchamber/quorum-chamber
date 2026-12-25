@@ -122,9 +122,10 @@ export function Which() {
                     <p>That answer is {mine.of} tokens long, and the model called seat {n(mine.seat)} for {mine.words} of them. In its answers to other lines it calls that seat for {mine.usual}.{mine.subject && <> Of twelve subjects we tried, it works most on <Link className="link" href={`/atlas/#live/${slug(mine.subject)}`}>{spoken(mine.subject)}</Link>.</>}</p>
                     {friend !== null && <p className={s.both}>{together(friend, mine, mine.calls)}</p>}
                     <div className={s.acts}>
+                      <Link href={`/sit/?seat=${mine.seat}`} className="btn btn-primary">Sit in it now</Link>
                       {held
-                        ? <Link href={mine.subject ? `/seat/?subject=${slug(mine.subject)}#claim` : '/seat/#claim'} className="btn btn-primary">It has a holder. Take one like it</Link>
-                        : <Link href={`/seat/?seat=${mine.seat}#claim`} className="btn btn-primary">Take seat {n(mine.seat)}</Link>}
+                        ? <Link href={mine.subject ? `/seat/?subject=${slug(mine.subject)}#claim` : '/seat/#claim'} className="btn btn-ghost">It has a holder. Take one like it</Link>
+                        : <Link href={`/seat/?seat=${mine.seat}#claim`} className="btn btn-ghost">Keep it</Link>}
                       <button type="button" className="btn btn-ghost" onClick={again}>Try another line</button>
                     </div>
                   </>

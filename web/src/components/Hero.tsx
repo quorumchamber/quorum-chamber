@@ -72,7 +72,7 @@ export function Hero() {
         </p>
         <div className={s.ask} data-r="" style={{ ['--rd' as string]: '660ms' }}><AskBar /></div>
         <div className={s.ctas} data-r="" style={{ ['--rd' as string]: '760ms' }}>
-          <Link href="#what" className="btn btn-ghost">How it works</Link>
+          <Link href="/sit/" className="btn btn-ghost">Try a seat, no wallet</Link>
           {launched && <Contract compact className={s.ca} />}
           <DownloadsLine className={s.ca} />
         </div>

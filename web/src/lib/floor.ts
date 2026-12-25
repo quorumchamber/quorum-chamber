@@ -34,6 +34,9 @@ export type Second = { model: number; tab: string; share: number; pricePerMCalls
 /** The book the demo reads between questions, so that a holder who is there has something to check. `at` is how far it is, 0 to 1. */
 export type Reading = { title: string; at: number; on: boolean; line: string };
 
+/** People who sat down without a wallet, and how what they worked out compared with the demo's own answers. */
+export type Guests = { title: string; now: number; sat: number; answered: number; same: number };
+
 export type Status = {
   model: { name: string; repo: string; revision: string; license: string; layers: number; experts: number; topK: number; seats: number };
   phase: 'loading' | 'waiting' | 'proving' | 'ready' | 'error';
@@ -53,6 +56,7 @@ export type Status = {
   seatCalls?: { calls: number[]; total: number };
   second?: Second | null;
   reading?: Reading | null;
+  guests?: Guests | null;
   /** This floor answers with seats sent home when a question asks for it. */
   rooms?: boolean;
 };
@@ -122,7 +126,7 @@ export type ChatBody = { messages?: { role: 'system' | 'user' | 'assistant'; con
 export const chat = (body: ChatBody, on: Handlers, signal?: AbortSignal) => told('chat', body, on, signal);
 
 /** Sends something to the floor and hands over what it says, event by event. */
-export async function told(path: 'chat' | 'foresee', body: unknown, on: object, signal?: AbortSignal): Promise<void> {
+export async function told(path: 'chat' | 'foresee' | 'sit', body: unknown, on: object, signal?: AbortSignal): Promise<void> {
   const res = await fetch(`${FLOOR}/v1/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal });
   if (!res.ok || !res.body) {
     let msg = `the floor answered ${res.status}`;
