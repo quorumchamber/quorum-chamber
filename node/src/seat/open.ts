@@ -3,7 +3,9 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { seatCount, type ModelAccount } from '../chain/program.ts';
-import { Checkpoint } from '../glm/checkpoint.ts';
+import { FLASH } from '../glm/chat.ts';
+import { Checkpoint, FLASH_REPO, GLM_REPO } from '../glm/checkpoint.ts';
+import { FLASH_FLOOR, expertOf } from '../glm/floor.ts';
 import { GLM_EXPERT, seatBytes, type ExpertShape } from '../glm/q4.ts';
 import { GlmRuntime, type SeatBlob } from '../glm/runtime.ts';
 import { SeatShelf, glmSeats, type Make } from '../glm/shelf.ts';
@@ -17,7 +19,12 @@ import { toyRuntime, type Runtime } from './server.ts';
 /** The list of every seat's print, 32 bytes each. Where it comes from doesn't matter: a wrong list doesn't fold to the root on chain. */
 export const listOf = (file: string) => `https://quorumchamber.com/${file}.prints`;
 /** The folder a model's seats are kept in on a holder's machine. */
-export const seatFolder = (model: string) => (model === OLMOE.name ? 'olmoe' : 'glm');
+export const seatFolder = (model: string) => (model === OLMOE.name ? 'olmoe' : model === FLASH.name ? 'glm-4.7-flash' : 'glm');
+/** GLM's models this version can hold seats of: where their files are, what one expert is, and the name of their list of prints. */
+const GLMS: Record<string, { repo: string; shape: ExpertShape; list: string }> = {
+  [GLM_5_2.name]: { repo: GLM_REPO, shape: GLM_EXPERT, list: 'glm-5.2' },
+  [FLASH.name]: { repo: FLASH_REPO, shape: expertOf(FLASH_FLOOR), list: 'glm-4.7-flash' },
+};
 /** How much of a machine's memory its seats may fill. */
 const ROOM = 0.7;
 
@@ -41,9 +48,10 @@ type Fetch = (seat: number) => Promise<SeatBlob>;
 /** What this version knows how to serve besides the toy chamber. */
 function known<W>(o: OpenOptions): { list: string; make: Make<W>; sit: (fetch: Fetch) => Promise<Runtime> } | null {
   const { model, seats } = o, root = model.weightsRoot, demo = o.demo?.c ?? OLMOE;
-  if (model.name === GLM_5_2.name) {
-    const shape = o.shape ?? GLM_EXPERT;
-    return { list: 'glm-5.2', make: glmSeats(o.source ?? new Checkpoint(), shape) as unknown as Make<W>, sit: (fetch) => GlmRuntime.load({ name: model.name, root, seats, fetch, shape }) };
+  const glm = Object.hasOwn(GLMS, model.name) ? GLMS[model.name] : null;
+  if (glm) {
+    const shape = o.shape ?? glm.shape;
+    return { list: glm.list, make: glmSeats(o.source ?? new Checkpoint(glm.repo), shape) as unknown as Make<W>, sit: (fetch) => GlmRuntime.load({ name: model.name, root, seats, fetch, shape }) };
   }
   if (model.name !== demo.name) return null;
   return { list: 'olmoe', make: moeSeats(o.demo?.source ?? new HubSource(demo.repo, demo.revision), demo) as unknown as Make<W>, sit: (fetch) => MoeRuntime.load({ c: demo, root, seats, fetch }) };

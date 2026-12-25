@@ -9,9 +9,11 @@ import { FLASH } from '../src/glm/chat.ts';
 import { Checkpoint } from '../src/glm/checkpoint.ts';
 import { FLASH_FLOOR, FloorLayer, embed, expertOf, nextToken, type FloorShape } from '../src/glm/floor.ts';
 import { openGlm } from '../src/glm/machine.ts';
-import { seatBytes } from '../src/glm/q4.ts';
+import { packExpert, seatBytes } from '../src/glm/q4.ts';
 import { withTable } from '../src/glm/table.ts';
 import { expertWeights, original } from '../src/glm/trial.ts';
+import { leafHash, merkleRoot } from '../src/model/merkle.ts';
+import { openSeats, seatFolder } from '../src/seat/open.ts';
 import { serveFiles } from './published.ts';
 
 const at = (f: string) => readFileSync(new URL(`fixtures/glm-flash-tiny/${f}`, import.meta.url));
@@ -88,4 +90,17 @@ test('from an empty disk it packs itself, makes its prints and answers in OpenAI
     assert.equal(got.choices[0].message.content.length, 5);
     assert.deepEqual([m.server.status().model, m.server.status().seats], ['GLM-4.7-Flash', 24]);
   } finally { await m.close(); }
+});
+
+test('a holder\'s machine reads its seats out of the published files, and they are the ones on chain', async () => {
+  const e = expertOf(s), total = e.layers! * e.per!, leaves = await Promise.all(Array.from({ length: total }, async (_, seat) => { const w = await expertWeights(from, seat, e); return leafHash(seat, packExpert(w.g, w.u, w.d, e)); }));
+  const list = await serveFiles({ '/prints': Buffer.concat(leaves) }), folder = join(dir, seatFolder(FLASH.name)), log: string[] = [];
+  const model = { name: FLASH.name, weightsRoot: merkleRoot(leaves), layers: s.layers, denseLayers: s.dense, experts: s.experts, expertBytes: seatBytes(e) };
+  try {
+    const open = (more = {}) => openSeats({ model, seats: [1, total - 1], dir: folder, memory: 1e9, source: from, shape: e, printsUrl: `${list.base}/prints`, log: (l) => log.push(l), ...more });
+    const rt = await open();
+    assert.deepEqual([rt.name, rt.seats, log.length], [FLASH.name, [1, total - 1], 2]);
+    await assert.rejects(open({ model: { ...model, name: 'GLM-9' } }), /this version can't serve GLM-9/);
+  } finally { list.close(); }
+  assert.notEqual(seatFolder(FLASH.name), seatFolder('GLM-5.2'), 'two models never share a folder: both have a seat 1');
 });
