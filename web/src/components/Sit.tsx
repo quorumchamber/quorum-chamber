@@ -118,9 +118,10 @@ export function Sit() {
     step('chair');
     try {
       const [{ loadMoe, browserShelf }, { OLMOE }, { Checkpoint }] = await Promise.all([import('@/lib/moeLoad'), import('@/lib/moe'), import('@/lib/checkpoint')]);
+      // A holder's own seat is found where it is kept. A guest leaves nothing behind.
       const r = await fetch('/olmoe.prints');
       if (!r.ok) throw new Error('The list of fingerprints did not load.');
-      held.current = await loadMoe(OLMOE, { seats: [me.seat], prints: new Uint8Array(await r.arrayBuffer()), root: ROOT, from: new Checkpoint(OLMOE.files), shelf: browserShelf('olmoe'), heard: (x) => setCame(x.done / x.of) });
+      held.current = await loadMoe(OLMOE, { seats: [me.seat], prints: new Uint8Array(await r.arrayBuffer()), root: ROOT, from: new Checkpoint(OLMOE.files), shelf: { get: browserShelf('olmoe').get, put: async () => {} }, heard: (x) => setCame(x.done / x.of) });
       setAt('sit');
       void answer();
     } catch {
