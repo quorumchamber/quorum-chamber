@@ -1,10 +1,14 @@
 // The key of the seats this browser serves, for questions asked on this site: their holder goes first here too, without
 // copying anything. The floor answers a key it no longer takes as it answers anybody.
 import { DEMO_MODEL } from './chain';
+import { friendPass } from './friendPass';
 import { makeKey } from './seatKey';
 import { keptKey, signWith } from './tabKey';
 
 const HOUR = 3_600_000;
+/** What a question here goes out with: the asker's own seats, or a friend's. */
+export const askingPass = async () => (await seatPass()) ?? friendPass();
+
 let made: { address: string; at: number; key: string } | null = null;
 
 export async function seatPass(model = DEMO_MODEL): Promise<string | undefined> {

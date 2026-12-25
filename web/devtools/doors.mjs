@@ -11,12 +11,17 @@ export const DOORS = [
   { page: 'sit', count: 1024, asks: 'by', title: (n) => `I sat in seat ${n.toLocaleString('en-US')} of an AI. Sit next to me?`, about: 'It’s reading A Christmas Carol out loud. Press one button and your browser works on the words. No wallet, nothing to install.', alt: (n) => `The 1,024 seats of an open AI as dots, with seat ${n.toLocaleString('en-US')} lit up.` },
 ];
 
-export function door({ page, asks, title, about, alt }, n) {
-  const to = `/${page}/?${asks}=${n}`, picture = `${SITE}/doors/${page}/${n}.webp`;
-  const meta = [['property', 'og:type', 'website'], ['property', 'og:site_name', 'Quorum'], ['property', 'og:url', `${SITE}/${page}/${n}/`], ['property', 'og:title', title(n)], ['property', 'og:description', about], ['property', 'og:image', picture], ['property', 'og:image:type', 'image/webp'], ['property', 'og:image:width', 1200], ['property', 'og:image:height', 630], ['property', 'og:image:alt', alt(n)],
-    ['name', 'twitter:card', 'summary_large_image'], ['name', 'twitter:title', title(n)], ['name', 'twitter:description', about], ['name', 'twitter:image', picture], ['name', 'twitter:image:alt', alt(n)], ['name', 'description', about], ['name', 'robots', 'noindex'], ['name', 'viewport', 'width=device-width, initial-scale=1']];
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title(n)}</title>${meta.map(([k, a, v]) => `<meta ${k}="${a}" content="${v}">`).join('')}<script>location.replace(${JSON.stringify(to)})</script><style>body{background:#05080e;font:18px system-ui;padding:3rem}a{color:#edf1f7}</style></head><body><a href="${to}">${title(n)}</a></body></html>`;
+export const door = ({ page, asks, title, about, alt }, n) => head({ path: `/${page}/${n}/`, to: `/${page}/?${asks}=${n}`, picture: `${SITE}/doors/${page}/${n}.webp`, title: title(n), about, alt: alt(n) });
+
+/** `carry`: what stands after the # goes along. */
+function head({ path, to, picture, title, about, alt, carry = '' }) {
+  const meta = [['property', 'og:type', 'website'], ['property', 'og:site_name', 'Quorum'], ['property', 'og:url', `${SITE}${path}`], ['property', 'og:title', title], ['property', 'og:description', about], ['property', 'og:image', picture], ['property', 'og:image:type', picture.endsWith('.webp') ? 'image/webp' : 'image/jpeg'], ['property', 'og:image:width', 1200], ['property', 'og:image:height', 630], ['property', 'og:image:alt', alt],
+    ['name', 'twitter:card', 'summary_large_image'], ['name', 'twitter:title', title], ['name', 'twitter:description', about], ['name', 'twitter:image', picture], ['name', 'twitter:image:alt', alt], ['name', 'description', about], ['name', 'robots', 'noindex'], ['name', 'viewport', 'width=device-width, initial-scale=1']];
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>${meta.map(([k, a, v]) => `<meta ${k}="${a}" content="${v}">`).join('')}<script>location.replace(${JSON.stringify(to)}${carry})</script><style>body{background:#05080e;font:18px system-ui;padding:3rem}a{color:#edf1f7}</style></head><body><a href="${to}">${title}</a></body></html>`;
 }
+
+/** The link a holder gives a friend: what it lends stands after the #, and goes along to the live page. */
+const LENT = { path: '/live/friend/', to: '/live/', picture: `${SITE}/og-friend.jpg`, title: 'A friend saved you a seat at an open AI.', about: 'Ask it anything. You go ahead of the line, on their seats, with no wallet and nothing to install.', alt: 'A friend saved you a seat at an open AI. Beside it, the model’s 1,024 seats with a few of them lit.', carry: '+location.hash' };
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const out = new URL('../out/', import.meta.url);
@@ -28,5 +33,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     writeFileSync(new URL('index.html', dir), door(d, n));
     made++;
   }
-  console.log(`${made} doors`);
+  mkdirSync(new URL('live/friend/', out), { recursive: true });
+  writeFileSync(new URL('live/friend/index.html', out), head(LENT));
+  console.log(`${made + 1} doors`);
 }

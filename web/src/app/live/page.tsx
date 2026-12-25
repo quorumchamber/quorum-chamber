@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { CallIt } from '@/components/CallIt';
 import { Came } from '@/components/Came';
 import { Footer } from '@/components/Footer';
+import { FriendSeats } from '@/components/FriendSeats';
 import { Nav } from '@/components/Nav';
 import { RealChamber } from '@/components/RealChamber';
 import { Words } from '@/components/Words';
@@ -46,6 +47,7 @@ export default function LivePage() {
             </p>
           </header>
 
+          <FriendSeats />
           <RealChamber />
 
           <CallIt />

@@ -4,6 +4,9 @@
 //
 // A seat is a share of what the model can say in a day. Its holder's apps go ahead of everybody else's up to that share,
 // and wait in the same line as them after it.
+//
+// The same machine can sign a pass: a key for a friend, good for a week and for so many tokens a day of the holder's
+// share. The friend needs no wallet, and what a pass uses is counted against both.
 import { ed25519Verify } from '../keys.ts';
 import { Refused } from '../openai.ts';
 import type { Out } from '../http.ts';
@@ -38,15 +41,47 @@ export function readKey(key: string, now = Date.now()): { machine: string; until
   return { machine, until };
 }
 
+export const SEAT_PASS = 'qrp_';
+export const PASS_DAYS = 7;
+const PASS_SIZE = 32 + 2 + 2 + 2 + 64, STEP = 100;
+
+/** What a pass gives. `tokens` a day, in hundreds; `number` tells the holder's passes apart. */
+export type Gift = { tokens: number; number: number; until: number };
+
+export const passText = (machine: string, g: Gift) => new TextEncoder().encode(`Quorum seat pass\nmachine ${machine}\nlast day ${new Date(g.until * DAY).toISOString().slice(0, 10)}\ntokens a day ${g.tokens}\nnumber ${g.number}`);
+
+export async function makePass(machine: Uint8Array, sign: (m: Uint8Array) => Uint8Array | Promise<Uint8Array>, { tokens, number, until = today() + PASS_DAYS }: Omit<Gift, 'until'> & { until?: number }): Promise<string> {
+  const out = new Uint8Array(PASS_SIZE), parts = Math.max(1, Math.min(65_535, Math.floor(tokens / STEP))), g = { tokens: parts * STEP, number: number & 65_535, until };
+  out.set(machine);
+  [g.until, parts, g.number].forEach((v, i) => { out[32 + 2 * i] = v >> 8; out[33 + 2 * i] = v & 255; });
+  out.set(await sign(passText(bs58.encode(machine), g)), 38);
+  return SEAT_PASS + bs58.encode(out);
+}
+
+/** The machine whose seats a pass lends, and how much of them. */
+export function readPass(pass: string, now = Date.now()): { machine: string } & Gift {
+  let b: Uint8Array;
+  try { b = bs58.decode(pass.slice(SEAT_PASS.length)); } catch { b = new Uint8Array(0); }
+  const no = (why: string) => new Refused(why, 401, 'invalid_api_key');
+  if (!pass.startsWith(SEAT_PASS) || b.length !== PASS_SIZE) throw no('that is not a whole link; ask your friend to copy it again');
+  const at = (i: number) => b[i] * 256 + b[i + 1], machine = bs58.encode(b.subarray(0, 32)), g = { until: at(32), tokens: at(34) * STEP, number: at(36) };
+  if (!ed25519Verify(b.subarray(0, 32), passText(machine, g), b.subarray(38))) throw no('no machine signed that link; ask your friend to copy it again');
+  if (g.until < today(now)) throw no('that link has run out; your friend can make another');
+  return { machine, ...g };
+}
+
 /** What a floor knows of the machine behind a key. `quietMs`: how long it hasn't answered, or null while it does. */
 export type Held = { wallet: string; seats: number; short: boolean; quietMs: number | null };
-export type Pass = { wallet: string; seats: number; share: number; until: number };
+/** `who`: the wallet, or the wallet and the number of the friend it lent to. */
+export type Pass = { wallet: string; who: string; seats: number; share: number; until: number; gift?: Gift };
 export type LaneOptions = {
   /** Seats of the whole model, and the tokens it can read and write in a day. */
   of: number; tokensADay: number;
   held: (machine: string) => Held | null;
   now?: () => number;
 };
+
+const AT_ONCE = 2;
 
 export class SeatLane {
   private spent = new Map<string, number>();
@@ -58,12 +93,13 @@ export class SeatLane {
   /** Who is asking, from the header an app sends its key in. Null for anybody without a seat key: apps send all sorts of things there. */
   read(authorization: string | undefined): Pass | null {
     const key = /^Bearer\s+(\S+)$/i.exec(authorization ?? '')?.[1];
-    if (!key?.startsWith(SEAT_KEY)) return null;
-    const { machine, until } = readKey(key, this.now()), h = this.o.held(machine);
+    const gift = key?.startsWith(SEAT_PASS) ? readPass(key, this.now()) : undefined;
+    if (!gift && !key?.startsWith(SEAT_KEY)) return null;
+    const { machine, until } = gift ?? readKey(key!, this.now()), h = this.o.held(machine);
     if (!h) throw new Refused('the machine that made this key holds no seat here; if you claimed a moment ago, try again in a minute', 403, 'no_seat');
     if (h.short) throw new Refused('the wallet behind this key holds too few tokens for its seats', 403, 'no_seat');
     if (h.quietMs !== null && h.quietMs > DAY) throw new Refused('these seats have been closed for over a day; open them again and the key works', 403, 'seats_closed');
-    return { wallet: h.wallet, seats: h.seats, until, share: Math.floor((this.o.tokensADay * h.seats) / this.o.of) };
+    return { wallet: h.wallet, who: gift ? `${h.wallet}/${gift.number}` : h.wallet, seats: h.seats, until, share: Math.floor((this.o.tokensADay * h.seats) / this.o.of), ...(gift && { gift }) };
   }
 
   /** The same for a question asked on the site, which sends the key by itself: one that no longer counts goes in line with everybody. */
@@ -76,14 +112,20 @@ export class SeatLane {
     }
   }
 
-  private used(wallet: string) {
+  private used(who: string) {
     const day = today(this.now());
     if (day !== this.day) { this.day = day; this.spent = new Map(); }
-    return this.spent.get(wallet) ?? 0;
+    return this.spent.get(who) ?? 0;
   }
 
-  /** Whether this holder's share of today still has something in it. */
-  ahead = (p: Pass) => this.used(p.wallet) < p.share;
+  /** What is left today: of the holder's share, and for a friend also of what the holder lent. */
+  private left = (p: Pass) => Math.max(0, Math.min(p.share - this.used(p.wallet), p.gift ? p.gift.tokens - this.used(p.who) : Infinity));
+
+  /** Whether this holder's share of today, or the part a friend was lent, still has something in it. */
+  ahead = (p: Pass) => this.left(p) > 0;
+
+  /** Whether as many of these questions are going first as may at once: two of the holder's own, and two of all their friends'. */
+  full = (p: Pass, jobs: readonly { seat?: string }[]) => jobs.filter((j) => (p.gift ? j.seat?.startsWith(`${p.wallet}/`) : j.seat === p.wallet)).length >= AT_ONCE;
 
   /** Counts an answer against the share, as it is read and said. */
   count(p: Pass, out: Out): Out {
@@ -95,12 +137,12 @@ export class SeatLane {
         if ((name === 'token' || name === 'word') && !d.stop) tokens++;
         out.event(name, data);
       },
-      end: () => { const used = this.used(p.wallet); this.spent.set(p.wallet, used + tokens); tokens = 0; out.end(); },
+      end: () => { for (const who of new Set([p.wallet, p.who])) { const used = this.used(who); this.spent.set(who, used + tokens); } tokens = 0; out.end(); },
     };
   }
 
   view(p: Pass) {
-    const used = this.used(p.wallet);
-    return { wallet: p.wallet, seats: p.seats, of: this.o.of, day: { tokens: p.share, used, left: Math.max(0, p.share - used), resets: new Date((this.day + 1) * DAY).toISOString() }, goodUntil: new Date((p.until + 1) * DAY).toISOString() };
+    const used = this.used(p.who), lent = [...this.spent].filter(([who]) => who.startsWith(`${p.wallet}/`));
+    return { ...(p.gift ? { lent: true } : { wallet: p.wallet, friends: { asked: lent.length, used: lent.reduce((n, [, v]) => n + v, 0) } }), seats: p.seats, of: this.o.of, day: { tokens: p.gift ? Math.min(p.gift.tokens, p.share) : p.share, used, left: this.left(p), resets: new Date((this.day + 1) * DAY).toISOString() }, goodUntil: new Date((p.until + 1) * DAY).toISOString() };
   }
 }

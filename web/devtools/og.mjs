@@ -1,5 +1,5 @@
-// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-predictable, og-sit, og-together, og-agents, og-word, og-cent, og-shipped, og-poem, og-run, og-runnew.
-// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home seat live atlas models memory which predictable sit together agents word again cent shipped poem run runnew]
+// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-predictable, og-sit, og-friend, og-together, og-agents, og-word, og-cent, og-shipped, og-poem, og-run, og-runnew.
+// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home seat live atlas models memory which predictable sit friend together agents word again cent shipped poem run runnew]
 // `live` and `which` ask the real demo something and shoot what it lights up. PLAYWRIGHT_FROM=<dir>/ says where playwright lives.
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -274,6 +274,28 @@ const make = {
     await relight(p);
     await p.waitForTimeout(300);
     await save(p, 'og-agents');
+  },
+  /** The preview of a link a holder gives a friend: the seat map with the holder's seats in color and one of them kept free. */
+  async friend() {
+    const p = await open('/seat/', 1440, 1000);
+    await p.locator('#claim svg[viewBox="0 0 600 306"]').waitFor({ timeout: 60_000 });
+    const src = await p.locator('#claim svg[viewBox="0 0 600 306"]').evaluate((svg) => {
+      const dots = [...svg.querySelectorAll('circle')], hue = (t) => `hsl(${265 - t * 110} 85% ${64 - t * 8}%)`;
+      dots.forEach((c, i) => {
+        const ring = Math.floor(i / 64), at = i % 64, held = ring >= 7 && ring < 11 && at >= 38 && at < 54, kept = i === 8 * 64 + 45;
+        c.style.fill = kept ? '#fff' : held ? hue((at - 38) / 15) : 'rgba(206,224,255,.24)';
+        c.setAttribute('r', kept ? '7' : held ? '4' : '2.6');
+        if (kept) svg.append(c);
+      });
+      svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); svg.setAttribute('width', '1200'); svg.setAttribute('height', '612');
+      return `data:image/svg+xml,${encodeURIComponent(svg.outerHTML)}`;
+    });
+    await p.setViewportSize({ width: 1200, height: 630 });
+    await p.addStyleTag({ content: `${CSS} #og h1 { font-size: 88px !important; }` });
+    await card(p, ['A friend', 'saved you', 'a seat.'], [{ src, css: 'left:500px;top:150px;width:680px' }]);
+    await relight(p);
+    await p.waitForTimeout(300);
+    await save(p, 'og-friend');
   },
   run: () => runs('/run-glm-5-2/', 'run GLM-5.2?', 'og-run'),
   runnew: () => runs('/run-glm-5-4/', 'run GLM-5.4?', 'og-runnew'),

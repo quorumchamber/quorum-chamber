@@ -168,6 +168,8 @@ quorum key
 
 Put both into any app that takes an OpenAI base URL. Eight of the 1,024 seats are 6,750 tokens a day, and your apps go ahead of everybody without a seat. Past that they wait in the same line as everyone. The key works while the seats are open and for a day after they close.
 
+`quorum key --friend` prints a link instead. Whoever opens it asks on the live page ahead of the line, without a wallet, on up to 2,000 tokens a day of your share (`--friend 5000` for more). It lasts a week. The link carries your machine's address, so anyone who has it can look up which wallet holds the seats.
+
 ## Hold the token, keep your seats paid
 
 Until the network token is set on chain, anyone can claim and be paid without it. After that, a wallet holds the token for its seats (1,000 per seat, as set on chain today), and the program checks the balance at every claim and every payout. Sell below your seat count and those seats wait unpaid until you hold enough again. The most-called 5% of seats form the front bench, open to wallets holding 1,000,000 tokens; where several nodes hold one seat, its calls split by holdings.

@@ -75,7 +75,7 @@ export class Contexts {
   }
 }
 /** One question in line. `read`: a sentence to read one word ahead instead of a question. `app` marks one that came from somebody's program or terminal: it waits behind the people on the page. `empty`: seats the asker sent home. */
-type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; app?: boolean; /** The wallet whose seats let this one go first, and how many it has. */ seat?: string; seats?: number; from?: 'terminal' | 'telegram'; /** Its answer is sold (pay.ts), so whoever checks it is paid out of that. */ paid?: boolean; empty?: Uint8Array; read?: number[] };
+type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; app?: boolean; /** Who goes first with this one: the wallet that holds the seats or a friend it lent them to, and how many seats. */ seat?: string; seats?: number; from?: 'terminal' | 'telegram'; /** Its answer is sold (pay.ts), so whoever checks it is paid out of that. */ paid?: boolean; empty?: Uint8Array; read?: number[] };
 
 export type FloorOptions = {
   c: MoeConfig;
@@ -113,8 +113,6 @@ const AT_ONCE = 4;
 const MAX_QUEUE = 6;
 const LOOKED_MS = 3_000;
 const MAX_APPS = 2;
-/** Answers being made for one holder's apps, answered or in line. */
-const MAX_HOLDER = 2;
 /** What this floor can read and write in a day, in tokens, for the holders' shares of it: ten a second. */
 export const TOKENS_A_DAY = 864_000;
 /** Answers being made for somebody who will pay, answered or in line. */
@@ -517,7 +515,7 @@ export class FloorServer {
     const pass = this.lane.read(key), ahead = !!pass && this.lane.ahead(pass), no = this.refusal(ahead), all = [...this.active, ...this.queue];
     if (no) throw no;
     if (paid && all.filter((j) => j.paid).length >= MAX_PAID) throw new Refused('four answers are being made for others who pay; try again in a moment', 429, 'busy');
-    if (ahead && all.filter((j) => j.seat === pass.wallet).length >= MAX_HOLDER) throw new Refused('two of your questions are being answered already; ask again when one is done', 429, 'busy');
+    if (ahead && this.lane.full(pass, all)) throw new Refused('two of your questions are being answered already; ask again when one is done', 429, 'busy');
     if (!paid && !ahead && all.filter((j) => j.app && !j.from).length >= MAX_APPS) throw new Refused('two apps are already in line; try again in a moment', 429, 'busy');
     const job = { messages: ask.turns, proof: null, topP: ask.topP ?? TOP_P, ...asked(ask.most, ask.temperature, ask.seed) };
     try {
@@ -525,7 +523,7 @@ export class FloorServer {
     } catch (e) {
       throw new Refused((e as Error).message, 400, 'context_length_exceeded', 'messages');
     }
-    return (out: Out) => this.join({ ...job, out: pass ? this.lane.count(pass, out) : out, gone: false, ...(paid ? { paid } : ahead ? { seat: pass.wallet } : { app: true }) });
+    return (out: Out) => this.join({ ...job, out: pass ? this.lane.count(pass, out) : out, gone: false, ...(paid ? { paid } : ahead ? { seat: pass.who } : { app: true }) });
   }
 
   /** Holders look at an answer while it is being said and are done a moment after it. A quiet one is not waited for. */
@@ -619,7 +617,7 @@ export class FloorServer {
   }
 
   private async enqueue(req: IncomingMessage, res: ServerResponse) {
-    const pass = this.lane.known(req.headers.authorization), ahead = !!pass && this.lane.ahead(pass) && [...this.active, ...this.queue].filter((j) => j.seat === pass.wallet).length < MAX_HOLDER;
+    const pass = this.lane.known(req.headers.authorization), ahead = !!pass && this.lane.ahead(pass) && !this.lane.full(pass, [...this.active, ...this.queue]);
     const no = this.refusal(ahead);
     if (no) return json(res, no.status, { error: no.message });
     let body: { messages?: Msg[]; prompt?: string; maxTokens?: number; temperature?: number; seed?: string; proof?: string; empty?: string };
@@ -644,7 +642,7 @@ export class FloorServer {
       : typeof body.prompt === 'string' ? [{ role: 'user', content: body.prompt.slice(0, 4000) }] : [];
     if (!messages.length || messages[messages.length - 1].role !== 'user') return json(res, 400, { error: 'the last message must be from the user' });
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
-    const leave = this.join({ messages, topP: proof?.topP ?? TOP_P, ...asked(body.maxTokens, body.temperature, body.seed), proof: proof?.seed ?? null, out: pass ? this.lane.count(pass, sseOut(res)) : sseOut(res), gone: false, ...(empty && !proof ? { empty } : {}), ...(ahead ? { seat: pass.wallet, seats: pass.seats } : {}) });
+    const leave = this.join({ messages, topP: proof?.topP ?? TOP_P, ...asked(body.maxTokens, body.temperature, body.seed), proof: proof?.seed ?? null, out: pass ? this.lane.count(pass, sseOut(res)) : sseOut(res), gone: false, ...(empty && !proof ? { empty } : {}), ...(ahead ? { seat: pass.who, seats: pass.seats } : {}) });
     res.on('close', () => { if (!res.writableFinished) leave(); });
   }
 

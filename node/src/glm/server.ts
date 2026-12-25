@@ -52,8 +52,8 @@ type Job = {
 };
 
 const ROLES = ['system', 'user', 'assistant'], NEW = 160, THOUGHT = 480, AT_ONCE = 4;
-/** The longest answer for a holder's app, in tokens, and how many of one holder's are made at a time. */
-const HOLDER_NEW = 1024, MAX_HOLDER = 2;
+/** The longest answer for a holder's app, in tokens. */
+const HOLDER_NEW = 1024;
 const holds = (j: Job) => j.ids.length + j.most;
 
 export class GlmServer {
@@ -202,14 +202,14 @@ export class GlmServer {
   /** Looks a conversation over, and gives back what puts it in line. That returns what stops its answer. */
   private take(turns: Turn[], wanted: unknown, key?: string): (out: Out) => () => void {
     const pass = this.lane?.read(key) ?? null, ahead = !!pass && this.lane!.ahead(pass);
-    if (ahead && [...this.active, ...this.line].filter((j) => j.seat === pass.wallet).length >= MAX_HOLDER) throw new Refused('two of your questions are being answered already; ask again when one is done', 429, 'busy');
+    if (ahead && this.lane!.full(pass, [...this.active, ...this.line])) throw new Refused('two of your questions are being answered already; ask again when one is done', 429, 'busy');
     if (!ahead && this.line.length >= (this.o.queue ?? 6)) throw new Refused('many people are asking right now; try again in a minute', 429, 'busy');
     const { intro, words, live, longest = live.s.window } = this.o, top = (ahead ? HOLDER_NEW : NEW) + (this.speech.thinks ? THOUGHT : 0), most = Math.max(1, Math.min(top, Math.floor(Number(wanted ?? top)) || top));
     const ids = chatTokens(words, [...(intro && turns[0].role !== 'system' ? [{ role: 'system' as const, content: intro }] : []), ...turns], this.speech);
     if (ids.length + most > longest) throw new Refused(`that is ${ids.length} tokens; this conversation can be ${longest - most} at most`, 400, 'context_length_exceeded', 'messages');
     return (to) => {
       const out = pass ? this.lane!.count(pass, to) : to;
-      const job: Job = { ...(ahead && { seat: pass.wallet }), ids, begun: this.begun && startsWith(ids, this.begun.tokens) ? this.begun : undefined, most, out, gone: false, said: [], heard: [], text: () => '', pool: this.pool.talk((e) => this.hear(job, e)) };
+      const job: Job = { ...(ahead && { seat: pass.who }), ids, begun: this.begun && startsWith(ids, this.begun.tokens) ? this.begun : undefined, most, out, gone: false, said: [], heard: [], text: () => '', pool: this.pool.talk((e) => this.hear(job, e)) };
       // Holders go before the others, in the order they came.
       const at = ahead ? this.line.findIndex((j) => !j.seat) : -1, place = at < 0 ? this.line.length : at;
       this.line.splice(place, 0, job);

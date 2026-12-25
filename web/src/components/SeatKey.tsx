@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import type { Live } from '@/lib/live';
-import { makeKey, shareOf, type Share } from '@/lib/seatKey';
+import { lends, makeKey, makePass, PASS_DAYS, shareOf, type Share } from '@/lib/seatKey';
+import { step } from '@/lib/step';
 import { keptKey, signWith } from '@/lib/tabKey';
 import s from './SeatKey.module.css';
 
@@ -32,6 +33,14 @@ export function SeatKey({ address, live }: { address: string; live: Live }) {
   }, [address, live]);
 
   if (!key || share === undefined) return null;
+  /** Each friend gets a link of their own, told apart by the second it was made, so what they use is counted by itself. */
+  const lend = async () => {
+    const k = await keptKey();
+    if (!k || !share) return;
+    const pass = await makePass(k.raw, signWith(k), { tokens: lends(share.day.tokens), number: Math.floor(Date.now() / 1000) & 65_535 });
+    step('lent');
+    copy('friend', `${window.location.origin}${live.page}friend/#${pass}`);
+  };
   const copy = (name: string, text: string) => void navigator.clipboard.writeText(text).then(() => { setCopied(name); setTimeout(() => setCopied((c) => (c === name ? '' : c)), 1600); }, () => {});
   const rows: [string, string, string][] = [['Base URL', live.api, live.api], ['API key', hide(key), key], ...(share ? [['Model', share.model, share.model] as [string, string, string]] : [])];
   return (
@@ -49,6 +58,14 @@ export function SeatKey({ address, live }: { address: string; live: Live }) {
         ))}
       </dl>
       {share && <div className={s.day}><progress value={Math.min(share.day.used, share.day.tokens)} max={share.day.tokens} aria-label="Used today" /><span className="num">{n(share.day.used)} of {n(share.day.tokens)} tokens used today</span></div>}
+      {share && live.page && (
+        <div className={s.friend}>
+          <h4>Let a friend in</h4>
+          <p>They open your link and ask on the live page, ahead of the line and with no wallet. A link lends {n(lends(share.day.tokens))} tokens a day of your share and lasts {PASS_DAYS} days.{!!share.friends?.asked && <> <b className="num">{share.friends.asked === 1 ? 'One friend' : `${n(share.friends.asked)} friends`} used {n(share.friends.used)} of it today.</b></>}</p>
+          <button type="button" className="btn btn-ghost" onClick={() => void lend()}>{copied === 'friend' ? 'Link copied, send it to one friend' : 'Copy a link for a friend'}</button>
+          <p className="note">Anyone with the link can look up which wallet holds the seats.</p>
+        </div>
+      )}
     </div>
   );
 }

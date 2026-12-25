@@ -147,24 +147,57 @@ async function main() {
     await box.screenshot({ path: join(shots, 'key-box.png') });
     console.log(await box.innerText());
     // What the holder asks on the live page carries the same key, and the page says what it did.
-    let asked: string | null = null;
+    const heard: string[] = [];
     const says = [['queue', { position: 0 }], ['start', { seats: KEY_OF, promptTokens: 9, reused: 0, seed: '1', temperature: 0, topP: 0.9, maxNew: 8, proof: null, tab: 'x', machines: [] }], ['prefill', { tokens: 9, ms: 5, heat: Array(total).fill(0) }],
       ...['Your', ' seats', ' go', ' first', '.'].map((text, i) => ['token', { i: i + 1, id: i, text, ms: 80, pass: [0, 1], e: Array(16).fill([0, 1, 2, 3, 4, 5, 6, 7]), m: Array(16).fill(Array(8).fill(0)), c: [], a: [i, i] }]),
       ['done', { tokens: 5, stopped: true, fingerprint: 'f'.repeat(64), ms: 500, firstMs: 90, promptTokens: 9, reused: 0, tokPerSec: 10, floorMs: 1, waitMs: 1, threads: 1, checked: 5, identical: 5, machines: [], proof: null }]].map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`).join('');
-    await page.route('**/v1/chat', async (r: any) => {
+    const talks = (to: any) => to.route('**/v1/chat', async (r: any) => {
       if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { ...open, 'access-control-allow-headers': 'authorization, content-type' } });
-      asked = await r.request().headerValue('authorization');
+      const by = (await r.request().headerValue('authorization')) ?? '', pass = lane.read(by), out = pass && lane.count(pass, { event: () => {}, end: () => {} });
+      heard.push(pass?.who ?? 'nobody'); out?.event('start', { promptTokens: 240 }); out?.end();
       await r.fulfill({ status: 200, headers: open, contentType: 'text/event-stream', body: says });
     });
+    const asks = async (from: any, whose: string) => {
+      await from.getByLabel('Your message').fill('Who goes first?');
+      await from.waitForFunction(() => (document.querySelector('textarea[aria-label="Your message"]') as HTMLTextAreaElement)?.placeholder === 'Ask anything', undefined, { timeout: 30_000 });
+      await from.getByLabel('Your message').press('Enter');
+      const line = from.getByText(`first in line, ${whose} ${KEY_OF === 1 ? 'seat' : `${KEY_OF} seats`}`);
+      await line.waitFor({ timeout: 15_000 });
+      return line;
+    };
+    // A friend's link: copied here, opened in a browser that has no wallet and no seats.
+    await browser.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: SITE });
+    await box.getByRole('button', { name: 'Copy a link for a friend' }).click();
+    await box.getByRole('button', { name: /^Link copied/ }).waitFor();
+    const link = new URL(await page.evaluate(() => navigator.clipboard.readText()));
+    assert.equal(link.pathname, '/live/friend/');
+    const other = await engine.launch(), wide = await other.newPage({ viewport: { width: 1440, height: 900 } }), small = await other.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+    for (const [name, friend] of [['friend-desk', wide], ['friend-phone', small]] as const) {
+      await dress(friend); await talks(friend);
+      await friend.goto(`${SITE}/live/${link.hash}`); // on the site itself /live/friend/ sends them on to this
+      await friend.getByRole('heading', { name: `You’re here on a friend’s ${KEY_OF} seats` }).waitFor({ timeout: 30_000 });
+      assert.equal(new URL(friend.url()).hash, '', 'the address no longer holds the pass');
+      await friend.waitForTimeout(2500);
+      await friend.screenshot({ path: join(shots, `${name}.png`) });
+      await asks(friend, 'on a friend’s');
+      await friend.getByText(/^\d+ of 2,000 used today$/).filter({ hasNotText: /^0 / }).waitFor({ timeout: 10_000 });
+    }
+    await small.reload();
+    await small.getByRole('heading', { name: /friend’s/ }).waitFor();
+    await small.getByRole('button', { name: 'Ask without them' }).click();
+    await small.reload(); await small.waitForTimeout(1500);
+    assert.equal(await small.getByRole('heading', { name: /friend’s/ }).count(), 0, 'and it can be put away');
+    await other.close();
+    assert.equal(new Set(heard).size, 1); assert.match(heard[0], new RegExp(`^${holder.publicKey.toBase58()}/\\d+$`));
+    await talks(page);
+    await page.getByText('One friend used 480 of it today.').waitFor({ timeout: 30_000 });
+    await box.screenshot({ path: join(shots, 'key-lent.png') });
     await box.getByRole('link', { name: 'the live page' }).click();
-    await page.getByLabel('Your message').fill('Who goes first?');
-    await page.waitForFunction(() => (document.querySelector('textarea[aria-label="Your message"]') as HTMLTextAreaElement)?.placeholder === 'Ask anything', undefined, { timeout: 30_000 });
-    await page.getByLabel('Your message').press('Enter');
-    const line = page.getByText(`first in line, for your ${KEY_OF === 1 ? 'seat' : `${KEY_OF} seats`}`);
-    await line.waitFor({ timeout: 15_000 });
-    assert.equal(lane.read(asked ?? undefined)?.wallet, holder.publicKey.toBase58(), 'the question went out with the key of these seats');
+    const line = await asks(page, 'for your');
+    assert.equal(heard.at(-1), holder.publicKey.toBase58(), 'the question went out with the key of these seats');
     await line.locator('..').locator('..').screenshot({ path: join(shots, 'key-live.png') });
-    console.log('a question on the live page went first, with the same key');
+    console.log('a friend asked on the holder\'s seats, and the holder went first on the live page');
+    assert.deepEqual(errors, []);
     await browser.close(); stop(); process.exit(0);
   }
   await page.locator('#claim-count').fill('2');

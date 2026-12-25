@@ -16,7 +16,7 @@ import { Seat } from './seat/server.ts';
 import { stayAwake } from './seat/awake.ts';
 import { DEMO_MODEL, PRACTICE_MODEL, claimLink, holderAmong, keepHolder, keptHolder } from './seat/join.ts';
 import { API_URL, FLOOR_URL } from './seat/guest.ts';
-import { makeKey } from './seat/key.ts';
+import { makeKey, makePass, PASS_DAYS } from './seat/key.ts';
 import { narrate } from './seat/narrate.ts';
 import { openSeats, seatFolder } from './seat/open.ts';
 import { redeemAll } from './seat/redeem.ts';
@@ -94,6 +94,7 @@ const HELP = `${NAME} ${VERSION}: one mixture-of-experts model, held seat by sea
   ${CLI} seat                    serve them, and redeem what they earn every 10 minutes
   ${CLI} seats                   your own seats: backed, reachable, and paid so far
   ${CLI} key                     use your seats yourself: a key for any app that takes an OpenAI base URL
+  ${CLI} key --friend            a link that lets a friend ask on your seats: 2,000 tokens a day, or --friend 5000
   ${CLI} atlas                   who holds which seats, and the front bench
   ${CLI} expert [seat]           make one real GLM-5.2 expert into a seat here, and time it
 
@@ -327,10 +328,21 @@ async function serve(f: Flags) {
 }
 
 /** What the holder's own apps need, made here from the key that serves the seats. The wallet isn't asked. */
+const FRIEND_PAGE = 'https://quorumchamber.com/live/friend/', LENT = 2_000;
+
 async function ownKey(f: Flags) {
   const file = str(f, 'node-key') ?? NODE_KEY;
   if (!existsSync(file)) throw new Error(`no node key at ${file}: ${CLI} join makes one`);
-  const k = loadKeypair(file), key = await makeKey(k.publicKey.toBytes(), signer(k.secretKey));
+  const own = loadKeypair(file), lend = f['friend'];
+  if (lend !== undefined) {
+    // Told apart by the second it was made, so that each friend's use is counted by itself.
+    const tokens = lend === true ? LENT : Number(lend);
+    if (!Number.isInteger(tokens) || tokens < 100) throw new Error('--friend takes the tokens a day to lend, 100 or more');
+    const pass = await makePass(own.publicKey.toBytes(), signer(own.secretKey), { tokens, number: Math.floor(Date.now() / 1000) & 65_535 });
+    console.log(`${FRIEND_PAGE}#${pass}\n\nA friend who opens this asks on the live page ahead of the line, without a wallet. It uses up to ${(Math.floor(tokens / 100) * 100).toLocaleString('en-US')} tokens a day of your seats' share, for ${PASS_DAYS} days.\nAnyone with the link can look up which wallet holds the seats.`);
+    return;
+  }
+  const k = own, key = await makeKey(k.publicKey.toBytes(), signer(k.secretKey));
   const res = await fetch(`${FLOOR_URL}/v1/key`, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
   const got = (await res?.json().catch(() => null)) as { model?: string; seats?: number; day?: { tokens: number; left: number }; error?: { message: string } } | null;
   console.log(`base URL  ${API_URL}\nAPI key   ${key}${got?.model ? `\nmodel     ${got.model}` : ''}\n`);
