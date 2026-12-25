@@ -23,7 +23,7 @@ export type RoomsOptions = {
 };
 /** Questions asked in rooms, and the most people who lent a seat in one of them at the same time. Our own checks aren't in it. */
 export type RoomsCount = { asked: number; most: number };
-type Person = { id: number; me: string; name: string; seat: number; on: boolean; words: number; calls: number; same: number; test: boolean; out: Out | null; left: number;
+type Person = { id: number; me: string; name: string; seat: number; on: boolean; /** One more seat, given while the room is small, and whether their browser holds it yet. */ second: number | null; both: boolean; words: number; calls: number; same: number; test: boolean; out: Out | null; left: number;
   /** Calls their browser has not answered yet, and how many words it would color with them. */ open: number; owed: number };
 type Turn = { id: number; by: number; name: string; text: string; said: string[]; /** Who colored each token. */ color: (number | null)[]; state: 'line' | 'writing' | 'done' | 'stopped'; note: string };
 /** A call somebody's browser was sent, the right answer, and whether it is theirs to color the token with. */
@@ -41,6 +41,8 @@ const AT_ONCE = 6, TURNS = 60, REMINDED = 4;
 const AWAY_MS = 15_000, EMPTY_MS = 30 * 60_000, PING_MS = 20_000;
 /** Browsers that lend a seat to one answer at most: each is sent some 4 kB a call. */
 const LENT = 12;
+/** Seats a room should have before nobody is given a second one: four are called for 87 to 97% of an answer's words. */
+const ENOUGH = 4;
 /** A browser with this many calls unanswered (some two seconds of writing) gets no more words that somebody else could color:
  *  a phone in a pocket would leave them all white. */
 const BEHIND = 32;
@@ -53,6 +55,8 @@ export function lead(names: readonly string[]): string {
 }
 const plain = (v: unknown, most: number) => (typeof v === 'string' ? v.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, ' ').trim().slice(0, most) : '');
 
+const seatsOf = (p: Person) => (p.both ? [p.seat, p.second!] : [p.seat]);
+
 export class Room {
   readonly people = new Map<string, Person>();
   readonly turns: Turn[] = [];
@@ -64,11 +68,11 @@ export class Room {
   private now() { return (this.o.clock ?? Date.now)(); }
 
   private tell(name: string, v: unknown) { for (const p of this.people.values()) p.out?.event(name, v); }
-  private list() { return [...this.people.values()].map(({ id, name, seat, on, words, calls, same }) => ({ id, name, seat, on, words, calls, same })); }
+  private list() { return [...this.people.values()].map(({ id, name, seat, on, second, both, words, calls, same }) => ({ id, name, seat, on, second: on && both ? second : null, words, calls, same })); }
 
   /** A lively seat nobody here has. */
   private free(): number {
-    const taken = new Set([...this.people.values()].map((p) => p.seat));
+    const taken = new Set([...this.people.values()].flatMap((p) => [p.seat, p.second]));
     const seat = this.o.lively().find((s) => !taken.has(s));
     if (seat !== undefined) return seat;
     for (let s = 0; s < this.o.seats; s++) if (!taken.has(s)) return s;
@@ -83,11 +87,12 @@ export class Room {
       if (this.people.size >= MOST_PEOPLE) return null;
       const id = as > 0 && as < 1000 && ![...this.people.values()].some((q) => q.id === as) ? as : this.next;
       this.next = Math.max(this.next, id + 1);
-      p = { id, me, name: name || `Guest ${id}`, seat: this.free(), on: false, words: 0, calls: 0, same: 0, test, out, left: 0, open: 0, owed: 0 };
+      p = { id, me, name: name || `Guest ${id}`, seat: this.free(), on: false, second: null, both: false, words: 0, calls: 0, same: 0, test, out, left: 0, open: 0, owed: 0 };
       this.people.set(me, p);
     }
     if (name) p.name = name;
-    p.out = out; p.open = p.owed = 0;
+    // Whether the seat is still there after a break only their browser knows. It says so next.
+    p.out = out; p.open = p.owed = 0; p.on = p.both = false;
     out.event('room', { you: p.id, people: this.list(), turns: this.turns.map(({ id, by, name, text, said, color, state, note }) => ({ id, by, name, text, said, color, state, note })) });
     this.tell('people', this.list());
     const who = p;
@@ -110,11 +115,31 @@ export class Room {
   lend(me: string, seat: unknown): { seat: number } | null {
     const p = this.people.get(me);
     if (!p) return null;
-    if (Number.isInteger(seat) && (seat as number) >= 0 && (seat as number) < this.o.seats && ![...this.people.values()].some((q) => q !== p && q.seat === seat)) p.seat = seat as number;
+    if (this.may(p, seat)) p.seat = seat;
     p.on = Number.isInteger(seat) && p.seat === seat;
     this.count.most = Math.max(this.count.most, [...this.people.values()].filter((q) => q.on && q.out && !q.test).length);
     this.tell('people', this.list());
     return { seat: p.seat };
+  }
+
+  /** A second seat for somebody who holds one. Without a number: which one to fetch, or null when the room has enough of them.
+   *  With one: their browser holds it now. */
+  more(me: string, seat: unknown): { seat: number | null } | null {
+    const p = this.people.get(me);
+    if (!p) return null;
+    if (!p.on) return { seat: null };
+    if (seat === undefined || seat === null) {
+      const used = [...this.people.values()].reduce((n, q) => n + (q.out && q.on ? 1 : 0) + (q.second === null ? 0 : 1), 0);
+      if (p.second === null && used < ENOUGH) p.second = this.free();
+      return { seat: p.second };
+    }
+    if (!this.may(p, seat) || seat === p.seat) return { seat: null };
+    p.second = seat; p.both = true;
+    this.tell('people', this.list());
+    return { seat };
+  }
+  private may(p: Person, seat: unknown): seat is number {
+    return Number.isInteger(seat) && (seat as number) >= 0 && (seat as number) < this.o.seats && ![...this.people.values()].some((q) => q !== p && (q.seat === seat || q.second === seat));
   }
 
   /** Asks the model, with the last few answers of the room in front. Returns why not, or null. */
@@ -142,7 +167,7 @@ export class Room {
       turn.state = state; turn.note = note;
       this.tell('end', { id: turn.id, state, note, ...more });
     };
-    leave = this.o.ask({ messages, own: lent.map((q) => q.seat), test: p.test, out: {
+    leave = this.o.ask({ messages, own: lent.flatMap(seatsOf), test: p.test, out: {
       event: (name, d) => {
         const v = d as Record<string, unknown>;
         if (name === 'token') this.wrote(turn, v as { i: number; text: string; own?: OwnCall[] }, lent);
@@ -164,10 +189,10 @@ export class Room {
     this.tell('tok', { id: t.id, at, text });
     // A token can call the seats of several people and has one color: that of whoever has the fewest words so far, those they are
     // still working on included, and keeps up.
-    const who = lent.filter((p) => p.out && own.some(([seat]) => seat === p.seat)), prompt = who.filter((p) => p.open < BEHIND), word = /\S/.test(text);
+    const who = lent.filter((p) => p.out && p.on && own.some(([seat]) => seatsOf(p).includes(seat))), prompt = who.filter((p) => p.open < BEHIND), word = /\S/.test(text);
     const paints = who.length ? (prompt.length ? prompt : who).reduce((a, b) => (b.words + b.owed < a.words + a.owed ? b : a)) : null;
     for (const p of who) {
-      const calls = own.filter(([seat]) => seat === p.seat);
+      const calls = own.filter(([seat]) => seatsOf(p).includes(seat));
       calls.forEach(([, , right], k) => this.sent.set(`${p.id}.${t.id}.${at}.${k}`, { by: p, right, paints: p === paints && !k, word }));
       p.open += calls.length;
       if (p === paints && word) p.owed++;
@@ -234,7 +259,7 @@ export class Rooms {
 }
 
 /** Its addresses on the floor: GET /v1/room/<name>?me=<a word only this browser knows>&name= stays open and tells what happens;
- *  POST …/say {me, text}, …/lend {me, seat} and …/did {me, got}. True when the request was for one of them. */
+ *  POST …/say {me, text}, …/lend {me, seat, second} and …/did {me, got}. True when the request was for one of them. */
 export async function roomDoor(req: IncomingMessage, res: ServerResponse, url: URL, rooms: Rooms): Promise<boolean> {
   const m = /^\/v1\/room\/([a-z0-9]{8,24})(?:\/(say|lend|did))?$/.exec(url.pathname);
   if (!m || (m[2] ? req.method !== 'POST' : req.method !== 'GET')) return false;
@@ -249,7 +274,7 @@ export async function roomDoor(req: IncomingMessage, res: ServerResponse, url: U
     res.on('close', () => leave?.());
     return true;
   }
-  let b: { me?: unknown; text?: unknown; seat?: unknown; got?: unknown };
+  let b: { me?: unknown; text?: unknown; seat?: unknown; second?: unknown; got?: unknown };
   try { b = JSON.parse((await readBody(req, 32 * 1024)).toString('utf8')) ?? {}; } catch { json(res, 400, { error: 'body must be JSON' }); return true; }
   const me = key(b.me) ?? '', room = rooms.room(m[1]);
   if (m[2] === 'say') {
@@ -257,7 +282,7 @@ export async function roomDoor(req: IncomingMessage, res: ServerResponse, url: U
     json(res, no?.status ?? 200, no ? { error: no.message } : { ok: true });
     return true;
   }
-  const so = m[2] === 'lend' ? room?.lend(me, b.seat) : room?.did(me, b.got);
+  const so = m[2] === 'did' ? room?.did(me, b.got) : b.second === true ? room?.more(me, b.seat) : room?.lend(me, b.seat);
   json(res, so ? 200 : 404, so ?? { error: 'you are not in this room any more; open the link again' });
   return true;
 }

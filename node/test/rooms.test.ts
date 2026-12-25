@@ -191,6 +191,46 @@ test('a word two seats were called for goes to whoever has fewer, and past a bro
   rooms.close();
 });
 
+test('a small room gives a second seat, and both of them work for the same person', () => {
+  const { rooms, asked, come } = madeUp(), r = rooms.room('smallroom1', true)!, a = come(r, 'a', 'Ana'), first = r.people.get('a')!.seat;
+  assert.deepEqual(r.more('a', null), { seat: null }, 'not before the first');
+  r.lend('a', first);
+  const second = r.more('a', null)!.seat!;
+  assert.notEqual(second, first);
+  assert.equal(r.more('a', null)!.seat, second, 'asked again before it is there: the same one');
+  assert.equal(a.of('people').at(-1)[0].second, null);
+  const b = come(r, 'b', 'Ben'), theirs = r.people.get('b')!.seat;
+  assert.ok(![first, second].includes(theirs), 'one that is on its way is not given to somebody else');
+  assert.equal(r.more('a', second)!.seat, second);
+  assert.equal(b.of('people').at(-1)[0].second, second);
+  r.lend('b', theirs);
+  assert.deepEqual([r.more('b', second), r.more('b', theirs), r.more('b', 64), r.more('b', 'x')], Array(4).fill({ seat: null }));
+  assert.equal(r.lend('b', second)!.seat, theirs);
+  r.lend('b', theirs);
+  const fourth = r.more('b', null)!.seat!; r.more('b', fourth);
+  come(r, 'c'); r.lend('c', r.people.get('c')!.seat);
+  assert.deepEqual(r.more('c', null), { seat: null }, 'four are enough');
+
+  r.say('a', 'hello');
+  assert.deepEqual(asked[0].own, [first, second, theirs, fourth, r.people.get('c')!.seat]);
+  const id = a.of('ask')[0].id, write = (i: number, seats: number[]) => asked[0].out.event('token', { i, text: ' word', own: seats.map((seat) => [seat, 'x', `of ${seat}`]) });
+  write(1, [first, second]); write(2, [second]); write(3, [fourth, theirs]);
+  assert.deepEqual(a.of('work').map((w) => w.calls), [[[0, first, 'x'], [1, second, 'x']], [[0, second, 'x']]]);
+  assert.equal(r.did('a', [[id, 0, 0, `of ${first}`], [id, 0, 1, `of ${second}`], [id, 1, 0, `of ${second}`]])!.same, 3);
+  assert.equal(r.did('b', [[id, 2, 0, `of ${fourth}`], [id, 2, 1, `of ${theirs}`]])!.same, 2);
+  assert.deepEqual(r.turns[0].color, [1, 1, 2]);
+  assert.equal(r.people.get('a')!.words, 2);
+
+  // After a break nothing is sent until their browser says what it still has.
+  a.leave(); const again = come(r, 'a');
+  write(4, [first, second]);
+  assert.equal(again.of('work').length, 0);
+  r.lend('a', first); r.more('a', second); write(5, [second]);
+  assert.equal(again.of('work').length, 1);
+  assert.deepEqual(rooms.view(), { open: 1, people: 3, asked: 1, most: 3 });
+  rooms.close();
+});
+
 test('the model is told who is there, and a floor that was started again gives everybody their number back', () => {
   assert.equal(lead(['Ana']), 'You are a witty friend in a group chat with Ana. Answer everybody in two to four short sentences.');
   assert.match(lead(['Ana', 'Ben']), /with Ana and Ben\./);

@@ -3,7 +3,7 @@
 import { FLOOR, hear } from './floor.ts';
 import { hues, wordAt } from './own.ts';
 
-export type Person = { id: number; name: string; seat: number; on: boolean };
+export type Person = { id: number; name: string; seat: number; on: boolean; /** One more, held as well. */ second?: number | null };
 export type Turn = { id: number; by: number; name: string; text: string; said: string[]; /** Who colored each token. */ color: (number | null)[]; state: 'line' | 'writing' | 'done' | 'stopped'; note: string; position?: number };
 export type RoomView = { you: number; people: Person[]; turns: Turn[] };
 export type Work = { id: number; at: number; calls: [k: number, seat: number, x: string][] };
@@ -74,7 +74,7 @@ export const secret = (n: number) => Array.from(crypto.getRandomValues(new Uint8
 export const roomIn = (hash: string) => /^#([a-z0-9]{8,24})$/.exec(hash)?.[1] ?? null;
 export const linkTo = (room: string, site = 'https://quorumchamber.com') => `${site}/room/#${room}`;
 
-export async function tell(room: string, what: 'say' | 'lend' | 'did', body: object): Promise<{ ok: boolean; status: number; body: { error?: string; seat?: number } }> {
+export async function tell(room: string, what: 'say' | 'lend' | 'did', body: object): Promise<{ ok: boolean; status: number; body: { error?: string; seat?: number | null } }> {
   try {
     const r = await fetch(`${FLOOR}/v1/room/${room}/${what}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     return { ok: r.ok, status: r.status, body: await r.json().catch(() => ({})) };

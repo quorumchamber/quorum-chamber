@@ -15,6 +15,8 @@ import { step } from '@/lib/step';
 import s from './SharedRoom.module.css';
 
 const LONGEST = 400, EACH_MS = 250;
+/** Seats a small room is asked to bring together, and how fast the first one has to come for a computer to fetch its second by itself. */
+const ENOUGH = 4, QUICK_MS = 8_000;
 const FIRST = ['Which one of us would survive a zombie attack?', 'Give our group chat a name and say why.', 'Who should drive on our road trip?'];
 const kept = (k: string) => { try { return localStorage.getItem(k) ?? ''; } catch { return ''; } };
 const keep = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* A private window may not keep anything. */ } };
@@ -93,9 +95,9 @@ function Sample() {
 export function SharedRoom() {
   const [room, setRoom] = useState<string | null>(null), [ready, setReady] = useState(false), [name, setName] = useState(''), [inside, setInside] = useState(false);
   const [v, said] = useReducer(next, NOWHERE), [up, setUp] = useState(false), [shut, setShut] = useState('');
-  const [part, setPart] = useState<number | null>(null), [trouble, setTrouble] = useState(''), [holds, setHolds] = useState<number | null>(null);
+  const [part, setPart] = useState<number | null>(null), [trouble, setTrouble] = useState(''), [holds, setHolds] = useState<readonly number[]>([]);
   const [text, setText] = useState(''), [no, setNo] = useState(''), [sent, setSent] = useState(false), [keepIt, setKeepIt] = useState<Turn | null>(null);
-  const me = useRef(''), held = useRef<{ seat: number; m: MoeSeats } | null>(null), taking = useRef(false), wants = useRef(true), done = useRef<[number, number, number, string][]>([]), log = useRef<HTMLDivElement>(null), low = useRef(true);
+  const me = useRef(''), held = useRef(new Map<number, MoeSeats>()), seats = useRef<number[]>([]), taking = useRef(false), wants = useRef(true), done = useRef<[number, number, number, string][]>([]), log = useRef<HTMLDivElement>(null), low = useRef(true);
 
   useEffect(() => {
     const read = () => { setRoom(roomIn(window.location.hash)); setInside(false); };
@@ -104,29 +106,46 @@ export function SharedRoom() {
     return () => window.removeEventListener('hashchange', read);
   }, []);
 
-  /** Reads the seat this browser was given and says that it is there. */
-  const sit = useCallback(async (at: string, seat: number) => {
+  const fetchSeat = useCallback(async (seat: number) => {
+    if (held.current.has(seat)) return;
+    setPart(0);
+    const { bring } = await import('@/lib/bring');
+    held.current.set(seat, await bring(seat, (x) => setPart(x.done / x.of)));
+  }, []);
+  /** One more seat for a small room, when it can use one. */
+  const another = useCallback(async (at: string) => {
+    const kept = seats.current[1], seat = kept ?? (await tell(at, 'lend', { me: me.current, second: true })).body.seat;
+    if (typeof seat !== 'number') return;
+    await fetchSeat(seat);
+    const r = await tell(at, 'lend', { me: me.current, seat, second: true });
+    if (!r.ok) return;
+    // Somebody else may have come by it while this browser was away.
+    seats.current = r.body.seat === seat ? [seats.current[0], seat] : seats.current.slice(0, 1);
+    setHolds(seats.current);
+    if (kept === undefined && seats.current.length === 2) step('roomtwo');
+  }, [fetchSeat]);
+  /** Reads the seat this browser was given and says that it is there. `more`: it has one and wants a second. */
+  const sit = useCallback(async (at: string, seat: number, more = false) => {
     if (taking.current) return;
     taking.current = true; setTrouble('');
     try {
-      let want = seat;
-      for (let i = 0; i < 3; i++) {
-        if (held.current?.seat !== want) {
-          setPart(0);
-          const { bring } = await import('@/lib/bring');
-          held.current = { seat: want, m: await bring(want, (x) => setPart(x.done / x.of)) };
-        }
+      if (more) return await another(at);
+      const t0 = performance.now(), had = held.current.has(seat);
+      for (let i = 0, want = seat; i < 3; i++) {
+        await fetchSeat(want);
         const r = await tell(at, 'lend', { me: me.current, seat: want });
         if (!r.ok) throw new Error(r.body.error);
-        if (r.body.seat === want) { setHolds(want); step('roomseat'); break; }
+        if (r.body.seat === want) { seats.current[0] = want; setHolds((h) => (h[0] === want ? h : [want])); if (!had) step('roomseat'); break; }
         want = r.body.seat!; // Somebody else came by it in the meantime.
       }
+      const saves = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData, phone = window.matchMedia('(pointer: coarse)').matches;
+      if (seats.current[1] !== undefined || (!had && !saves && !phone && performance.now() - t0 < QUICK_MS)) await another(at).catch(() => {});
     } catch {
       setTrouble('Your seat didn’t arrive. Its file comes from Hugging Face, so check the connection and try once more.');
     } finally {
       taking.current = false; setPart(null);
     }
-  }, []);
+  }, [another, fetchSeat]);
 
   // In the room: everything that is said, and the calls for the seat held here.
   useEffect(() => {
@@ -137,7 +156,7 @@ export function SharedRoom() {
     const math = (w: Work) => {
       line = line.then(async () => {
         for (const [k, seat, x] of w.calls) {
-          const h = held.current, got = h?.seat === seat ? await work(h.m, seat, [k, 0, x]).catch(() => null) : null;
+          const m = held.current.get(seat), got = m ? await work(m, seat, [k, 0, x]).catch(() => null) : null;
           if (got) done.current.push([w.id, w.at, k, got[1]]);
         }
       });
@@ -149,7 +168,7 @@ export function SharedRoom() {
         if (e.what !== 'room') return;
         const mine = e.d.people.find((p) => p.id === e.d.you);
         // After a broken connection the seat is still here, and only has to be offered again.
-        if (mine && wants.current) void sit(room, held.current?.seat ?? mine.seat);
+        if (mine && wants.current) void sit(room, seats.current[0] ?? mine.seat);
       },
       work: math, up: setUp, shut: (why) => { setShut(why); setInside(false); },
     }, out.signal, test);
@@ -195,7 +214,7 @@ export function SharedRoom() {
             <form className={s.enter} onSubmit={(e: FormEvent) => { e.preventDefault(); enter(true); }}>
               <label htmlFor="who">Your name in the room</label>
               <div><input id="who" value={name} maxLength={20} autoComplete="given-name" onChange={(e) => setName(e.target.value)} placeholder="Ana" /><button className="btn btn-primary" disabled={!ready}>{room ? 'Come in' : 'Start a room'}</button></div>
-              <p>Your browser reads 13 MB for its seat. No wallet, nothing to install. <button type="button" onClick={() => enter(false)}>Only read along</button></p>
+              <p>A seat is 13 MB, and while a room is small a computer takes two. No wallet, nothing to install. <button type="button" onClick={() => enter(false)}>Only read along</button></p>
               {shut && <p className={s.trouble} role="alert">{shut.charAt(0).toUpperCase() + shut.slice(1)}</p>}
             </form>
           </div>
@@ -205,7 +224,7 @@ export function SharedRoom() {
           <section className={s.how}>
             <h2 className="display">How a word gets your color</h2>
             <div>
-              <p>The AI is OLMoE, an open model made of 1,024 experts. Every word of an answer is worked out by 128 of them, and in a room each of you holds one that answers call for all the time.</p>
+              <p>The AI is OLMoE, an open model made of 1,024 experts. Every word of an answer is worked out by 128 of them, and in a room each of you holds one or two that answers call for all the time.</p>
               <p>Our six machines write the answer. Whenever a word calls your seat, your browser is sent the same numbers, does the same math and sends back a fingerprint. When that matches ours to the byte, the word is yours. If it was called for by several of you, it goes to whoever has the fewest.</p>
               <p>Anyone with the link can come in, up to 30 of you. A room is forgotten half an hour after the last one has left.</p>
             </div>
@@ -217,7 +236,8 @@ export function SharedRoom() {
   );
 
   const self = v.people.find((p) => p.id === v.you), others = v.people.length - 1;
-  const seatLine = part !== null ? `Reading your seat, ${Math.round(part * 100)}%` : holds !== null && self?.on ? `You hold seat ${holds.toLocaleString('en-US')}` : 'You have no seat yet';
+  const has = self?.on ? holds.map((n) => n.toLocaleString('en-US')) : [], used = v.people.reduce((n, p) => n + (p.on ? 1 : 0) + (p.on && typeof p.second === 'number' ? 1 : 0), 0);
+  const seatLine = part !== null ? `Reading your ${holds.length ? 'second ' : ''}seat, ${Math.round(part * 100)}%` : has.length ? `You hold ${has.length > 1 ? 'seats' : 'seat'} ${has.join(' and ')}` : 'You have no seat yet';
   return (
     <>
       <Nav solid />
@@ -236,7 +256,7 @@ export function SharedRoom() {
           <button type="button" className={`btn ${others ? 'btn-ghost' : 'btn-primary'} ${s.invite}`} onClick={() => void invite()}>{sent ? 'Link copied' : 'Invite friends'}</button>
           <div className={s.seat}>
             <p role="status">{seatLine}</p>
-            {part !== null ? <progress value={part} aria-label="Your seat" /> : holds === null && self && <button type="button" onClick={() => { wants.current = true; void sit(room!, self.seat); }}>Take one, 13 MB</button>}
+            {part !== null ? <progress value={part} aria-label="Your seat" /> : self && (!holds.length ? <button type="button" onClick={() => { wants.current = true; void sit(room!, self.seat); }}>Take one, 13 MB</button> : has.length === 1 && used < ENOUGH && <button type="button" onClick={() => void sit(room!, self.seat, true)}>Take one more, 13 MB</button>)}
             {trouble && <p className={s.trouble}>{trouble}</p>}
           </div>
           <p className={s.why}>Our machines answer first. Your browsers do the same math again, and a matching result gives a word its color.</p>

@@ -21,7 +21,7 @@ const SITE = process.env.SITE ?? 'http://localhost:3977', shots = process.argv[2
 mkdirSync(shots, { recursive: true });
 const engine = createRequire(`${homedir()}/git/still/devtools/`)('playwright')[process.env.ENGINE ?? 'chromium'];
 
-const SEATS = [41, 402, 779, 526], OFTEN = [0.38, 0.36, 0.36, 0.34], made = await room(SEATS), open = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+const SEATS = [41, 402, 779, 526, 77, 900], OFTEN = [0.38, 0.36, 0.36, 0.34, 0.3, 0.3], made = await room(SEATS), open = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
 const kept = JSON.parse(readFileSync(new URL('../../web/src/data/room.json', import.meta.url), 'utf8')) as { said: string[] };
 const asked: RoomMsg[][] = [], now = { pace: 60 };
 let seed = 7;
@@ -64,6 +64,8 @@ async function visit(hash = '', phone = false) {
   p.on('pageerror', (e: Error) => { if (!swapped(e.message)) errors.push(e.message); });
   p.on('console', (m: { type(): string; text(): string }) => { if (m.type() === 'error' && !/404|503|ERR_|Failed to load|access control/.test(m.text()) && !swapped(m.text())) errors.push(m.text()); });
   await madeUp(p, made);
+  // Playwright's phone still says it has a mouse.
+  if (phone) await p.addInitScript(() => { const real = window.matchMedia.bind(window); window.matchMedia = (q: string) => (q === '(pointer: coarse)' ? { ...real(q), matches: true, media: q } as MediaQueryList : real(q)); });
   await p.goto(`${SITE}/room/${hash}`);
   return p;
 }
@@ -79,7 +81,8 @@ await ana.waitForTimeout(8500);
 await shot(ana, 'desk-2-door');
 await come(ana, 'Ana', 'Start a room');
 await ana.getByText('You are the first one here').waitFor();
-await ana.getByText(/^You hold seat/).waitFor({ timeout: 30_000 });
+// A computer that gets its seat quickly takes a second one while the room is small.
+await ana.getByText('You hold seats 41 and 402').waitFor({ timeout: 30_000 });
 await shot(ana, 'desk-3-alone');
 const hash = new URL(ana.url()).hash;
 assert.match(hash, /^#[a-z0-9]{12}$/);
@@ -90,10 +93,16 @@ await flat(ben, 390);
 await shot(ben, 'phone-1-door');
 await ben.screenshot({ path: join(shots, 'phone-1-door-all.png'), fullPage: true });
 await come(ben, 'Ben', 'Come in');
-await ben.getByText(/^You hold seat/).waitFor({ timeout: 30_000 });
+// A phone is asked first.
+await ben.getByText('You hold seat 779').waitFor({ timeout: 12_000 }).catch(async (e: Error) => { await shot(ben, 'phone-stuck'); throw e; });
+await shot(ben, 'phone-2-one');
+await ben.getByRole('button', { name: 'Take one more, 13 MB' }).click();
+await ben.getByText('You hold seats 779 and 526').waitFor({ timeout: 30_000 });
 const cy = await visit(hash);
 await come(cy, 'Cy', 'Come in');
-await cy.getByText(/^You hold seat/).waitFor({ timeout: 30_000 });
+// The room has four now, so whoever comes next has one.
+await cy.getByText('You hold seat 77').waitFor({ timeout: 30_000 });
+assert.equal(await cy.getByRole('button', { name: /Take one/ }).count(), 0);
 await ana.getByText('3 of you are here').waitFor();
 await shot(ben, 'phone-2-first');
 await flat(ben, 390);
@@ -138,7 +147,9 @@ for (const [p, name] of [[ana, 'desk'], [ben, 'phone']] as const) {
 for (const r of rooms.open.values()) for (const p of r.people.values()) if (p.name === 'Ana') p.out!.end();
 await ana.getByText('Connecting again').waitFor();
 await ana.getByText('3 of you are here').waitFor({ timeout: 10_000 });
-await ana.getByText(/^You hold seat/).waitFor();
+await ana.getByText('You hold seats 41 and 402').waitFor();
+await cy.waitForTimeout(400);
+assert.deepEqual([...rooms.open.values()][0].people.size && [...[...rooms.open.values()][0].people.values()].map((p) => [p.name, p.on, p.both]), [['Ana', true, true], ['Ben', true, true], ['Cy', true, false]]);
 assert.equal(await lit(ana), await lit(cy));
 await ana.reload();
 await come(ana, 'Ana', 'Come in');
