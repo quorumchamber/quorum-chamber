@@ -4,7 +4,9 @@ import { after, test } from 'node:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { exp } from '../src/model/exp.ts';
 import { buildNative, loadNative } from '../src/native.ts';
+import { Arena } from '../src/real/arena.ts';
 import { Past, pastOn, Rows } from '../src/real/past.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'past-')), files = (process.arch === 'x64' ? [[], ['-mno-avx512f']] : [[]]).map((more) => buildNative(dir, () => {}, more));
@@ -28,7 +30,7 @@ function plain(keys: Float32Array[], values: Float32Array[], query: Float64Array
       for (let d = 0; d < c.headDim; d++) acc += query[o + d] * keys[j][o + d];
       score.push(acc * inv);
     }
-    const max = Math.max(...score), e = score.map((s) => Math.exp(s - max)), sum = e.reduce((a, b) => a + b, 0);
+    const max = Math.max(...score), e = score.map((s) => exp(s - max)), sum = e.reduce((a, b) => a + b, 0);
     for (let j = 0; j < count; j++) for (let d = head * c.valueDim; d < (head + 1) * c.valueDim; d++) out[d] += (e[j] / sum) * values[j][d];
   }
   return out;
@@ -62,6 +64,25 @@ test(`${on}: attention gives the bits of the plain loops at every length, also a
   for (let pos = 13; pos < 30; pos++) { read(pos); same(pos + 1); }
   assert.throws(() => past.put(0, 30, vec(hk), vec(hv)), /room for 30/);
   assert.throws(() => past.copy(other, 31), /room for 30/);
+});
+
+test(`${on}: neighbouring words looking back together get the bits each gets alone, on one thread and on three`, async () => {
+  pastOn(kernel);
+  const a = kernel ? new Arena({ threads: 3, native: kernel }) : null;
+  // Heads that share keys, a width no vector register divides, and one conversation long enough to be worth sharing.
+  for (const [s, words, big] of [[{ layers: 2, heads: 6, kvHeads: 2, headDim: 11, valueDim: 6, maxCtx: 90 }, [1, 2, 3, 4, 5, 8, 13], 1], [{ layers: 1, heads: 4, headDim: 64, maxCtx: 300 }, [64, 1, 7, 130], 1], [{ layers: 1, heads: 2, headDim: 8, maxCtx: 60 }, [9, 30], 300]] as const) {
+    const hk = s.heads * s.headDim, kept = 'kvHeads' in s ? s.kvHeads : s.heads, wide = 'valueDim' in s ? s.valueDim : s.headDim, past = new Past(s), inv = 1 / Math.sqrt(s.headDim);
+    for (let l = 0; l < s.layers; l++) for (let i = 0; i < s.maxCtx; i++) past.put(l, i, vec(kept * s.headDim), vec(kept * wide));
+    let at = 1;
+    for (const t of words) {
+      const q = vec(t * hk).map((v) => v * big), l = t % s.layers, one = Buffer.concat(Array.from({ length: t }, (_, i) => { const r = past.attend(l, q.subarray(i * hk, (i + 1) * hk), at + i, inv); return Buffer.from(r.buffer, r.byteOffset, r.byteLength); })).toString('hex');
+      assert.equal(bits(past.attendAll(l, q, at, inv)), one, `${t} words from ${at}`);
+      if (a) assert.equal(bits(past.attendAll(l, q, at, inv, (kind, what, heads) => a.job!(kind, what, heads, 1e9))), one, `${t} words from ${at}, three threads`);
+      at += t;
+    }
+    assert.throws(() => past.attendAll(0, vec(2 * hk), s.maxCtx, inv), /there is room for/);
+  }
+  await a?.close();
 });
 
 test(`${on}: rows times a vector give the bits of the plain loops, and refuse numbers float32 cannot hold`, () => {

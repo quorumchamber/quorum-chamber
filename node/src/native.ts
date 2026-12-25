@@ -68,7 +68,9 @@ function agrees(k: Native): boolean {
     try {
       const past = new Past({ layers: 1, heads: 2, headDim: 16, valueDim: 10, maxCtx: 64 }), some = (n: number, at: number) => Float64Array.from({ length: n }, (_, i) => Math.fround(Math.sin(i * 12.9898 + at * 78.233) * 3));
       for (let i = 0; i < 40; i++) past.put(0, i, some(32, i), some(20, i + 100));
-      return past.attend(0, some(32, 777), 40, 0.25);
+      // Seven at once, one of them asking so hard that its shares run from almost everything to nothing at all.
+      const seven = some(7 * 32, 777).map((v, i) => (i >> 5 === 2 ? v * 900 : v));
+      return Float64Array.of(...past.attend(0, some(32, 777), 40, 0.25), ...past.attendAll(0, seven, 34, 0.25));
     } finally { pastOn(null); }
   };
   const want = look(null);

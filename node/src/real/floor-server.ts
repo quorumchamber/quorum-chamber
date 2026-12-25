@@ -127,6 +127,8 @@ const MAX_PAID = 4;
 /** People at a terminal, answered or in line. They wait behind the page and never fill its line. */
 const MAX_TERMINALS = 10, MAX_TELEGRAM = 8;
 const MAX_PROMPT = 800;
+/** A message the model has no room for. The asker is told in these words. */
+class TooLong extends Error {}
 const MAX_MESSAGES = 40;
 const DROP_STEP = 4;
 const MAX_NEW = 200;
@@ -301,7 +303,7 @@ export class FloorServer {
       if (ids.length <= MAX_PROMPT) return ids;
     }
     const ids = chatIds(tok, this.o.c, [...lead, turns[last]]);
-    if (ids.length > MAX_PROMPT) throw new Error(`your message is ${ids.length} tokens with the intro; keep it under ${MAX_PROMPT}`);
+    if (ids.length > MAX_PROMPT) throw new TooLong(`your message is ${ids.length} tokens long, counting the few lines that go in front of it; keep it under ${MAX_PROMPT}`);
     return ids;
   }
 
@@ -377,9 +379,10 @@ export class FloorServer {
     try {
       await (job.read ? this.foresee(job, job.read) : this.chat(job));
     } catch (e) {
-      if (!(e instanceof CaughtLying) && !job.gone) console.error('an answer stopped:', (e as Error).message);
-      if (!job.gone) job.out.event('error', { message: e instanceof CaughtLying ? e.message : 'this answer stopped before its end; please ask again' });
-      if (!(e instanceof CaughtLying)) await this.rediscover();
+      const plain = e instanceof CaughtLying || e instanceof TooLong;
+      if (!plain && !job.gone) console.error('an answer stopped:', (e as Error).message);
+      if (!job.gone) job.out.event('error', { message: plain ? (e as Error).message : 'this answer stopped before its end; please ask again' });
+      if (!plain) await this.rediscover();
     } finally {
       if (!job.gone) job.out.end();
       this.active = this.active.filter((j) => j !== job);
@@ -411,7 +414,7 @@ export class FloorServer {
     const own = job.own ? new Own(job.own) : null;
     job.out.event('start', { ...(job.seats && { seats: job.seats }), ...(own && { own: own.seats }), promptTokens: ids.length, reused: from ? Math.min(shared(from.tokens, ids), ids.length - 1) : 0, seed: job.seed, temperature: job.temperature, topP: job.topP, maxNew: job.maxNew, proof: job.proof, tab: ch.tab.toBase58(), machines: ch.machines.map((m) => ({ index: m.index, label: m.label, node: m.node.toBase58(), seats: m.seats.size })) });
     const dec = tok.stream();
-    const t0 = performance.now();
+    const t0 = performance.now(), worked = from?.workMs ?? 0;
     let n = 0;
     let firstMs = 0;
     const r = await generate(this.a, this.floor!, ids, own ? own.hear(talk.call) : talk.call, { maxNew: job.maxNew, temperature: job.temperature, topP: job.topP, seed: job.seed, ahead: this.o.ahead ?? AHEAD }, (s) => {
@@ -441,7 +444,7 @@ export class FloorServer {
       if (!job.empty && this.intro && shared(this.intro.tokens, introIds) < introIds.length && shared(r.session.tokens, introIds) === introIds.length) this.intro = r.session.copy(introIds.length);
     }
     const ms = performance.now() - t0;
-    const waitMs = talk.waitMs;
+    const floorMs = Math.min(ms, r.session.workMs - worked + talk.workMs);
     this.served.chats++;
     this.served.tokens += r.tokens.length;
     this.served.ms += ms;
@@ -450,7 +453,7 @@ export class FloorServer {
     job.out.event('done', {
       tokens: r.tokens.length, stopped: c.eos.includes(r.tokens.at(-1)!), fingerprint: r.fingerprint, ms: Math.round(ms), firstMs: Math.round(firstMs), promptTokens: ids.length, reused: r.reused,
       tokPerSec: r.tokens.length / ((ms - firstMs) / 1000 || 1),
-      floorMs: Math.round(ms - waitMs), waitMs: Math.round(waitMs), threads: this.a.threads,
+      floorMs: Math.round(floorMs), waitMs: Math.round(ms - floorMs), threads: this.a.threads,
       checked: talk.checked, identical: talk.identical, ...r.ahead,
       machines: ch.machines.map((m) => ({ ...machineView(ch, m), thisChat: talk.callsTo(m).toString() })),
       proof: job.proof ? this.proofCheck(job.proof, r.fingerprint) : null,

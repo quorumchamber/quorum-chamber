@@ -6,7 +6,7 @@
 // bits whether an expert ran here or on a holder's machine.
 import { createHash } from 'node:crypto';
 import { Ahead } from '../ahead.ts';
-import { Arena, matmul, quantBatch, quantMatrixBf16, type QBatch, type QMatrix } from './arena.ts';
+import { Arena, evened, matmul, narrow, quantBatch, quantMatrixBf16, type QBatch, type QMatrix } from './arena.ts';
 import { Past, Rows } from './past.ts';
 import { pool, type TensorSource } from './source.ts';
 import type { Tokenizer } from './tokenizer.ts';
@@ -270,21 +270,13 @@ export async function loadFloor(a: Arena, src: TensorSource, c: MoeConfig, onSte
   return { c, embed, head, norm, layers, routers: new Rows(routers, c.experts, c.hidden), invFreq };
 }
 
-function rms(x: Float64Array, w: Float64Array, eps: number): Float64Array {
-  let ss = 0;
-  for (let i = 0; i < x.length; i++) ss += x[i] * x[i];
-  const k = 1 / Math.sqrt(ss / x.length + eps);
-  const y = new Float64Array(x.length);
-  for (let i = 0; i < x.length; i++) y[i] = w[i] * (x[i] * k);
-  return y;
-}
-
-/** The q or k of one position, normed the way the model does it: all heads together, or each on its own. */
-function headNorm(x: Float64Array, w: Float64Array, c: MoeConfig): Float64Array {
-  if (!c.normPerHead) return rms(x, w, c.eps);
-  const y = new Float64Array(x.length), n = c.headDim;
-  for (let o = 0; o < x.length; o += n) y.set(rms(x.subarray(o, o + n), w, c.eps), o);
-  return y;
+/** Queries or keys, one position after the other in `x`: normed the way the model does it, all heads of a position together or
+ *  each on its own, then every head turned by the angles of its position. Changes `x`. */
+function place(a: Arena, x: Float64Array, w: Float64Array, c: MoeConfig, heads: number, cos: Float64Array, sin: Float64Array) {
+  const n = c.headDim, wide = heads * n, t = x.length / wide, per = c.normPerHead ? n : wide, half = n / 2;
+  if (a.job) return a.job(4, [a.place(x), a.place(w), heads, n, per, c.eps, a.place(cos), a.place(sin)], t, x.length * 8);
+  for (let o = 0; o < x.length; o += per) x.set(evened(x.subarray(o, o + per), w, c.eps), o);
+  for (let i = 0; i < t; i++) turn(x.subarray(i * wide, (i + 1) * wide), n, cos.subarray(i * half, (i + 1) * half), sin.subarray(i * half, (i + 1) * half));
 }
 
 /** Turns every head of `x` by the angles of its position. */
@@ -302,6 +294,8 @@ export class Session {
   pos = 0;
   /** The token at every position read so far. */
   tokens: number[] = [];
+  /** Time this machine itself has worked on it, the experts not counted. */
+  workMs = 0;
   readonly past: Past;
   /** `gone`: seats nobody is sitting in, one entry a seat. The gate chooses among the others. */
   constructor(readonly c: MoeConfig, readonly gone?: Uint8Array) {
@@ -339,8 +333,9 @@ export type Route = { seats: number[]; weights: number[] };
 /** `after`: what the model wants after each token, when that was asked for. */
 export type Forward = { logits: Float64Array; routes: Route[][]; after: Float64Array[] };
 
-function route(f: FloorW, x: Float64Array, layer: number, gone?: Uint8Array): Route {
-  const c = f.c, logits = f.routers.times(layer, x), here = [...Array(c.experts).keys()].filter((e) => !gone?.[seatOf(c, layer, e)]);
+/** The seats one word calls in a layer, from what the gate gives every seat of it. */
+function route(c: MoeConfig, logits: Float64Array, layer: number, gone?: Uint8Array): Route {
+  const here = [...Array(c.experts).keys()].filter((e) => !gone?.[seatOf(c, layer, e)]);
   if (!here.length) throw new Error(`layer ${layer}: every seat is empty`);
   let max = -Infinity;
   for (const e of here) if (logits[e] > max) max = logits[e];
@@ -354,68 +349,98 @@ function route(f: FloorW, x: Float64Array, layer: number, gone?: Uint8Array): Ro
   return { seats: top.map((e) => seatOf(c, layer, e)), weights: top.map((e) => p[e] / norm) };
 }
 
+/** How far one chunk of a prompt has got. The chunk after it may enter a layer once this one's words are down in it. */
+class Way {
+  private behind = 0;
+  private why: Error | null = null;
+  private waiting: (() => void)[] = [];
+
+  passed() { this.behind++; this.wake(); }
+  failed(e: Error) { this.why = e; this.wake(); }
+  private wake() { const all = this.waiting; this.waiting = []; for (const go of all) go(); }
+
+  async past(layer: number) {
+    while (this.behind <= layer && !this.why) await new Promise<void>((go) => this.waiting.push(go));
+    if (this.why) throw this.why;
+  }
+}
+
 /**
  * Run `tokens` (the next positions of the session) through the model. Returns the logits of the last token and,
  * for every token, the seats each layer called. With `each`, the logits after every token too.
  */
 export async function forward(a: Arena, f: FloorW, s: Session, tokens: number[], experts: ExpertCall, each = false): Promise<Forward> {
+  const r = await pass(a, f, s, s.pos, tokens, experts, each ? 'each' : 'last');
+  s.pos += tokens.length;
+  s.tokens.push(...tokens);
+  return r;
+}
+
+/** One chunk's way through every layer, starting at position `from`. `say`: which words' logits are wanted. */
+async function pass(a: Arena, f: FloorW, s: Session, from: number, tokens: number[], experts: ExpertCall, say: 'each' | 'last' | 'none', before?: Way, mine?: Way): Promise<Forward> {
   const c = f.c;
   const t = tokens.length;
-  if (s.pos + t > c.maxCtx) throw new Error(`context is full (${c.maxCtx} tokens)`);
-  const hk = c.heads * c.headDim, kv = kvDim(c);
-  const x: Float64Array[] = tokens.map((tok) => {
-    const row = a.i8(f.embed.ptr + tok * c.hidden, c.hidden);
-    const sc = f.embed.scale[tok];
-    return Float64Array.from(row, (v) => v * sc);
+  let since = performance.now();
+  /** Everything here between two waits is this machine's own work. */
+  const away = async <T>(p: Promise<T>) => { s.workMs += performance.now() - since; const r = await p; since = performance.now(); return r; };
+  if (from + t > c.maxCtx) throw new Error(`context is full (${c.maxCtx} tokens)`);
+  const n = c.hidden, hk = c.heads * c.headDim, kept = kvDim(c) / c.headDim, half = c.headDim / 2;
+  /** The words, one after the other. */
+  const x = new Float64Array(t * n), word = (v: Float64Array, i: number) => v.subarray(i * n, (i + 1) * n);
+  tokens.forEach((tok, i) => {
+    const row = a.i8(f.embed.ptr + tok * n, n), sc = f.embed.scale[tok], to = word(x, i);
+    for (let d = 0; d < n; d++) to[d] = row[d] * sc;
   });
   const routes: Route[][] = tokens.map(() => []);
   const inv = 1 / Math.sqrt(c.headDim);
-  const angles = tokens.map((_, i) => ({ cos: f.invFreq.map((w) => Math.cos((s.pos + i) * w)), sin: f.invFreq.map((w) => Math.sin((s.pos + i) * w)) }));
+  const angle = (of: (v: number) => number) => Float64Array.from({ length: t * half }, (_, i) => of((from + Math.floor(i / half)) * f.invFreq[i % half]));
+  const cos = angle(Math.cos), sin = angle(Math.sin);
 
   for (let l = 0; l < c.layers; l++) {
-    const w = f.layers[l];
-    const xb = quantBatch(x.map((v) => rms(v, w.inNorm, c.eps)), c.hidden);
+    if (before) await away(before.past(l));
+    const w = f.layers[l], xb = narrow(a, x, n, w.inNorm, c.eps).x;
     const q = matmul(a, w.q, xb), k = matmul(a, w.k, xb), v = matmul(a, w.v, xb);
-    const attn: Float64Array[] = [];
-    for (let i = 0; i < t; i++) {
-      const pos = s.pos + i;
-      const qi = headNorm(q.subarray(i * hk, (i + 1) * hk), w.qNorm, c);
-      const ki = headNorm(k.subarray(i * kv, (i + 1) * kv), w.kNorm, c);
-      turn(qi, c.headDim, angles[i].cos, angles[i].sin);
-      turn(ki, c.headDim, angles[i].cos, angles[i].sin);
-      s.past.put(l, pos, ki, v.subarray(i * kv, (i + 1) * kv));
-      attn.push(s.past.attend(l, qi, pos + 1, inv));
-    }
-    const proj = matmul(a, w.o, quantBatch(attn, hk));
-    for (let i = 0; i < t; i++) for (let d = 0; d < c.hidden; d++) x[i][d] += proj[i * c.hidden + d];
+    place(a, q, w.qNorm, c, c.heads, cos, sin);
+    place(a, k, w.kNorm, c, kept, cos, sin);
+    // Each word looks no further than itself, so it makes no difference that the ones after it are there already.
+    s.past.putAll(l, from, k, v, a.job);
+    const seen = s.past.attendAll(l, q, from + 1, inv, a.job);
+    mine?.passed();
+    const proj = matmul(a, w.o, narrow(a, seen, hk).x);
+    for (let d = 0; d < x.length; d++) x[d] += proj[d];
 
-    const xn = x.map((v) => rms(v, w.postNorm, c.eps));
+    const { y: xn, x: sent } = narrow(a, x, n, w.postNorm, c.eps), gates = f.routers.timesAll(l, xn, a.job), { stride } = f.routers;
     const jobs: ExpertJob[] = [];
-    const rs = xn.map((v, i) => {
-      const r = route(f, v, l, s.gone);
+    const rs = tokens.map((_, i) => {
+      const r = route(c, gates.subarray(i * stride, (i + 1) * stride), l, s.gone);
       routes[i].push(r);
       for (const seat of r.seats) jobs.push({ seat, tok: i });
       return r;
     });
-    const outs = await experts(l, quantBatch(xn, c.hidden), jobs);
+    const outs = await away(experts(l, sent, jobs));
     if (outs.length !== jobs.length) throw new Error(`layer ${l}: asked for ${jobs.length} expert answers, got ${outs.length}`);
+    if (outs.some((o) => o.length !== n)) throw new Error(`layer ${l}: an expert answer has the wrong size`);
+    const many = rs[0].seats.length;
+    if (a.job && rs.every((r) => r.seats.length === many)) {
+      const where = Float64Array.from(outs, (o) => a.place(o)), weights = Float64Array.from(rs.flatMap((r) => r.weights));
+      a.job(5, [a.place(x), n, a.place(where), a.place(weights), many], t, outs.length * n);
+      continue;
+    }
     let j = 0;
     for (let i = 0; i < t; i++) {
-      const y = new Float64Array(c.hidden);
-      for (let k2 = 0; k2 < rs[i].seats.length; k2++, j++) {
-        const o = outs[j];
-        if (o.length !== c.hidden) throw new Error(`layer ${l}: an expert answer has the wrong size`);
-        const wgt = rs[i].weights[k2];
-        for (let d = 0; d < c.hidden; d++) y[d] += wgt * o[d];
+      const y = new Float64Array(n), to = word(x, i);
+      for (const wgt of rs[i].weights) {
+        const o = outs[j++];
+        for (let d = 0; d < n; d++) y[d] += wgt * o[d];
       }
-      for (let d = 0; d < c.hidden; d++) x[i][d] += y[d];
+      for (let d = 0; d < n; d++) to[d] += y[d];
     }
   }
-  s.pos += t;
-  s.tokens.push(...tokens);
-  const ends = each ? x : [x[t - 1]], all = matmul(a, f.head, quantBatch(ends.map((v) => rms(v, f.norm, c.eps)), c.hidden)), n = all.length / ends.length;
-  const after = ends.map((_, i) => all.slice(i * n, (i + 1) * n));
-  return { logits: after.at(-1)!, routes, after: each ? after : [] };
+  if (say === 'none') { s.workMs += performance.now() - since; return { logits: new Float64Array(0), routes, after: [] }; }
+  const ends = say === 'each' ? x : word(x, t - 1), all = matmul(a, f.head, narrow(a, ends, n, f.norm, c.eps).x), size = f.head.rows;
+  const after = Array.from({ length: ends.length / n }, (_, i) => all.slice(i * size, (i + 1) * size));
+  s.workMs += performance.now() - since;
+  return { logits: after.at(-1)!, routes, after: say === 'each' ? after : [] };
 }
 
 /** sfc32 seeded from a string: the same seed draws the same numbers everywhere. */
@@ -493,17 +518,42 @@ export type GenOptions = { maxNew: number; temperature: number; topP: number; se
 export type GenStep = { index: number; token: number; routes: Route[][]; prefill: boolean; ms: number; place?: [number, number]; wasted?: Route[][] };
 export type GenResult = { tokens: number[]; fingerprint: string; session: Session; reused: number; ahead: Ahead['tally'] };
 
-/** Read `tokens` into the session in chunks. Chunks never change bits: every position depends only on earlier ones. */
+/** Chunks of one prompt under way at the same time. While the experts work on one, this machine works on the next. */
+const TOGETHER = 4;
+
+/**
+ * Read `tokens` into the session in chunks, and return what the model wants after the last one. Neither the chunks nor
+ * having several under way changes a bit: every position depends only on earlier ones, and a chunk enters a layer only
+ * when all of those are there.
+ */
 export async function prefill(a: Arena, f: FloorW, s: Session, tokens: number[], experts: ExpertCall, chunk = 64, onStep?: (s: GenStep) => void | Promise<void>) {
-  let r: Forward | null = null;
-  for (let i = 0; i < tokens.length; i += chunk) {
-    const t0 = performance.now();
-    const part = tokens.slice(i, i + chunk);
-    const at = s.pos;
-    r = await forward(a, f, s, part, experts);
-    await onStep?.({ index: at, token: part[part.length - 1], routes: r.routes, prefill: true, ms: performance.now() - t0 });
+  const under: { part: number[]; run: Promise<Forward> }[] = [];
+  let r: Forward | null = null, before: Way | undefined, since = performance.now();
+  const land = async () => {
+    const { part, run } = under[0], at = s.pos;
+    r = await run;
+    under.shift();
+    s.pos += part.length;
+    s.tokens.push(...part);
+    const ms = performance.now() - since;
+    since = performance.now();
+    await onStep?.({ index: at, token: part[part.length - 1], routes: r.routes, prefill: true, ms });
+  };
+  try {
+    for (let i = 0; i < tokens.length; i += chunk) {
+      if (under.length === TOGETHER) await land();
+      const part = tokens.slice(i, i + chunk), mine = new Way(), from = s.pos + under.reduce((n, u) => n + u.part.length, 0);
+      const run = pass(a, f, s, from, part, experts, i + chunk >= tokens.length ? 'last' : 'none', before, mine);
+      run.catch((e: Error) => mine.failed(e));
+      under.push({ part, run });
+      before = mine;
+    }
+    while (under.length) await land();
+  } catch (e) {
+    await Promise.allSettled(under.map((u) => u.run));
+    throw e;
   }
-  return r;
+  return r as Forward | null;
 }
 
 /**

@@ -8,6 +8,7 @@
 // block's inputs is put right at the end. A block's scale s is taken in two bytes, because then everything fits: four (or
 // eight) products are at most 7,620 (15,240) in the low part and stay 16-bit, s's low byte times 128 is at most 32,640, and
 // 64 (32) blocks of such sums stay below 2^31.
+#include <math.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -178,6 +179,7 @@ static int32_t sum32(__m256i v) { __m128i a = _mm_add_epi32(_mm256_castsi256_si1
 #define ADDTO(a, w, p) _mm256_add_epi32(a, _mm256_madd_epi16(w, _mm256_loadu_si256((const __m256i *)(p))))
 #define PLUS _mm256_add_epi32
 #define SUM sum32
+#define LANE 0 // its sixteen registers don't hold sixteen running sums, and an addition is there a cycle later anyway
 #else
 #define VEC int32x4_t
 #define WIDE 8
@@ -186,6 +188,9 @@ static int32_t sum32(__m256i v) { __m128i a = _mm_add_epi32(_mm256_castsi256_si1
 #define ADDTO(a, w, p) vmlal_high_s16(vmlal_s16(a, vget_low_s16(w), vld1_s16(p)), w, vld1q_s16(p))
 #define PLUS vaddq_s32
 #define SUM vaddvq_s32
+#endif
+#ifndef LANE
+#define LANE u
 #endif
 // One row times T vectors. Four running sums for each, so that no addition waits for the one before it.
 INLINE void row8(const int8_t *w, const int16_t *x, size_t cols, const int T, int32_t *sums) {
@@ -198,7 +203,7 @@ INLINE void row8(const int8_t *w, const int16_t *x, size_t cols, const int T, in
     for (int u = 0; u < 4; u++) {
       const VEC v = LOADW(w + c + u * WIDE);
 #pragma GCC unroll 4
-      for (int k = 0; k < T; k++) a[k][u] = ADDTO(a[k][u], v, x + k * cols + c + u * WIDE);
+      for (int k = 0; k < T; k++) a[k][LANE] = ADDTO(a[k][LANE], v, x + k * cols + c + u * WIDE);
     }
   }
   for (int k = 0; k < T; k++) {
@@ -208,7 +213,8 @@ INLINE void row8(const int8_t *w, const int16_t *x, size_t cols, const int T, in
   }
 }
 static void rows8(const int8_t *w, uint32_t rows, uint32_t cols, const int16_t *x, uint32_t t, int32_t *out, uint32_t r0, uint32_t r1) {
-  for (uint32_t r = r0; r < r1; r++) for (uint32_t k = 0; k < t; k += 4) {
+  // Four vectors stay in the nearest cache while the rows go by, and a block of rows in the next one while the vectors do.
+  for (uint32_t from = r0; from < r1; from += 64) for (uint32_t k = 0; k < t; k += 4) for (uint32_t r = from; r < r1 && r < from + 64; r++) {
     const int8_t *wr = w + (size_t)r * cols;
     const int16_t *xk = x + (size_t)k * cols;
     const int n = t - k > 4 ? 4 : (int)(t - k);
@@ -287,6 +293,183 @@ static void mix(const double *p, const float *v, uint32_t n, uint32_t count, dou
   for (; w < count; w++) words(p + w, v + (size_t)w * n, n, 1, out);
 }
 
+// e^x for x <= 0, in fdlibm's steps: the bits of model/exp.ts on every chip, LANES at a time. Below -700 it is done one by one.
+static double exp1(double x) {
+  union { double d; uint64_t u; } two;
+  double hi = 0, lo = 0;
+  const double size = -x;
+  int k = 0;
+  if (size >= 0.3465735912322998) {
+    if (x < -745.13321910194110842) return 0;
+    k = size < 1.0397205352783203 ? -1 : (int)(1.44269504088896338700 * x - 0.5);
+    hi = x - k * 6.93147180369123816490e-1;
+    lo = k * 1.90821492927058770002e-10;
+    x = hi - lo;
+  } else if (size < 3.725290298461914e-9) return 1 + x;
+  const double t = x * x, c = x - t * (1.66666666666666019037e-1 + t * (-2.77777777770155933842e-3 + t * (6.61375632143793436117e-5 + t * (-1.65339022054652515390e-6 + t * 4.13813679705723846039e-8))));
+  if (k == 0) return 1 - ((x * c) / (c - 2) - x);
+  const double y = 1 - (lo - (x * c) / (2 - c) - hi);
+  if (k >= -1021) { two.u = (uint64_t)(0x3ff + k) << 52; return y * two.d; }
+  two.u = (uint64_t)(0x3ff + k + 1000) << 52;
+  return y * two.d * 0x1p-1000;
+}
+#if defined(__AVX512VNNI__) && defined(__AVX512BW__)
+#define LESS _mm512_sub_pd
+#define OVER _mm512_div_pd
+#define MORE _mm512_max_pd
+// 2^k and k itself, for k = trunc(v), v from -1021 to 0.
+#define WHOLE(v) _mm512_roundscale_pd(v, _MM_FROUND_TO_ZERO | _MM_FROUND_NO_EXC)
+#define TWO(k) _mm512_castsi512_pd(_mm512_slli_epi64(_mm512_castpd_si512(_mm512_add_pd(k, _mm512_set1_pd(0x1.8p52 + 1023))), 52))
+#define WHERE_LESS(a, b, yes, no) _mm512_mask_blend_pd(_mm512_cmp_pd_mask(a, b, _CMP_LT_OQ), no, yes)
+#elif defined(__AVX2__)
+#define LESS _mm256_sub_pd
+#define OVER _mm256_div_pd
+#define MORE _mm256_max_pd
+#define WHOLE(v) _mm256_round_pd(v, _MM_FROUND_TO_ZERO | _MM_FROUND_NO_EXC)
+#define TWO(k) _mm256_castsi256_pd(_mm256_slli_epi64(_mm256_castpd_si256(_mm256_add_pd(k, _mm256_set1_pd(0x1.8p52 + 1023))), 52))
+#define WHERE_LESS(a, b, yes, no) _mm256_blendv_pd(no, yes, _mm256_cmp_pd(a, b, _CMP_LT_OQ))
+#else
+#define LESS vsubq_f64
+#define OVER vdivq_f64
+#define MORE vmaxq_f64
+#define WHOLE vrndq_f64
+#define TWO(k) vreinterpretq_f64_s64(vshlq_n_s64(vreinterpretq_s64_f64(vaddq_f64(k, vdupq_n_f64(0x1.8p52 + 1023))), 52))
+#define WHERE_LESS(a, b, yes, no) vbslq_f64(vcltq_f64(a, b), yes, no)
+#endif
+INLINE D exps(D x) {
+  const D one = ALL(1), two = ALL(2), size = LESS(ZERO, x);
+  D k = WHOLE(LESS(TIMES(ALL(1.44269504088896338700), x), ALL(0.5)));
+  k = WHERE_LESS(size, ALL(1.0397205352783203), ALL(-1), k);
+  k = WHERE_LESS(size, ALL(0.3465735912322998), ZERO, k);
+  const D hi = LESS(x, TIMES(k, ALL(6.93147180369123816490e-1))), lo = TIMES(k, ALL(1.90821492927058770002e-10)), r = LESS(hi, lo), t = TIMES(r, r);
+  D c = AND(ALL(-1.65339022054652515390e-6), TIMES(t, ALL(4.13813679705723846039e-8)));
+  c = AND(ALL(6.61375632143793436117e-5), TIMES(t, c));
+  c = AND(ALL(-2.77777777770155933842e-3), TIMES(t, c));
+  c = AND(ALL(1.66666666666666019037e-1), TIMES(t, c));
+  c = LESS(r, TIMES(t, c));
+  const D y = TIMES(LESS(one, LESS(LESS(lo, OVER(TIMES(r, c), LESS(two, c))), hi)), TWO(k));
+  return WHERE_LESS(size, ALL(3.725290298461914e-9), AND(one, x), y);
+}
+// Scores to shares: times inv, e^(score - highest), over their sum, which is added first to last.
+static void shares(double *p, uint32_t count, double inv) {
+  double most = -HUGE_VAL, least = HUGE_VAL, sum = 0;
+  for (uint32_t j = 0; j < count; j++) { p[j] *= inv; if (p[j] > most) most = p[j]; if (p[j] < least) least = p[j]; }
+  uint32_t j = 0;
+  if (least - most > -700) for (; j + LANES <= count; j += LANES) PUT(p + j, exps(LESS(GET(p + j), ALL(most))));
+  for (; j < count; j++) p[j] = exp1(p[j] - most);
+  for (j = 0; j < count; j++) sum += p[j];
+  for (j = 0; j + LANES <= count; j += LANES) PUT(p + j, OVER(GET(p + j), ALL(sum)));
+  for (; j < count; j++) p[j] /= sum;
+}
+// One block of keys against Q words' queries, which lie `apart` from each other.
+INLINE void asked(const double *q, size_t apart, const float *k, size_t n, const int Q, double *out, size_t room) {
+  D a[4][4];
+  for (int i = 0; i < Q; i++) for (int p = 0; p < PARTS; p++) a[i][p] = ZERO;
+  for (size_t d = 0; d < n; d++) {
+    D w[4];
+#pragma GCC unroll 4
+    for (int p = 0; p < PARTS; p++) w[p] = WIDEN(k + d * 8 + p * LANES);
+#pragma GCC unroll 4
+    for (int i = 0; i < Q; i++) {
+      const D x = ALL(q[i * apart + d]);
+#pragma GCC unroll 4
+      for (int p = 0; p < PARTS; p++) a[i][p] = AND(a[i][p], TIMES(x, w[p]));
+    }
+  }
+  for (int i = 0; i < Q; i++) for (int p = 0; p < PARTS; p++) PUT(out + i * room + p * LANES, a[i][p]);
+}
+// Four words' answers from the eight words at v, each added in order.
+INLINE void told(const double *p, size_t room, const float *v, size_t n, double *out, size_t apart) {
+  size_t d = 0;
+  for (; d + LANES <= n; d += LANES) {
+    D a[4];
+#pragma GCC unroll 4
+    for (int i = 0; i < 4; i++) a[i] = GET(out + i * apart + d);
+#pragma GCC unroll 8
+    for (int w = 0; w < 8; w++) {
+      const D x = WIDEN(v + w * n + d);
+#pragma GCC unroll 4
+      for (int i = 0; i < 4; i++) a[i] = AND(a[i], TIMES(ALL(p[i * room + w]), x));
+    }
+#pragma GCC unroll 4
+    for (int i = 0; i < 4; i++) PUT(out + i * apart + d, a[i]);
+  }
+  for (; d < n; d++) for (int i = 0; i < 4; i++) for (int w = 0; w < 8; w++) out[i * apart + d] = out[i * apart + d] + p[i * room + w] * (double)v[w * n + d];
+}
+// One head for t neighbouring words: word i asks q[i] and looks at the first count + i words. Its answer goes to out[i], which starts at zero.
+static void look(const double *q, size_t apart, const float *k, const float *v, uint32_t n, uint32_t wide, uint32_t t, uint32_t count, double inv, double *out, size_t outs) {
+  const size_t room = ((size_t)(count + t - 1 + 7) / 8) * 8;
+  double p[4 * room];
+  for (uint32_t i = 0; i < t; i += 4) {
+    const uint32_t many = t - i < 4 ? t - i : 4, least = count + i, blocks = (least + many - 1 + 7) / 8;
+    const double *qi = q + i * apart;
+    double *oi = out + i * outs;
+    if (many == 4) {
+      for (uint32_t b = 0; b < blocks; b++) asked(qi, apart, k + (size_t)b * 8 * n, n, 4, p + b * 8, room);
+      for (uint32_t j = 0; j < 4; j++) shares(p + j * room, least + j, inv);
+      uint32_t w = 0;
+      for (; w + 8 <= least; w += 8) told(p + w, room, v + (size_t)w * wide, wide, oi, outs);
+      for (uint32_t j = 0; j < 4; j++) mix(p + j * room + w, v + (size_t)w * wide, wide, least + j - w, oi + j * outs);
+    } else for (uint32_t j = 0; j < many; j++) {
+      score(qi + j * apart, k, n, (least + j + 7) / 8, p);
+      shares(p, least + j, inv);
+      mix(p, v, wide, least + j, oi + j * outs);
+    }
+  }
+}
+
+// What the floor does between the products, word by word, in the order moe.ts and arena.ts write it.
+// y = w * (x * k), k = 1 / sqrt(mean of x's squares + eps), for each stretch of `per` numbers.
+static void evened(const double *x, const double *w, uint32_t n, uint32_t per, double eps, double *y) {
+  for (uint32_t o = 0; o < n; o += per) {
+    double ss = 0;
+    for (uint32_t i = 0; i < per; i++) ss += x[o + i] * x[o + i];
+    const double k = 1 / sqrt(ss / per + eps);
+    for (uint32_t i = 0; i < per; i++) y[o + i] = w[i] * (x[o + i] * k);
+  }
+}
+#if defined(__AVX512VNNI__) && defined(__AVX512BW__)
+#define UP(v) _mm512_roundscale_pd(v, _MM_FROUND_TO_POS_INF | _MM_FROUND_NO_EXC)
+#define SIZE _mm512_abs_pd
+#elif defined(__AVX2__)
+#define UP(v) _mm256_round_pd(v, _MM_FROUND_TO_POS_INF | _MM_FROUND_NO_EXC)
+#define SIZE(v) _mm256_andnot_pd(_mm256_set1_pd(-0.0), v)
+#else
+#define UP vrndpq_f64
+#define SIZE vabsq_f64
+#endif
+// One vector to 12-bit integers, rounded as Math.round does: halves go up. Returns the scale.
+static double narrowed(const double *x, uint32_t n, int16_t *q) {
+  D top = ZERO;
+  uint32_t i = 0;
+  double m = 0, v[8];
+  for (; i + LANES <= n; i += LANES) top = MORE(top, SIZE(GET(x + i)));
+  PUT(v, top);
+  for (uint32_t j = 0; j < LANES; j++) if (v[j] > m) m = v[j];
+  for (; i < n; i++) if (fabs(x[i]) > m) m = fabs(x[i]);
+  const double s = m / 2047;
+  if (s == 0) { memset(q, 0, n * sizeof *q); return 0; }
+  for (i = 0; i + LANES <= n; i += LANES) {
+    const D a = OVER(GET(x + i), ALL(s)), up = UP(a);
+    PUT(v, WHERE_LESS(a, LESS(up, ALL(0.5)), LESS(up, ALL(1)), up));
+    for (uint32_t j = 0; j < LANES; j++) q[i + j] = (int16_t)(v[j] > 2047 ? 2047 : v[j] < -2047 ? -2047 : v[j]);
+  }
+  for (; i < n; i++) {
+    const double a = x[i] / s, up = ceil(a), r = a < up - 0.5 ? up - 1 : up;
+    q[i] = (int16_t)(r > 2047 ? 2047 : r < -2047 ? -2047 : r);
+  }
+  return s;
+}
+// Turns every head by the angles of its place, then lays a key and a value down where `look` reads them.
+static void turned(double *x, uint32_t heads, uint32_t n, const double *cos, const double *sin) {
+  const uint32_t half = n / 2;
+  for (uint32_t h = 0; h < heads; h++, x += n) for (uint32_t d = 0; d < half; d++) {
+    const double a = x[d], b = x[d + half];
+    x[d] = a * cos[d] - b * sin[d];
+    x[d + half] = b * cos[d] + a * sin[d];
+  }
+}
+
 // Node's side. These few declarations are Node-API's own, which keeps them the same from version to version; written out, no
 // headers have to be there where this is compiled.
 typedef struct napi_env__ *napi_env;
@@ -303,8 +486,8 @@ int napi_set_named_property(napi_env, napi_value, const char *, napi_value);
 int napi_throw_error(napi_env, const char *, const char *);
 
 static int numbers(napi_env env, napi_callback_info info, size_t want, double *v) {
-  napi_value a[12];
-  size_t n = 12;
+  napi_value a[16];
+  size_t n = 16;
   napi_get_cb_info(env, info, &n, a, NULL, NULL);
   for (size_t i = 0; i < want; i++) if (i >= n || napi_get_value_double(env, a[i], v + i)) { napi_throw_error(env, NULL, "the kernel takes numbers"); return 0; }
   return 1;
@@ -350,10 +533,82 @@ static napi_value node_mix(napi_env env, napi_callback_info info) {
   if (numbers(env, info, 6, v)) { uint8_t *base = (uint8_t *)(uintptr_t)v[0]; mix((double *)AT(1), (float *)AT(2), (uint32_t)v[3], (uint32_t)v[4], (double *)AT(5)); }
   return NULL;
 }
+// job(kind, twelve numbers, from, to): a piece of one of the jobs the floor's threads share (real/arena.ts). Memory is given by whole addresses.
+#define P(T, i) ((T *)(uintptr_t)v[i])
+#define U(i) ((uint32_t)v[i])
+static napi_value node_job(napi_env env, napi_callback_info info) {
+  double v[15];
+  if (!numbers(env, info, 15, v)) return NULL;
+  const uint32_t from = U(13), to = U(14);
+  if (v[0] == 1) {
+    // Heads look back: 1 queries, 2 the first head's keys, 3 floats from one kept head to the next, 4 its values after its keys, 5 a key's width,
+    // 6 a value's, 7 heads, 8 heads a key, 9 words, 10 how far the first looks, 11 inv, 12 the answers
+    const uint32_t n = U(5), wide = U(6), heads = U(7);
+    for (uint32_t h = from; h < to; h++) {
+      const float *k = P(float, 2) + (size_t)(h / U(8)) * (size_t)v[3];
+      look(P(double, 1) + (size_t)h * n, (size_t)heads * n, k, k + (size_t)v[4], n, wide, U(9), U(10), v[11], P(double, 12) + (size_t)h * wide, (size_t)heads * wide);
+    }
+  } else if (v[0] == 2) {
+    // Words evened out and made integers: 1 x, 2 weights or 0, 3 width, 4 eps, 5 the evened numbers (when there are weights), 6 integers, 7 scales
+    const uint32_t n = U(3);
+    for (uint32_t i = from; i < to; i++) {
+      const double *x = P(double, 1) + (size_t)i * n;
+      if (v[2] != 0) { double *y = P(double, 5) + (size_t)i * n; evened(x, P(double, 2), n, n, v[4], y); x = y; }
+      P(double, 7)[i] = narrowed(x, n, P(int16_t, 6) + (size_t)i * n);
+    }
+  } else if (v[0] == 3) {
+    // A product's sums to numbers: 1 sums, 2 row scales, 3 rows, 4 word scales, 5 out
+    const uint32_t n = U(3);
+    for (uint32_t i = from; i < to; i++) {
+      const int32_t *a = P(int32_t, 1) + (size_t)i * n;
+      const double *s = P(double, 2), by = P(double, 4)[i];
+      double *y = P(double, 5) + (size_t)i * n;
+      for (uint32_t r = 0; r < n; r++) y[r] = a[r] * s[r] * by;
+    }
+  } else if (v[0] == 4) {
+    // Queries or keys evened out and turned: 1 x, 2 weights, 3 heads, 4 a head's width, 5 numbers evened out together, 6 eps, 7 cosines, 8 sines
+    const uint32_t heads = U(3), n = U(4), all = heads * n;
+    for (uint32_t i = from; i < to; i++) {
+      double *x = P(double, 1) + (size_t)i * all;
+      evened(x, P(double, 2), all, U(5), v[6], x);
+      turned(x, heads, n, P(double, 7) + (size_t)i * (n / 2), P(double, 8) + (size_t)i * (n / 2));
+    }
+  } else if (v[0] == 5) {
+    // Experts' answers added to words: 1 x, 2 width, 3 where each answer is, word by word, 4 their weights, 5 how many a word
+    const uint32_t n = U(2), many = U(5);
+    double y[n];
+    for (uint32_t i = from; i < to; i++) {
+      double *x = P(double, 1) + (size_t)i * n;
+      memset(y, 0, sizeof y);
+      for (uint32_t k = 0; k < many; k++) {
+        const float *o = (const float *)(uintptr_t)P(double, 3)[(size_t)i * many + k];
+        const double w = P(double, 4)[(size_t)i * many + k];
+        for (uint32_t d = 0; d < n; d++) y[d] += w * o[d];
+      }
+      for (uint32_t d = 0; d < n; d++) x[d] += y[d];
+    }
+  } else if (v[0] == 6) {
+    // Keys and values laid down where heads read them: 1 the first head's keys, 2 floats from one head to the next, 3 its values after its keys,
+    // 4 a key's width, 5 a value's, 6 words, 7 the first one's place, 8 keys, 9 values, 10 heads
+    const uint32_t n = U(4), wide = U(5), t = U(6), first = U(7), heads = U(10);
+    for (uint32_t h = from; h < to; h++) for (uint32_t i = 0; i < t; i++) {
+      const uint32_t at = first + i;
+      float *f = P(float, 1) + (size_t)h * (size_t)v[2], *lane = f + (size_t)(at >> 3) * 8 * n + (at & 7), *kept = f + (size_t)v[3] + (size_t)at * wide;
+      const double *k = P(double, 8) + ((size_t)i * heads + h) * n, *w = P(double, 9) + ((size_t)i * heads + h) * wide;
+      for (uint32_t d = 0; d < n; d++) lane[8 * d] = (float)k[d];
+      for (uint32_t d = 0; d < wide; d++) kept[d] = (float)w[d];
+    }
+  } else if (v[0] == 7) {
+    // Rows in blocks of eight times words: 1 words, 2 width, 3 rows, 4 blocks, 5 out
+    const uint32_t n = U(2), blocks = U(4);
+    for (uint32_t i = from; i < to; i++) score(P(double, 1) + (size_t)i * n, P(float, 3), n, blocks, P(double, 5) + (size_t)i * 8 * blocks);
+  }
+  return NULL;
+}
 __attribute__((visibility("default"))) napi_value napi_register_module_v1(napi_env env, napi_value exports) {
-  const struct { const char *name; napi_callback f; } all_of[] = {{"at", where}, {"take", node_take}, {"matmul", node_matmul}, {"rows8", node_rows8}, {"score", node_score}, {"mix", node_mix}};
+  const struct { const char *name; napi_callback f; } all_of[] = {{"at", where}, {"take", node_take}, {"matmul", node_matmul}, {"rows8", node_rows8}, {"score", node_score}, {"mix", node_mix}, {"job", node_job}};
   napi_value v;
-  for (int i = 0; i < 6; i++) { napi_create_function(env, all_of[i].name, (size_t)-1, all_of[i].f, NULL, &v); napi_set_named_property(env, exports, all_of[i].name, v); }
+  for (int i = 0; i < 7; i++) { napi_create_function(env, all_of[i].name, (size_t)-1, all_of[i].f, NULL, &v); napi_set_named_property(env, exports, all_of[i].name, v); }
   napi_create_string_utf8(env, NAME, (size_t)-1, &v);
   napi_set_named_property(env, exports, "name", v);
   return exports;

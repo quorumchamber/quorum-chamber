@@ -67,8 +67,8 @@ export class Talk {
   readonly looked = new Map<string, number>();
   checked = 0;
   identical = 0;
-  /** Time spent waiting on seat machines after the floor's own work for the layer was done. */
-  waitMs = 0;
+  /** Time the floor worked on it here: the experts it holds itself and the checks. */
+  workMs = 0;
   /** `alone`: its answers are not handed on, so no holder is asked and paid to look at them again. */
   constructor(private readonly ch: Chamber, readonly onVoucher?: (m: Machine, v: Voucher) => void, readonly alone = false) {}
 
@@ -214,12 +214,12 @@ export class Chamber {
     );
     sent.catch(() => {});
     if (plan.size) await new Promise<void>((r) => setImmediate(r));
+    const w0 = performance.now();
     if (local.length) this.audit!.answer(x, local.map((i) => jobs[i])).forEach((o, k) => (out[local[k]] = o));
     const checks = this.audit ? jobs.map((j, i) => i).filter((i) => by[i] >= 0 && this.audit!.held.has(jobs[i].seat)) : [];
     const mine = checks.length ? this.audit!.answer(x, checks.map((i) => jobs[i])) : [];
-    const w0 = performance.now();
+    t.workMs += performance.now() - w0;
     await sent;
-    t.waitMs += performance.now() - w0;
     checks.forEach((i, k) => {
       this.checked++;
       t.checked++;

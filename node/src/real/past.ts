@@ -1,5 +1,6 @@
 // What a conversation has read so far, as attention needs it: a key and a value per word, layer and head. It lives in
 // its own WebAssembly memory, next to the kernel that reads it (past.wat), and gives the same bits as the plain loops.
+import { exp } from '../model/exp.ts';
 import { PAST_WASM } from './past.wasm.ts';
 
 type Kernels = {
@@ -14,10 +15,21 @@ export type PastKernel = {
   at(view: Uint8Array): number;
   score(base: number, q: number, k: number, n: number, blocks: number, out: number): void;
   mix(base: number, p: number, v: number, n: number, count: number, out: number): void;
+  /** Pieces `from` to `to` of one of the floor's jobs. */
+  job: Job;
 };
+/** One of the jobs of native.c, its kind and what it takes, and which heads or words of it. */
+export type Job = (kind: number, a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, from: number, to: number) => void;
+/** Has a whole job done, by this thread or shared among several (arena.ts): `pieces` heads or words, about `work` multiplications. */
+export type Share = (kind: number, what: number[], pieces: number, work: number) => void;
 let own: PastKernel | null = null;
 /** Every conversation this thread opens from now on uses it. */
 export function pastOn(kernel: PastKernel | null) { own = kernel; }
+
+/** Where a view lies. It stays there while this thread waits for the job that reads or fills it. */
+export const placeOf = (k: Pick<PastKernel, 'at'>, v: ArrayBufferView) => k.at(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+/** Has it done on this thread. */
+const alone = (k: PastKernel): Share => (kind, what, pieces) => { const [a, b = 0, c = 0, d = 0, e = 0, f = 0, g = 0, h = 0, i = 0, j = 0, l = 0, m = 0] = what; k.job(kind, a, b, c, d, e, f, g, h, i, j, l, m, 0, pieces); };
 
 /** A kernel over `bytes` of fresh memory. The size is fixed, so views on it stay good. */
 function open(bytes: number): Kernels {
@@ -48,6 +60,7 @@ export class Past {
   private readonly p: Float64Array;
   private readonly out: Float64Array;
   private readonly start: number;
+  private readonly own = own;
 
   constructor(readonly c: PastShape) {
     this.wide = c.valueDim ?? c.headDim;
@@ -98,7 +111,7 @@ export class Past {
           if (p[j] > max) max = p[j];
         }
       }
-      for (const { past: { p }, from } of banks) for (let j = from; j < count; j++) sum += p[j] = Math.exp(p[j] - max);
+      for (const { past: { p }, from } of banks) for (let j = from; j < count; j++) sum += p[j] = exp(p[j] - max);
       for (const { past: { p, out, k, start, keys }, past, from } of banks) {
         for (let j = from; j < count; j++) p[j] /= sum;
         out.fill(0);
@@ -107,6 +120,27 @@ export class Past {
       }
     }
     return all;
+  }
+
+  /** Neighbouring words' attention at once, their queries one after the other: the first looks at `count` words, each next one at
+   *  one more. The same bits as asking `attend` for each. */
+  attendAll(layer: number, queries: Float64Array, count: number, inv: number, share?: Share): Float64Array {
+    const { heads, headDim: n } = this.c, { wide, own, kept } = this, hk = heads * n, t = queries.length / hk, all = new Float64Array(t * heads * wide);
+    if (count + t - 1 > this.c.maxCtx) throw new Error(`there is room for ${this.c.maxCtx} words`);
+    if (!own) {
+      for (let i = 0; i < t; i++) all.set(this.attend(layer, queries.subarray(i * hk, (i + 1) * hk), count + i, inv), i * heads * wide);
+      return all;
+    }
+    (share ?? alone(own))(1, [placeOf(own, queries), placeOf(own, this.f32) + 4 * this.at(layer, 0), this.head, this.keys, n, wide, heads, heads / kept, t, count, inv, placeOf(own, all)], heads, heads * (n + wide) * t * count);
+    return all;
+  }
+
+  /** `put` for neighbouring words, the first at `pos`, their keys and values one after the other. */
+  putAll(layer: number, pos: number, keys: Float64Array, values: Float64Array, share?: Share) {
+    const { headDim: n } = this.c, { wide, own, kept } = this, t = keys.length / (kept * n);
+    if (pos + t > this.c.maxCtx) throw new Error(`there is room for ${this.c.maxCtx} words`);
+    if (own) (share ?? alone(own))(6, [placeOf(own, this.f32) + 4 * this.at(layer, 0), this.head, this.keys, n, wide, t, pos, placeOf(own, keys), placeOf(own, values), kept], kept, 4 * keys.length);
+    else for (let i = 0; i < t; i++) this.put(layer, pos + i, keys.subarray(i * kept * n, (i + 1) * kept * n), values.subarray(i * kept * wide, (i + 1) * kept * wide));
   }
 
   /** A new word: its key and value are kept, and it looks at the first `count` words, itself last. */
@@ -134,6 +168,7 @@ export class Rows {
   private readonly out: Float64Array;
   private readonly start: number;
   private readonly each: number;
+  private readonly own = own;
 
   constructor(tables: Float64Array[], readonly rows: number, readonly cols: number) {
     const blocks = Math.ceil(rows / 8);
@@ -151,6 +186,15 @@ export class Rows {
       }
     });
   }
+
+  /** Table `t` times several vectors, one after the other: `stride` numbers of answer for each, the rows first. */
+  timesAll(t: number, xs: Float64Array, share?: Share): Float64Array {
+    const { own, cols, stride } = this, many = xs.length / cols, out = new Float64Array(many * stride);
+    if (own) (share ?? alone(own))(7, [placeOf(own, xs), cols, placeOf(own, new Uint8Array(this.k.mem.buffer, this.start)) + 4 * this.each * t, stride / 8, placeOf(own, out)], many, xs.length * stride);
+    else for (let i = 0; i < many; i++) out.set(this.times(t, xs.subarray(i * cols, (i + 1) * cols)), i * stride);
+    return out;
+  }
+  get stride() { return this.out.length; }
 
   /** Table `t` times `x`. The answer is reused by the next call. */
   times(t: number, x: Float64Array): Float64Array {

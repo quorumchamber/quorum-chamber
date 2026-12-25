@@ -6,6 +6,7 @@
 // matters. Scaling back to floating point happens after the sum, in a fixed order.
 import { Worker } from 'node:worker_threads';
 import { KERNELS_WASM, KERNELS_WASM_SHARED } from './kernels.wasm.ts';
+import { placeOf, type Job, type Share } from './past.ts';
 
 export const ACT_MAX = 2047;
 export const W_MAX = 127;
@@ -27,6 +28,8 @@ export type RowsKernel = {
   /** Where a view's memory is. It must outlive every use of the number. */
   at(view: Uint8Array): number;
   rows8(base: number, w: number, rows: number, cols: number, x: number, t: number, out: number, r0: number, r1: number): void;
+  /** A piece of one of the floor's jobs between two products. */
+  job?: Job;
 };
 
 const SHARED_PAGES = 32768;
@@ -45,36 +48,41 @@ function compiled(native: RowsKernel, mem: WebAssembly.Memory): Kernels {
 // The threads' control block. A job is put up in this order: what to do, no piece done yet, and last how many pieces there
 // are to take. Pieces are taken by counting that number down, so the number a thread gets says by itself whether there was
 // one: a thread that wakes late, even between two jobs, takes nothing or takes a piece of the job that is really there.
-const GO = 0, LEFT = 1, DONE = 2, PIECES = 3, STEP = 4, WHAT = 5, SLOTS = 12;
+// WHAT holds a product's six numbers. One of native.c's jobs has -1 there first, and its own numbers, whole addresses among them, are floats elsewhere.
+const GO = 0, LEFT = 1, DONE = 2, PIECES = 3, STEP = 4, WHAT = 5, SLOTS = 12, MORE = 13;
 /** Fewer weights than this aren't worth a piece of their own. */
 const PIECE = 1 << 18;
+/** A job of fewer multiplications than this stays on one thread. */
+const JOB_WORK = 1 << 17;
 /** Turns a thread looks for the next product before it sleeps: a layer's come one after the other, and waking takes longer than one of them. */
 const SPIN = 20_000;
 /** Takes pieces of rows until none are left. Runs in the arena's own thread, and as text in the others. */
-function takeRows(c: Int32Array, rows: Kernels['matmul_rows']) {
+function takeRows(c: Int32Array, rows: Kernels['matmul_rows'], f: Float64Array, job?: Job) {
   for (let i = Atomics.sub(c, 1, 1) - 1; i >= 0; i = Atomics.sub(c, 1, 1) - 1) {
     const step = c[4], all = c[6];
-    rows(c[5], all, c[7], c[8], c[9], c[10], i * step, Math.min(all, (i + 1) * step));
+    if (c[5] < 0) job!(f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10], f[11], f[12], i * step, Math.min(all, (i + 1) * step));
+    else rows(c[5], all, c[7], c[8], c[9], c[10], i * step, Math.min(all, (i + 1) * step));
     if (Atomics.add(c, 2, 1) + 1 === c[3]) Atomics.notify(c, 2);
   }
 }
 
 const WORKER = `
 const { workerData } = require('node:worker_threads');
-const { mod, mem, ctl, file } = workerData;
-let rows = new WebAssembly.Instance(mod, { env: { mem } }).exports.matmul_rows;
+const { mod, mem, ctl, more, file } = workerData;
+let rows = new WebAssembly.Instance(mod, { env: { mem } }).exports.matmul_rows, job;
 if (file) {
   const m = { exports: {} };
   process.dlopen(m, file);
   const base = m.exports.at(new Uint8Array(mem.buffer));
   rows = (...a) => m.exports.rows8(base, ...a);
+  job = m.exports.job;
 }
-const c = new Int32Array(ctl), take = ${takeRows.toString()};
+const c = new Int32Array(ctl), f = new Float64Array(more), take = ${takeRows.toString()};
 for (let seen = 0;;) {
   for (let turns = 0; Atomics.load(c, ${GO}) === seen; turns++) if (turns > ${SPIN}) Atomics.wait(c, ${GO}, seen);
   seen = Atomics.load(c, ${GO});
   if (seen < 0) break;
-  take(c, rows);
+  take(c, rows, f, job);
 }
 `;
 
@@ -84,11 +92,12 @@ for (let seen = 0;;) {
  */
 class Pool {
   private readonly ctl = new Int32Array(new SharedArrayBuffer(SLOTS * 4));
+  private readonly more = new Float64Array(new SharedArrayBuffer(MORE * 8));
   private readonly workers: Worker[] = [];
 
-  constructor(mod: WebAssembly.Module, mem: WebAssembly.Memory, n: number, file?: string) {
+  constructor(mod: WebAssembly.Module, mem: WebAssembly.Memory, n: number, private readonly native?: RowsKernel | null) {
     for (let i = 0; i < n; i++) {
-      const w = new Worker(WORKER, { eval: true, workerData: { mod, mem, ctl: this.ctl.buffer, file } });
+      const w = new Worker(WORKER, { eval: true, workerData: { mod, mem, ctl: this.ctl.buffer, more: this.more.buffer, file: native?.file } });
       w.unref();
       this.workers.push(w);
     }
@@ -99,15 +108,27 @@ class Pool {
   }
 
   run(k: Kernels, w: number, rows: number, cols: number, x: number, t: number, out: number) {
-    const c = this.ctl, step = Math.ceil(rows / Math.max(1, Math.min(rows, this.size * 4, Math.ceil((rows * cols * t) / PIECE)))), pieces = Math.ceil(rows / step);
-    c.set([w, rows, cols, x, t, out], WHAT);
+    this.ctl.set([w, rows, cols, x, t, out], WHAT);
+    this.share(rows, Math.ceil(rows / Math.max(1, Math.min(rows, this.size * 4, Math.ceil((rows * cols * t) / PIECE)))), k.matmul_rows);
+  }
+
+  job(kind: number, what: number[], pieces: number) {
+    this.more[0] = kind;
+    this.more.set(what, 1);
+    this.ctl.set([-1, pieces], WHAT);
+    this.share(pieces, Math.ceil(pieces / (this.size * 4)), () => {});
+  }
+
+  /** `all` rows, heads or words, `step` to a piece. */
+  private share(all: number, step: number, rows: Kernels['matmul_rows']) {
+    const c = this.ctl, pieces = Math.ceil(all / step);
     c[PIECES] = pieces;
     c[STEP] = step;
     Atomics.store(c, DONE, 0);
     Atomics.store(c, LEFT, pieces);
     Atomics.store(c, GO, (c[GO] + 1) & 0x3fffffff);
     Atomics.notify(c, GO);
-    takeRows(c, k.matmul_rows);
+    takeRows(c, rows, this.more, this.native?.job);
     for (let turns = 0, d = Atomics.load(c, DONE); d < pieces; d = Atomics.load(c, DONE)) if (turns++ > SPIN) Atomics.wait(c, DONE, d);
   }
 
@@ -127,6 +148,10 @@ export class Arena {
   readonly inBytes: number;
   readonly outBytes: number;
   private pool: Pool | null = null;
+  /** Has one of native.c's jobs done, shared among the threads when there is enough to do. Only on a compiled kernel. */
+  readonly job?: Share;
+  /** Where a view lies, for a job. */
+  readonly place: (v: ArrayBufferView) => number;
   /** Matmuls with fewer multiply-adds than this stay on one thread: waking workers costs more than it saves. */
   readonly minThreadWork: number;
 
@@ -139,11 +164,17 @@ export class Arena {
       const mod = new WebAssembly.Module(Buffer.from(KERNELS_WASM_SHARED, 'base64'));
       const e = new WebAssembly.Instance(mod, { env: { mem } }).exports as unknown as Kernels;
       this.k = { mem, matmul: e.matmul, matmul_rows: e.matmul_rows };
-      this.pool = new Pool(mod, mem, threads - 1, o.native?.file);
+      this.pool = new Pool(mod, mem, threads - 1, o.native);
     } else {
       const e = new WebAssembly.Instance(new WebAssembly.Module(Buffer.from(KERNELS_WASM, 'base64'))).exports as unknown as Kernels;
       this.k = { mem: e.mem, matmul: e.matmul, matmul_rows: e.matmul_rows };
     }
+    const { native } = o, job = native?.job;
+    this.place = (v) => placeOf(native!, v);
+    if (job) this.job = (kind, w, pieces, work) => {
+      if (this.pool && work >= JOB_WORK) this.pool.job(kind, w, pieces);
+      else job(kind, w[0], w[1] ?? 0, w[2] ?? 0, w[3] ?? 0, w[4] ?? 0, w[5] ?? 0, w[6] ?? 0, w[7] ?? 0, w[8] ?? 0, w[9] ?? 0, w[10] ?? 0, w[11] ?? 0, 0, pieces);
+    };
     if (o.native) this.k = compiled(o.native, this.k.mem);
     this.inBytes = o.scratchInBytes ?? 8 << 20;
     this.outBytes = o.scratchOutBytes ?? 8 << 20;
@@ -263,6 +294,30 @@ export function quantBatch(xs: ArrayLike<number>[], n: number): QBatch {
   return { q, scale, t, n };
 }
 
+/** Several vectors of `n` numbers, one after the other in `x`: first evened out when there are weights `w` (y = w · x / sqrt(mean of x² + eps)),
+ *  then made integers like `quantBatch`. */
+export function narrow(a: Arena, x: Float64Array, n: number, w?: Float64Array, eps = 0): { y: Float64Array; x: QBatch } {
+  const t = x.length / n, y = w ? new Float64Array(x.length) : x;
+  if (a.job) {
+    const q = new Int16Array(x.length), scale = new Float64Array(t);
+    a.job(2, [a.place(x), w ? a.place(w) : 0, n, eps, w ? a.place(y) : 0, a.place(q), a.place(scale)], t, x.length * 16);
+    return { y, x: { q, scale, t, n } };
+  }
+  const each = Array.from({ length: t }, (_, i) => x.subarray(i * n, (i + 1) * n));
+  if (w) each.forEach((v, i) => y.set(evened(v, w, eps), i * n));
+  return { y, x: quantBatch(Array.from({ length: t }, (_, i) => y.subarray(i * n, (i + 1) * n)), n) };
+}
+
+/** w · x / sqrt(mean of x² + eps). */
+export function evened(x: Float64Array, w: Float64Array, eps: number): Float64Array {
+  let ss = 0;
+  for (let i = 0; i < x.length; i++) ss += x[i] * x[i];
+  const k = 1 / Math.sqrt(ss / x.length + eps);
+  const y = new Float64Array(x.length);
+  for (let i = 0; i < x.length; i++) y[i] = w[i] * (x[i] * k);
+  return y;
+}
+
 /** y[k][r] = (sum_c W[r][c] * x[k][c]) * wscale[r] * xscale[k], for every row r and vector k. */
 export function matmul(a: Arena, m: QMatrix, x: QBatch, useJs = false): Float64Array {
   if (x.n !== m.cols) throw new Error(`input has ${x.n} values, matrix wants ${m.cols}`);
@@ -272,7 +327,12 @@ export function matmul(a: Arena, m: QMatrix, x: QBatch, useJs = false): Float64A
   if (chunkT < 1) throw new Error('scratch too small');
   for (let k0 = 0; k0 < x.t; k0 += chunkT) {
     const t = Math.min(chunkT, x.t - k0);
+    // Read where the kernel left it, before the next product writes there.
     const acc = useJs ? matmulJs(a, m, x, k0, t) : matmulWasm(a, m, x, k0, t);
+    if (a.job && !useJs) {
+      a.job(3, [a.place(acc), a.place(m.scale), m.rows, a.place(x.scale) + 8 * k0, a.place(out) + 8 * k0 * m.rows], t, t * m.rows);
+      continue;
+    }
     for (let k = 0; k < t; k++) {
       const xs = x.scale[k0 + k];
       const o = (k0 + k) * m.rows;
@@ -285,7 +345,7 @@ export function matmul(a: Arena, m: QMatrix, x: QBatch, useJs = false): Float64A
 function matmulWasm(a: Arena, m: QMatrix, x: QBatch, k0: number, t: number): Int32Array {
   a.i16(a.scratchIn, t * m.cols).set(x.q.subarray(k0 * m.cols, (k0 + t) * m.cols));
   a.matmulRaw(m.ptr, m.rows, m.cols, a.scratchIn, t, a.scratchOut);
-  return Int32Array.from(a.i32(a.scratchOut, t * m.rows));
+  return a.i32(a.scratchOut, t * m.rows);
 }
 
 function matmulJs(a: Arena, m: QMatrix, x: QBatch, k0: number, t: number): Int32Array {
