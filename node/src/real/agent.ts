@@ -17,6 +17,8 @@ export type Room = {
 };
 
 const kept = <T,>(name: string) => JSON.parse(readFileSync(new URL(`./data/${name}.json`, import.meta.url), 'utf8')) as T;
+/** How often each seat of the demo's model is called in answers to lines about people. */
+export const usualCalls = () => unpack(kept<{ usual: string }>('which').usual);
 const n = (v: number) => v.toLocaleString('en-US');
 const SITE = 'https://quorumchamber.com', LONGEST = 1_500, MOST_WORDS = 200;
 
@@ -47,7 +49,7 @@ const line = (args: Args, name: string, most: number): string => {
 
 export function agents(room: Room, version: string): Agents {
   const seats = room.layers * room.experts, is = seats === SEATS;
-  const subjects = is ? kept<{ names: string[]; favorite: string }>('subjects') : null, usual = is ? unpack(kept<{ usual: string }>('which').usual) : null;
+  const subjects = is ? kept<{ names: string[]; favorite: string }>('subjects') : null, usual = is ? usualCalls() : null;
   const leans = subjects && Uint8Array.from(atob(subjects.favorite), (c) => c.charCodeAt(0));
   const subject = (s: number) => (subjects && leans && leans[s] !== 255 ? subjects.names[leans[s]].replace(/^(?!Korean|Spanish)./, (c) => c.toLowerCase()) : null);
   const about = (s: number) => {

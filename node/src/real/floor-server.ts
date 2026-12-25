@@ -6,7 +6,7 @@ import { AHEAD } from '../ahead.ts';
 import { cors, json, readBody, sseOut, type Out } from '../http.ts';
 import { mcp, Sorry, type Agents } from '../mcp.ts';
 import { openAi, Refused, type Ask } from '../openai.ts';
-import { agents } from './agent.ts';
+import { agents, usualCalls } from './agent.ts';
 import { foresee, MOST_READ, vocabOf, type Vocab } from './foresee.ts';
 import { roomFrom, sameRoom } from './gone.ts';
 import { Guests, MOST_SEATS } from './guests.ts';
@@ -22,9 +22,11 @@ import type { openSecond } from './second.ts';
 import { Chamber, CaughtLying, discoverMachines, type Machine } from './chamber.ts';
 import { chatIds, forward, generate, LocalExperts, loadFloor, placeOf, prefill, seatCount, seatOf, Session, shared, type FloorW, type MoeConfig, type Route } from './moe.ts';
 import type { TensorSource } from './source.ts';
+import { Telegram, type TgRoom } from './telegram.ts';
 import type { Till, TillCount } from './till.ts';
 import { HOW, MOST_WORDS, questionIn, termOut } from './term.ts';
 import { Tokenizer } from './tokenizer.ts';
+import { EXPERTS, LAYERS, pick } from './which.ts';
 
 export type ProofPrompt = { prompt: string; seed: string; maxNew: number; temperature: number; topP: number };
 export type ProofRun = ProofPrompt & { tokens: number[]; text: string; fingerprint: string; ms: number };
@@ -72,7 +74,7 @@ export class Contexts {
   }
 }
 /** One question in line. `read`: a sentence to read one word ahead instead of a question. `app` marks one that came from somebody's program or terminal: it waits behind the people on the page. `empty`: seats the asker sent home. */
-type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; app?: boolean; terminal?: boolean; /** Its answer is sold (pay.ts), so whoever checks it is paid out of that. */ paid?: boolean; empty?: Uint8Array; read?: number[] };
+type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; app?: boolean; from?: 'terminal' | 'telegram'; /** Its answer is sold (pay.ts), so whoever checks it is paid out of that. */ paid?: boolean; empty?: Uint8Array; read?: number[] };
 
 export type FloorOptions = {
   c: MoeConfig;
@@ -97,6 +99,8 @@ export type FloorOptions = {
   till?: (before?: TillCount) => Till;
   /** A file with the totals an earlier floor had counted (history.ts). */
   history?: string;
+  /** The bot that answers inside Telegram (telegram.ts). There is none when unset. */
+  telegram?: { token: string; api?: string };
 };
 export type House = Awaited<ReturnType<typeof openSecond>>;
 /** How often the chain is asked who holds seats now, about six reads each time. A seat served from a terminal waits this long at most for its first call. */
@@ -113,7 +117,7 @@ const MAX_APPS = 2;
 /** Answers being made for somebody who will pay, answered or in line. */
 const MAX_PAID = 4;
 /** People at a terminal, answered or in line. They wait behind the page and never fill its line. */
-const MAX_TERMINALS = 10;
+const MAX_TERMINALS = 10, MAX_TELEGRAM = 8;
 const MAX_PROMPT = 800;
 const MAX_MESSAGES = 40;
 const DROP_STEP = 4;
@@ -151,6 +155,7 @@ export class FloorServer {
   reader: Reader | null = null;
   guests: Guests | null = null;
   readonly till: Till | null;
+  readonly telegram: Telegram | null;
   private meeting: ReturnType<typeof setTimeout> | null = null;
   private reading: ReturnType<typeof setInterval> | null = null;
   private met = 0;
@@ -161,6 +166,7 @@ export class FloorServer {
     this.before = o.history ? readHistory(o.history, o.c) : null;
     if (this.before) { this.seatCalls = [...this.before.seatCalls]; this.served = { ...this.served, ...this.before.served }; }
     this.till = o.till?.(this.before?.till) ?? null;
+    this.telegram = o.telegram ? new Telegram({ ...o.telegram, before: this.before?.telegram, room: this.forTelegram() }) : null;
     this.a = new Arena({ threads: o.threads });
     this.atOnce = o.atOnce ?? AT_ONCE;
     if (o.reference) {
@@ -359,6 +365,8 @@ export class FloorServer {
       guests: this.guests?.view() ?? null,
       /** Answers sold, and the last payments. Null while the till is closed. */
       till: this.till?.view() ?? null,
+      /** Answers given inside Telegram, seats found for people there, and the groups the bot is in. */
+      telegram: this.telegram?.view() ?? null,
       /** A question may name seats to leave empty. */
       rooms: true,
     };
@@ -497,6 +505,7 @@ export class FloorServer {
     if (req.method === 'POST' && url.pathname === '/v1/sat') return this.worked(req, res);
     if (req.method === 'GET' && STEP.test(url.pathname)) { res.writeHead(204, { 'cache-control': 'no-store' }); return void res.end(); }
     if (req.method === 'GET' && /^\/ask(\/|$)/.test(url.pathname)) return this.terminal(req, res, url);
+    if (this.telegram && url.pathname === '/telegram') return this.telegram.take(req, res);
     if (url.pathname === '/mcp') return mcp(req, res, this.agents ??= this.forAgents());
     const [owner, id] = this.o.c.repo.split('/');
     if (this.till && await payDoor(req, res, url.pathname, { till: this.till, id, experts: this.o.c.experts, take: (ask) => this.takeApp(ask, true), looked: () => this.lookedAt() })) return;
@@ -506,7 +515,7 @@ export class FloorServer {
 
   private refusal(): Refused | null {
     if (this.phase !== 'ready') return new Refused(`the chamber is ${this.phase}: ${this.step}`, 503, 'not_ready');
-    if (this.queue.filter((j) => !j.terminal).length >= MAX_QUEUE) return new Refused('the chamber is busy; try again in a minute', 429, 'busy');
+    if (this.queue.filter((j) => !j.from).length >= MAX_QUEUE) return new Refused('the chamber is busy; try again in a minute', 429, 'busy');
     return null;
   }
 
@@ -515,7 +524,7 @@ export class FloorServer {
     const no = this.refusal(), all = [...this.active, ...this.queue];
     if (no) throw no;
     if (paid && all.filter((j) => j.paid).length >= MAX_PAID) throw new Refused('four answers are being made for others who pay; try again in a moment', 429, 'busy');
-    if (!paid && all.filter((j) => j.app && !j.terminal).length >= MAX_APPS) throw new Refused('two apps are already in line; try again in a moment', 429, 'busy');
+    if (!paid && all.filter((j) => j.app && !j.from).length >= MAX_APPS) throw new Refused('two apps are already in line; try again in a moment', 429, 'busy');
     const job = { messages: ask.turns, proof: null, topP: ask.topP ?? TOP_P, ...asked(ask.most, ask.temperature, ask.seed) };
     try {
       this.promptFor(job);
@@ -546,13 +555,7 @@ export class FloorServer {
           throw new Sorry((e as Error).message);
         }
       },
-      held: () => {
-        const who = this.seated(null);
-        return who && new Set(who.holders.filter((h) => h.state !== 'short').flatMap(({ map }) => {
-          const bits = Buffer.from(map, 'base64');
-          return Array.from({ length: seatCount(c) }, (_, i) => i).filter((i) => bits[i >> 3] & (1 << (i & 7)));
-        }));
-      },
+      held: () => this.heldSeats(),
     }, '1.0.0');
   }
 
@@ -566,7 +569,7 @@ export class FloorServer {
     const q = questionIn(url.pathname, url.searchParams), no = this.refusal();
     if (!q) return say(200, HOW);
     if (no) return say(no.status, `\n  ${no.message}\n\n`);
-    if ([...this.active, ...this.queue].filter((j) => j.terminal).length >= MAX_TERMINALS) return say(429, '\n  Ten people are already in line from a terminal. Try again in a minute.\n\n');
+    if ([...this.active, ...this.queue].filter((j) => j.from === 'terminal').length >= MAX_TERMINALS) return say(429, '\n  Ten people are already in line from a terminal. Try again in a minute.\n\n');
     const job = { messages: [{ role: 'user' as const, content: q }], proof: null, topP: TOP_P, ...asked(MOST_WORDS, undefined, undefined) };
     try {
       this.promptFor(job);
@@ -578,8 +581,34 @@ export class FloorServer {
     // It also keeps the first ten kilobytes or so of any answer until they are full, and "2 in line before you" is forty bytes.
     // These say "plain text from here" over and over, which a terminal obeys without showing anything.
     res.write('\x1b[0m'.repeat(4096));
-    const leave = this.join({ ...job, out: termOut(res, this.o.c), gone: false, app: true, terminal: true });
+    const leave = this.join({ ...job, out: termOut(res, this.o.c), gone: false, app: true, from: 'terminal' });
     res.on('close', () => { if (!res.writableFinished) leave(); });
+  }
+
+  /** What the bot needs. A model of another size than the demo's has nobody's measurements to find a seat with. */
+  private forTelegram(): TgRoom {
+    const c = this.o.c, usual = c.layers === LAYERS && c.experts === EXPERTS ? usualCalls() : null;
+    return {
+      model: c.name, layers: c.layers, experts: c.experts, topK: c.topK, held: () => this.heldSeats(),
+      pick: (calls) => usual && pick(calls, usual),
+      ask: ({ turns, most, temperature, seed }, out) => {
+        const no = this.refusal();
+        if (no) throw no;
+        if ([...this.active, ...this.queue].filter((j) => j.from === 'telegram').length >= MAX_TELEGRAM) throw new Refused('eight people are already in line from Telegram', 429, 'busy');
+        const job = { messages: turns, proof: null, topP: TOP_P, ...asked(most, temperature, seed) };
+        this.promptFor(job);
+        return this.join({ ...job, out, gone: false, app: true, from: 'telegram' });
+      },
+    };
+  }
+
+  /** Seats that have a holder on Solana, or null when nobody looks. */
+  private heldSeats(): ReadonlySet<number> | null {
+    const who = this.seated(null);
+    return who && new Set(who.holders.filter((h) => h.state !== 'short').flatMap(({ map }) => {
+      const bits = Buffer.from(map, 'base64');
+      return Array.from({ length: seatCount(this.o.c) }, (_, i) => i).filter((i) => bits[i >> 3] & (1 << (i & 7)));
+    }));
   }
 
   /** Puts a job in line, people on the page before apps, and gives back what takes it out again. */

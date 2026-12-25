@@ -12,6 +12,9 @@
 // QUORUM_TILL_KEY (base58) and QUORUM_TILL_TO open the till: an answer costs QUORUM_TILL_PRICE dollars (0.01) over x402 at
 // /pay/ (till.ts). The key pays the network's fees and needs a little SOL; the money goes to the wallet QUORUM_TILL_TO names.
 //
+// QUORUM_TG_TOKEN is the key of a Telegram bot, and the floor then answers inside Telegram at /telegram (telegram.ts). Telegram has
+// to be told the address once: devtools/telegram.ts.
+//
 // QUORUM_WEIGHTS_DIR=/path reads a local copy of the model instead of the Hugging Face mirror: the whole chamber
 // then runs on a network with no internet.
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -68,7 +71,7 @@ if (mode === 'seat') {
     before, conn: new Connection(env.QUORUM_RPC!, 'confirmed'), key: Keypair.fromSecretKey(bs58.decode(env.QUORUM_TILL_KEY!)), payTo: new PublicKey(env.QUORUM_TILL_TO!), usdc: USDC,
     priceMicro: BigInt(Math.round(Number(env.QUORUM_TILL_PRICE ?? 0.01) * 1e6)), model: Number(env.QUORUM_HOUSE_MODEL ?? 3), url: 'https://quorumchamber.com/pay/v1/chat/completions',
   }) : undefined;
-  const f = new FloorServer({ till, book, c, source, seatUrls: urls, pricePerMCalls, creditMicro, host, port, threads, second, atOnce: env.QUORUM_AT_ONCE ? Number(env.QUORUM_AT_ONCE) : undefined, ahead: env.QUORUM_AHEAD ? Number(env.QUORUM_AHEAD) : undefined, reference: env.QUORUM_REFERENCE ?? join(here, '../../proof/reference.json'), history });
+  const f = new FloorServer({ till, telegram: env.QUORUM_TG_TOKEN ? { token: env.QUORUM_TG_TOKEN } : undefined, book, c, source, seatUrls: urls, pricePerMCalls, creditMicro, host, port, threads, second, atOnce: env.QUORUM_AT_ONCE ? Number(env.QUORUM_AT_ONCE) : undefined, ahead: env.QUORUM_AHEAD ? Number(env.QUORUM_AHEAD) : undefined, reference: env.QUORUM_REFERENCE ?? join(here, '../../proof/reference.json'), history });
   await f.listen();
   console.log(`floor: listening on ${host}:${port}, ${urls.length} seat machines, ${f.a.threads} threads, weights from ${source.label}`);
   await f.boot();
