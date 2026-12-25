@@ -19,7 +19,7 @@
 //
 // QUORUM_WEIGHTS_DIR=/path reads a local copy of the model instead of the Hugging Face mirror: the whole chamber
 // then runs on a network with no internet.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -43,6 +43,8 @@ import { Tokenizer } from './tokenizer.ts';
 const USDC = new PublicKey('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v');
 
 const here = dirname(fileURLToPath(import.meta.url));
+/** What GLM-5.2 asked 600 of its experts for one word (devtools/glm-600.ts). */
+const WORD = join(here, '../../proof/word-600.json');
 const env = process.env;
 const c = MODELS[env.QUORUM_MODEL ?? 'olmoe'];
 if (!c) throw new Error(`QUORUM_MODEL must be one of ${Object.keys(MODELS).join(', ')}`);
@@ -80,7 +82,7 @@ if (mode === 'seat') {
     before, conn: new Connection(env.QUORUM_RPC!, 'confirmed'), key: Keypair.fromSecretKey(bs58.decode(env.QUORUM_TILL_KEY!)), payTo: new PublicKey(env.QUORUM_TILL_TO!), usdc: USDC,
     priceMicro: BigInt(Math.round(Number(env.QUORUM_TILL_PRICE ?? 0.01) * 1e6)), model: Number(env.QUORUM_HOUSE_MODEL ?? 3), url: 'https://quorumchamber.com/pay/v1/chat/completions',
   }) : undefined;
-  const f = new FloorServer({ till, telegram: env.QUORUM_TG_TOKEN ? { token: env.QUORUM_TG_TOKEN } : undefined, book, c, source, seatUrls: urls, pricePerMCalls, creditMicro, host, port, threads, native, second, atOnce: env.QUORUM_AT_ONCE ? Number(env.QUORUM_AT_ONCE) : undefined, ahead: env.QUORUM_AHEAD ? Number(env.QUORUM_AHEAD) : undefined, reference: env.QUORUM_REFERENCE ?? join(here, '../../proof/reference.json'), history });
+  const f = new FloorServer({ till, telegram: env.QUORUM_TG_TOKEN ? { token: env.QUORUM_TG_TOKEN } : undefined, book, c, source, seatUrls: urls, pricePerMCalls, creditMicro, host, port, threads, native, second, atOnce: env.QUORUM_AT_ONCE ? Number(env.QUORUM_AT_ONCE) : undefined, ahead: env.QUORUM_AHEAD ? Number(env.QUORUM_AHEAD) : undefined, reference: env.QUORUM_REFERENCE ?? join(here, '../../proof/reference.json'), history, crowd: existsSync(WORD) ? WORD : undefined });
   await f.listen();
   console.log(`floor: listening on ${host}:${port}, ${urls.length} seat machines, ${f.a.threads} threads, weights from ${source.label}`);
   await f.boot();

@@ -27,6 +27,7 @@ export function Footer() {
             <Link href="/together/">Your group chat</Link>
             <Link href="/agents/">Ask your AI</Link>
             <Link href="/models/">Open models</Link>
+            <Link href="/600/">Answer for GLM-5.2</Link>
             <Link href="/poem/">GLM-5.2 reads a poem</Link>
             <Link href="/shipped/">The first 48 hours</Link>
             <Link href="/#record">Rehearsal record</Link>

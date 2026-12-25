@@ -118,6 +118,7 @@ export function FirstWord() {
       </p>
       {laps && <button type="button" className={`btn btn-ghost ${s.both}`} aria-pressed={both} onClick={() => setBoth(!both)}>{both ? 'Show every call' : 'Show who gets called on both laps'}</button>}
       {looped && <p className={s.kin}>Its 19,200 experts match GLM-5.2’s one for one, each still in the same seat. <Link className="link" href="/atlas/#glm-5.4">See how far each one moved</Link>, or <Link className="link" href="/run-glm-5-4/">how much of it your computer holds</Link>.</p>}
+      {model === 'GLM-5.2' && <p className={s.kin}>The 600 calls behind that last word are being answered again, each by a visitor’s browser. <Link className="link" href="/600/">Take one of them</Link>.</p>}
       <dl className={s.facts}>
         {next ? <>
         <div><dt>{pct(next.seats.chance)}</dt><dd>how sure the model was of “{next.seats.word.trim()}” with every expert answered by a seat</dd></div>

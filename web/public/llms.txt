@@ -24,6 +24,7 @@ It is a small demo model. Don't rely on it for facts, and don't send it anything
 - [Follow a word to Solana](https://quorumchamber.com/word/): press a word of an answer and check the experts behind it against the number on Solana
 - [Run an answer again](https://quorumchamber.com/again/): a link that makes the model write the same answer a second time, word for word
 - [Sit inside an AI](https://quorumchamber.com/sit/): lend one browser tab to the demo for a minute, with no wallet
+- [One word, 600 experts](https://quorumchamber.com/600/): GLM-5.2 asked 600 of its experts for one word, and visitors' browsers answer all 600 again, one each
 - [Hold a seat](https://quorumchamber.com/seat/): how a holder of $QRM keeps seats and what they are paid for
 - [Ask your AI](https://quorumchamber.com/agents/): add Quorum to Claude, Codex or another agent
 - [What fits on your computer](https://quorumchamber.com/models/): open models by how much memory you have

@@ -1,5 +1,5 @@
 // Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-predictable, og-sit, og-friend, og-together, og-agents, og-word, og-cent, og-shipped, og-poem, og-run, og-runnew.
-// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home seat live atlas models memory which predictable sit friend together agents word again cent shipped poem run runnew]
+// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home six seat live atlas models memory which predictable sit friend together agents word again cent shipped poem run runnew]
 // `live` and `which` ask the real demo something and shoot what it lights up. PLAYWRIGHT_FROM=<dir>/ says where playwright lives.
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -83,6 +83,27 @@ const make = {
     await relight(p);
     await p.waitForTimeout(300);
     await save(p, 'og-again');
+  },
+  /** The 600 in the colors of their layers, the way the board looks once all of them are in, and dimmed because they aren't. */
+  async six() {
+    const p = await open('/600/', 1440, 1000);
+    const src = await p.evaluate(() => {
+      const c = document.createElement('canvas'), g = c.getContext('2d'), k = 2, pitch = 1104 / 75;
+      c.width = 1104 * k; c.height = 8 * 25 * k;
+      [...document.querySelectorAll('main section [style*="--hue"]')].slice(0, 600).forEach((e, i) => {
+        const l = Math.floor(i / 8), own = i === 299;
+        g.globalAlpha = own ? 1 : 0.42; g.fillStyle = own ? '#ffffff' : e.style.getPropertyValue('--hue');
+        g.beginPath(); g.roundRect(l * pitch * k, (i % 8) * 25 * k, (pitch - 3) * k, 22 * k, 5); g.fill();
+      });
+      return c.toDataURL('image/png');
+    });
+    await p.setViewportSize({ width: 1200, height: 630 });
+    await p.addStyleTag({ content: `${CSS} #og h1 { top: 104px; transform: none; width: auto; font-size: 92px !important; } #og p { position: absolute; left: 48px; top: 566px; margin: 0; font-size: 25px; letter-spacing: -0.015em; color: #7b8596; } #og p b { font-weight: 500; color: #3fe0a4; }` });
+    await card(p, ['One word.', '600 experts.'], [{ src, css: 'left:48px;top:340px;width:1104px' }]);
+    await p.evaluate(() => { const t = document.createElement('p'); t.innerHTML = 'A quorum is the minimum number of <b>members</b>'; document.getElementById('og').append(t); });
+    await relight(p);
+    await p.waitForTimeout(300);
+    await save(p, 'og-600');
   },
   async home() {
     const p = await open('/');

@@ -1,0 +1,9 @@
+.six { border-top: 1px solid var(--line); }
+.top { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--s8); align-items: end; margin-bottom: var(--s7); }
+.top h2 { font-size: clamp(38px, 5vw, 72px); }
+.top h2 > span { display: block; }
+.top :global(.lede) { margin: 0; font-variant-numeric: tabular-nums; }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); margin-top: var(--s4); font-size: 14px; color: var(--text-3); }
+.said { margin: var(--s4) 0 0; font-size: clamp(17px, 1.7vw, 22px); font-weight: 500; letter-spacing: -0.015em; line-height: 1.4; color: var(--text-3); }
+.said b { font-weight: 500; color: var(--sp-4); }
+@media (max-width: 899px) { .top { grid-template-columns: minmax(0, 1fr); gap: var(--s5); margin-bottom: var(--s6); } }

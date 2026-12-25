@@ -234,3 +234,26 @@ export function drawOwn(c: HTMLCanvasElement, asked: string, t: OwnWork, face: s
     line: right(`“${q.length > 60 ? `${q.slice(0, 58).trimEnd()}…` : q}” My ${t.seats.length > 1 ? 'seats' : 'seat'} did ${n(t.calls)} of the answer’s ${n(t.all)} calls`, t.calls, t.same),
   }, face);
 }
+
+/** The 600 experts behind one word, with the one this browser answered for in white. */
+export type SixOf = { cells: readonly (string | null)[]; mine: ReadonlySet<number>; at: number; layer: number; expert: number; name: string | null };
+export function drawSix(c: HTMLCanvasElement, t: SixOf, face: string): void {
+  const { g, say, sign } = card(c, face), left = 70, wide = RIGHT - left, tall = 8, across = t.cells.length / tall, pitch = wide / across, top = 236, high = 30;
+  const [said, word] = ['A quorum is the minimum number of ', 'members'];
+  say(said, left, 142, `500 66px ${face}`, 'rgba(206, 224, 255, 0.5)');
+  g.font = `500 66px ${face}`;
+  say(word, left + g.measureText(said).width, 142, `500 66px ${face}`, spectrumRgba(1));
+  t.cells.forEach((cell, i) => {
+    const l = Math.floor(i / tall), own = t.mine.has(i);
+    g.fillStyle = own ? '#ffffff' : cell !== null ? spectrumRgba(l / (across - 1)) : 'rgba(206, 224, 255, 0.1)';
+    g.beginPath(); g.roundRect(left + l * pitch, top + (i % tall) * high, pitch - 4, high - 4, 3); g.fill();
+  });
+  // The one that was just answered gets a frame, so that it can be found on a phone.
+  const l = Math.floor(t.at / tall), x = left + l * pitch, y = top + (t.at % tall) * high;
+  g.strokeStyle = '#ffffff'; g.lineWidth = 3; g.beginPath(); g.roundRect(x - 6, y - 6, pitch + 8, high + 8, 7); g.stroke();
+  const mark = t.name ?? '';
+  if (mark) { const right = x > W * 0.8; say(mark, right ? x + pitch : x - 4, top + tall * high + 52, `500 40px ${face}`, '#edf1f7', right ? 'right' : 'left'); }
+  say('My browser was one of the 600.', left, 640, `500 76px ${face}`, '#edf1f7');
+  say(`GLM-5.2 asked 600 of its experts for one word. I answered for expert ${t.expert} of layer ${t.layer}, right to the byte.`, left + 2, 704, `400 27px ${face}`, '#a7b1c0');
+  sign('quorumchamber.com/600', left);
+}

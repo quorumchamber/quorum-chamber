@@ -1,0 +1,55 @@
+.page { padding: calc(var(--s7) + var(--s2)) 0 var(--s9); }
+.head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s7); align-items: end; }
+.head h1 { font-size: clamp(48px, 6.4vw, 96px); line-height: 1; }
+.head h1 > * { display: block; white-space: nowrap; }
+.head :global(.lede) { max-width: 52ch; margin: 0; }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); margin-top: var(--s4); }
+.acts :global(.btn) { min-width: 164px; }
+.size { font-size: 14px; line-height: 1.5; color: var(--text-3); }
+.said { margin: var(--s7) 0 0; font-size: clamp(27px, 3.9vw, 56px); font-weight: 500; letter-spacing: -0.035em; line-height: 1.14; color: rgba(206, 224, 255, 0.46); text-wrap: balance; }
+.said b { font-weight: 500; color: var(--sp-4); }
+
+.wall { margin-top: var(--s6); }
+.top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--s1) var(--s5); min-height: 52px; }
+.top h2 { margin: 0; font-size: 20px; font-weight: 500; letter-spacing: -0.015em; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.top p { margin: 0; max-width: 62ch; font-size: 15px; line-height: 1.5; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.key { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s5); margin: var(--s4) 0 0; font-size: 14px; color: var(--text-2); }
+.key span { display: inline-flex; align-items: center; gap: var(--s2); }
+.key i { width: 14px; height: 10px; border-radius: 2px; background: rgba(206, 224, 255, 0.14); }
+.key [data-is='in'] { width: 28px; background: linear-gradient(to right, var(--sp-1), var(--sp-3), var(--sp-4)); }
+.key [data-is='mine'] { background: #fff; }
+.key [data-is='busy'] { background: transparent; box-shadow: inset 0 0 0 1px var(--sp-3); }
+
+.job:not([data-on]):empty { display: none; }
+.job { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr); gap: var(--s5) var(--s7); align-items: start; margin-top: var(--s5); scroll-margin: 96px; }
+.job[data-on] { padding: var(--s5) var(--s6); background: var(--deck); border: 1px solid var(--line-2); border-radius: 16px; }
+.job h2 { margin: 0; font-size: clamp(22px, 2.2vw, 28px); font-weight: 500; letter-spacing: -0.02em; line-height: 1.25; }
+.steps { margin: var(--s4) 0 0; padding: 0; list-style: none; }
+.steps li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s4); padding: var(--s2) 0; border-top: 1px solid var(--line-2); font-size: 15px; line-height: 1.6; color: var(--text-3); }
+.steps li[data-at='now'] { color: var(--text); }
+.steps li[data-at='done'] { color: var(--text-2); }
+.steps span { color: var(--text); font-variant-numeric: tabular-nums; }
+.sign label { display: block; font-size: 15px; line-height: 1.5; color: var(--text); }
+.sign > div { display: flex; gap: var(--s3); margin-top: var(--s3); }
+.sign input { width: 148px; height: 48px; padding: 0 var(--s3) 0 var(--s4); background: var(--void); border: 1px solid var(--line-3); border-radius: 10px; color: var(--text); font-family: var(--mono); font-size: 24px; letter-spacing: 0.16em; text-transform: uppercase; }
+.sign input::placeholder { color: rgba(206, 224, 255, 0.22); }
+.sign p { margin: var(--s2) 0 0; font-size: 14px; line-height: 1.5; color: var(--text-2); }
+.name { display: grid; justify-items: start; gap: var(--s2); margin: 0; font-size: 15px; line-height: 1.55; color: var(--text-2); }
+.name b { font-family: var(--mono); font-size: 56px; font-weight: 500; letter-spacing: 0.04em; line-height: 1; color: var(--text); }
+.name :global(.btn) { margin-top: var(--s3); }
+.bad { grid-column: 1 / -1; margin: 0; font-size: 15px; color: var(--amber); }
+.share { margin-top: var(--s6); }
+.how { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s6); margin-top: var(--s7); padding-top: var(--s5); border-top: 1px solid var(--line-2); }
+.how p { margin: 0; font-size: 15px; line-height: 1.65; color: var(--text-2); text-wrap: pretty; }
+
+@media (max-width: 899px) {
+  .page { padding-top: var(--s5); }
+  .head { grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
+  .said { margin-top: var(--s6); }
+  .job, .how { grid-template-columns: minmax(0, 1fr); }
+  .how { gap: var(--s4); }
+}
+@media (max-width: 639px) {
+  .top { min-height: 100px; align-content: start; }
+  .job[data-on] { padding: var(--s4); }
+}

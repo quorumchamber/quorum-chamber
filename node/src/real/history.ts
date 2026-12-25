@@ -1,6 +1,7 @@
 // What the floor counted before it was started again. It keeps nothing on disk, so its totals are saved from /v1/status right
 // before a new version goes out (devtools/history.ts) and it goes on from them.
 import { readFileSync } from 'node:fs';
+import type { Cells } from './crowd.ts';
 import { seatCount, type MoeConfig } from './moe.ts';
 import type { Kept } from './mural.ts';
 import type { TgCount } from './telegram.ts';
@@ -18,6 +19,8 @@ export type History = {
   served: Served;
   /** Guests who answered at least once, and what they answered. */
   guests?: { sat: number; answered: number; same: number; most?: { people: number; seats: number }; book?: Kept };
+  /** Who answered which of the 600 experts behind a word (crowd.ts). */
+  crowd?: Cells;
   /** Answers sold (till.ts). */
   till?: TillCount;
   /** Answers given inside Telegram (telegram.ts). */

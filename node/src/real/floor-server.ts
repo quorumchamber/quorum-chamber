@@ -10,6 +10,7 @@ import { SeatLane } from '../seat/key.ts';
 import { agents, usualCalls } from './agent.ts';
 import { foresee, MOST_READ, vocabOf, type Vocab } from './foresee.ts';
 import { roomFrom, sameRoom } from './gone.ts';
+import { Crowd, crowdDoor } from './crowd.ts';
 import { Guests, MOST_SEATS } from './guests.ts';
 import { MOST_OWN, Own, ownFrom } from './own.ts';
 import { readHistory } from './history.ts';
@@ -103,6 +104,8 @@ export type FloorOptions = {
   till?: (before?: TillCount) => Till;
   /** A file with the totals an earlier floor had counted (history.ts). */
   history?: string;
+  /** The word of GLM-5.2's that visitors' browsers work out again, expert by expert (crowd.ts). */
+  crowd?: string;
   /** The bot that answers inside Telegram (telegram.ts). There is none when unset. */
   telegram?: { token: string; api?: string };
   /** Tokens this floor can read and write in a day, dealt out over the seats for the apps of whoever holds them (seat/key.ts). */
@@ -159,6 +162,7 @@ export class FloorServer {
   readonly rounds = new Rounds(() => this.o.second!(), (h) => { this.chamber!.onAnswers = h.look.note; this.open(); });
   reader: Reader | null = null;
   guests: Guests | null = null;
+  readonly crowd: Crowd | null;
   readonly till: Till | null;
   readonly telegram: Telegram | null;
   private reading: ReturnType<typeof setInterval> | null = null;
@@ -172,6 +176,7 @@ export class FloorServer {
     this.before = o.history ? readHistory(o.history, o.c) : null;
     if (this.before) { this.seatCalls = [...this.before.seatCalls]; this.served = { ...this.served, ...this.before.served }; }
     this.till = o.till?.(this.before?.till) ?? null;
+    this.crowd = o.crowd ? Crowd.read(o.crowd, this.before?.crowd) : null;
     this.telegram = o.telegram ? new Telegram({ ...o.telegram, before: this.before?.telegram, room: this.forTelegram() }) : null;
     this.a = new Arena({ threads: o.threads, native: o.native });
     this.atOnce = o.atOnce ?? AT_ONCE;
@@ -340,6 +345,8 @@ export class FloorServer {
       reading: this.reader?.view() ?? null,
       /** People who sat down without a wallet, and how their answers compared. */
       guests: this.guests?.view() ?? null,
+      /** How many of the 600 experts behind one word of GLM-5.2's visitors have answered again. */
+      crowd: this.crowd?.view() ?? null,
       /** Answers sold, and the last payments. Null while the till is closed. */
       till: this.till?.view() ?? null,
       /** Answers given inside Telegram, seats found for people there, and the groups the bot is in. */
@@ -487,6 +494,7 @@ export class FloorServer {
     if (req.method === 'POST' && url.pathname === '/v1/sit') return this.sitDown(req, res);
     if (req.method === 'POST' && url.pathname === '/v1/sat') return this.worked(req, res);
     if (req.method === 'GET' && url.pathname === '/v1/book') return this.showBook(res);
+    if (this.crowd && await crowdDoor(req, res, url.pathname, this.crowd)) return;
     if (req.method === 'GET' && STEP.test(url.pathname)) { res.writeHead(204, { 'cache-control': 'no-store' }); return void res.end(); }
     if (req.method === 'GET' && /^\/ask(\/|$)/.test(url.pathname)) return this.terminal(req, res, url);
     if (this.telegram && url.pathname === '/telegram') return this.telegram.take(req, res);

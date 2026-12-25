@@ -43,10 +43,10 @@ export function RunPage({ model, asked }: { model: RunModel; asked: [string, str
           <div className={s.next}>
             <h2 className="display"><Words>So we’re splitting it.</Words></h2>
             <div>
-              <p className="lede">A smaller open model already runs that way here. Ask it something, or hold a piece of it in a browser tab.</p>
+              <p className="lede">Every expert can sit on a different computer. Put one of GLM-5.2’s in this browser and answer for it, or ask the smaller open model that already runs that way.</p>
               <div className={s.go}>
-                <Link href="/live/" className="btn btn-primary">Ask the live model</Link>
-                <Link href="/seat/" className="btn btn-ghost">Take a seat</Link>
+                <Link href="/600/" className="btn btn-primary">Take an expert</Link>
+                <Link href="/live/" className="btn btn-ghost">Ask the live model</Link>
               </div>
             </div>
           </div>

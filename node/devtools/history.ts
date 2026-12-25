@@ -3,6 +3,7 @@
 // Run it now and then between deploys too: a floor that falls over starts again from the file it was deployed with, and then
 // this keeps the higher totals that were saved, adds the words colored since, and says that the floor needs a deploy.
 import { readFileSync, writeFileSync } from 'node:fs';
+import { both } from '../src/real/crowd.ts';
 import { historyOf, type History } from '../src/real/history.ts';
 import { joined, pack, unpack } from '../src/real/mural.ts';
 
@@ -17,7 +18,11 @@ if (r && !r.ok) throw new Error(`/v1/book: ${r.status}`);
 const file = new URL('../proof/history.json', import.meta.url), saved = JSON.parse(readFileSync(file, 'utf8')) as History, book = by && joined(saved.guests?.book, { words: by.length / 2, by: pack(by), at: status.guests.book.at });
 const live = historyOf(status, await get('/v1/holders'), Date.now(), book), callsOf = (x: History) => x.seatCalls.reduce((a, b) => a + b, 0), fell = live.since === saved.since && (callsOf(live) < callsOf(saved) || (live.guests?.answered ?? 0) < (saved.guests?.answered ?? 0));
 const h: History = fell ? { ...saved, ...(saved.guests && book && { guests: { ...saved.guests, book } }) } : live;
+// The experts of one word that visitors answered again, once there is a floor that hands them out.
+if (status.crowd) h.crowd = both(saved.crowd, (await get('/v1/600')).cells);
+else if (saved.crowd) h.crowd = saved.crowd;
 if (fell) console.log(`THE FLOOR WENT BACK: it counts ${callsOf(live).toLocaleString('en-US')} calls and ${live.guests?.answered ?? 0} by guests, and ${callsOf(saved).toLocaleString('en-US')} and ${saved.guests?.answered ?? 0} were saved. Commit this file and deploy the floor.`);
 writeFileSync(file, `${JSON.stringify(h)}\n`);
+if (h.crowd) console.log(`${h.crowd.match(/.{3}/g)!.filter((x) => x.trim()).length} of ${h.crowd.length / 3} experts of the word have an answer`);
 if (book) console.log(`${unpack(book.by).reduce((n, s) => n + (s ? 1 : 0), 0).toLocaleString('en-US')} of ${status.guests.book.words.toLocaleString('en-US')} words of the book have a color`);
 console.log(`since ${h.since}: ${h.seatCalls.reduce((a, b) => a + b, 0).toLocaleString('en-US')} calls, ${h.checked} checked, ${h.served.chats} answers, second look ${h.second?.asked ?? 0} for ${Object.keys(h.second?.calls ?? {}).length} machine(s)`);
