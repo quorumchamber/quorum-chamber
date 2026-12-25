@@ -7,8 +7,12 @@ export const RUN = {
 } as const;
 export type RunModel = (typeof RUN)[keyof typeof RUN];
 
-/** GLM-5.2 packed to 4 bits: its 19,200 experts at 20,094,976 bytes each, and the part all of them share. */
-export const WHOLE_GB = (GLM.seats * 20_094_976) / 1e9 + GLM.floorGB;
+/** One expert packed to 4 bits. */
+export const EXPERT_BYTES = 20_094_976;
+/** One call on the wire: a scale and 6,144 numbers of two bytes to the expert, and as much back (node/src/glm/runtime.ts). */
+export const ASKED_BYTES = 2 * (4 + GLM.hidden * 2);
+/** GLM-5.2 packed to 4 bits: its 19,200 experts, and the part all of them share. */
+export const WHOLE_GB = (GLM.seats * EXPERT_BYTES) / 1e9 + GLM.floorGB;
 /** Its experts alone, at the rounded size that seats are counted with. */
 export const EXPERTS_GB = (GLM.seats * GLM.expertMB) / 1000;
 /** The same model the way its authors published it. */

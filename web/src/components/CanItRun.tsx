@@ -1,13 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { brand } from '@/lib/brand';
 import { fits, modelsPath, percent, RUN, type RunModel } from '@/lib/fits';
 import { GLM } from '@/lib/glm';
 import { step } from '@/lib/step';
 import { MemoryPick, useMemory } from './MemoryPick';
 import { Roll } from './Roll';
+import { WordMoves } from './WordMoves';
 import s from './CanItRun.module.css';
 
 const SPECTRUM = [[154, 107, 255], [91, 124, 255], [34, 181, 236], [63, 224, 164]];
@@ -52,13 +53,14 @@ function Dots({ seats }: { seats: number }) {
   return <canvas ref={ref} className={s.dots} role="img" aria-label={`${n(seats)} of ${n(GLM.seats)} experts on your computer, the others on computers like it`} />;
 }
 
-export function CanItRun({ model }: { model: RunModel }) {
+export function CanItRun({ model, children }: { model: RunModel; children: ReactNode }) {
   const [gb, choose] = useMemory<number>(16);
-  const { alone, seats, share, computers } = fits(gb);
+  const { alone, seats, share, computers } = fits(gb), mine = Math.round(share * model.calls);
   const says = alone
     ? `All of ${model.name} fits on my computer.\n\nIt has ${gb} GB of memory, and that's every one of its ${n(GLM.seats)} experts. How much fits on yours?`
     : `${percent(share)} of ${model.name}'s experts fit on my computer.\n\n${gb} GB of memory holds ${n(seats)} of the ${n(GLM.seats)}, and ${n(computers)} computers like mine would hold the whole model. How much fits on yours?`;
   return (
+    <>
     <section className={`panel ${s.box}`} aria-label={`How much of ${model.name} your computer holds`}>
       <nav className={s.models} aria-label="Model">
         {Object.values(RUN).map((m) => <Link key={m.name} href={`${m.path}#${gb}gb`} scroll={false} aria-current={m.name === model.name ? 'page' : undefined}>{m.name}</Link>)}
@@ -71,7 +73,7 @@ export function CanItRun({ model }: { model: RunModel }) {
       <dl className={s.sums}>
         <div><dt>Experts you could hold</dt><dd className="num"><Roll value={n(seats)} live /><small> of {n(GLM.seats)}</small></dd></div>
         <div><dt>Computers like yours for all of it</dt><dd className="num"><Roll value={n(computers)} live /></dd></div>
-        <div><dt>Of the {model.calls} calls a word makes, yours on average</dt><dd className="num"><Roll value={n(Math.round(share * model.calls))} live /></dd></div>
+        <div><dt>Of the {model.calls} calls a word makes, yours on average</dt><dd className="num"><Roll value={n(mine)} live /></dd></div>
       </dl>
       <div className={s.post}>
         <a className="btn btn-ghost" href={`https://x.com/intent/post?text=${encodeURIComponent(says)}&url=${encodeURIComponent(`${brand.site}${model.path}#${gb}gb`)}`} target="_blank" rel="noopener noreferrer" onClick={() => step('post')}>Post my result</a>
@@ -79,5 +81,8 @@ export function CanItRun({ model }: { model: RunModel }) {
         <Link href={modelsPath(gb)}>See it for every big open model this year</Link>
       </div>
     </section>
+    {children}
+    <WordMoves model={model} memory={gb} mine={mine} />
+    </>
   );
 }

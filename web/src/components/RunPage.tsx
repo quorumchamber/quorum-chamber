@@ -34,8 +34,9 @@ export function RunPage({ model, asked }: { model: RunModel; asked: [string, str
             <h1 className="display" data-r=""><Words>Can your computer</Words> <span className="lit"><Words>{`run ${model.name}?`}</Words></span></h1>
             <p className="lede">Anyone can download it for free. Running it takes about {Math.round(WHOLE_GB)} GB of memory. Pick what you have and see how far that goes.</p>
           </header>
-          <CanItRun model={model} />
-          <p className={`note ${s.note}`}>If all of that memory were free, with the model packed to 4 bits. Every dot is one expert. The bright ones are on your computer, and each darker stripe is another one like it. The {GLM.floorGB} GB that every word goes through isn’t drawn, but it is counted.</p>
+          <CanItRun model={model}>
+            <p className={`note ${s.note}`}>If all of that memory were free, with the model packed to 4 bits. Every dot is one expert. The bright ones are on your computer, and each darker stripe is another one like it. The {GLM.floorGB} GB that every word goes through isn’t drawn, but it is counted.</p>
+          </CanItRun>
           {model.name === 'GLM-5.4' && <Loop />}
           <Behind />
           <div className={s.next}>

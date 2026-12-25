@@ -1,0 +1,19 @@
+.box { margin-top: var(--s7); padding: var(--s6); }
+.box h2 { margin: 0 0 var(--s6); font-size: clamp(26px, 2.8vw, 38px); font-weight: 500; line-height: 1.15; letter-spacing: -0.03em; }
+/* The columns are as wide as the squares in them, so a square has one size on both sides. */
+.sides { display: grid; grid-auto-flow: column; grid-template: auto auto / minmax(0, var(--across)) minmax(0, var(--aside)); gap: var(--s5) var(--s6); }
+.side h3 { margin: 0; font-size: 15px; font-weight: 400; line-height: 1.45; color: var(--text-2); }
+.side > p:last-child { margin: 0; max-width: 52ch; font-size: 16px; line-height: 1.6; color: var(--text-2); }
+.much { margin: var(--s2) 0 var(--s4); font-size: clamp(44px, 5vw, 72px); font-weight: 500; line-height: 1; letter-spacing: -0.045em; color: var(--text); }
+.wide, .tall, .sent { display: block; width: 100%; height: auto; }
+.tall { display: none; }
+.here { fill: #222c42; }
+.how { margin: var(--s6) 0 var(--s4); max-width: 68ch; font-size: 17px; line-height: 1.6; color: var(--text); }
+.box :global(.note) { margin: 0; max-width: 84ch; }
+@media (max-width: 760px) {
+  .box { padding: var(--s5); }
+  .sides { display: block; }
+  .wide { display: none; }
+  .tall { display: block; margin: var(--s4) 0 var(--s6); }
+  .sent { width: 52%; margin-top: var(--s4); }
+}

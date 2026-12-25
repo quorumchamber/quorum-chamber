@@ -46,3 +46,12 @@ test('the note for AI readers names only pages that exist, and says what does no
   assert.match(note, /What doesn't run yet: GLM-5\.2/);
   assert.doesNotMatch(note, /\b(private|encrypted|decentralized|trustless|audited|profit|earn)\b/i);
 });
+
+test('what the page says a word moves is what the floor and a seat really send', async () => {
+  const { ASKED_BYTES, EXPERT_BYTES } = await import(new URL('lib/fits.ts', web).href), { encodeInput, encodeOutput } = await import('../src/glm/runtime.ts'), { seatBytes } = await import('../src/glm/q4.ts');
+  const x = new Float64Array(6144).fill(0.1);
+  assert.equal(ASKED_BYTES, encodeInput(x).length + encodeOutput(x).length);
+  assert.equal(EXPERT_BYTES, seatBytes());
+  assert.ok(RUN['5.2'].calls * ASKED_BYTES < EXPERT_BYTES, 'a word of GLM-5.2 sends less than one expert weighs');
+  assert.ok(Math.abs((RUN['5.4'].calls * ASKED_BYTES) / EXPERT_BYTES - 1) < 0.03, 'and one of GLM-5.4 as much');
+});
