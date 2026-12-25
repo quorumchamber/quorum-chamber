@@ -84,7 +84,7 @@ test('in a shared round a conversation whose seats fail ends alone, and those wh
   assert.deepEqual([x.fingerprint, y.fingerprint], [(await generate(a, floor, long, own.call, o)).fingerprint, alone[1].fingerprint]);
 });
 
-for (const atOnce of [4, undefined]) test(`people who ask together are answered together, with the words they would get alone, ${atOnce ?? 'sixteen'} at a time`, async () => {
+for (const atOnce of [4, undefined]) test(`people who ask together are answered together, with the words they would get alone, ${atOnce ?? 'as many as come'} at a time`, async () => {
   const room = await randomChamber({ atOnce }), asks = [0, 1, 2, 3, 4, 5].map((i) => ({ prompt: `question ${i} for the chamber`, maxTokens: 30, seed: `s${i}` }));
   after(() => room.close());
   type Ev = { event: string; data: any };
@@ -111,6 +111,24 @@ for (const atOnce of [4, undefined]) test(`people who ask together are answered 
   });
   assert.equal(room.floor.active.length, 0);
   assert.equal(together.filter((t) => t.some((e) => e.event === 'queue' && e.data.position > 0)).length, atOnce ? 2 : 0, 'the last two waited in line, when there was one');
+});
+
+test('a crowd waits in line for memory, not for luck: everybody is answered, and never more at once than there is room for', async () => {
+  const asks = Array.from({ length: 24 }, (_, i) => ({ prompt: `question ${i} for the chamber`, maxTokens: 12, seed: `c${i}` })), room = await randomChamber({ room: 1 }), fills: number[] = [];
+  after(() => room.close());
+  const say = async (body: object) => (await (await fetch(`${room.url}/v1/chat`, { method: 'POST', body: JSON.stringify(body) })).text()).trim().split('\n\n').map((e) => { const [x, y] = e.split('\n'); return { event: x.slice(7), data: JSON.parse(y.slice(6)) }; });
+  const alone: string[] = [];
+  for (const q of asks) { const all = await say(q), start = all.find((e) => e.event === 'start')!; alone.push(all.at(-1)!.data.fingerprint); fills.push(start.data.promptTokens + q.maxTokens); }
+  // Room for five of the longest.
+  const most = (room.floor.o.room = 5 * Math.max(...fills)), floor = room.floor as unknown as { active: { fills?: number }[] };
+  let held = 0, people = 0;
+  const look = setInterval(() => { held = Math.max(held, floor.active.reduce((n, j) => n + (j.fills ?? 0), 0)); people = Math.max(people, floor.active.length); }, 1);
+  const together = await Promise.all(asks.map(say));
+  clearInterval(look);
+  assert.deepEqual(together.map((t) => t.at(-1)!.data.fingerprint), alone);
+  assert.ok(people >= 5 && people < 24, `${people} at once`);
+  assert.ok(held <= most, `${held} tokens in room for ${most}`);
+  assert.ok(together.filter((t) => t[0].data.position > 0).length >= 24 - people, 'the others were told they were in line');
 });
 
 for (const known of [false, true]) test(`words tried early change nothing but the number of trips${known ? ', guessed from a table too' : ''}`, async () => {

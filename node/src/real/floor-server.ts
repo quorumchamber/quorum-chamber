@@ -78,7 +78,7 @@ export class Contexts {
   }
 }
 /** One question in line. `read`: a sentence to read one word ahead instead of a question. `app` marks one that came from somebody's program or terminal: it waits behind the people on the page. `empty`: seats the asker sent home. */
-type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; app?: boolean; /** Who goes first with this one: the wallet that holds the seats or a friend it lent them to, and how many seats. */ seat?: string; seats?: number; from?: 'terminal' | 'telegram'; /** Its answer is sold (pay.ts), so whoever checks it is paid out of that. */ paid?: boolean; empty?: Uint8Array; read?: number[]; /** Seats the asker's own tab holds (own.ts). */ own?: number[] };
+type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; fills?: number; app?: boolean; /** Who goes first with this one: the wallet that holds the seats or a friend it lent them to, and how many seats. */ seat?: string; seats?: number; from?: 'terminal' | 'telegram'; /** Its answer is sold (pay.ts), so whoever checks it is paid out of that. */ paid?: boolean; empty?: Uint8Array; read?: number[]; /** Seats the asker's own tab holds (own.ts). */ own?: number[] };
 
 export type FloorOptions = {
   c: MoeConfig;
@@ -95,6 +95,8 @@ export type FloorOptions = {
   native?: RowsKernel | null;
   /** Conversations answered at the same time. The rest wait in line. */
   atOnce?: number;
+  /** Tokens they may come to between them, their questions and the longest answers they may get. */
+  room?: number;
   /** Shared rounds under way at the same time (Together, moe.ts), two when unset; with 0 every conversation goes by itself. */
   rounds?: number;
   /** Words tried in one pass when the conversation repeats itself; 0 tries none. */
@@ -120,9 +122,11 @@ export type { House };
 
 /** How far people get, from the first page to a seat (web/src/lib/step.ts). Nothing is kept here: the host counts requests by path. */
 const STEP = /^\/v1\/step\/[a-z]{2,12}(-phone)?$/;
-/** Their next words go through the layers in shared rounds (Together, moe.ts). A long conversation holds a quarter of a gigabyte. */
-const AT_ONCE = 16;
-const MAX_QUEUE = 16;
+/** People answered at the same time at most. Their next words go through the layers in shared rounds (Together, moe.ts). */
+const AT_ONCE = 100;
+/** Tokens their conversations may come to between them. Each takes a quarter of a megabyte here, so all of these are 4.3 GB. */
+const ROOM = 16_384;
+const MAX_QUEUE = 64;
 const LOOKED_MS = 3_000;
 const MAX_APPS = 6;
 /** What this floor can read and write in a day, in tokens, for the holders' shares of it: ten a second. */
@@ -374,9 +378,19 @@ export class FloorServer {
     };
   }
 
+  /** What a conversation may come to, in tokens. */
+  private fills(job: Job): number {
+    if (job.fills === undefined) try { job.fills = this.promptFor(job).length + job.maxNew; } catch { job.fills = 0; } // it is told what is wrong when its turn comes
+    return job.fills;
+  }
+  /** Whether it can start now: there is a place for it, and memory for everything it may say. */
+  private fits(job: Job): boolean {
+    return this.active.length < this.atOnce && (!this.active.length || this.active.reduce((n, j) => n + this.fills(j), this.fills(job)) <= (this.o.room ?? ROOM));
+  }
+
   private pump() {
     if (this.phase !== 'ready') return;
-    while (this.active.length < this.atOnce && this.queue.length) {
+    while (this.queue.length && this.fits(this.queue[0])) {
       const job = this.queue.shift()!;
       this.active.push(job);
       this.queue.forEach((j, i) => j.out.event('queue', { position: i + 1 }));
@@ -643,7 +657,7 @@ export class FloorServer {
     const next = this.queue.findIndex((j) => (job.seat ? !j.seat : j.app));
     const at = job.app || next < 0 ? this.queue.length : next;
     this.queue.splice(at, 0, job);
-    job.out.event('queue', { position: this.active.length < this.atOnce ? 0 : at + 1 });
+    job.out.event('queue', { position: at === 0 && this.fits(job) ? 0 : at + 1 });
     this.pump();
     return () => {
       job.gone = true;
