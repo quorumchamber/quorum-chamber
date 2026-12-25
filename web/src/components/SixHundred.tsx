@@ -41,7 +41,7 @@ export function SixHundred() {
     setMine(new Set(kept()));
     const sent = after(window.location.search);
     setFrom(sent);
-    if (sent !== null && !test.current) step('passed');
+    if (sent !== null && !test.current) step('after');
     void look();
     const t = setInterval(() => { if (!document.hidden) void look(); }, EVERY_MS);
     return () => { clearInterval(t); going.current = false; turn.current++; dismiss(); };

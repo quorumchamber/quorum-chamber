@@ -6,37 +6,17 @@ import { brand } from '@/lib/brand';
 import { fits, WHOLE_GB, type RunModel } from '@/lib/fits';
 import { GLM } from '@/lib/glm';
 import { step } from '@/lib/step';
-import { RIGHT } from '@/lib/trial';
-import { ask, hire, room } from '@/lib/trialRun';
+import { timeIt, type Timed } from '@/lib/timeIt';
+import { Calls } from './Calls';
 import s from './FastEnough.module.css';
 
-const RUN_MS = 2200, HUES = ['#9a6bff', '#5b7cff', '#22b5ec', '#3fe0a4'];
 const whole = (x: number) => Math.round(x).toLocaleString('en-US');
 /** Seconds the way a stopwatch shows them. */
 const secs = (x: number) => x.toFixed(x < 10 ? 2 : 1);
 /** Milliseconds below a second, with one digit where a whole one would say too little. */
 const short = (x: number) => (x >= 1 ? `${secs(x)} seconds` : x * 1000 < 9.95 ? `${(x * 1000).toFixed(1)} ms` : `${whole(x * 1000)} ms`);
 
-type Timed = { rate: number; cores: number; same: boolean };
 type State = { at: 'idle' | 'error' } | { at: 'work'; done: number } | { at: 'done'; r: Timed };
-
-/** A square a call, 8 under each other for every trip through the model, in the order the calls are made. */
-function Calls({ trips, done, strips, id, className }: { trips: number; done: number; strips: number; id: string; className: string }) {
-  const across = Math.ceil(trips / strips), tall = GLM.topK + 1.2;
-  return (
-    <svg className={className} viewBox={`0 0 ${across} ${strips * tall - 1.2 - 0.16}`} aria-hidden="true">
-      <defs>
-        <pattern id={`${id}-one`} width="1" height="1" patternUnits="userSpaceOnUse"><rect width="0.84" height="0.84" rx="0.12" fill="#fff" /></pattern>
-        <linearGradient id={`${id}-hue`} gradientUnits="userSpaceOnUse" x1="0" x2={across}>{HUES.map((c, i) => <stop key={c} offset={i / 3} stopColor={c} />)}</linearGradient>
-        <mask id={`${id}-squares`}><rect width={across} height={GLM.topK} fill={`url(#${id}-one)`} /></mask>
-      </defs>
-      {Array.from({ length: strips }, (_, i) => {
-        const here = Math.min(across, trips - i * across), lit = Math.max(0, Math.min(here, done - i * across));
-        return <g key={i} transform={`translate(0 ${(i * tall).toFixed(2)})`} mask={`url(#${id}-squares)`}><rect width={here} height={GLM.topK} className={s.dark} /><rect width={lit} height={GLM.topK} fill={`url(#${id}-hue)`} /></g>;
-      })}
-    </svg>
-  );
-}
 
 /** Times this browser on as many calls as one word makes, with a made-up expert of the model's size, and says what the memory somebody picked leaves of that. */
 export function FastEnough({ model, memory, mine }: { model: RunModel; memory: number; mine: number }) {
@@ -47,18 +27,14 @@ export function FastEnough({ model, memory, mine }: { model: RunModel; memory: n
   useEffect(() => () => { turn.current++; dismiss(); }, []);
 
   const run = async () => {
-    const my = ++turn.current, live = () => my === turn.current, one = () => { const w = hire(); crew.current.push(w); return w; };
+    const my = ++turn.current, live = () => my === turn.current;
     dismiss();
     setClock(0);
     setSt({ at: 'work', done: 0 });
     step('timed');
     try {
-      const { cores, copies } = room(), first = one(), ready = await ask(first, { do: 'load', copies });
-      if (ready.at !== 'ready' || !live()) return;
-      const rest = Array.from({ length: cores - 1 }, one);
-      await Promise.all(rest.map((w) => ask(w, { do: 'load', copies, kernel: ready.kernel })));
-      const ran = await Promise.all([first, ...rest].map((w, i) => ask(w, { do: 'run', ms: RUN_MS }, i ? undefined : (_, ms) => { if (live()) setSt({ at: 'work', done: Math.min(1, ms / RUN_MS) }); })));
-      if (live()) setSt({ at: 'done', r: { rate: ran.reduce((sum, r) => sum + (r.at === 'ran' ? (r.calls / r.ms) * 1000 : 0), 0), cores, same: ready.print === RIGHT } });
+      const r = await timeIt(crew.current, live, (done) => setSt({ at: 'work', done }));
+      if (r) setSt({ at: 'done', r });
     } catch {
       if (live()) setSt({ at: 'error' });
     } finally {
@@ -90,8 +66,8 @@ export function FastEnough({ model, memory, mine }: { model: RunModel; memory: n
         <p className={s.big} aria-live="off"><b className="num">{secs(clock)}</b><span>{r ? `seconds for the experts of one word, on ${r.cores} core${r.cores > 1 ? 's' : ''}` : 'seconds for the experts of one word'}</span></p>
         <button type="button" className={`btn ${r && through ? 'btn-ghost' : 'btn-primary'}`} onClick={run} disabled={busy}>{st.at === 'work' ? (st.done ? 'Timing your cores' : 'Making an expert') : r ? 'Time it again' : 'Time my computer'}</button>
       </div>
-      <Calls trips={trips} done={done} strips={1} id="calls-wide" className={s.wide} />
-      <Calls trips={trips} done={done} strips={3} id="calls-tall" className={s.tall} />
+      <Calls trips={trips} done={done} strips={1} id="calls-wide" className={s.wide} dark={s.dark} />
+      <Calls trips={trips} done={done} strips={3} id="calls-tall" className={s.tall} dark={s.dark} />
       <div className={s.after} role="status">
         {st.at === 'error' && <p>This browser couldn’t run it. A current Chrome, Edge, Firefox or Safari can.</p>}
         {r && through && (alone

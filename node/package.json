@@ -51,6 +51,7 @@
     "!dist/real/mural.js",
     "!dist/real/ondemand.js",
     "!dist/real/own.js",
+    "!dist/real/pace.js",
     "!dist/real/pay.js",
     "!dist/real/reader.js",
     "!dist/real/seat-stats.js",

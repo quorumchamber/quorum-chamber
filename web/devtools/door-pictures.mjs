@@ -1,11 +1,12 @@
-// The pictures a personal link shows when it is pasted somewhere: one for each percent of /predictable/, one for each seat of /which/, one for each seat of /sit/ and one for each expert of /600/.
-// Shot from a local build, so nothing goes to the live site: node devtools/door-pictures.mjs <http://127.0.0.1:3962> <out dir> [percent|seat|sit|600] [from] [to]
-// devtools/doors.mjs writes the small pages that carry them. Needs cwebp: 2,749 pictures at 10 to 20 KB each instead of 70.
+// The pictures a personal link shows when it is pasted somewhere: one for each percent of /predictable/, one for each seat of /which/, one for each seat of /sit/, one for each expert of /600/ and one for each time of /fast/.
+// Shot from a local build, so nothing goes to the live site: node devtools/door-pictures.mjs <http://127.0.0.1:3962> <out dir> [percent|seat|sit|600|fast] [from] [to]
+// devtools/doors.mjs writes the small pages that carry them. Needs cwebp: 2,940 pictures at 10 to 20 KB each instead of 70.
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { execFile } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { promisify } from 'node:util';
+import { onDial } from './doors.mjs';
 const { chromium } = createRequire(process.env.PLAYWRIGHT_FROM ?? `${homedir()}/git/still/devtools/`)('playwright');
 const [,, site, out, kind = 'both', from = '0', to = '1023'] = process.argv;
 const run = promisify(execFile), b = await chromium.launch({ args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
@@ -159,8 +160,30 @@ async function six() {
     await save(p, `600/${at}`, ['-lossless', '-z', '9']);
   }
 }
+/** A time, and under it a square for each of the 600 calls it was for. */
+async function fast() {
+  mkdirSync(`${out}/fast`, { recursive: true });
+  const p = await room('/fast/?test');
+  await p.evaluate(() => {
+    const og = document.createElement('div'); og.id = 'og';
+    og.append(document.querySelector('.wordmark').cloneNode(true));
+    og.insertAdjacentHTML('beforeend', '<h1 class="display" style="top:96px;font-size:250px;line-height:1;letter-spacing:-0.055em"><b style="font-weight:inherit"></b><span style="font-size:84px;letter-spacing:-0.035em;margin-left:26px">seconds</span></h1><p>for the experts of one GLM-5.2 word. How fast is yours?</p><canvas width="1200" height="630" style="left:0;top:0"></canvas>');
+    document.body.append(og);
+    const g = og.querySelector('canvas').getContext('2d'), stops = [[139, 92, 246], [77, 141, 255], [39, 189, 214], [58, 224, 143]];
+    for (let i = 0; i < 600; i++) {
+      const x = Math.floor(i / 8), t = (Math.round(x / 5) / 14.8) * 3, k = Math.min(2, Math.floor(t)), f = t - k;
+      g.fillStyle = `rgb(${stops[k].map((a, j) => Math.round(a + (stops[k + 1][j] - a) * f))})`;
+      g.beginPath(); g.roundRect(50 + Math.round(x * 14.7), 376 + (i % 8) * 18, 11, 14, 2); g.fill();
+    }
+  });
+  for (let n = Number(from); n <= Math.min(Number(to), 190); n++) {
+    await p.evaluate((said) => { const h = document.querySelector('#og h1'); h.querySelector('b').textContent = said; h.style.fontSize = said.length > 4 ? '178px' : '250px'; h.style.top = said.length > 4 ? '142px' : '96px'; }, onDial(n));
+    await save(p, `fast/${n}`, ['-lossless', '-z', '9']);
+  }
+}
 if (kind === 'both' || kind === 'percent') await percents();
 if (kind === 'both' || kind === 'seat') await seats();
 if (kind === 'both' || kind === 'sit') await sat();
 if (kind === 'both' || kind === '600') await six();
+if (kind === 'both' || kind === 'fast') await fast();
 await b.close();

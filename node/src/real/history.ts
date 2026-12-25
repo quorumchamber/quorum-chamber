@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import type { Cells } from './crowd.ts';
 import { seatCount, type MoeConfig } from './moe.ts';
 import type { Kept } from './mural.ts';
+import type { Paces } from './pace.ts';
 import type { TgCount } from './telegram.ts';
 import type { TillCount } from './till.ts';
 
@@ -21,6 +22,8 @@ export type History = {
   guests?: { sat: number; answered: number; same: number; most?: { people: number; seats: number }; book?: Kept };
   /** Who answered which of the 600 experts behind a word (crowd.ts). */
   crowd?: Cells;
+  /** How long visitors' computers took for the calls of one word (pace.ts). */
+  pace?: Paces;
   /** Answers sold (till.ts). */
   till?: TillCount;
   /** Answers given inside Telegram (telegram.ts). */

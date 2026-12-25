@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { both } from '../src/real/crowd.ts';
 import { historyOf, type History } from '../src/real/history.ts';
 import { joined, pack, unpack } from '../src/real/mural.ts';
+import { countOf, type Paces } from '../src/real/pace.ts';
 
 const floor = process.argv[2] ?? 'https://quorum-floor.onrender.com';
 const get = async (path: string) => { const r = await fetch(`${floor}${path}`, { signal: AbortSignal.timeout(20_000) }); if (!r.ok) throw new Error(`${path}: ${r.status}`); return r.json(); };
@@ -21,11 +22,15 @@ const h: History = fell ? { ...saved, ...(saved.guests && book && { guests: { ..
 // The experts of one word that visitors answered again, once there is a floor that hands them out.
 if (status.crowd) h.crowd = both(saved.crowd, (await get('/v1/600')).cells);
 else if (saved.crowd) h.crowd = saved.crowd;
+// The computers that were timed, once there is a floor that counts them.
+const paces = status.pace ? ((await get('/v1/pace')).by as Paces) : null, more = [paces, saved.pace].filter((p) => p != null).sort((a, b) => countOf(b) - countOf(a))[0];
+if (more) h.pace = more;
 if (fell) console.log(`THE FLOOR WENT BACK: it counts ${callsOf(live).toLocaleString('en-US')} calls and ${live.guests?.answered ?? 0} by guests, and ${callsOf(saved).toLocaleString('en-US')} and ${saved.guests?.answered ?? 0} were saved. Commit this file and deploy the floor.`);
 writeFileSync(file, `${JSON.stringify(h)}\n`);
 // The same totals once more, a line for each time they were saved: the front page draws its curve from them.
 const curve = new URL('../../web/src/data/sofar.json', import.meta.url), so = JSON.parse(readFileSync(curve, 'utf8')) as { since: string; at: [string, number, number][] }, point: [string, number, number] = [`${h.read.slice(0, 16)}Z`, callsOf(h), h.checked], last = so.at.at(-1);
 if (!last || (point[1] > last[1] && point[0] > last[0])) writeFileSync(curve, `{\n  "since": ${JSON.stringify(so.since)},\n  "at": [\n${[...so.at, point].map((x) => `    ${JSON.stringify(x).replaceAll(',', ', ')}`).join(',\n')}\n  ]\n}\n`);
+if (h.pace) console.log(`${countOf(h.pace)} computers timed`);
 if (h.crowd) console.log(`${h.crowd.match(/.{3}/g)!.filter((x) => x.trim()).length} of ${h.crowd.length / 3} experts of the word have an answer`);
 if (book) console.log(`${unpack(book.by).reduce((n, s) => n + (s ? 1 : 0), 0).toLocaleString('en-US')} of ${status.guests.book.words.toLocaleString('en-US')} words of the book have a color`);
 console.log(`since ${h.since}: ${h.seatCalls.reduce((a, b) => a + b, 0).toLocaleString('en-US')} calls, ${h.checked} checked, ${h.served.chats} answers, second look ${h.second?.asked ?? 0} for ${Object.keys(h.second?.calls ?? {}).length} machine(s)`);

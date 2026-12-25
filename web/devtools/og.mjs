@@ -1,5 +1,5 @@
 // Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-predictable, og-sit, og-friend, og-together, og-agents, og-word, og-cent, og-shipped, og-poem, og-run, og-runnew.
-// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home six seat live atlas models memory which predictable sit friend together agents word again cent shipped poem run runnew]
+// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home six fast seat live atlas models memory which predictable sit friend together agents word again cent shipped poem run runnew]
 // `live` and `which` ask the real demo something and shoot what it lights up. PLAYWRIGHT_FROM=<dir>/ says where playwright lives.
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -104,6 +104,26 @@ const make = {
     await relight(p);
     await p.waitForTimeout(300);
     await save(p, 'og-600');
+  },
+  /** The strip the page fills, in the colors of the layers. */
+  async fast() {
+    const p = await open('/fast/?test', 1440, 1000);
+    const src = await p.evaluate(() => {
+      const c = document.createElement('canvas'), g = c.getContext('2d'), k = 2, pitch = 1104 / 75, stops = [[139, 92, 246], [77, 141, 255], [39, 189, 214], [58, 224, 143]];
+      c.width = 1104 * k; c.height = 8 * 22 * k;
+      for (let i = 0; i < 600; i++) {
+        const x = Math.floor(i / 8), t = (x / 74) * 3, s = Math.min(2, Math.floor(t)), f = t - s;
+        g.fillStyle = `rgb(${stops[s].map((a, j) => Math.round(a + (stops[s + 1][j] - a) * f))})`;
+        g.beginPath(); g.roundRect(x * pitch * k, (i % 8) * 22 * k, (pitch - 3) * k, 19 * k, 5); g.fill();
+      }
+      return c.toDataURL('image/png');
+    });
+    await p.setViewportSize({ width: 1200, height: 630 });
+    await p.addStyleTag({ content: `${CSS} #og h1 { top: 110px; transform: none; width: auto; font-size: 108px !important; line-height: 1 !important; }` });
+    await card(p, ['Your chip', 'against GLM-5.2.'], [{ src, css: 'left:48px;top:392px;width:1104px' }]);
+    await relight(p);
+    await p.waitForTimeout(300);
+    await save(p, 'og-fast');
   },
   async home() {
     const p = await open('/');

@@ -257,3 +257,17 @@ export function drawSix(c: HTMLCanvasElement, t: SixOf, face: string): void {
   say(t.mine.size > 1 ? 'GLM-5.2 asked 600 of its experts for one word. The white ones were answered again by me, right to the byte.' : `GLM-5.2 asked 600 of its experts for one word. I answered for expert ${t.expert} of layer ${t.layer}, right to the byte.`, left + 2, 704, `400 27px ${face}`, '#a7b1c0');
   sign('quorumchamber.com/600', left);
 }
+
+/** How long somebody's computer took for the experts of one GLM-5.2 word. `secs`: as it is written. */
+export function drawPace(c: HTMLCanvasElement, t: { secs: string; thing: string; calls: number }, face: string): void {
+  const { g, say, sign } = card(c, face), left = 70, tall = 8, across = t.calls / tall, pitch = (RIGHT - left) / across, top = 560, high = 22;
+  say(t.secs, left - 14, 372, `500 380px ${face}`, '#edf1f7');
+  g.font = `500 380px ${face}`;
+  say('seconds', left + g.measureText(t.secs).width + 14, 372, `500 84px ${face}`, '#a7b1c0');
+  say(`for the experts of one GLM-5.2 word, on my ${t.thing}.`, left, 472, `500 48px ${face}`, '#edf1f7');
+  for (let i = 0; i < t.calls; i++) {
+    const x = Math.floor(i / tall);
+    g.fillStyle = spectrumRgba(x / (across - 1)); g.beginPath(); g.roundRect(left + x * pitch, top + (i % tall) * high, pitch - 4, high - 4, 3); g.fill();
+  }
+  sign('How fast is yours? quorumchamber.com/fast', left);
+}
