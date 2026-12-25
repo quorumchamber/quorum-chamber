@@ -90,13 +90,13 @@ export function OwnSeats({ toks, own, again, stopped, asked, busy, onTake }: Pro
   const { seats, coming, trouble } = own, did = doneBy(toks), some = did.mine > 0 && asked.length > 0;
   const next = seats.length < MOST_OWN ? offer(toks, seats) : null, now = next && seats.length ? next.mine - covered(toks, seats).mine : 0;
   if (did.words < 5 || (!some && !next)) return null;
-  const said = trouble || stopped;
+  const said = trouble || stopped, all = toks.reduce((a, t) => a + t.e.reduce((b, l) => b + l.length, 0), 0);
   return (
     <section className={s.box} aria-label="Work on this answer in your browser">
-      <h3>{some ? `Your browser worked on ${did.mine} of these ${did.words} words` : 'Your browser can work on this answer too'}</h3>
+      <h3>{some ? did.mine === did.words ? `Your browser worked on all ${did.words} words` : `Your browser worked on ${did.mine} of these ${did.words} words` : 'Your browser can work on this answer too'}</h3>
       <p>
         {again ? 'The same answer is being written again. A word gets its color when your browser has done its part of it.'
-          : some ? <>{did.same === did.calls ? `It did ${n(did.calls)} ${did.calls === 1 ? 'call' : 'calls'} and matched our machines to the byte every time.` : `${n(did.same)} of its ${n(did.calls)} calls matched our machines.`} {seats.length === 1 ? 'The seat stays' : 'The seats stay'} in this tab for your next questions.</>
+          : some ? <>{did.same === did.calls ? `Of the ${n(all)} calls in this answer it did ${n(did.calls)}, and matched our machines to the byte every time.` : `${n(did.same)} of its ${n(did.calls)} calls matched our machines.`} {seats.length === 1 ? 'The seat stays' : 'The seats stay'} in this tab for your next questions.</>
           : <>Seat {n(next!.seat)} is one of the model’s 1,024 experts, and it was called for {next!.mine} of these {next!.words} words. Put it in this tab, and we write the same answer again while your browser does the same math and compares.</>}
       </p>
       {seats.length > 0 && <ul className={s.seats}>{seats.map((x) => <li key={x}><i style={{ background: hueIn(seats, x) }} />Seat {n(x)}</li>)}</ul>}

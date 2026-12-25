@@ -100,7 +100,7 @@ for (const phone of [false, true]) {
   await p.screenshot({ path: at('2-again') });
   const top = await p.locator('[data-turn="1"] p').first().evaluate((e: Element) => e.getBoundingClientRect().top);
   assert.ok(top > 60 && top < (phone ? 844 : 900) * 0.7, `the words are at ${top}`);
-  await p.getByRole('heading', { name: /^Your browser worked on \d+ of these \d+ words$/ }).waitFor({ timeout: 20_000 });
+  await p.getByRole('heading', { name: /^Your browser worked on (all \d+|\d+ of these \d+) words$/ }).waitFor({ timeout: 20_000 });
   await p.getByRole('link', { name: 'See it as a picture' }).waitFor({ timeout: 20_000 });
   await p.waitForTimeout(700);
   await p.screenshot({ path: at('3-did') });

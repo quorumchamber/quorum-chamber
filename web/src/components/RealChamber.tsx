@@ -453,7 +453,7 @@ export function RealChamber() {
       if (t.role !== 'assistant' || !t.done || t.redo != null || q.role !== 'user' || !t.toks.length) continue;
       const calls = callsOf(t.toks), l = is && leansOn(is, calls);
       const lean = l && is ? { name: is.names[l.subject], hue: subjectHue(l.subject), seats: leaning(is, l.subject), lift: l.lift } : null;
-      const did = t.own.length ? doneBy(t.toks) : null, own = did?.mine ? { words: colored(t.toks, did.by, t.own), did: did.mine, of: did.words, calls: did.calls, same: did.same, seats: t.own.map((x) => [x, hueIn(t.own, x)] as const) } : null;
+      const did = t.own.length ? doneBy(t.toks) : null, own = did?.mine ? { words: colored(t.toks, did.by, t.own), did: did.mine, of: did.words, all: calls.reduce((a, b) => a + b, 0), calls: did.calls, same: did.same, seats: t.own.map((x) => [x, hueIn(t.own, x)] as const) } : null;
       const one = { own, lean, asked: q.text, said: t.toks.map((k) => k.text).join(''), tokens: t.toks.filter((k) => k.text).length, calls, checked: t.done.checked, identical: t.done.identical, machines: t.done.machines.length, fingerprint: t.done.fingerprint };
       if (!last) last = one;
       else if (last.lean && lean && lean.name !== last.lean.name) return [last, one];

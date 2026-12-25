@@ -223,14 +223,14 @@ export function drawSit(c: HTMLCanvasElement, t: Sat, face: string): void {
   }, face);
 }
 
-/** An answer somebody's own tab worked on. `did` of its `of` words went to their seats. */
-export type OwnWork = { words: Sat['words']; did: number; of: number; calls: number; same: number; seats: readonly (readonly [seat: number, hue: string])[] };
+/** An answer somebody's own tab worked on. `did` of its `of` words called one of their seats. */
+export type OwnWork = { words: Sat['words']; did: number; of: number; /** Calls in the whole answer. */ all: number; calls: number; same: number; seats: readonly (readonly [seat: number, hue: string])[] };
 /** Words that fit in a size that can be read on a phone. */
 const MOST_WORDS = 64;
 export function drawOwn(c: HTMLCanvasElement, asked: string, t: OwnWork, face: string): void {
   const words = t.words.length > MOST_WORDS ? [...t.words.slice(0, MOST_WORDS), { text: '…', color: null }] : t.words, q = plain(asked).replace(/\s+/g, ' ').trim();
   drawLit(c, {
-    words, room: new Map(), seats: t.seats, at: 'quorumchamber.com/live', head: 'I asked. My browser did the words in color.',
-    line: right(`“${q.length > 60 ? `${q.slice(0, 58).trimEnd()}…` : q}” ${n(t.did)} of the ${n(t.of)} words went to my ${t.seats.length > 1 ? 'seats' : 'seat'}`, t.calls, t.same),
+    words, room: new Map(), seats: t.seats, at: 'quorumchamber.com/live', head: t.did === t.of ? 'I asked. My browser worked on every word.' : 'I asked. My browser worked on the words in color.',
+    line: right(`“${q.length > 60 ? `${q.slice(0, 58).trimEnd()}…` : q}” My ${t.seats.length > 1 ? 'seats' : 'seat'} did ${n(t.calls)} of the answer’s ${n(t.all)} calls`, t.calls, t.same),
   }, face);
 }

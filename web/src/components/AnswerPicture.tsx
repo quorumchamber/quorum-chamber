@@ -30,7 +30,7 @@ export function AnswerPicture({ told, before, ask }: { told: Told; before: Told 
   return (
     <Picture id="picture" draw={draw} name={`quorum-${own ? 'mine-' : ''}${two && before ? `${before.fingerprint.slice(0, 4)}-` : ''}${told.fingerprint.slice(0, 8)}.png`} url="https://quorumchamber.com/live/" tools={tools}
       text={two ? `I asked one open AI two questions, and each one woke a different crowd of its experts. It runs split across ${told.machines} machines.\n\nShow me yours. @quorumchamber`
-        : own ? `I asked an open AI a question, and my own browser worked on ${own.did} of the ${own.of} words. ${own.seats.length === 1 ? 'One of its 1,024 experts runs' : `${own.seats.length} of its 1,024 experts run`} in my tab.\n\nHow many words can yours do? @quorumchamber`
+        : own ? `I asked an open AI a question, and my own browser worked on ${own.did === own.of ? `all ${own.of}` : `${own.did} of the ${own.of}`} words. ${own.seats.length === 1 ? 'One of its 1,024 experts runs' : `${own.seats.length} of its 1,024 experts run`} in my tab.\n\nHow many words can yours do? @quorumchamber`
         : `I asked an open AI that runs split across ${told.machines} machines. This is every expert it called to write the answer.\n\nWhat does yours look like? @quorumchamber`}
       label={two && before ? `The seats two answers called, drawn as rings: one leaned toward ${spoken(before.lean!.name)}, the other toward ${spoken(told.lean!.name)}.`
         : own ? `The answer in large words, with the ${own.did} this browser worked on in color, and its ${own.seats.length === 1 ? 'seat' : 'seats'} in the ring of 1,024.`
