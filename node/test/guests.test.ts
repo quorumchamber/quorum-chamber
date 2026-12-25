@@ -86,6 +86,18 @@ const room = (more: Partial<GuestsOptions> = {}) => {
 };
 const settle = () => new Promise((r) => setTimeout(r, 5));
 
+test('a seat called for about a third of the text is given before one that is always or hardly called', async () => {
+  let at = 0;
+  const { g, sit } = room({ read: async (tokens, _first, note) => {
+    // Seat 3 is called by every token, seat 5 by three in eight, seat 9 once.
+    const jobs = tokens.flatMap((_, tok) => [{ seat: 3, tok }, ...(tok % 3 === 0 ? [{ seat: 5, tok }] : []), ...(at++ === 0 ? [{ seat: 9, tok }] : [])]);
+    note({ q: new Int16Array(16), scale: new Float64Array(8), t: 8, n: 2 }, jobs, jobs.map(() => Float32Array.of(0)));
+  } });
+  await g.warm(40);
+  assert.deepEqual([sit(), sit(), sit(), sit()].map((x) => x.heard[0].data.seat), [5, 9, 3, 5]);
+  g.close();
+});
+
 test('nothing is read to an empty room, and somebody who comes later hears what was just read', async () => {
   const { g, seen, sit } = room();
   assert.equal(await g.turn(), 0);

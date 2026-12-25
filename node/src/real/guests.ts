@@ -33,8 +33,8 @@ export const WARM = 160;
 const BEHIND = 48;
 /** Answers waited for from one guest. One that falls further behind has gone. */
 const DUE = 512;
-/** Seats a guest without a wish is given one of: the ones the book calls most, so that something happens. */
-const LIVELY = 24;
+/** A guest without a wish gets one of these seats, the ones the book calls for about a third of its tokens. Often enough to watch, and still a part of the text and not all of it. */
+const LIVELY = 24, THIRD = 0.35;
 
 type Guest = { id: string; seat: number; out: Out; due: Map<number, string>; answered: number; same: number };
 
@@ -97,11 +97,11 @@ export class Guests {
   }
   private count(jobs: ExpertJob[]) { for (const j of jobs) this.called[j.seat]++; }
 
-  /** One of the lively seats with the fewest guests on it. */
+  /** One of those seats, with the fewest guests on it. */
   private pick(): number {
-    const { seats, random = Math.random } = this.o, calls = this.called, on = new Map<number, number>();
+    const { seats, random = Math.random } = this.o, on = new Map<number, number>();
     for (const g of this.here.values()) on.set(g.seat, (on.get(g.seat) ?? 0) + 1);
-    const all = Array.from({ length: seats }, (_, i) => i), heard = all.filter((s) => calls[s]).sort((a, b) => calls[b] - calls[a]).slice(0, LIVELY), some = heard.length ? heard : all, few = Math.min(...some.map((s) => on.get(s) ?? 0)), free = some.filter((s) => (on.get(s) ?? 0) === few);
+    const all = Array.from({ length: seats }, (_, i) => i), heard = all.filter((s) => this.called[s]).sort((a, b) => Math.abs(this.often(a) - THIRD) - Math.abs(this.often(b) - THIRD) || a - b).slice(0, LIVELY), some = heard.length ? heard : all, few = Math.min(...some.map((s) => on.get(s) ?? 0)), free = some.filter((s) => (on.get(s) ?? 0) === few);
     return free[Math.min(free.length - 1, Math.floor(random() * free.length))];
   }
 
