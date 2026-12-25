@@ -166,11 +166,12 @@ export function Sit() {
     setAt('bring'); setCame(0); setAway('');
     sitting.current = true;
     step('chair');
-    // On a phone the page they are about to color is below the button.
-    if (book.current && book.current.getBoundingClientRect().bottom > window.innerHeight) book.current.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+    // The page they are about to color is below the button on a phone, and above the one at the whole book.
+    const box = book.current?.getBoundingClientRect();
+    if (book.current && box && (box.bottom > window.innerHeight || box.top < 0)) book.current.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
     try {
       const [{ loadMoe, browserShelf }, { OLMOE }, { Checkpoint }] = await Promise.all([import('@/lib/moeLoad'), import('@/lib/moe'), import('@/lib/checkpoint')]);
-      // A holder's own seat is found where it is kept. A guest leaves nothing behind.
+      // A holder's own seat is found where it is kept. A guest's is not kept.
       const r = await fetch('/olmoe.prints');
       if (!r.ok) throw new Error('The list of fingerprints did not load.');
       held.current = await loadMoe(OLMOE, { seats: [me.seat], prints: new Uint8Array(await r.arrayBuffer()), root: ROOT, from: new Checkpoint(OLMOE.files), shelf: { get: browserShelf('olmoe').get, put: async () => {} }, heard: (x) => setCame(x.done / x.of) });
@@ -275,7 +276,7 @@ export function Sit() {
               </section>
             )}
           </div>
-          <BookWall title={seat?.title ?? 'A Christmas Carol'} hand={wall} />
+          <BookWall title={seat?.title ?? 'A Christmas Carol'} hand={wall} sit={at === 'look' && seat ? () => void sitDown() : undefined} />
           {kept && (
             <div className={s.share}><Picture id="picture" draw={draw} name={`quorum-seat-${id}-carol.png`} url={link} title="Show them your part of it" note="It shows the last lines the AI read, with your words in color."
               text={kept.others ? `${n(kept.others + 1)} of us sat inside an open AI while it read A Christmas Carol.\n\nOur computers worked on the words in color. @quorumchamber` : `I sat inside an open AI while it read A Christmas Carol.\n\nMy browser worked on the words in color. @quorumchamber`}

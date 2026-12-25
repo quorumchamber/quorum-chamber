@@ -147,7 +147,10 @@ assert.equal(now.read, quiet, 'nothing is read to an empty room');
 // A friend's link, on a phone.
 const q = await visit('/sit/?by=300', true);
 await q.getByText('Your friend sat in seat 300.').waitFor();
-await q.getByRole('button', { name: /^Take seat 92[67]$/ }).click();
+await q.getByRole('button', { name: /^Take seat 92[67]$/ }).waitFor();
+// The button at the whole book sits down too, and brings the page that is read back into view.
+await q.getByRole('button', { name: 'Color your own words' }).click();
+await q.waitForFunction(() => { const r = document.querySelector('[class*="book"]')!.getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight; }, null, { timeout: 5000 });
 await q.getByText('You’re in.').waitFor({ timeout: 20_000 });
 await q.waitForTimeout(12_000);
 await q.screenshot({ path: join(shots, 'sit-4-phone.png') });

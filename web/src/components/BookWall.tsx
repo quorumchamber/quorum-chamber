@@ -15,7 +15,7 @@ const n = (v: number) => v.toLocaleString('en-US'), EVERY_MS = 60_000, BARE = 'r
 const shapeOf = (width: number, words: number): Shape => { const pitch = width < 640 ? 3 : 5, cols = Math.max(1, Math.floor(width / pitch)); return { pitch, cols, rows: Math.ceil(words / cols), dpr: Math.min(3, window.devicePixelRatio || 1) }; };
 
 /** Every word of the book as a mark, in the color of the seat that first worked on it. */
-export function BookWall({ title, hand }: { title: string; hand: Ref<Hand> }) {
+export function BookWall({ title, hand, sit }: { title: string; hand: Ref<Hand>; /** For somebody who only looks on so far. */ sit?: () => void }) {
   const cv = useRef<HTMLCanvasElement>(null), box = useRef<HTMLElement>(null), ring = useRef<HTMLElement>(null), wall = useRef<Wall>({ by: new Uint16Array(0), mine: new Set(), at: -1 }), shape = useRef<Shape | null>(null), text = useRef<string[] | null>(null);
   const [sum, setSum] = useState<{ words: number; done: number; mine: number } | null>(null), [point, setPoint] = useState<{ word: number; line: string } | null>(null);
 
@@ -90,17 +90,20 @@ export function BookWall({ title, hand }: { title: string; hand: Ref<Hand> }) {
   return (
     <section ref={box} className={s.wall} data-on={sum ? '' : undefined}>
       <div className={s.head}>
-        <h2>{!sum ? 'The whole book' : sum.done === sum.words ? 'The whole book is in color' : sum.done ? `${part(sum.done, sum.words)} of the whole book is in color` : 'No word of the whole book has a color yet'}</h2>
+        <h2>{!sum ? 'The whole book' : sum.done === sum.words ? 'The whole book is in color' : sum.done ? `${part(sum.done, sum.words)} of the whole book is in color` : 'The first word of the book is still free'}</h2>
         <p>These are all {n(sum?.words ?? 28_435)} words of {title}. The first seat to work on a word and match us to the byte gives it its color, and the word keeps it.</p>
       </div>
       <div className={s.canvas}>
         <canvas ref={cv} role="img" aria-label={sum ? `${n(sum.done)} of ${n(sum.words)} words have a color.` : 'The words of the book as marks.'} onPointerMove={(e) => void look(e)} onPointerDown={(e) => void look(e)} onPointerLeave={() => { setPoint(null); show(); }} />
         <i ref={ring} hidden aria-hidden="true" />
       </div>
-      <p className={s.line} role="status">
+      <div className={s.foot}>
+        {sum && sit && <button type="button" className="btn btn-ghost" onClick={sit}>{sum.done ? 'Color your own words' : 'Color the first one'}</button>}
+        <p className={s.line} role="status">
         {point ? <><q>{point.line}</q> <span>{by ? (wall.current.mine.has(point.word) ? 'Yours' : `Seat ${n((by - 1) % SEATS)}`) : 'Nobody yet'}</span></>
           : sum ? <>{sum.mine > 0 && <b>{n(sum.mine)} {sum.mine === 1 ? 'word is' : 'words are'} yours, in white. </b>}The ring is where it reads now. Touch a mark to see the words there.</> : ' '}
-      </p>
+        </p>
+      </div>
     </section>
   );
 }

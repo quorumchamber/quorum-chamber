@@ -6,8 +6,12 @@
 .canvas { position: relative; margin-top: var(--s5); }
 .canvas i { position: absolute; left: -10px; top: -10px; width: 20px; height: 20px; border: 1.5px solid #ffffff; border-radius: 50%; box-shadow: 0 0 0 2px rgba(5, 8, 14, 0.72), inset 0 0 0 2px rgba(5, 8, 14, 0.72); pointer-events: none; }
 .canvas canvas { display: block; cursor: crosshair; touch-action: pan-y; }
-.line { margin: var(--s4) 0 0; min-height: 3.3em; font-size: 15px; line-height: 1.65; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.foot { display: flex; align-items: center; gap: var(--s3) var(--s5); margin-top: var(--s4); }
+.foot button { flex: none; }
+.line { margin: 0; min-height: 3.3em; display: flow-root; align-content: center; font-size: 15px; line-height: 1.65; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .line b { font-weight: 500; color: var(--text); }
 .line q { color: var(--text); quotes: '\201C' '\201D'; }
 .line span { margin-left: var(--s2); }
 @media (max-width: 899px) { .head { grid-template-columns: minmax(0, 1fr); } }
+/* The marks are taller than a phone, so what they say and the button come first there. */
+@media (max-width: 599px) { .wall { display: flex; flex-direction: column; } .foot { flex-direction: column; align-items: flex-start; } .canvas { order: 1; } }
