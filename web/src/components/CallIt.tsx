@@ -107,7 +107,7 @@ export function CallIt() {
           <li><b>Terminal</b>Your question goes after /ask/, with a plus for every space. Four are answered at once, and the rest wait in line.</li>
           <li><b>Address</b><span className="mono">{FLOOR.replace('https://', '')}/v1</span></li>
           <li><b>Agents</b><span><Link className="link" href="/agents/">Add it to Claude, Codex</Link> or any other that speaks MCP.</span></li>
-          <li><b>Key</b>Any text will do. There are no accounts.</li>
+          <li><b>Key</b><span>Any text will do. There are no accounts. <Link className="link" href="/seat/#claim">Hold a seat</Link> and your own key goes first in line.</span></li>
           <li><b>Room</b>Up to 800 tokens in and 200 out. Two apps wait in line at a time, behind the people asking on this page.</li>
           <li><b>Extra</b>Every answer also says how many calls each machine took, and the fingerprint of its run.</li>
         </ul>

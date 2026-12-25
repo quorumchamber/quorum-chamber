@@ -248,7 +248,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
           <p className="lede">The tab on your computer is waiting. Choose how many seats and sign once, and it starts answering for them.</p>
         </> : <>
         <h2 className="display"><Words>Open a tab,</Words> <span className="lit"><Words>hold a seat.</Words></span></h2>
-        <p className="lede">Choose how many seats and sign once, here or on your phone. This tab starts answering for them, with nothing to install. For a machine that stays on day and night, run <code>quorum join</code> there and claim for it here.</p>
+        <p className="lede">Choose how many seats and sign once, here or on your phone. This tab starts answering for them, with nothing to install, and gives you a key to use the model in your own apps. For a machine that stays on day and night, run <code>quorum join</code> there and claim for it here.</p>
         </>}
       </div>
       <TabServe t={tab} ticker={ticker} />

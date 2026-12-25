@@ -115,6 +115,7 @@ const FAQ: [string, string][] = [
     ['Can I hold seats on my phone?', 'Yes, up to 32 of them. Open this page in the browser inside your wallet, Phantom or Solflare, choose how many and sign. The phone reads 12.6 MB a seat once, so do that on Wi-Fi. Then it answers while this page is in front of you, and keeps its own screen on. We ran all of it in Apple’s iPhone simulator, so tell us if your phone does something odd.'],
     ['What if I clear my browser’s data?', 'The key this browser made goes with it, and so does the little SOL it kept for payout fees. Your tokens stay in your wallet and your seats stay on chain: claim again and a new key takes over. Stop here sends that SOL back to your wallet first.'],
   ] as [string, string][] : []),
+  ...(brand.mint ? [['Can I use the model myself?', 'Yes, and holding a seat puts you first in line. The box where your seats are open shows a base URL and a key, and they go into any app that takes an OpenAI base URL. Each of the 1,024 seats is worth about 840 tokens a day. After that your apps wait in the same line as everyone. The key works while your seats are open and for a day after. On a machine of its own, quorum key prints the same from the next release.'] as [string, string]] : []),
   ['Do more holders make answers faster?', 'Not a single answer. A word passes through the model’s layers one after another, and each layer’s calls already go out at once. More holders mean more seats covered, spare copies of the busy seats, and more people served at the same time.'],
   ['Can my laptop hold a seat?', 'Yes, while it stays on. A seat is about 20 MB of memory, so 8 GB to spare holds around 400. A machine that sleeps is not called, and is not paid while it sleeps.'],
   ['Do I need a GPU?', 'No. A seat is integer arithmetic on a CPU, and the live seats above reply in about 3 ms, network included. A graphics card works too and gives the same bytes. You can time a GLM-5.2 size seat on both further up this page, without installing anything.'],
@@ -168,7 +169,7 @@ export default function SeatPage() {
               <span className="lit"><Words>Get paid when it answers.</Words></span>
             </h1>
             <p className={`lede ${s.lede}`}>
-              A seat is one expert of the model, about 20 MB, kept in your machine’s memory. When a question routes through it, your machine computes the answer and the asker’s tab pays your wallet in USDC. This page is the whole guide.
+              A seat is one expert of the model, about 20 MB, kept in your machine’s memory. When a question routes through it, your machine computes the answer and the asker’s tab pays your wallet in USDC. The seat is yours to use as well: it comes with a key for your own apps.
             </p>
             <div className={s.ctas}>
               <a href={brand.mint ? '#claim' : '#try'} className="btn btn-primary">{brand.mint ? <><span className={s.byMouse}>Hold a seat in this tab</span><span className={s.byHand}>Hold a seat on this phone</span></> : 'Try a seat here'}</a>
