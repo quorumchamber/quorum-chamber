@@ -1,0 +1,16 @@
+.room { margin-bottom: var(--s4); padding: var(--s4) var(--s5); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--deck-2); }
+.row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3) var(--s6); }
+.row p { margin: 0; font-size: 15px; line-height: 1.5; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.row b { font-weight: 500; color: var(--text); }
+.row button { flex: none; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 15px; text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--line-3); cursor: pointer; }
+.row button:hover { text-decoration-color: currentColor; }
+.places { display: grid; grid-template-columns: repeat(100, minmax(0, 1fr)); gap: 3px; margin-top: var(--s3); }
+.places i { height: 14px; border-radius: 1px; background: var(--line-2); transition: background 400ms; }
+.places [data-on] { background: var(--air); }
+@media (max-width: 760px) {
+  .room { padding: var(--s4); }
+  .row { flex-direction: column; gap: var(--s2); }
+  .room[data-quiet] .places { display: none; }
+  .places { grid-template-columns: repeat(50, minmax(0, 1fr)); gap: 2px; }
+}
+@media (prefers-reduced-motion: reduce) { .places i { transition: none; } }

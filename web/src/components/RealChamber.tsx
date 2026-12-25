@@ -14,6 +14,7 @@ import { askingPass } from '@/lib/seatPass';
 import { GOT_RIGHT, seatMap, sendHome } from '@/lib/sendHome';
 import { spectrumRgba } from '@/lib/spectrum';
 import { getSubjects, leaning, leansOn, slug, spoken, subjectHue, type Subjects } from '@/lib/subjects';
+import { Asking } from './Asking';
 import { Decode } from './Decode';
 import { colored, doneBy, hueIn, OwnSeats, useOwnSeats, type Did } from './OwnSeats';
 import { Roll } from './Roll';
@@ -512,6 +513,7 @@ export function RealChamber() {
         </span>
         <a className={s.raw} href={`${FLOOR}/v1/status`} target="_blank" rel="noreferrer">Raw status</a>
       </div>
+      <Asking />
 
       <div className={s.grid} ref={grid}>
         <div className={s.chatCol}>

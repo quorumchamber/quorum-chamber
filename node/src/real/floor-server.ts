@@ -14,7 +14,7 @@ import { Crowd, crowdDoor } from './crowd.ts';
 import { Pace, paceDoor } from './pace.ts';
 import { Guests, MOST_SEATS } from './guests.ts';
 import { MOST_OWN, Own, ownFrom } from './own.ts';
-import { readHistory } from './history.ts';
+import { readHistory, type Crowded } from './history.ts';
 import { countSeatCalls, seatStats } from './seat-stats.ts';
 import { readFileSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
@@ -84,7 +84,7 @@ export class Contexts {
   }
 }
 /** One question in line. `read`: a sentence to read one word ahead instead of a question. `app` marks one that came from somebody's program or terminal: it waits behind the people on the page. `empty`: seats the asker sent home. */
-type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; fills?: number; app?: boolean; /** Who goes first with this one: the wallet that holds the seats or a friend it lent them to, and how many seats. */ seat?: string; seats?: number; from?: 'terminal' | 'telegram'; /** Its answer is sold (pay.ts), so whoever checks it is paid out of that. */ paid?: boolean; empty?: Uint8Array; read?: number[]; /** Seats the asker's own tab holds (own.ts). */ own?: number[] };
+type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; fills?: number; app?: boolean; /** Who goes first with this one: the wallet that holds the seats or a friend it lent them to, and how many seats. */ seat?: string; seats?: number; from?: 'terminal' | 'telegram'; /** Its answer is sold (pay.ts), so whoever checks it is paid out of that. */ paid?: boolean; empty?: Uint8Array; read?: number[]; /** Seats the asker's own tab holds (own.ts). */ own?: number[]; /** One of our own checks, which says so. */ test?: boolean };
 
 export type FloorOptions = {
   c: MoeConfig;
@@ -195,6 +195,7 @@ export class FloorServer {
 
   constructor(readonly o: FloorOptions) {
     this.before = o.history ? readHistory(o.history, o.c) : null;
+    if (this.before?.asking) this.crowded = this.before.asking;
     if (this.before) { this.seatCalls = [...this.before.seatCalls]; this.served = { ...this.served, ...this.before.served }; }
     this.till = o.till?.(this.before?.till) ?? null;
     this.crowd = o.crowd ? Crowd.read(o.crowd, this.before?.crowd) : null;
@@ -362,6 +363,8 @@ export class FloorServer {
       proof: this.proof.map((r) => ({ seed: r.seed, prompt: r.prompt, maxNew: r.maxNew, temperature: r.temperature, topP: r.topP, text: r.text, fingerprint: r.fingerprint, ms: r.ms, reference: ref.find((x) => x.seed === r.seed)?.fingerprint ?? null })),
       reference: this.reference ? { machine: this.reference.machine ?? null, weightsRoot: this.reference.weightsRoot ?? null } : null,
       queue: this.queue.length + this.active.length, answering: this.active.length, atOnce: this.atOnce, most: this.together?.most ?? 0,
+      /** Chats people have going now, how many there is room for, and the most there ever were. */
+      asking: this.asking(),
       served: this.served,
       seatCalls: seatStats(this.seatCallsFor()),
       tab: ch?.tab.toBase58() ?? null,
@@ -382,6 +385,16 @@ export class FloorServer {
       /** And seats the asker's tab holds, so that it can work on its own answer: this many at most. */
       own: MOST_OWN,
     };
+  }
+
+  /** Chats people have going, answered or in line. Apps and our own checks are left out. */
+  private get talking(): number {
+    return [...this.active, ...this.queue].filter((j) => !j.app && !j.test && !j.read && !j.gone).length;
+  }
+  /** The most there ever were, and when. */
+  private crowded: Crowded = { most: 0, at: null };
+  private asking() {
+    return { now: this.talking, places: this.atOnce, ...this.crowded };
   }
 
   /** What a conversation may come to, in tokens. */
@@ -530,6 +543,7 @@ export class FloorServer {
     if (cors(req, res)) return;
     if (req.method === 'GET' && url.pathname === '/healthz') return json(res, 200, { ok: true, phase: this.phase });
     if (req.method === 'GET' && (url.pathname === '/v1/status' || url.pathname === '/')) return json(res, 200, this.status());
+    if (req.method === 'GET' && url.pathname === '/v1/asking') return json(res, 200, this.asking());
     if (req.method === 'GET' && url.pathname === '/v1/holders') return json(res, 200, this.rounds.seated(url.searchParams.get('wallet')));
     if (req.method === 'POST' && url.pathname === '/v1/chat') return this.enqueue(req, res);
     if (req.method === 'POST' && url.pathname === '/v1/foresee') return this.enqueueRead(req, res);
@@ -668,6 +682,7 @@ export class FloorServer {
     const next = this.queue.findIndex((j) => (job.seat ? !j.seat : j.app));
     const at = job.app || next < 0 ? this.queue.length : next;
     this.queue.splice(at, 0, job);
+    if (this.talking > this.crowded.most) this.crowded = { most: this.talking, at: new Date().toISOString() };
     job.out.event('queue', { position: at === 0 && this.fits(job) ? 0 : at + 1 });
     this.pump();
     return () => {
@@ -701,7 +716,7 @@ export class FloorServer {
       : typeof body.prompt === 'string' ? [{ role: 'user', content: body.prompt.slice(0, 4000) }] : [];
     if (!messages.length || messages[messages.length - 1].role !== 'user') return json(res, 400, { error: 'the last message must be from the user' });
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
-    const leave = this.join({ messages, topP: proof?.topP ?? TOP_P, ...asked(body.maxTokens, body.temperature, body.seed), proof: proof?.seed ?? null, out: pass ? this.lane.count(pass, sseOut(res)) : sseOut(res), gone: false, ...(own && !proof ? { own } : {}), ...(empty && !proof ? { empty } : {}), ...(ahead ? { seat: pass.who, seats: pass.seats } : {}) });
+    const leave = this.join({ messages, topP: proof?.topP ?? TOP_P, ...asked(body.maxTokens, body.temperature, body.seed), proof: proof?.seed ?? null, out: pass ? this.lane.count(pass, sseOut(res)) : sseOut(res), gone: false, ...(/quorum-check/.test(req.headers['user-agent'] ?? '') && { test: true }), ...(own && !proof ? { own } : {}), ...(empty && !proof ? { empty } : {}), ...(ahead ? { seat: pass.who, seats: pass.seats } : {}) });
     res.on('close', () => { if (!res.writableFinished) leave(); });
   }
 

@@ -5,6 +5,7 @@ import { after, before, test } from 'node:test';
 import { Usual } from '../src/ahead.ts';
 import { Arena } from '../src/real/arena.ts';
 import { CaughtLying, Chamber, discoverMachines } from '../src/real/chamber.ts';
+import { historyOf } from '../src/real/history.ts';
 import { LocalExperts, Together, generate, loadFloor, seatCount, type FloorW, type GenStep } from '../src/real/moe.ts';
 import { RealSeat, bandSeats } from '../src/real/seat.ts';
 import { C, Random, randomChamber } from './random-moe.ts';
@@ -131,6 +132,13 @@ test('a crowd waits in line for memory, not for luck: everybody is answered, and
   assert.ok(people >= 5 && people < 24, `${people} at once`);
   assert.ok(held <= most + Math.max(...fills), `${held} tokens in room for ${most}`);
   assert.ok(together.filter((t) => t[0].data.position > 0).length >= 24 - people, 'the others were told they were in line');
+  // The page is told how many people are asking, and the most there ever were. Our own checks say who they are and don't count.
+  const asking = async () => (await fetch(`${room.url}/v1/asking`)).json() as Promise<{ now: number; places: number; most: number; at: string }>, was = await asking();
+  assert.deepEqual([was.now, was.places, was.most], [0, room.floor.atOnce, 24]);
+  assert.ok(Date.parse(was.at) <= Date.now());
+  await Promise.all(Array.from({ length: 30 }, (_, i) => fetch(`${room.url}/v1/chat`, { method: 'POST', headers: { 'user-agent': 'quorum-check' }, body: JSON.stringify({ prompt: `check ${i}`, maxTokens: 2 }) }).then((r) => r.text())));
+  assert.deepEqual(await asking(), was);
+  assert.deepEqual(historyOf(JSON.parse(JSON.stringify(room.floor.status())), null).asking, { most: 24, at: was.at });
 });
 
 for (const known of [false, true]) test(`words tried early change nothing but the number of trips${known ? ', guessed from a table too' : ''}`, async () => {
