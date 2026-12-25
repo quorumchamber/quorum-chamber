@@ -1,6 +1,6 @@
 // Weights in one copy that every thread reads. A block is one WebAssembly memory of up to 2 GiB that all threads share;
 // each thread runs the kernel on it from an instance of its own, and has a strip at the start for its inputs and its sums.
-import { loadNative, type Native } from './native.ts';
+import { loadNative, type Native } from '../native.ts';
 import { BLOCK, BLOCK_BYTES, kernel, type Kernel } from './q4.ts';
 import { Q4_DOT_SHARED_WASM, Q4_SHARED_WASM } from './q4.shared.ts';
 

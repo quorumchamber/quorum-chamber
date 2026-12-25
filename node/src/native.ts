@@ -1,16 +1,15 @@
-// The C kernel of native.c on a server of ours: compiled once for the chip it runs on, and used only if it gives the plain
-// kernel's integers on the hardest inputs there are. Where there is no compiler, or no such chip, the WebAssembly one does it.
+// The C kernels of native.c on a server of ours: compiled once for the chip it runs on, and used only if they give the plain
+// kernels' integers on the hardest inputs there are. Where there is no compiler, or no such chip, the WebAssembly ones do it.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
 import { constants, cpus } from 'node:os';
 import { join, resolve } from 'node:path';
-import { hardest, hardestInputs } from './q4.ts';
+import { hardest, hardestInputs } from './glm/q4.ts';
+import { ACT_MAX, W_MAX, type RowsKernel } from './real/arena.ts';
 
-export type Native = {
+export type Native = RowsKernel & {
   name: string;
-  /** Where a view's memory is. It must outlive every use of the number. */
-  at(view: Uint8Array): number;
   take(base: number, x: number, t: number, cols: number, fix: number): void;
   matmul(base: number, w: number, s: number, rows: number, cols: number, x: number, t: number, out: number, fix: number): void;
 };
@@ -39,9 +38,9 @@ export function buildNative(dir: string, log: (line: string) => void = () => {},
 }
 
 export function loadNative(file: string): Native {
-  const m = { exports: {} as Native };
+  const m = { exports: {} as Omit<Native, 'file'> };
   process.dlopen(m, file, constants.dlopen.RTLD_NOW);
-  return m.exports;
+  return { ...m.exports, file };
 }
 
 /** Integer sums of a packed matrix's weights `w` and scales `s` times `q`'s vectors, as [vector][row], in memory made for it. */
@@ -56,5 +55,11 @@ export function sumsNative(k: Native, { rows, cols, t, w, s, q }: ReturnType<typ
 
 function agrees(k: Native): boolean {
   const right = hardest('plain'), got = sumsNative(k, hardestInputs());
-  return got.length === right.length && got.every((v, i) => v === right[i]);
+  if (!got.every((v, i) => v === right[i])) return false;
+  // One row of int8 weights, five vectors: every product as large as it gets, with either sign.
+  const cols = 2048, mem = new ArrayBuffer(cols * 11 + 20), sums = new Int32Array(mem, cols * 11 + (4 - (cols * 11) % 4) % 4, 5), base = k.at(new Uint8Array(mem));
+  new Int8Array(mem, 0, cols).fill(-W_MAX);
+  new Int16Array(mem, cols, cols * 5).forEach((_, i, x) => { x[i] = i < cols * 3 ? ACT_MAX : -ACT_MAX; });
+  k.rows8(base, 0, 1, cols, cols, 5, sums.byteOffset, 0, 1);
+  return sums.every((v, i) => v === (i < 3 ? -1 : 1) * W_MAX * ACT_MAX * cols);
 }

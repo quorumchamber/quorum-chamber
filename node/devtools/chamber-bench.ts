@@ -1,13 +1,17 @@
 // Where a word's time goes on the live chamber's floor, on made-up weights of OLMoE's own shape. Nothing is downloaded.
-//   npx tsx devtools/chamber-bench.ts [threads, default 4]
+//   npx tsx devtools/chamber-bench.ts [threads, default 4] [--wasm]
 import { readFileSync } from 'node:fs';
-import { cpus } from 'node:os';
+import { cpus, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildNative, loadNative } from '../src/native.ts';
 import { Arena, matmul, quantBatch, type QMatrix } from '../src/real/arena.ts';
 import { Rows } from '../src/real/past.ts';
-import { forward, OLMOE as c, Session, type FloorW } from '../src/real/moe.ts';
+import { forward, OLMOE as c, runExpert, Session, type FloorW } from '../src/real/moe.ts';
 
 const threads = Number(process.argv[2] ?? 4), hk = c.heads * c.headDim;
-const a = new Arena({ threads });
+/** `--wasm`: without the kernel compiled for this chip. */
+const file = process.argv.includes('--wasm') ? null : buildNative(join(tmpdir(), 'chamber-bench'), console.log), native = file ? loadNative(file) : null;
+const a = new Arena({ threads, native });
 a.reserve(2 * c.vocab * c.hidden + c.layers * 4 * hk * c.hidden + (1 << 20));
 let h = 1;
 const made = (rows: number, cols: number): QMatrix => {
@@ -37,6 +41,16 @@ for (let go = 0; go < 12; go++) {
   sweep.push(performance.now() - at);
 }
 console.log(`the ${all.length} products of one word: ${mid(sweep).toFixed(1)} ms, for ${(all.reduce((s, m) => s + m.rows * m.cols, 0) / 1e6).toFixed(0)} MB of weights`);
+
+// A seat machine has one thread and more experts than its cache holds, so each call reads its weights from memory.
+const own = new Arena({ native }), seats = 48;
+own.reserve(seats * 3 * c.inter * c.hidden + (1 << 20));
+const held = Array.from({ length: seats }, (_, seat) => { const one = (rows: number, cols: number): QMatrix => { const ptr = own.alloc(rows * cols); own.i8(ptr, rows * cols).set(a.i8(f.embed.ptr + seat * 4096, rows * cols)); return { ptr, rows, cols, scale: new Float64Array(rows).fill(1 / (127 * Math.sqrt(cols))) }; }; return { seat, gate: one(c.inter, c.hidden), up: one(c.inter, c.hidden), down: one(c.hidden, c.inter) }; });
+for (const t of [1, 4]) {
+  const xs = quantBatch(Array.from({ length: t }, (_, k) => Float64Array.from({ length: c.hidden }, (_, i) => Math.cos(i * 1.7 + k))), c.hidden), each: number[] = [];
+  for (let i = 0; i < 300; i++) { const at = performance.now(); runExpert(own, c, held[(i * 7) % seats], xs); each.push(performance.now() - at); }
+  console.log(`a seat's answer to ${t}: ${mid(each.slice(100)).toFixed(2)} ms on one thread`);
+}
 
 const nothing = new Float32Array(c.hidden), s = new Session(c);
 for (const upTo of [50, 150, 300, 600, 1000]) {

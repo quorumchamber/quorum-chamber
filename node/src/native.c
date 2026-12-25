@@ -1,8 +1,8 @@
-// q4.wat's sums on the wide instructions of a server's chip. A browser and a holder's node run WebAssembly, 16 bytes at a
-// time; this is for our own machines, which compile it for the chip they have (src/glm/native.ts). The sums are exact
+// The seats' sums on the wide instructions of a server's chip. A browser and a holder's node run WebAssembly, 16 bytes at a
+// time; this is for our own machines, which compile it for the chip they have (src/native.ts). The sums are exact
 // integers, so these are the same ones.
 //
-// A 12-bit input is split as x = 128 * hi + lo, lo 0..127 and hi -16..15, and a weight w is read as w + 8, 1..15; -8 times a
+// First the 4-bit weights of glm/q4.wat, then the 8-bit ones of real/kernels.wat. For the 4-bit ones a 12-bit input is split as x = 128 * hi + lo, lo 0..127 and hi -16..15, and a weight w is read as w + 8, 1..15; -8 times a
 // block's inputs is put right at the end. A block's scale s is taken in two bytes, because then everything fits: four (or
 // eight) products are at most 7,620 (15,240) in the low part and stay 16-bit, s's low byte times 128 is at most 32,640, and
 // 64 (32) blocks of such sums stay below 2^31.
@@ -158,6 +158,64 @@ static void matmul(const uint8_t *w, const uint8_t *s, uint32_t rows, uint32_t c
   }
 }
 
+// real/kernels.wat's matmul_rows: int8 weights times 12-bit inputs, rows r0 up to r1, [vector][row]. A row's sum fits in 32 bits.
+#if defined(__AVX512VNNI__) && defined(__AVX512BW__)
+#define VEC __m512i
+#define WIDE 32
+#define NONE _mm512_setzero_si512()
+#define LOADW(p) _mm512_cvtepi8_epi16(_mm256_loadu_si256((const __m256i *)(p)))
+#define ADDTO(a, w, p) _mm512_dpwssd_epi32(a, w, _mm512_loadu_si512(p))
+#define PLUS _mm512_add_epi32
+#define SUM _mm512_reduce_add_epi32
+#elif defined(__AVX2__)
+static int32_t sum32(__m256i v) { __m128i a = _mm_add_epi32(_mm256_castsi256_si128(v), _mm256_extracti128_si256(v, 1)); a = _mm_add_epi32(a, _mm_shuffle_epi32(a, 0x4e)); return _mm_cvtsi128_si32(_mm_add_epi32(a, _mm_shuffle_epi32(a, 0xb1))); }
+#define VEC __m256i
+#define WIDE 16
+#define NONE _mm256_setzero_si256()
+#define LOADW(p) _mm256_cvtepi8_epi16(_mm_loadu_si128((const __m128i *)(p)))
+#define ADDTO(a, w, p) _mm256_add_epi32(a, _mm256_madd_epi16(w, _mm256_loadu_si256((const __m256i *)(p))))
+#define PLUS _mm256_add_epi32
+#define SUM sum32
+#else
+#define VEC int32x4_t
+#define WIDE 8
+#define NONE vdupq_n_s32(0)
+#define LOADW(p) vmovl_s8(vld1_s8(p))
+#define ADDTO(a, w, p) vmlal_high_s16(vmlal_s16(a, vget_low_s16(w), vld1_s16(p)), w, vld1q_s16(p))
+#define PLUS vaddq_s32
+#define SUM vaddvq_s32
+#endif
+// One row times T vectors. Four running sums for each, so that no addition waits for the one before it.
+INLINE void row8(const int8_t *w, const int16_t *x, size_t cols, const int T, int32_t *sums) {
+  VEC a[4][4];
+#pragma GCC unroll 4
+  for (int k = 0; k < T; k++) a[k][0] = a[k][1] = a[k][2] = a[k][3] = NONE;
+  size_t c = 0;
+  for (; c + 4 * WIDE <= cols; c += 4 * WIDE) {
+#pragma GCC unroll 4
+    for (int u = 0; u < 4; u++) {
+      const VEC v = LOADW(w + c + u * WIDE);
+#pragma GCC unroll 4
+      for (int k = 0; k < T; k++) a[k][u] = ADDTO(a[k][u], v, x + k * cols + c + u * WIDE);
+    }
+  }
+  for (int k = 0; k < T; k++) {
+    int32_t s = SUM(PLUS(PLUS(a[k][0], a[k][1]), PLUS(a[k][2], a[k][3])));
+    for (size_t i = c; i < cols; i++) s += w[i] * x[k * cols + i];
+    sums[k] = s;
+  }
+}
+static void rows8(const int8_t *w, uint32_t rows, uint32_t cols, const int16_t *x, uint32_t t, int32_t *out, uint32_t r0, uint32_t r1) {
+  for (uint32_t r = r0; r < r1; r++) for (uint32_t k = 0; k < t; k += 4) {
+    const int8_t *wr = w + (size_t)r * cols;
+    const int16_t *xk = x + (size_t)k * cols;
+    const int n = t - k > 4 ? 4 : (int)(t - k);
+    int32_t sums[4];
+    switch (n) { case 1: row8(wr, xk, cols, 1, sums); break; case 2: row8(wr, xk, cols, 2, sums); break; case 3: row8(wr, xk, cols, 3, sums); break; default: row8(wr, xk, cols, 4, sums); }
+    for (int i = 0; i < n; i++) out[(size_t)(k + i) * rows + r] = sums[i];
+  }
+}
+
 // Node's side. These few declarations are Node-API's own, which keeps them the same from version to version; written out, no
 // headers have to be there where this is compiled.
 typedef struct napi_env__ *napi_env;
@@ -203,10 +261,16 @@ static napi_value node_matmul(napi_env env, napi_callback_info info) {
   if (numbers(env, info, 9, v)) { uint8_t *base = (uint8_t *)(uintptr_t)v[0]; matmul(AT(1), AT(2), (uint32_t)v[3], (uint32_t)v[4], AT(5), (uint32_t)v[6], (double *)AT(7), (int64_t *)AT(8)); }
   return NULL;
 }
+// rows8(base, w, rows, cols, x, t, out, r0, r1)
+static napi_value node_rows8(napi_env env, napi_callback_info info) {
+  double v[9];
+  if (numbers(env, info, 9, v)) { uint8_t *base = (uint8_t *)(uintptr_t)v[0]; rows8((int8_t *)AT(1), (uint32_t)v[2], (uint32_t)v[3], (int16_t *)AT(4), (uint32_t)v[5], (int32_t *)AT(6), (uint32_t)v[7], (uint32_t)v[8]); }
+  return NULL;
+}
 __attribute__((visibility("default"))) napi_value napi_register_module_v1(napi_env env, napi_value exports) {
-  const struct { const char *name; napi_callback f; } all_of[] = {{"at", where}, {"take", node_take}, {"matmul", node_matmul}};
+  const struct { const char *name; napi_callback f; } all_of[] = {{"at", where}, {"take", node_take}, {"matmul", node_matmul}, {"rows8", node_rows8}};
   napi_value v;
-  for (int i = 0; i < 3; i++) { napi_create_function(env, all_of[i].name, (size_t)-1, all_of[i].f, NULL, &v); napi_set_named_property(env, exports, all_of[i].name, v); }
+  for (int i = 0; i < 4; i++) { napi_create_function(env, all_of[i].name, (size_t)-1, all_of[i].f, NULL, &v); napi_set_named_property(env, exports, all_of[i].name, v); }
   napi_create_string_utf8(env, NAME, (size_t)-1, &v);
   napi_set_named_property(env, exports, "name", v);
   return exports;

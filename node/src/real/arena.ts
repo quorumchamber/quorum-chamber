@@ -19,14 +19,40 @@ type Kernels = {
   matmul_rows: (w: number, rows: number, cols: number, x: number, t: number, out: number, r0: number, r1: number) => void;
 };
 
+/** Rows of a product on a kernel compiled for this machine's chip (src/native.ts): on our own servers, never on a holder's. */
+export type RowsKernel = {
+  /** What a thread loads it from. */
+  file: string;
+  /** Where a view's memory is. It must outlive every use of the number. */
+  at(view: Uint8Array): number;
+  rows8(base: number, w: number, rows: number, cols: number, x: number, t: number, out: number, r0: number, r1: number): void;
+};
+
 const SHARED_PAGES = 32768;
+
+function compiled(native: RowsKernel, mem: WebAssembly.Memory): Kernels {
+  let buffer: ArrayBufferLike | null = null, base = 0;
+  // Memory that grows gets a new buffer, and may have moved.
+  const here = () => { if (mem.buffer !== buffer) base = native.at(new Uint8Array(buffer = mem.buffer)); return base; };
+  return {
+    mem,
+    matmul: (w, rows, cols, x, t, out) => native.rows8(here(), w, rows, cols, x, t, out, 0, rows),
+    matmul_rows: (w, rows, cols, x, t, out, r0, r1) => native.rows8(here(), w, rows, cols, x, t, out, r0, r1),
+  };
+}
 
 // One worker: wait for a job in its control block, run its rows on the shared memory, mark the job done.
 // Slots: 0 job number (-1 stops), 1-8 matmul_rows arguments, 9 last job done.
 const WORKER = `
 const { workerData } = require('node:worker_threads');
-const { mod, mem, ctl } = workerData;
-const rows = new WebAssembly.Instance(mod, { env: { mem } }).exports.matmul_rows;
+const { mod, mem, ctl, file } = workerData;
+let rows = new WebAssembly.Instance(mod, { env: { mem } }).exports.matmul_rows;
+if (file) {
+  const m = { exports: {} };
+  process.dlopen(m, file);
+  const base = m.exports.at(new Uint8Array(mem.buffer));
+  rows = (...a) => m.exports.rows8(base, ...a);
+}
 const c = new Int32Array(ctl);
 let seen = 0;
 for (;;) {
@@ -48,10 +74,10 @@ class Pool {
   private workers: Worker[] = [];
   private job = 0;
 
-  constructor(mod: WebAssembly.Module, mem: WebAssembly.Memory, n: number) {
+  constructor(mod: WebAssembly.Module, mem: WebAssembly.Memory, n: number, file?: string) {
     for (let i = 0; i < n; i++) {
       const c = new Int32Array(new SharedArrayBuffer(10 * 4));
-      const w = new Worker(WORKER, { eval: true, workerData: { mod, mem, ctl: c.buffer } });
+      const w = new Worker(WORKER, { eval: true, workerData: { mod, mem, ctl: c.buffer, file } });
       w.unref();
       this.ctl.push(c);
       this.workers.push(w);
@@ -105,7 +131,7 @@ export class Arena {
   readonly minThreadWork: number;
 
   /** `threads` above 1 puts the memory in a SharedArrayBuffer and starts `threads - 1` workers for big matmuls. */
-  constructor(o: { scratchInBytes?: number; scratchOutBytes?: number; threads?: number; minThreadWork?: number } = {}) {
+  constructor(o: { scratchInBytes?: number; scratchOutBytes?: number; threads?: number; minThreadWork?: number; native?: RowsKernel | null } = {}) {
     const threads = Math.max(1, Math.floor(o.threads ?? 1));
     this.minThreadWork = o.minThreadWork ?? 1 << 20;
     if (threads > 1) {
@@ -113,11 +139,12 @@ export class Arena {
       const mod = new WebAssembly.Module(Buffer.from(KERNELS_WASM_SHARED, 'base64'));
       const e = new WebAssembly.Instance(mod, { env: { mem } }).exports as unknown as Kernels;
       this.k = { mem, matmul: e.matmul, matmul_rows: e.matmul_rows };
-      this.pool = new Pool(mod, mem, threads - 1);
+      this.pool = new Pool(mod, mem, threads - 1, o.native?.file);
     } else {
       const e = new WebAssembly.Instance(new WebAssembly.Module(Buffer.from(KERNELS_WASM, 'base64'))).exports as unknown as Kernels;
       this.k = { mem: e.mem, matmul: e.matmul, matmul_rows: e.matmul_rows };
     }
+    if (o.native) this.k = compiled(o.native, this.k.mem);
     this.inBytes = o.scratchInBytes ?? 8 << 20;
     this.outBytes = o.scratchOutBytes ?? 8 << 20;
     this.scratchIn = this.alloc(this.inBytes);

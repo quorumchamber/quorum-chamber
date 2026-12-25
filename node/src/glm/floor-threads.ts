@@ -130,7 +130,7 @@ export class FloorThreads {
     return new FloorThreads([], { ctl: new SharedArrayBuffer(CTL_BYTES), page: new SharedArrayBuffer(pageBytes(widest)), widest, threads: 1, thread: 0 }, 0);
   }
 
-  /** `threads` counts the one that asks. `widest` is the longest row or column any matrix has, `expect` the bytes of weights that will be placed, if known, `native` a kernel from src/glm/native.ts. */
+  /** `threads` counts the one that asks. `widest` is the longest row or column any matrix has, `expect` the bytes of weights that will be placed, if known, `native` a kernel from src/native.ts. */
   static async open(threads: number, widest: number, expect = 0, native: string | null = null): Promise<FloorThreads> {
     const setup: Setup = { ctl: new SharedArrayBuffer(CTL_BYTES), page: new SharedArrayBuffer(pageBytes(widest)), widest, threads, thread: 0, native };
     const crew = Array.from({ length: threads - 1 }, (_, i) => new Worker(new URL(`./floor-threads${extname(import.meta.url)}`, import.meta.url), { workerData: { ...setup, thread: i + 1 } }));

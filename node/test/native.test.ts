@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { FloorThreads } from '../src/glm/floor-threads.ts';
-import { buildNative, loadNative, sumsNative } from '../src/glm/native.ts';
+import { buildNative, loadNative, sumsNative } from '../src/native.ts';
 import { SeatMemory, hardest, hardestInputs, packMatrix, placeMatrix, sumsJs } from '../src/glm/q4.ts';
-import { ACT_MAX, quantBatch } from '../src/real/arena.ts';
+import { ACT_MAX, Arena, matmul, quantBatch, quantMatrix } from '../src/real/arena.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'kernel-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -45,6 +45,21 @@ test('threads with the compiled kernel give the bytes of threads without it', as
     try { said.push(on.place([blob, blob], rows, cols)(x)); } finally { await on.close(); }
   }
   for (const got of said.slice(1)) assert.deepEqual(got, said[0]);
+});
+
+test('8-bit weights too: one thread or three, rows split anywhere, and after the memory grew', async (t) => {
+  if (!built[0].file) return t.skip('no compiler here');
+  for (const { file } of built) for (const threads of [1, 3]) {
+    const native = loadNative(file!), a = new Arena({ native, threads, minThreadWork: 1, scratchInBytes: 1 << 16, scratchOutBytes: 1 << 16 });
+    try {
+      for (const [rows, cols, n] of [[1, 16, 1], [5, 48, 2], [7, 112, 3], [3, 128, 4], [33, 144, 5], [64, 2048, 9]]) {
+        const m = quantMatrix(a, Float32Array.from({ length: rows * cols }, () => (draw(20001) - 10000) / 10000), rows, cols);
+        const x = quantBatch(Array.from({ length: n }, () => Float64Array.from({ length: cols }, () => (draw(2001) - 1000) / 700)), cols);
+        assert.deepEqual(matmul(a, m, x), matmul(a, m, x, true), `${native.name}: ${rows}x${cols}, ${n} at once, ${threads} threads`);
+        a.reserve(4 << 20);
+      }
+    } finally { await a.close(); }
+  }
 });
 
 test('without a compiler, or with a kernel that adds up wrong, there is no kernel and the reason is said', () => {

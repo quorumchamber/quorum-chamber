@@ -11,7 +11,7 @@ import { FLASH_FLOOR, expertOf, type FloorShape, type Source } from '../src/glm/
 import { FloorThreads } from '../src/glm/floor-threads.ts';
 import { SeatHall } from '../src/glm/hall.ts';
 import { LiveGlm } from '../src/glm/live.ts';
-import { buildNative } from '../src/glm/native.ts';
+import { buildNative } from '../src/native.ts';
 import { floorBytes, packed, widest } from '../src/glm/packed.ts';
 import { packExpert, seatBytes } from '../src/glm/q4.ts';
 import { seatFile } from '../src/glm/shelf.ts';
