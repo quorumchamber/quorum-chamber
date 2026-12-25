@@ -253,7 +253,7 @@ export function drawSix(c: HTMLCanvasElement, t: SixOf, face: string): void {
   g.strokeStyle = '#ffffff'; g.lineWidth = 3; g.beginPath(); g.roundRect(x - 6, y - 6, pitch + 8, high + 8, 7); g.stroke();
   const mark = t.name ?? '';
   if (mark) { const right = x > W * 0.8; say(mark, right ? x + pitch : x - 4, top + tall * high + 52, `500 40px ${face}`, '#edf1f7', right ? 'right' : 'left'); }
-  say('My browser was one of the 600.', left, 640, `500 76px ${face}`, '#edf1f7');
-  say(`GLM-5.2 asked 600 of its experts for one word. I answered for expert ${t.expert} of layer ${t.layer}, right to the byte.`, left + 2, 704, `400 27px ${face}`, '#a7b1c0');
+  say(t.mine.size > 1 ? `My browser did ${n(t.mine.size)} of the 600.` : 'My browser was one of the 600.', left, 640, `500 76px ${face}`, '#edf1f7');
+  say(t.mine.size > 1 ? 'GLM-5.2 asked 600 of its experts for one word. The white ones were answered again by me, right to the byte.' : `GLM-5.2 asked 600 of its experts for one word. I answered for expert ${t.expert} of layer ${t.layer}, right to the byte.`, left + 2, 704, `400 27px ${face}`, '#a7b1c0');
   sign('quorumchamber.com/600', left);
 }

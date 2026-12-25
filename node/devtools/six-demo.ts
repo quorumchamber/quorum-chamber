@@ -114,12 +114,29 @@ for (const phone of [false, true]) {
   await p.getByText(`${FILLED + 2} of 600 answered.`, { exact: false }).waitFor();
   assert.equal(await p.locator('[role=img] [data-is="mine"]').count(), 2);
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'nothing sticks out');
+  // Told to keep going, a computer takes the next ones by itself and signs them. A phone isn't offered that.
+  await p.getByRole('button', { name: 'Take an expert' }).click();
+  await p.getByText('Your browser has answered for 3 of the 600.', { exact: false }).waitFor({ timeout: 60_000 });
+  assert.equal(await p.getByRole('button', { name: 'Keep going' }).count(), phone ? 0 : 1);
+  if (!phone) {
+    await p.getByRole('button', { name: 'Keep going' }).click();
+    await p.getByText('experts answered, 150 MB read', { exact: false }).waitFor({ timeout: 60_000 });
+    await p.waitForTimeout(1900);
+    await p.screenshot({ path: at('7-going') });
+    await p.getByRole('button', { name: 'Stop after this one' }).click();
+    await p.getByText('Your browser has answered for 6 of the 600.', { exact: false }).waitFor({ timeout: 60_000 });
+    await p.waitForTimeout(2500);
+    assert.equal(crowd.done, FILLED + 6);
+    assert.equal(crowd.kept.slice(first * 3, first * 3 + 18), 'JH7'.repeat(6));
+    await p.screenshot({ path: at('8-kept'), fullPage: true });
+  }
+  const now = crowd.done;
   if (!phone) {
     // One of our own checks answers like anybody and leaves the board as it was.
     const t = await visit(false, '/600/?test');
     await t.getByRole('button', { name: 'Take an expert' }).click();
     await t.getByRole('heading', { name: /^Your browser answered for/ }).waitFor({ timeout: 60_000 });
-    assert.equal(crowd.done, FILLED + 2);
+    assert.equal(crowd.done, now);
     broken = true;
     await t.getByRole('button', { name: 'Take another' }).first().click();
     await t.getByText('The board can’t be reached right now.', { exact: false }).waitFor();
@@ -129,7 +146,7 @@ for (const phone of [false, true]) {
   // The front page shows the same board and leads here.
   await p.goto(`${SITE}/`);
   await p.locator('#word').scrollIntoViewIfNeeded();
-  await p.getByText(`${FILLED + 2} are in, and the next one is at layer`, { exact: false }).waitFor();
+  await p.getByText(`${now} are in, and the next one is at layer`, { exact: false }).waitFor();
   await p.waitForTimeout(1600);
   await p.locator('#word').screenshot({ path: at('5-home') });
   await p.locator('#word').getByRole('link', { name: 'Take an expert' }).click();
