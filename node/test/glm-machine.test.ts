@@ -8,7 +8,8 @@ import type { ChainReader } from '../src/chain/reader.ts';
 import { Checkpoint } from '../src/glm/checkpoint.ts';
 import type { Words } from '../src/glm/chat.ts';
 import { expertOf, type FloorShape } from '../src/glm/floor.ts';
-import { openGlm as open, prepare, type MachineOptions } from '../src/glm/machine.ts';
+import { FLASH_ROOT, openGlm as open, prepare, type MachineOptions } from '../src/glm/machine.ts';
+import { openEarly } from '../src/http.ts';
 import { take } from '../devtools/glm-take.ts';
 import { makePrints } from '../src/glm/prints.ts';
 import { packExpert, seatBytes } from '../src/glm/q4.ts';
@@ -59,6 +60,21 @@ test('an empty disk becomes a machine that answers, and the second start reads n
   assert.equal(existsSync(join(dir, 'calls-undefined.json')), false);
   await two.close();
   assert.ok(again < before / 2, `${again} bytes read again of ${before}`);
+});
+
+test('its port answers while the model is still loading, says how far it is, and then takes questions at the same address', async () => {
+  const front = await openEarly(0, '127.0.0.1', 'GLM-4.7-Flash'), dir = room(), read = async (path: string, init?: RequestInit) => { const r = await fetch(`${front.url}${path}`, init); return { status: r.status, retry: r.headers.get('retry-after'), said: await r.json() as Record<string, any> }; };
+  const m = await openGlm(options(dir, { log: (l) => { front.step = l; } }));
+  assert.deepEqual((await read('/healthz')).said, { ok: true, phase: 'loading', step: 'floor ready' });
+  assert.deepEqual((await read('/v1/status')).said, { model: 'GLM-4.7-Flash', phase: 'loading', step: 'floor ready' });
+  const early = await read('/v1/chat/completions', { method: 'POST', body: '{}' });
+  assert.deepEqual([early.status, early.retry, early.said.error.code], [503, '30', 'not_ready']);
+  assert.equal(await m.server.listen(0, '', front), front.url);
+  assert.deepEqual((await read('/healthz')).said, { ok: true, phase: 'ready' });
+  assert.equal(said(await ask(front.url)).length, 6);
+  await m.close();
+  await assert.rejects(fetch(front.url), 'closed with the machine');
+  assert.equal(FLASH_ROOT, JSON.parse(readFileSync(new URL('../../docs/glm-flash/weights-root.json', import.meta.url), 'utf8')).root);
 });
 
 test('prints that are not this model\'s stop it before anything is read', async () => {
@@ -145,6 +161,39 @@ test('it finds a holder on chain, asks it first, and a restart owes it exactly w
   await assert.rejects(start(), SyntaxError);
   rmSync(file);
   await assert.rejects(openGlm(options(dir, { chain: { reader: { ...reader, nodes: async () => { throw new Error('the chain is away'); } } as unknown as ChainReader, model: 1, tab, session: session.secretKey, creditMicro: CREDIT } })), /the chain is away/);
+});
+
+test('with a house it answers at once and holders look again: the right one is paid for each call, the wrong one is let go', async () => {
+  const session = Keypair.generate(), tab = Keypair.generate().publicKey, half = ALL.filter((i) => i % 2 === 0), account = { payer: tab, sessionKey: session.publicKey, mint: PublicKey.default, id: 1n, deposit: 10_000_000n, paid: 0n, openedAt: 0n, closingAt: 0n };
+  const sit = async (lies: boolean) => {
+    const node = Keypair.generate().publicKey, wallet = Keypair.generate().publicKey, machine = Keypair.generate().publicKey, runtime = await GlmRuntime.load({ name: 'GLM-5.2', root: tree.root, seats: half, fetch: async (i) => ({ bytes: blobs[i], proof: tree.proof(i) }), shape });
+    const says = lies ? Object.assign(Object.create(runtime) as GlmRuntime, { answer: (seats: number[], x: Uint8Array) => { const out = runtime.answer(seats, x)!; out[6] ^= 1; return out; } }) : runtime;
+    const seat = new Seat({ runtime: says, node, pricePerMCalls: PRICE, creditMicro: CREDIT, store: join(room(), 'holder.json'), chain: { tab: async () => account, rateBp: async () => 0, redeemed: async () => 0n } });
+    closing.push(() => seat.close());
+    return { seat, node, wallet, machine, endpoint: await seat.listen() };
+  };
+  const right = await sit(false), wrong = await sit(true), bits = Buffer.alloc(Math.ceil(ALL.length / 8));
+  half.forEach((i) => { bits[i >> 3] |= 1 << (i & 7); });
+  const reader = {
+    forget: () => {}, config: async () => ({ seatMint: tab, seatUnit: UNIT, frontMin: 0n, pricePerMCalls: PRICE, tiers: [] }), model: async () => ({ front: Buffer.alloc(bits.length), weightsRoot: tree.root }), tab: async () => account, holding: async () => 0n, cashed: async (_: PublicKey, n: PublicKey[]) => n.map(() => 0n),
+    nodes: async () => [right, wrong].map((h) => ({ address: h.node, node: { active: true, seatCount: half.length, frontCount: 0, seats: bits, authority: h.wallet, endpoint: h.endpoint, nodeKey: h.machine } })), balances: async (w: PublicKey[]) => w.map(() => UNIT * 1_000n),
+  } as unknown as ChainReader;
+  const lines: string[] = [], alone = await openGlm(options(room())), text = said(await ask(await alone.server.listen()));
+  const m = await openGlm(options(room(), { log: (l) => lines.push(l), tokensADay: 1_600, house: { reader, model: 4, tab, session: session.secretKey, share: 1, dailyMicro: 1_000_000n, creditMicro: CREDIT } })), url = await m.server.listen(), house = m.server.o.rounds!.house!;
+  assert.equal(said(await ask(url)), text);
+  await house.look.done();
+  const { asked, same, caught } = house.look, ledger = [...right.seat.ledgers.values()][0];
+  assert.ok(asked > 20, `${asked} calls looked at again`);
+  assert.equal(m.server.served.held, 0, 'nobody waited for a holder');
+  assert.deepEqual([asked - same, caught, wrong.seat.ledgers.size && [...wrong.seat.ledgers.values()][0].best], [1, 1, null]);
+  assert.match(lines.join(), /answered seat \d+ wrong/);
+  assert.equal(ledger.best!.cumulative, (ledger.calls * PRICE) / 1_000_000n);
+  const read = async (path: string) => (await fetch(`${url}${path}`)).json() as Promise<Record<string, any>>, status = await read('/v1/status'), list = await read(`/v1/holders?wallet=${right.wallet.toBase58()}`);
+  assert.deepEqual([status.second.model, status.second.holders, status.second.seats, status.second.asked], [4, 1, half.length, asked]);
+  assert.deepEqual([list.seats, list.perLayer, list.holders.length, list.holders[0].wallet, list.holders[0].calls], [ALL.length, s.experts, 1, right.wallet.toBase58(), ledger.calls.toString()]);
+  assert.deepEqual(m.server['behind'](right.machine.toBase58()), { wallet: right.wallet.toBase58(), seats: half.length, short: false, quietMs: null });
+  assert.equal(m.server['behind'](wrong.machine.toBase58()), null, 'a machine that was let go has no share');
+  await assert.rejects(openGlm(options(room(), { house: {} as never, shares: { urls: [], tab, session: session.secretKey } })), /one of them/);
 });
 
 test('dealt out over machines of our own, the model says the same, and goes on when one of them stops', async () => {

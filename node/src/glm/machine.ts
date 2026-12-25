@@ -6,23 +6,28 @@ import { Keypair, type PublicKey } from '@solana/web3.js';
 import type { ChainReader } from '../chain/reader.ts';
 import { callCounts, resumeCalls, type CallCounts } from '../floor/carry.ts';
 import { signer } from '../keys.ts';
-import { merkleRoot } from '../model/merkle.ts';
+import { Rounds, openHouse, type HouseOptions } from '../real/second.ts';
+import { leafHash, merkleRoot } from '../model/merkle.ts';
 import { Checkpoint, LAYERS, PER } from './checkpoint.ts';
 import { GLM_FLOOR, expertOf, type FloorShape } from './floor.ts';
 import { FloorThreads } from './floor-threads.ts';
-import { LiveGlm, tokenBytes } from './live.ts';
+import { LiveGlm, glmWire, tokenBytes } from './live.ts';
 import { floorBytes, packed, widest } from './packed.ts';
 import { makePrints } from './prints.ts';
+import { seatBytes } from './q4.ts';
+import { GlmRuntime, encodeInput } from './runtime.ts';
 import { GlmServer, type GlmServerOptions } from './server.ts';
 import { SHARE_CREDIT, SHARE_PRICE, meetShares } from './share.ts';
-import { PRINT } from './shelf.ts';
+import { PRINT, seatFile } from './shelf.ts';
 import { SpareSeats } from './spare.ts';
 import { withTable } from './table.ts';
 
 /** The root over all 19,200 seats' prints (docs/glm/weights-root.json). On chain it is the model account's. */
 export const GLM_ROOT = '47ea548c040d165256b2a8608205b34c2c5dc25743683d01fb6f57e6be33f51a';
+/** The same over GLM-4.7-Flash's 2,944 (docs/glm-flash/weights-root.json). */
+export const FLASH_ROOT = '2062788c478ec90aa2a863231a459f2e9992003417b1e8cf041eb8343af224d2';
 
-export type MachineOptions = Omit<GlmServerOptions, 'live' | 'pool' | 'onAnswered'> & {
+export type MachineOptions = Omit<GlmServerOptions, 'live' | 'pool' | 'onAnswered' | 'rounds'> & {
   dir: string;
   /** The seats' prints, refused unless they add up to the root. Without any, this machine is the first to pack the model and makes them. */
   prints?: Uint8Array;
@@ -38,6 +43,8 @@ export type MachineOptions = Omit<GlmServerOptions, 'live' | 'pool' | 'onAnswere
   shape?: FloorShape;
   /** Where holders are found, and the tab they are paid from. Without it this machine answers every seat itself. */
   chain?: { reader: ChainReader; model: number; tab: PublicKey; session: Uint8Array; creditMicro: bigint };
+  /** This machine answers and nobody waits for a holder; afterwards the holders look at a share of it again and are paid from that tab. Instead of `chain`. */
+  house?: Omit<HouseOptions, 'onTrouble'>;
   /** Machines of our own that hold the seats between them, and the tab they know: src/glm/share.ts. This one then leaves its disk unchecked. */
   shares?: { urls: string[]; tab: PublicKey; session: Uint8Array };
   log?: (line: string) => void;
@@ -83,29 +90,40 @@ export async function prepare(o: MachineOptions) {
 
 /** A machine that answers. With a chain it asks the holders first, pays them, and looks for new ones when `meet` is called. */
 export async function openGlm(o: MachineOptions) {
-  const { chain, shares, dir } = o, nobody = Keypair.generate(), total = ((o.shape?.layers ?? 0) - (o.shape?.dense ?? 0)) * (o.shape?.experts ?? 0) || LAYERS * PER;
-  if (chain && shares) throw new Error('holders on chain or machines of our own, not both');
+  const { chain, shares, house, dir } = o, nobody = Keypair.generate(), total = ((o.shape?.layers ?? 0) - (o.shape?.dense ?? 0)) * (o.shape?.experts ?? 0) || LAYERS * PER;
+  if ([chain, shares, house].filter(Boolean).length > 1) throw new Error('holders who answer, holders who look again or machines of our own: one of them');
   const ours = shares ? await meetShares(shares.urls, total) : [];
   /** Calls this tab has made to each holder so far. A voucher covers all of them, so the count outlives a restart. */
   const file = join(dir, `calls-${chain?.tab.toBase58()}.json`);
   const counts = (): CallCounts => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return {}; throw e; } };
   counts();
-  const price = chain ? (await chain.reader.config()).pricePerMCalls : shares ? SHARE_PRICE : 1n, root = chain ? Buffer.from((await chain.reader.model(chain.model)).weightsRoot).toString('hex') : o.root;
+  const price = chain ? (await chain.reader.config()).pricePerMCalls : shares ? SHARE_PRICE : 1n, listed = chain ?? house, root = listed ? Buffer.from((await listed.reader.model(listed.model)).weightsRoot).toString('hex') : o.root;
   const { spare, live, close: stop } = await prepare({ ...o, root });
+  const expert = o.shape && expertOf(o.shape), hidden = (o.shape ?? GLM_FLOOR).hidden, per = (o.shape ?? GLM_FLOOR).experts;
+  /** Who is right, from the seat's bytes on this disk once they are checked against the chain again. */
+  const truth = async (seat: number, x: Float64Array) => {
+    const bytes = readFileSync(seatFile(join(dir, 'seats'), seat)), own = new GlmRuntime('truth', expert, 1), print = (o.prints ?? readFileSync(join(dir, 'prints'))).subarray(seat * PRINT, (seat + 1) * PRINT);
+    if (bytes.length !== seatBytes(expert) || !leafHash(seat, bytes).equals(print)) throw new Error(`seat ${seat} on this machine's disk is spoiled`);
+    own.sit(seat, bytes);
+    return glmWire(hidden).read(Buffer.from(own.answer([seat], encodeInput(x))!), 1)[0];
+  };
+  const rounds = house && new Rounds(() => openHouse<GlmRuntime>({ wire: glmWire(hidden), truth, seats: total, perLayer: per }, { ...house, onTrouble: (line) => o.log?.(`second look: ${line}`) }));
+  const answer: typeof spare.answer = rounds ? async (seats, x) => { const outs = await spare.answer(seats, x); rounds.house?.look.seen(seats, x, outs); return outs; } : spare.answer;
   const server: GlmServer = new GlmServer({
-    ...o, live, ours: !!shares,
+    ...o, live, ours: !!shares, rounds,
     pool: {
       tab: chain?.tab ?? shares?.tab ?? nobody.publicKey, sign: signer(chain?.session ?? shares?.session ?? nobody.secretKey), pricePerMCalls: price, rateBp: 0, creditMicro: chain?.creditMicro ?? (shares ? SHARE_CREDIT : 1n),
-      replicas: ours, spare: spare.answer, crossCheck: shares ? 0 : 0.05, probation: shares ? 0 : 3,
+      replicas: ours, spare: answer, crossCheck: shares ? 0 : 0.05, probation: shares ? 0 : 3,
     },
     onAnswered: () => { if (!chain) return; writeFileSync(`${file}.part`, JSON.stringify(callCounts(server.pool.replicas, counts()))); renameSync(`${file}.part`, file); },
   });
   const meet = async () => {
+    if (rounds) return rounds.go();
     if (!chain) return;
     await server.pool.meet(chain.reader, chain.model, (fresh) => resumeCalls(fresh, counts(), (r) => server.pool.owed(r)));
     await server.pool.settle().catch((e: Error) => console.error('settling with a holder:', e.message)); // one that was away and is back
   };
-  const close = async () => { await server.close(); await stop(); };
+  const close = async () => { rounds?.close(); await server.close(); await stop(); };
   try { await meet(); } catch (e) { await close(); throw e; }
   return { server, spare, meet, close };
 }

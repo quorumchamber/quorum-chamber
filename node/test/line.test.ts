@@ -66,9 +66,11 @@ test('a seat that does not know lines gets plain requests', async () => {
 });
 
 test('a line that breaks fails what was waiting at once, and the next call opens another', async () => {
-  let s = createServer(), url = await open(s), l = acceptLines(s, () => new Promise<Reply>(() => {}));
+  let there = 0, both = () => {};
+  const arrived = new Promise<void>((r) => { both = r; });
+  let s = createServer(), url = await open(s), l = acceptLines(s, () => { if (++there === 2) both(); return new Promise<Reply>(() => {}); });
   const line = new Line(url, 'T', 60_000, never), t0 = Date.now(), stuck = [1, 2].map((i) => line.send(undefined, Uint8Array.of(i)));
-  setTimeout(() => { l.close(); s.closeAllConnections(); s.close(); }, 50);
+  void arrived.then(() => { l.close(); s.closeAllConnections(); s.close(); });
   for (const r of await Promise.allSettled(stuck)) assert.match(String((r as PromiseRejectedResult).reason), /hung up/);
   assert.ok(Date.now() - t0 < 3000);
   await assert.rejects(line.send(undefined, Uint8Array.of(3)), /ECONNREFUSED/);

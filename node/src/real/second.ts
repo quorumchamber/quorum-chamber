@@ -1,11 +1,12 @@
-// A second look at the live demo's answers. The demo's own machines answer first and nobody waits for anything here: when a
+// A second look at a floor's answers. The floor's own machines answer first and nobody waits for anything here: when a
 // layer is done, a share of its calls goes out again to holders of the same seats, who are paid for each one. Their answer
-// has to be the same bytes. The words never go along, only the vector a seat works on.
+// has to be the same bytes. The words never go along, only the vector a seat works on. `openSecond` is for the live demo's
+// model; src/glm/machine.ts opens the same house over a GLM.
 import { Keypair, type PublicKey } from '@solana/web3.js';
 import { bitmapLen, bitsOf } from '../chain/program.ts';
-import type { ChainReader } from '../chain/reader.ts';
+import { maskRpc, type ChainReader } from '../chain/reader.ts';
 import { keepCalls, recallCalls } from '../floor/carry.ts';
-import { SeatPool, type Replica } from '../floor/pool.ts';
+import { SeatPool, type Replica, type Wire } from '../floor/pool.ts';
 import { signer } from '../keys.ts';
 import { holderRateBp, owedMicro } from '../pricing.ts';
 import type { Held } from '../seat/key.ts';
@@ -15,8 +16,8 @@ import type { History } from './history.ts';
 import { LocalExperts, seatCount, type ExpertJob, type MoeConfig } from './moe.ts';
 import type { TensorSource } from './source.ts';
 
-export type SecondOptions = {
-  pool: SeatPool<MoeRuntime>;
+export type SecondOptions<Copy = MoeRuntime> = {
+  pool: SeatPool<Copy>;
   /** The part of the calls that may go out again, 0 to 1. */
   share: number;
   /** Computes one answer from a copy of the seat's published weights, when a holder and the demo disagree. */
@@ -42,9 +43,10 @@ const AT_ONCE = 64;
 /** How long a machine that didn't answer is left alone. */
 const REST_MS = 60_000;
 
-type Waiting = { seat: number; x: QBatch; out: Float32Array; looked?: Map<string, number> };
+/** The vector is put in the shape it travels in only when it is sent. */
+type Waiting = { seat: number; x: () => Float64Array; known: ArrayLike<number>; looked?: Map<string, number> };
 
-export class SecondLook {
+export class SecondLook<Copy = MoeRuntime> {
   asked = 0;
   same = 0;
   caught = 0;
@@ -58,7 +60,7 @@ export class SecondLook {
   private earlier: bigint;
   private gone: bigint;
 
-  constructor(readonly o: SecondOptions) {
+  constructor(readonly o: SecondOptions<Copy>) {
     const now = this.now(), over = o.midday ? (o.dailyMicro * BigInt(now % DAY)) / BigInt(DAY) : 0n;
     this.day = Math.floor(now / DAY);
     this.earlier = o.earlierMicro ?? 0n;
@@ -108,13 +110,27 @@ export class SecondLook {
 
   /** Takes note of a finished layer. Costs the conversation a copy of the vectors it picks and nothing else. */
   note = (x: QBatch, jobs: ExpertJob[], outs: Float32Array[], t?: { looked: Map<string, number> }) => {
-    const { pool, share, random = Math.random, most = 2_000 } = this.o;
-    jobs.forEach(({ seat, tok }, i) => {
-      if (this.line.length >= most || random() >= share || !pool.holds(seat, this.away)) return;
-      this.line.push({ seat, x: { q: x.q.slice(tok * x.n, (tok + 1) * x.n), scale: Float64Array.of(x.scale[tok]), t: 1, n: x.n }, out: outs[i].slice(), looked: t?.looked });
-    });
-    if (this.line.length && !this.running) this.running = this.run().finally(() => { this.running = null; });
+    jobs.forEach(({ seat, tok }, i) => this.pick(seat, () => {
+      const one: QBatch = { q: x.q.slice(tok * x.n, (tok + 1) * x.n), scale: Float64Array.of(x.scale[tok]), t: 1, n: x.n };
+      return { seat, x: () => moeVector(one, 0), known: outs[i].slice(), looked: t?.looked };
+    }));
+    this.go();
   };
+
+  /** The same for one vector and the seats that answered it. Neither is changed by anybody afterwards, so nothing is copied. */
+  seen = (seats: number[], x: Float64Array, outs: Float64Array[]) => {
+    seats.forEach((seat, i) => this.pick(seat, () => ({ seat, x: () => x, known: outs[i] })));
+    this.go();
+  };
+
+  private pick(seat: number, keep: () => Waiting) {
+    const { pool, share, random = Math.random, most = 2_000 } = this.o;
+    if (this.line.length < most && random() < share && pool.holds(seat, this.away)) this.line.push(keep());
+  }
+
+  private go() {
+    if (this.line.length && !this.running) this.running = this.run().finally(() => { this.running = null; });
+  }
 
   /** Resolves when nothing is waiting. */
   async done() {
@@ -125,7 +141,7 @@ export class SecondLook {
     await new Promise((go) => setImmediate(go));
     while (this.line.length) {
       if (this.spent) { this.line.length = 0; break; }
-      const some = this.line.splice(0, AT_ONCE).map((w) => ({ seat: w.seat, x: moeVector(w.x, 0), known: Float64Array.from(w.out), same: w.looked && ((by: Replica) => { const who = by.authority.toBase58(); w.looked!.set(who, (w.looked!.get(who) ?? 0) + 1); }) }));
+      const some = this.line.splice(0, AT_ONCE).map((w) => ({ seat: w.seat, x: w.x(), known: Float64Array.from(w.known), same: w.looked && ((by: Replica) => { const who = by.authority.toBase58(); w.looked!.set(who, (w.looked!.get(who) ?? 0) + 1); }) }));
       const r = await this.o.pool.recheck(some, this.o.truth, this.away);
       this.asked += r.asked;
       this.askedToday += BigInt(r.asked);
@@ -145,10 +161,8 @@ export class SecondLook {
 }
 
 export type HouseOptions = Pick<SecondOptions, 'share' | 'dailyMicro' | 'midday' | 'onTrouble'> & {
-  c: MoeConfig;
-  source: TensorSource;
   reader: ChainReader;
-  /** The demo's model on chain. */
+  /** The model on chain whose seats look again. */
   model: number;
   /** The tab holders are paid from, and the key that signs for it. */
   tab: PublicKey;
@@ -160,25 +174,34 @@ export type HouseOptions = Pick<SecondOptions, 'share' | 'dailyMicro' | 'midday'
   before?: History['second'];
 };
 
-/** The second look on a real tab: finds the holders of the demo's model on chain, and goes on from what it signed before. */
-export async function openSecond(o: HouseOptions) {
-  const { c, source, reader, model, tab } = o, key = Keypair.fromSecretKey(o.session), [cfg, account] = await Promise.all([reader.config(), reader.tab(tab)]);
+/** What differs from one model to the next: how a vector travels, who is right when two answers differ, and how many seats there are. */
+export type HouseModel<Copy> = { wire: Wire<Copy>; truth: SecondOptions<Copy>['truth']; seats: number; perLayer: number };
+
+/** The live demo's model behind a house. */
+export const openSecond = ({ c, source, ...o }: HouseOptions & { c: MoeConfig; source: TensorSource }) => openHouse<MoeRuntime>({
+  wire: moeWire(c), seats: seatCount(c), perLayer: c.experts,
+  truth: async (seat, x) => {
+    const own = new LocalExperts(new Arena({ scratchInBytes: 1 << 16, scratchOutBytes: 1 << 16 }), c);
+    await own.load(source, [seat]);
+    return Float64Array.from(own.answer({ q: Int16Array.from(x.subarray(1)), scale: Float64Array.of(x[0]), t: 1, n: c.hidden }, [{ seat, tok: 0 }])[0]);
+  },
+}, o);
+
+export type House<Copy = MoeRuntime> = Awaited<ReturnType<typeof openHouse<Copy>>>;
+/** The second look on a real tab: finds the holders of the model on chain, and goes on from what it signed before. */
+export async function openHouse<Copy>({ wire, truth, seats, perLayer }: HouseModel<Copy>, o: HouseOptions) {
+  const { reader, model, tab } = o, key = Keypair.fromSecretKey(o.session), [cfg, account] = await Promise.all([reader.config(), reader.tab(tab)]);
   if (!account || account.closingAt !== 0n) throw new Error('the house tab is not open');
   if (!account.sessionKey.equals(key.publicKey)) throw new Error('that key does not sign for the house tab');
   const rateBp = holderRateBp(cfg, (await reader.holding(account.payer)) ?? 0n);
   // The house may pay more than the program's price, never less: a seat stops answering when it is owed.
   const price = o.pricePerMCalls && o.pricePerMCalls > cfg.pricePerMCalls ? o.pricePerMCalls : cfg.pricePerMCalls;
-  const pool = new SeatPool<MoeRuntime>({ wire: moeWire(c), tab, sign: signer(o.session), pricePerMCalls: price, rateBp: price === cfg.pricePerMCalls ? rateBp : 0, creditMicro: o.creditMicro ?? 20_000n, replicas: [] });
-  const truth = async (seat: number, x: Float64Array) => {
-    const own = new LocalExperts(new Arena({ scratchInBytes: 1 << 16, scratchOutBytes: 1 << 16 }), c);
-    await own.load(source, [seat]);
-    return Float64Array.from(own.answer({ q: Int16Array.from(x.subarray(1)), scale: Float64Array.of(x[0]), t: 1, n: c.hidden }, [{ seat, tok: 0 }])[0]);
-  };
+  const pool = new SeatPool<Copy>({ wire, tab, sign: signer(o.session), pricePerMCalls: price, rateBp: price === cfg.pricePerMCalls ? rateBp : 0, creditMicro: o.creditMicro ?? 20_000n, replicas: [] });
   // A cent is left over, for the calls that are under way when the tab runs out.
   let limit = account.deposit - 10_000n, cashed = new Map<string, bigint>(), left = account.paid;
   const before = o.before?.tab === tab.toBase58() ? o.before : undefined;
   const paidToday = before?.today?.day === Math.floor(Date.now() / DAY) ? BigInt(before.today.micro) : 0n;
-  const look = new SecondLook({ pool, truth, share: o.share, dailyMicro: o.dailyMicro, midday: o.midday, earlierMicro: paidToday, limitMicro: () => limit, onTrouble: o.onTrouble });
+  const look = new SecondLook<Copy>({ pool, truth, share: o.share, dailyMicro: o.dailyMicro, midday: o.midday, earlierMicro: paidToday, limitMicro: () => limit, onTrouble: o.onTrouble });
   if (before) { look.asked = before.asked; look.same = before.same; }
   const meet = async () => {
     const t = await reader.tab(tab);
@@ -192,7 +215,7 @@ export async function openSecond(o: HouseOptions) {
     if (t) left = t.paid;
   };
   await meet();
-  /** What the demo's page shows: who looks again, how often, and what they earned on this tab so far. */
+  /** What the page shows: who looks again, how often, and what they earned on this tab so far. */
   const view = () => {
     const holders = pool.replicas.filter((r) => !r.bad && !r.unseated && r.seats.size);
     return {
@@ -202,9 +225,9 @@ export async function openSecond(o: HouseOptions) {
   };
   /** Who holds which seats, what each one was signed for, and what it has already cashed in on chain as of the last look. */
   const who = () => ({
-    model, tab: tab.toBase58(), seats: seatCount(c), perLayer: c.experts, paidMicro: left.toString(),
+    model, tab: tab.toBase58(), seats, perLayer, paidMicro: left.toString(),
     holders: pool.replicas.filter((r) => !r.bad && r.seats.size).map((r) => ({ r, quietMs: look.quietMs(r) })).map(({ r, quietMs }) => ({
-      wallet: r.authority.toBase58(), node: r.address.toBase58(), map: bitsOf(r.seats, bitmapLen(seatCount(c))).toString('base64'), count: r.seats.size,
+      wallet: r.authority.toBase58(), node: r.address.toBase58(), map: bitsOf(r.seats, bitmapLen(seats)).toString('base64'), count: r.seats.size,
       calls: r.calls.toString(), signedMicro: r.paid.toString(), cashedMicro: (cashed.get(r.address.toBase58()) ?? 0n).toString(),
       state: r.unseated ? 'short' as const : quietMs !== null ? 'away' as const : 'here' as const, quietMs,
     })).sort((a, b) => b.count - a.count),
@@ -215,4 +238,56 @@ export async function openSecond(o: HouseOptions) {
     return r ? { wallet: r.authority.toBase58(), seats: r.seats.size, short: !!r.unseated, quietMs: look.quietMs(r) } : null;
   };
   return { look, pool, meet, view, who, behind, close: () => pool.close() };
+}
+
+/** How often the chain is asked who holds seats now, about six reads each time. A seat served from a terminal waits this long at most for its first call. */
+const MEET_MS = 180_000;
+/** While somebody looks at who holds the seats, the chain is read again this often. Sooner when a wallet that just claimed asks for itself. */
+const LOOK_MS = 120_000, CLAIMED_MS = 30_000;
+
+/** Opens a house, and goes round the chain for holders who sat down since. The floor answers either way, so trouble here only waits for the next round. */
+export class Rounds<Copy = MoeRuntime> {
+  house: House<Copy> | null = null;
+  private met = 0;
+  private busy = false;
+  private next: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(private readonly open: () => Promise<House<Copy>>, private readonly opened: (h: House<Copy>) => void = () => {}) {}
+
+  async go() {
+    if (this.busy) return;
+    if (this.next) clearTimeout(this.next);
+    this.busy = true;
+    this.met = Date.now();
+    try {
+      if (this.house) await this.house.meet();
+      else this.opened(this.house = await this.open());
+    } catch (e) {
+      console.error('second look:', maskRpc((e as Error).message));
+    }
+    this.busy = false;
+    this.next = setTimeout(() => void this.go(), MEET_MS);
+    this.next.unref();
+  }
+
+  /** Who holds the model. Answers with what is known and looks at the chain again behind it. */
+  seated(wallet: string | null) {
+    const v = this.house?.who();
+    if (!v) return null;
+    const waits = wallet !== null && !v.holders.some((h) => h.wallet === wallet), age = Date.now() - this.met;
+    if (age > (waits ? CLAIMED_MS : LOOK_MS)) void this.go();
+    return { ...v, ageMs: age };
+  }
+
+  /** Whose seats a machine serves. One that isn't known yet may have claimed a moment ago, so the chain is asked again. */
+  behind(machine: string): Held | null {
+    const held = this.house?.behind(machine) ?? null;
+    if (!held && this.house && Date.now() - this.met > CLAIMED_MS) void this.go();
+    return held;
+  }
+
+  close() {
+    if (this.next) clearTimeout(this.next);
+    this.house?.close();
+  }
 }

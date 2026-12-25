@@ -196,7 +196,7 @@ test('it refuses what it cannot answer, in plain words', async () => {
     assert.equal(r.status, 400); assert.match((await r.json()).error, why);
   }
   assert.equal((await fetch(`${c.url}/nothing`)).status, 404);
-  assert.deepEqual(await (await fetch(`${c.url}/healthz`)).json(), { ok: true });
+  assert.deepEqual(await (await fetch(`${c.url}/healthz`)).json(), { ok: true, phase: 'ready' });
 });
 
 test('a model that thinks first has its thoughts told apart from its answer, also after a machine is caught', async () => {

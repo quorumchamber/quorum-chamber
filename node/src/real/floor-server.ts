@@ -19,7 +19,7 @@ import { Arena } from './arena.ts';
 import { maskRpc } from '../chain/reader.ts';
 import { payDoor } from './pay.ts';
 import { Reader } from './reader.ts';
-import type { openSecond } from './second.ts';
+import { Rounds, type House } from './second.ts';
 import { Chamber, CaughtLying, discoverMachines, type Machine } from './chamber.ts';
 import { chatIds, forward, generate, LocalExperts, loadFloor, placeOf, prefill, seatCount, seatOf, Session, shared, type FloorW, type MoeConfig, type Route } from './moe.ts';
 import type { TensorSource } from './source.ts';
@@ -105,11 +105,7 @@ export type FloorOptions = {
   /** Tokens this floor can read and write in a day, dealt out over the seats for the apps of whoever holds them (seat/key.ts). */
   tokensADay?: number;
 };
-export type House = Awaited<ReturnType<typeof openSecond>>;
-/** How often the chain is asked who holds seats now, about six reads each time. A seat served from a terminal waits this long at most for its first call. */
-const MEET_MS = 180_000;
-/** While somebody looks at who holds the seats, the chain is read again this often. Sooner when a wallet that just claimed asks for itself. */
-const LOOK_MS = 120_000, CLAIMED_MS = 30_000;
+export type { House };
 
 /** How far people get, from the first page to a seat (web/src/lib/step.ts). Nothing is kept here: the host counts requests by path. */
 const STEP = /^\/v1\/step\/[a-z]{2,12}(-phone)?$/;
@@ -158,17 +154,18 @@ export class FloorServer {
   /** The intro already read, copied into each new conversation. */
   intro: Session | null = null;
   readonly contexts = new Contexts();
-  house: House | null = null;
+  /** Holders who look again at what this floor answers. */
+  readonly rounds = new Rounds(() => this.o.second!(), (h) => { this.chamber!.onAnswers = h.look.note; this.open(); });
   reader: Reader | null = null;
   guests: Guests | null = null;
   readonly till: Till | null;
   readonly telegram: Telegram | null;
-  private meeting: ReturnType<typeof setTimeout> | null = null;
   private reading: ReturnType<typeof setInterval> | null = null;
-  private met = 0;
-  private looking = false;
   private readonly before: ReturnType<typeof readHistory>;
   private readonly lane: SeatLane;
+
+  get house(): House | null { return this.rounds.house; }
+  set house(h: House | null) { this.rounds.house = h; }
 
   constructor(readonly o: FloorOptions) {
     this.before = o.history ? readHistory(o.history, o.c) : null;
@@ -177,7 +174,7 @@ export class FloorServer {
     this.telegram = o.telegram ? new Telegram({ ...o.telegram, before: this.before?.telegram, room: this.forTelegram() }) : null;
     this.a = new Arena({ threads: o.threads });
     this.atOnce = o.atOnce ?? AT_ONCE;
-    this.lane = new SeatLane({ of: seatCount(o.c), tokensADay: o.tokensADay ?? TOKENS_A_DAY, held: (machine) => this.behind(machine) });
+    this.lane = new SeatLane({ of: seatCount(o.c), tokensADay: o.tokensADay ?? TOKENS_A_DAY, held: (machine) => this.rounds.behind(machine) });
     if (o.reference) {
       try {
         this.reference = JSON.parse(readFileSync(o.reference, 'utf8'));
@@ -220,33 +217,12 @@ export class FloorServer {
       console.log(`floor ready: ${machines.length} machines, proof ${this.proof.map((r) => r.fingerprint.slice(0, 12)).join(' ')}`);
       this.pump();
       this.welcome();
-      if (this.o.second) void this.meet();
+      if (this.o.second) void this.rounds.go();
     } catch (e) {
       this.phase = 'error';
       this.error = (e as Error).message;
       console.error('floor failed:', e);
     }
-  }
-
-  /** Opens the second look, or finds who sat down since. The demo answers either way, so trouble here only waits for the next round. */
-  private async meet() {
-    if (this.looking) return;
-    if (this.meeting) clearTimeout(this.meeting);
-    this.looking = true;
-    this.met = Date.now();
-    try {
-      if (this.house) await this.house.meet();
-      else {
-        this.house = await this.o.second!();
-        this.chamber!.onAnswers = this.house.look.note;
-        this.open();
-      }
-    } catch (e) {
-      console.error('second look:', maskRpc((e as Error).message));
-    }
-    this.looking = false;
-    this.meeting = setTimeout(() => void this.meet(), MEET_MS);
-    this.meeting.unref();
   }
 
   /** Takes the book and reads a little every few seconds. */
@@ -277,15 +253,6 @@ export class FloorServer {
       },
     }, this.before?.guests);
     void this.guests.warm();
-  }
-
-  /** Who holds the demo's model. Answers with what is known and looks at the chain again behind it. */
-  private seated(wallet: string | null) {
-    const v = this.house?.who();
-    if (!v) return null;
-    const waits = wallet !== null && !v.holders.some((h) => h.wallet === wallet), age = Date.now() - this.met;
-    if (age > (waits ? CLAIMED_MS : LOOK_MS)) void this.meet();
-    return { ...v, ageMs: age };
   }
 
   async runProof(p: ProofPrompt): Promise<ProofRun> {
@@ -508,7 +475,7 @@ export class FloorServer {
     if (cors(req, res)) return;
     if (req.method === 'GET' && url.pathname === '/healthz') return json(res, 200, { ok: true, phase: this.phase });
     if (req.method === 'GET' && (url.pathname === '/v1/status' || url.pathname === '/')) return json(res, 200, this.status());
-    if (req.method === 'GET' && url.pathname === '/v1/holders') return json(res, 200, this.seated(url.searchParams.get('wallet')));
+    if (req.method === 'GET' && url.pathname === '/v1/holders') return json(res, 200, this.rounds.seated(url.searchParams.get('wallet')));
     if (req.method === 'POST' && url.pathname === '/v1/chat') return this.enqueue(req, res);
     if (req.method === 'POST' && url.pathname === '/v1/foresee') return this.enqueueRead(req, res);
     if (req.method === 'POST' && url.pathname === '/v1/sit') return this.sitDown(req, res);
@@ -522,13 +489,6 @@ export class FloorServer {
     if (req.method === 'GET' && url.pathname === '/v1/key') return this.showKey(req, res);
     if (await openAi(req, res, url.pathname, { id, owner, since: this.started, take: (ask, key) => this.takeApp(ask, false, key) }, bySite ? SITE_BLOCK : 0)) return;
     return json(res, 404, { error: 'not found' });
-  }
-
-  /** Whose seats a machine serves. One that isn't known yet may have claimed a moment ago, so the chain is asked again. */
-  private behind(machine: string) {
-    const held = this.house?.behind(machine) ?? null;
-    if (!held && this.house && Date.now() - this.met > CLAIMED_MS) void this.meet();
-    return held;
   }
 
   /** What is left of a holder's share today. */
@@ -638,7 +598,7 @@ export class FloorServer {
 
   /** Seats that have a holder on Solana, or null when nobody looks. */
   private heldSeats(): ReadonlySet<number> | null {
-    const who = this.seated(null);
+    const who = this.rounds.seated(null);
     return who && new Set(who.holders.filter((h) => h.state !== 'short').flatMap(({ map }) => {
       const bits = Buffer.from(map, 'base64');
       return Array.from({ length: seatCount(this.o.c) }, (_, i) => i).filter((i) => bits[i >> 3] & (1 << (i & 7)));
@@ -753,9 +713,8 @@ export class FloorServer {
   }
 
   close(): Promise<void> {
-    if (this.meeting) clearTimeout(this.meeting);
     if (this.reading) clearInterval(this.reading);
-    this.house?.close();
+    this.rounds.close();
     this.guests?.close();
     this.chamber?.close();
     this.server?.closeAllConnections();

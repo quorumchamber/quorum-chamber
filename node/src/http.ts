@@ -1,5 +1,5 @@
 // What the servers that stream answers share.
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
 export function sse(res: ServerResponse, event: string, data: unknown) {
   if (res.writableEnded || res.destroyed) return;
@@ -39,4 +39,23 @@ export function readBody(req: IncomingMessage, max: number): Promise<Buffer> {
     req.on('end', () => resolve(Buffer.concat(parts)));
     req.on('error', reject);
   });
+}
+
+export type Handler = (req: IncomingMessage, res: ServerResponse) => Promise<unknown>;
+/** Takes the port before a model is ready, which can be an hour. The host sees a live program, and whoever asks hears how far it is. */
+export async function openEarly(port: number, host: string, model: string): Promise<{ url: string; step: string; hand: (to: Handler) => void; server: Server }> {
+  let to: Handler | null = null;
+  const early: Handler = async (req, res) => {
+    if (cors(req, res)) return;
+    const { pathname } = new URL(req.url ?? '/', 'http://early');
+    if (req.method === 'GET' && pathname === '/healthz') return json(res, 200, { ok: true, phase: 'loading', step: front.step });
+    if (req.method === 'GET' && pathname === '/v1/status') return json(res, 200, { model, phase: 'loading', step: front.step });
+    res.setHeader('retry-after', '30');
+    return json(res, 503, { error: { message: `${model} is still loading: ${front.step}`, type: 'server_error', code: 'not_ready' } });
+  };
+  const server = createServer((req, res) => { (to ?? early)(req, res).catch((e: Error) => { console.error(e); if (res.headersSent) res.end(); else json(res, 500, { error: 'this machine could not take that' }); }); });
+  server.requestTimeout = 0;
+  await new Promise<void>((ok, no) => server.once('error', no).listen(port, host, ok));
+  const a = server.address(), front = { url: `http://${host}:${typeof a === 'object' && a ? a.port : port}`, step: 'starting', hand: (h: Handler) => { to = h; }, server };
+  return front;
 }

@@ -81,7 +81,7 @@ async function holder(runtime: Runtime, session: Keypair, tab: PublicKey, label:
 }
 
 /** The demo with every expert on its own machine, a conversation, and holders who look again. */
-async function look(make: (session: Keypair, tab: PublicKey) => Promise<{ seat: Seat; replica: Replica }[]>, more: Partial<ConstructorParameters<typeof SecondLook>[0]> = {}) {
+async function look(make: (session: Keypair, tab: PublicKey) => Promise<{ seat: Seat; replica: Replica }[]>, more: Partial<ConstructorParameters<typeof SecondLook<MoeRuntime>>[0]> = {}) {
   const session = Keypair.generate(), tab = Keypair.generate().publicKey, holders = await make(session, tab), trouble: string[] = [];
   const pool = new SeatPool<MoeRuntime>({ wire: moeWire(C), tab, sign: signer(session.secretKey), pricePerMCalls: PRICE, rateBp: 0, creditMicro: 100n, replicas: holders.map((h) => h.replica) });
   const second = new SecondLook({
