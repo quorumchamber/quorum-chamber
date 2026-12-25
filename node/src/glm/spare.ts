@@ -27,6 +27,9 @@ export type SpareJob = { id: number; seats: number[]; x: Uint8Array | null };
 export type SpareDone = { id: number; out: Uint8Array; read: number } | { id: number; error: string };
 export type SpareSetup = Omit<SpareOptions, 'room' | 'threads' | 'shape'> & { shape: ExpertShape; most: number };
 
+/** Seats one thread takes at a time. Neighbours are in the same file, so its table of contents is read once for all of them. */
+const RUN = 16;
+
 type Thread = { w: Worker; waiting: Map<number, { ok: (d: Uint8Array) => void; no: (e: Error) => void }>; gone?: Error };
 
 export class SpareSeats {
@@ -65,7 +68,7 @@ export class SpareSeats {
   private async each(seats: number[], done: (seat: number, out: Uint8Array) => void) {
     const left = [...seats];
     await Promise.all(this.threads.map(async (t) => {
-      for (let seat = left.shift(); seat !== undefined; seat = left.shift()) done(seat, await this.ask(t, [seat], null));
+      for (let run = left.splice(0, RUN); run.length; run = left.splice(0, RUN)) for (const seat of run) done(seat, await this.ask(t, [seat], null));
     }));
   }
 

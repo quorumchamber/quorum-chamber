@@ -44,3 +44,30 @@ test('the prints that ship with the package are layer 3 of the model', () => {
   assert.equal(merkleRoot(Array.from({ length: PER }, (_, i) => knownLeaf(i)!)).toString('hex'), LAYER_3_ROOT);
   assert.equal(knownLeaf(PER), null);
 });
+
+test('a site that sends its readers to a store is asked for each file once, and again when the store turns them away', async () => {
+  const seen = { desk: 0, store: 0, stale: 0 }, { createServer } = await import('node:http');
+  let ticket = 1;
+  const site = createServer(async (q, r) => {
+    const u = new URL(q.url!, 'http://site'), at = u.pathname.replace('/store', '');
+    if (at === u.pathname) { if (at.endsWith('.safetensors')) seen.desk++; r.writeHead(302, { location: `/store${at}?ticket=${ticket}` }).end(); return; }
+    if (u.searchParams.get('ticket') !== `${ticket}`) { seen.stale++; r.writeHead(403).end(); return; }
+    seen.store++;
+    const a = await fetch(`${model.base}${at}`, { headers: q.headers.range ? { range: q.headers.range } : {} });
+    r.writeHead(a.status).end(Buffer.from(await a.arrayBuffer()));
+  });
+  await new Promise<void>((ok) => site.listen(0, '127.0.0.1', ok));
+  try {
+    const c = new Checkpoint(`http://127.0.0.1:${(site.address() as { port: number }).port}`, 1), direct = await expertWeights(from(), SEAT, SHAPE);
+    assert.deepEqual(await expertWeights(c, SEAT, SHAPE), direct);
+    assert.deepEqual(await expertWeights(c, SEAT, SHAPE), direct);
+    assert.equal(seen.desk, 1);
+    assert.ok(seen.store >= 8);
+    ticket++;
+    assert.deepEqual(await expertWeights(c, SEAT, SHAPE), direct);
+    assert.ok(seen.stale >= 1 && seen.stale <= 3 && seen.desk <= 4, JSON.stringify(seen));
+    const before = seen.desk;
+    await expertWeights(c, SEAT, SHAPE);
+    assert.equal(seen.desk, before);
+  } finally { site.closeAllConnections(); site.close(); }
+});

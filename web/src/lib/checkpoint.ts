@@ -14,6 +14,8 @@ type Entry = { dtype: string; shape: number[]; data_offsets: [number, number] };
 export class Checkpoint {
   private readonly headers = new Map<string, Promise<{ at: number; t: Record<string, Entry> }>>();
   private files: Promise<Record<string, string>> | null = null;
+  /** Where the site last sent us for a file. Asking there directly saves its front desk a visit for every matrix; it counts them. */
+  private readonly store = new Map<string, string>();
 
   readonly base: string;
   private readonly wait: number;
@@ -32,8 +34,10 @@ export class Checkpoint {
   }
 
   private async once(file: string, from?: number, to?: number): Promise<Uint8Array<ArrayBuffer>> {
-    const r = await fetch(`${this.base}/${file}`, { headers: from === undefined ? {} : { range: `bytes=${from}-${to}` }, signal: AbortSignal.timeout(300_000) });
-    if (r.status !== (from === undefined ? 200 : 206)) { await r.body?.cancel(); throw new Error(`the server said ${r.status}`); }
+    const known = this.store.get(file);
+    const r = await fetch(known ?? `${this.base}/${file}`, { headers: from === undefined ? {} : { range: `bytes=${from}-${to}` }, signal: AbortSignal.timeout(300_000) });
+    if (r.status !== (from === undefined ? 200 : 206)) { if (this.store.get(file) === known) this.store.delete(file); await r.body?.cancel(); throw new Error(`the server said ${r.status}`); }
+    if (r.redirected) this.store.set(file, r.url);
     if (from === undefined) return new Uint8Array(await r.arrayBuffer());
     const b = new Uint8Array(to! - from + 1), reader = r.body!.getReader();
     let at = 0;
