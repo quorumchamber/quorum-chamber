@@ -1,12 +1,14 @@
 import { runMeta, RunPage } from '@/components/RunPage';
+import { command, FILES, TALK_GB } from '@/lib/athome';
 import { PUBLISHED_TB, RUN, WHOLE_GB, WORD_GB } from '@/lib/fits';
 import { GLM } from '@/lib/glm';
 
-const whole = Math.round(WHOLE_GB), seats = GLM.seats.toLocaleString('en-US');
+const whole = Math.round(WHOLE_GB), small = FILES['GLM-5.2'].files[0], seats = GLM.seats.toLocaleString('en-US');
 
 export const metadata = runMeta(RUN['5.2']);
 
 const ASKED: [string, string][] = [
+  ['How do I run GLM-5.2 locally?', `You need llama.cpp, and main and graphics memory that together hold the file and about ${TALK_GB} GB more. The smallest file is ${small.gb} GB: ${command('GLM-5.2', small)}. The first run downloads it. With less memory it still starts, and then most of every word is read off your disk, which takes seconds.`],
   ['How much memory does GLM-5.2 need?', `About ${whole} GB packed to 4 bits the way we pack it: ${seats} experts of about ${GLM.expertMB} MB each, and ${GLM.floorGB} GB that every word goes through. The files its authors published come to ${PUBLISHED_TB} TB. Other ways of packing it come out bigger or smaller.`],
   ['Can I run GLM-5.2 on a laptop?', 'Not all of it at once, unless your laptop has more memory than any we know of. Some programs leave most of the model on the disk and fetch experts as a word needs them. That gets by with less memory and is a lot slower.'],
   ['Why can it be split at all?', `Because it is made of experts, small networks that sit side by side in ${GLM.sparse} of its layers. One word calls ${GLM.sparse * GLM.topK} of the ${seats}, about ${WORD_GB.toFixed(0)} GB worth. The others do nothing for that word, so they don’t have to be on the same computer.`],
