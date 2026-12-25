@@ -12,7 +12,8 @@ import { BLOCK, matrixBytes, packMatrix } from './pack4.ts';
 export { BLOCK, matrixBytes, packMatrix };
 
 export const GLM_EXPERT = { hidden: 6144, inter: 2048 } as const;
-export type ExpertShape = { hidden: number; inter: number };
+/** `first` and `per` say where a seat is in the published files: the first layer with experts, and how many each has. GLM-5.2's when left out. */
+export type ExpertShape = { hidden: number; inter: number; first?: number; per?: number; layers?: number };
 const PAGE = 65536;
 
 export const seatBytes = (e: ExpertShape = GLM_EXPERT) => 2 * matrixBytes(e.inter, e.hidden) + matrixBytes(e.hidden, e.inter);

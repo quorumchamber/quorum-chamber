@@ -26,9 +26,9 @@ export const relative = (ref: ArrayLike<number>, y: ArrayLike<number>) => { let 
 
 export type Weights = { g: Float32Array; u: Float32Array; d: Float32Array };
 
-export async function expertWeights(from: Checkpoint, seat: number, { hidden, inter }: ExpertShape = GLM_EXPERT): Promise<Weights> {
-  if (!Number.isInteger(seat) || seat < 0 || seat >= PER * LAYERS) throw new Error(`seats are 0-${PER * LAYERS - 1}`);
-  const name = (m: string) => `model.layers.${FIRST + Math.floor(seat / PER)}.mlp.experts.${seat % PER}.${m}_proj.weight`;
+export async function expertWeights(from: Checkpoint, seat: number, { hidden, inter, first = FIRST, per = PER, layers = LAYERS }: ExpertShape = GLM_EXPERT): Promise<Weights> {
+  if (!Number.isInteger(seat) || seat < 0 || seat >= per * layers) throw new Error(`seats are 0-${per * layers - 1}`);
+  const name = (m: string) => `model.layers.${first + Math.floor(seat / per)}.mlp.experts.${seat % per}.${m}_proj.weight`;
   const [g, u, d] = await Promise.all([from.matrix(name('gate'), inter, hidden), from.matrix(name('up'), inter, hidden), from.matrix(name('down'), hidden, inter)]);
   return { g, u, d };
 }

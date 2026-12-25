@@ -8,7 +8,7 @@ import { callCounts, resumeCalls, type CallCounts } from '../floor/carry.ts';
 import { signer } from '../keys.ts';
 import { merkleRoot } from '../model/merkle.ts';
 import { Checkpoint, LAYERS, PER } from './checkpoint.ts';
-import type { FloorShape } from './floor.ts';
+import { expertOf, type FloorShape } from './floor.ts';
 import { FloorThreads } from './floor-threads.ts';
 import { LiveGlm, tokenBytes } from './live.ts';
 import { floorBytes, packed, widest } from './packed.ts';
@@ -60,7 +60,7 @@ function claim(dir: string, model: string) {
 
 /** Fills the disk: what is there and right stays, the rest is read from the published files. */
 export async function prepare(o: MachineOptions) {
-  const { dir, threads, room, passes = 2, source = new Checkpoint(), shape, log = () => {} } = o, expert = shape && { hidden: shape.hidden, inter: shape.inter };
+  const { dir, threads, room, passes = 2, source = new Checkpoint(), shape, log = () => {} } = o, expert = shape && expertOf(shape);
   const seats = Array.from({ length: shape ? (shape.layers - shape.dense) * shape.experts : LAYERS * PER }, (_, i) => i);
   const now = (what: string) => { let last = Date.now(); return (n: number) => { if (n === seats.length || Date.now() - last > 30_000) { last = Date.now(); log(`${n.toLocaleString('en-US')} of ${seats.length.toLocaleString('en-US')} seats ${what}`); } }; };
   claim(dir, source.base);

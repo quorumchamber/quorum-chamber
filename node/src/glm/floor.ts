@@ -6,6 +6,7 @@
 // of them and is the plain attention written here. Longer conversations need the model's indexer, which this leaves out.
 import { Past, type PastShape } from '../real/past.ts';
 import type { Checkpoint } from './checkpoint.ts';
+import type { ExpertShape } from './q4.ts';
 
 export const GLM_FLOOR = {
   hidden: 6144, heads: 64, qRank: 2048, kvRank: 512, nope: 192, rope: 64, value: 256, theta: 8e6, eps: 1e-5, wide: 12288,
@@ -17,6 +18,14 @@ export type Loop = { before: number; layers: number; laps: number; window: numbe
 export type FloorShape = typeof GLM_FLOOR & { innerEps?: number; loop?: Loop };
 /** GLM-5.4 has every size of GLM-5.2 and walks its middle twice. */
 export const GLM54_FLOOR: FloorShape = { ...GLM_FLOOR, innerEps: 1e-5, loop: { before: 26, layers: 28, laps: 2, window: 128 } };
+
+/** GLM-4.7-Flash: the same architecture at a size people can hold between them. It has no sparse attention, so what it reads is limited by memory only. */
+export const FLASH_FLOOR: FloorShape = {
+  hidden: 2048, heads: 20, qRank: 768, kvRank: 512, nope: 192, rope: 64, value: 256, theta: 1e6, eps: 1e-5, wide: 10240,
+  inter: 1536, experts: 64, called: 4, scale: 1.8, layers: 47, dense: 1, vocab: 154880, window: 8192,
+};
+/** The size of this model's experts, and where they are in its files. */
+export const expertOf = (s: FloorShape): ExpertShape => ({ hidden: s.hidden, inter: s.inter, first: s.dense, per: s.experts, layers: s.layers - s.dense });
 
 /** One stop on a token's way. Each keeps a memory of its own. `first` is where the same layer was on the first lap; a lap opens and closes. */
 export type Stop = { layer: number; first?: number; opens?: boolean; closes?: number };
