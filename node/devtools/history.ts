@@ -15,9 +15,9 @@ if (status.queue) console.log(`${status.queue} answers are under way: their call
 const r = status.guests?.book ? await fetch(`${floor}/v1/book`, { signal: AbortSignal.timeout(20_000) }) : null, by = r?.ok ? new Uint8Array(await r.arrayBuffer()) : null;
 if (r && !r.ok) throw new Error(`/v1/book: ${r.status}`);
 const file = new URL('../proof/history.json', import.meta.url), saved = JSON.parse(readFileSync(file, 'utf8')) as History, book = by && joined(saved.guests?.book, { words: by.length / 2, by: pack(by), at: status.guests.book.at });
-const live = historyOf(status, await get('/v1/holders'), Date.now(), book), callsOf = (x: History) => x.seatCalls.reduce((a, b) => a + b, 0), fell = live.since === saved.since && callsOf(live) < callsOf(saved);
+const live = historyOf(status, await get('/v1/holders'), Date.now(), book), callsOf = (x: History) => x.seatCalls.reduce((a, b) => a + b, 0), fell = live.since === saved.since && (callsOf(live) < callsOf(saved) || (live.guests?.answered ?? 0) < (saved.guests?.answered ?? 0));
 const h: History = fell ? { ...saved, ...(saved.guests && book && { guests: { ...saved.guests, book } }) } : live;
-if (fell) console.log(`THE FLOOR WENT BACK: it counts ${callsOf(live).toLocaleString('en-US')} calls and ${callsOf(saved).toLocaleString('en-US')} were saved. Commit this file and deploy the floor.`);
+if (fell) console.log(`THE FLOOR WENT BACK: it counts ${callsOf(live).toLocaleString('en-US')} calls and ${live.guests?.answered ?? 0} by guests, and ${callsOf(saved).toLocaleString('en-US')} and ${saved.guests?.answered ?? 0} were saved. Commit this file and deploy the floor.`);
 writeFileSync(file, `${JSON.stringify(h)}\n`);
 if (book) console.log(`${unpack(book.by).reduce((n, s) => n + (s ? 1 : 0), 0).toLocaleString('en-US')} of ${status.guests.book.words.toLocaleString('en-US')} words of the book have a color`);
 console.log(`since ${h.since}: ${h.seatCalls.reduce((a, b) => a + b, 0).toLocaleString('en-US')} calls, ${h.checked} checked, ${h.served.chats} answers, second look ${h.second?.asked ?? 0} for ${Object.keys(h.second?.calls ?? {}).length} machine(s)`);
