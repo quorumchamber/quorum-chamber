@@ -163,3 +163,17 @@ test('an answer that breaks off is an error, not a short answer', () => {
   }
   assert.throws(() => readAsk([], 'm'), Refused);
 });
+
+test('through the site, whose host sends blocks of 4 KB, every word still goes out by itself', async () => {
+  const body = JSON.stringify({ messages: [{ role: 'user', content: 'hello chamber' }], stream: true, max_tokens: 8, seed: 5 });
+  const post = async (path: string) => (await fetch(`${room.url}${path}`, { method: 'POST', body })).text(), plain = await post('/v1/chat/completions'), site = await post('/site/v1/chat/completions');
+  const said = (t: string) => t.split('\n').filter((l) => l.startsWith('data: {')).map((l) => JSON.parse(l.slice(6)).choices?.[0]?.delta?.content ?? '').join('');
+  assert.ok(said(plain).length > 0);
+  assert.equal(said(site), said(plain));
+  assert.ok(!plain.includes('\n:') && !plain.startsWith(':'));
+  // Each piece is a comment and one data line, together no smaller than a block.
+  const pieces = site.split(/(?<=data: [^\n]*\n\n)/);
+  assert.equal(pieces.length, plain.split(/(?<=data: [^\n]*\n\n)/).length);
+  for (const p of pieces.filter(Boolean)) assert.ok(Buffer.byteLength(p) >= 4096 && /^: +\n\ndata: /.test(p), p.slice(0, 40));
+  assert.equal((await fetch(`${room.url}/site/v1/models`)).status, 200);
+});

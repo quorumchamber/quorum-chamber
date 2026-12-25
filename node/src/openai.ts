@@ -62,14 +62,19 @@ export function readAsk(body: unknown, id: string): Ask & { stream: boolean; usa
 
 /**
  * A floor's events, both floors' names for them, as one OpenAI answer. `quit` is called when nobody can use the rest.
- * `whole` takes an answer that isn't sent as it comes, instead of `res`.
+ * `whole` takes an answer that isn't sent as it comes, instead of `res`. `fill`: the least bytes a piece is sent in.
  */
-export function chatOut(res: ServerResponse, id: string, { stream, usage }: { stream: boolean; usage: boolean }, quit: () => void, whole = (status: number, body: Record<string, unknown>) => { if (!res.destroyed) json(res, status, body); }): Out {
+export function chatOut(res: ServerResponse, id: string, { stream, usage, fill = 0 }: { stream: boolean; usage: boolean; fill?: number }, quit: () => void, whole = (status: number, body: Record<string, unknown>) => { if (!res.destroyed) json(res, status, body); }): Out {
   const head = { id: `chatcmpl-${randomBytes(12).toString('hex')}`, created: Math.floor(Date.now() / 1000), model: id };
   const calls: Record<string, number> = {};
   // What a model thinks before it answers goes out beside the answer, under the name the makers of such models use.
   let said = '', sent = '', thought = '', sentThought = '', read = 0, words = 0, stop = false, over = false, extra: Record<string, unknown> = {};
-  const write = (v: unknown) => { if (!res.destroyed && !res.writableEnded) res.write(`data: ${typeof v === 'string' ? v : JSON.stringify(v)}\n\n`); };
+  const write = (v: unknown) => {
+    if (res.destroyed || res.writableEnded) return;
+    const line = `data: ${typeof v === 'string' ? v : JSON.stringify(v)}\n\n`, rest = fill - Buffer.byteLength(line);
+    // A comment in front, which every reader skips, carries a short word through a host that waits for a full block.
+    res.write(rest > 4 ? `:${' '.repeat(rest - 3)}\n\n${line}` : line);
+  };
   const chunk = (delta: object, finish: string | null = null, more: object = {}) => write({ ...head, object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finish }], ...more });
   const spent = () => ({ prompt_tokens: read, completion_tokens: words, total_tokens: read + words });
   const fail = (e: Refused) => {
@@ -121,8 +126,11 @@ export function chatOut(res: ServerResponse, id: string, { stream, usage }: { st
   };
 }
 
+/** The site's host sends an answer on in blocks of this size, so its word for word needs pieces no smaller. */
+export const SITE_BLOCK = 4096;
+
 /** Answers `/v1/models` and `/v1/chat/completions`. False when the request is for something else. */
-export async function openAi(req: IncomingMessage, res: ServerResponse, path: string, served: Served): Promise<boolean> {
+export async function openAi(req: IncomingMessage, res: ServerResponse, path: string, served: Served, fill = 0): Promise<boolean> {
   const model = { id: served.id, object: 'model', created: Math.floor(served.since / 1000), owned_by: served.owner };
   if (req.method === 'GET' && path === '/v1/models') { json(res, 200, { object: 'list', data: [model] }); return true; }
   if (req.method === 'GET' && path.startsWith('/v1/models/')) {
@@ -138,7 +146,7 @@ export async function openAi(req: IncomingMessage, res: ServerResponse, path: st
     // The answer opens only once the floor has agreed to the question, so a refusal still has its own status.
     const start = served.take(ask, req.headers.authorization);
     let quit = () => {};
-    quit = start(chatOut(res, served.id, ask, () => quit()));
+    quit = start(chatOut(res, served.id, { ...ask, fill }, () => quit()));
     res.on('close', () => { if (!res.writableFinished) quit(); });
   } catch (e) {
     if (!(e instanceof Refused)) throw e;

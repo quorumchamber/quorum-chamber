@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { AHEAD } from '../ahead.ts';
 import { cors, json, readBody, sseOut, type Out } from '../http.ts';
 import { mcp, Sorry, type Agents } from '../mcp.ts';
-import { openAi, refusal, Refused, type Ask } from '../openai.ts';
+import { SITE_BLOCK, openAi, refusal, Refused, type Ask } from '../openai.ts';
 import { SeatLane } from '../seat/key.ts';
 import { agents, usualCalls } from './agent.ts';
 import { foresee, MOST_READ, vocabOf, type Vocab } from './foresee.ts';
@@ -503,7 +503,8 @@ export class FloorServer {
   }
 
   async handle(req: IncomingMessage, res: ServerResponse) {
-    const url = new URL(req.url ?? '/', 'http://floor');
+    const url = new URL(req.url ?? '/', 'http://floor'), bySite = url.pathname.startsWith('/site/v1/');
+    if (bySite) url.pathname = url.pathname.slice(5);
     if (cors(req, res)) return;
     if (req.method === 'GET' && url.pathname === '/healthz') return json(res, 200, { ok: true, phase: this.phase });
     if (req.method === 'GET' && (url.pathname === '/v1/status' || url.pathname === '/')) return json(res, 200, this.status());
@@ -519,7 +520,7 @@ export class FloorServer {
     const [owner, id] = this.o.c.repo.split('/');
     if (this.till && await payDoor(req, res, url.pathname, { till: this.till, id, experts: this.o.c.experts, take: (ask) => this.takeApp(ask, true), looked: () => this.lookedAt() })) return;
     if (req.method === 'GET' && url.pathname === '/v1/key') return this.showKey(req, res);
-    if (await openAi(req, res, url.pathname, { id, owner, since: this.started, take: (ask, key) => this.takeApp(ask, false, key) })) return;
+    if (await openAi(req, res, url.pathname, { id, owner, since: this.started, take: (ask, key) => this.takeApp(ask, false, key) }, bySite ? SITE_BLOCK : 0)) return;
     return json(res, 404, { error: 'not found' });
   }
 
