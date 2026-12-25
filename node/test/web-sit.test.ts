@@ -38,10 +38,9 @@ test('a call is worked out on what the floor sent and comes back as its fingerpr
   assert.equal(await work({ answer: () => null } as never, 1, [1, 0, '']), null);
 });
 
-test('a link names a seat, or the one beside a friend’s', () => {
+test('a link names a seat, or the one a friend sat in', () => {
   assert.deepEqual(wish('?seat=926'), { seat: 926, by: null });
-  assert.deepEqual(wish('?by=926'), { seat: 927, by: 926 });
-  assert.deepEqual(wish(`?by=${SEATS - 1}`), { seat: 0, by: SEATS - 1 });
+  assert.deepEqual(wish('?by=1023'), { seat: null, by: 1023 });
   for (const bad of ['', '?seat=', '?seat=1024', '?seat=-1', '?seat=1.5', '?by=x', '?seat=99999']) assert.deepEqual(wish(bad), { seat: null, by: null });
 });
 

@@ -19,9 +19,6 @@ export type GuestsOptions = {
   /** True while a person is being answered or waiting to be. */
   busy: () => boolean;
   seats: number;
-  /** How often each seat was called so far, and the calls a token makes over all of them. */
-  calls: () => readonly number[];
-  perToken: number;
   everyMs?: number;
   most?: number;
   memory?: number;
@@ -30,12 +27,14 @@ export type GuestsOptions = {
 
 /** Tokens read at once, and how often. About three words a second, which a person can follow. */
 export const PART = 8, EVERY_MS = 2_000;
+/** Tokens read before anybody comes, to know which seats the book calls. */
+export const WARM = 160;
 /** Words a new guest is shown from before they came. */
 const BEHIND = 48;
 /** Answers waited for from one guest. One that falls further behind has gone. */
 const DUE = 512;
-/** Seats a guest without a wish is given one of: the ones the model calls most, so that something happens. */
-const LIVELY = 64;
+/** Seats a guest without a wish is given one of: the ones the book calls most, so that something happens. */
+const LIVELY = 24;
 
 type Guest = { id: string; seat: number; out: Out; due: Map<number, string>; answered: number; same: number };
 
@@ -59,6 +58,10 @@ export class Guests {
   private at = 0;
   private kept = 0;
   private calls = 0;
+  /** How often the book called each seat, and in how many tokens. */
+  private readonly called: number[];
+  private heard = 0;
+  private warming: Promise<void> | null = null;
   private readonly here = new Map<string, Guest>();
   private behind: string[] = [];
   private say: (token: number) => string;
@@ -69,6 +72,7 @@ export class Guests {
   constructor(readonly o: GuestsOptions, before?: { sat: number; answered: number; same: number }) {
     if (before) ({ sat: this.sat, answered: this.answered, same: this.same } = before);
     this.say = o.say();
+    this.called = new Array<number>(o.seats).fill(0);
   }
 
   /** Everybody the book is read to. */
@@ -78,17 +82,26 @@ export class Guests {
   get full() { return this.around >= (this.o.most ?? 200); }
   view() { return { title: this.o.title, now: this.now, sat: this.sat, answered: this.answered, same: this.same }; }
 
-  /** How many of its words a seat works on, 0 to 1. */
-  private often(seat: number) {
-    const all = this.o.calls(), words = all.reduce((n, v) => n + v, 0) / this.o.perToken;
-    return words ? all[seat] / words : 0;
+  /** The part of the book's tokens that call a seat, 0 to 1. */
+  private often(seat: number) { return this.heard ? this.called[seat] / this.heard : 0; }
+
+  /** Reads the beginning once to nobody, so that the first guest gets a seat the book calls. */
+  warm(tokens = WARM): Promise<void> {
+    return (this.warming ??= (async () => {
+      for (let at = 0; at < Math.min(tokens, this.o.tokens.length) && !this.closed; at += PART) {
+        const part = this.o.tokens.slice(at, at + PART);
+        await this.o.read(part, at === 0, (_x, jobs) => this.count(jobs));
+        this.heard += part.length;
+      }
+    })().catch((e: Error) => console.error('reading ahead for guests:', e.message)));
   }
+  private count(jobs: ExpertJob[]) { for (const j of jobs) this.called[j.seat]++; }
 
   /** One of the lively seats with the fewest guests on it. */
   private pick(): number {
-    const { seats, random = Math.random } = this.o, calls = this.o.calls(), on = new Map<number, number>();
+    const { seats, random = Math.random } = this.o, calls = this.called, on = new Map<number, number>();
     for (const g of this.here.values()) on.set(g.seat, (on.get(g.seat) ?? 0) + 1);
-    const some = Array.from({ length: seats }, (_, i) => i).sort((a, b) => (calls[b] ?? 0) - (calls[a] ?? 0)).slice(0, LIVELY), few = Math.min(...some.map((s) => on.get(s) ?? 0)), free = some.filter((s) => (on.get(s) ?? 0) === few);
+    const all = Array.from({ length: seats }, (_, i) => i), heard = all.filter((s) => calls[s]).sort((a, b) => calls[b] - calls[a]).slice(0, LIVELY), some = heard.length ? heard : all, few = Math.min(...some.map((s) => on.get(s) ?? 0)), free = some.filter((s) => (on.get(s) ?? 0) === few);
     return free[Math.min(free.length - 1, Math.floor(random() * free.length))];
   }
 
@@ -120,8 +133,10 @@ export class Guests {
   private wake() {
     if (this.timer || this.closed) return;
     const go = async () => {
+      await this.warming;
+      const began = performance.now(), every = this.o.everyMs ?? EVERY_MS;
       await this.turn().catch((e: Error) => console.error('reading to guests:', e.message));
-      this.timer = this.around && !this.closed ? setTimeout(() => void go(), this.o.everyMs ?? EVERY_MS) : null;
+      this.timer = this.around && !this.closed ? setTimeout(() => void go(), Math.max(every / 8, every - (performance.now() - began))) : null;
       this.timer?.unref();
     };
     this.timer = setTimeout(() => void go(), 0);
@@ -140,12 +155,16 @@ export class Guests {
     const part = o.tokens.slice(this.at, this.at + PART), first = this.at === 0 || this.kept + part.length > (o.memory ?? 512);
     const on = new Map<number, Guest[]>(), calls = new Map<Guest, [number, number, string][]>();
     for (const g of this.here.values()) on.set(g.seat, [...(on.get(g.seat) ?? []), g]);
-    await o.read(part, first, (x, jobs, outs) => jobs.forEach(({ seat, tok }, i) => {
-      const who = on.get(seat);
-      if (!who) return;
-      const k = ++this.calls, right = printOf(bytesOf(outs[i])), vector = vectorOf(x, tok).toString('base64');
-      for (const g of who) { g.due.set(k, right); calls.set(g, [...(calls.get(g) ?? []), [k, tok, vector]]); }
-    }));
+    await o.read(part, first, (x, jobs, outs) => {
+      this.count(jobs);
+      jobs.forEach(({ seat, tok }, i) => {
+        const who = on.get(seat);
+        if (!who) return;
+        const k = ++this.calls, right = printOf(bytesOf(outs[i])), vector = vectorOf(x, tok).toString('base64');
+        for (const g of who) { g.due.set(k, right); calls.set(g, [...(calls.get(g) ?? []), [k, tok, vector]]); }
+      });
+    });
+    this.heard += part.length;
     const words = part.map((t) => this.say(t)), from = this.read;
     this.read += part.length;
     this.at = (this.at + part.length) % o.tokens.length;

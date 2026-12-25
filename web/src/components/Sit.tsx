@@ -21,7 +21,7 @@ import s from './Sit.module.css';
 type At = 'look' | 'bring' | 'sit';
 type Heard = { page: Page; have: string[]; base: number; shown: number; called: Set<number>; done: Set<number>; due: Call[]; worked: number; same: number; before: { answered: number; same: number } };
 
-const PACE_MS = 235, LATE = 24, n = (v: number) => v.toLocaleString('en-US');
+const PACE_MS = 250, LATE = 24, n = (v: number) => v.toLocaleString('en-US');
 const blank = (): Heard => ({ page: new Page(), have: [], base: 0, shown: 0, called: new Set(), done: new Set(), due: [], worked: 0, same: 0, before: { answered: 0, same: 0 } });
 const any = (set: Set<number>, from: number, to: number) => { for (let i = from; i < to; i++) if (set.has(i)) return true; return false; };
 
@@ -143,7 +143,8 @@ export function Sit() {
   const draw = useCallback((c: HTMLCanvasElement, face: string) => { if (kept && id !== null) drawSit(c, { ...kept, seat: id }, face); }, [kept, id]);
   const link = `https://quorumchamber.com/sit/${id === null ? '' : `?by=${id}`}`;
   const copy = () => void navigator.clipboard?.writeText(link).then(() => { setCopied(true); step('passed'); }, () => {});
-  const says = away || (wait ? 'Somebody asked it a question. The book waits for them.' : at === 'bring' ? `Seat ${n(id ?? 0)} is on its way, ${Math.round(came * 100)}%` : at === 'sit' ? 'You’re in. Your browser worked on the words in color.' : seat ? `The underlined words called seat ${n(seat.seat)}. Sit down and your browser takes them.` : 'Opening the book');
+  const quiet = !!seat && seat.often < 0.03 && called < 3;
+  const says = away || (wait ? 'Somebody asked it a question. The book waits for them.' : at === 'bring' ? `Seat ${n(id ?? 0)} is on its way, ${Math.round(came * 100)}%` : quiet && seat ? `Seat ${n(seat.seat)} is a quiet one for this book.` : at === 'sit' ? 'You’re in. Your browser worked on the words in color.' : seat ? `The underlined words called seat ${n(seat.seat)}. Sit down and your browser takes them.` : 'Opening the book');
 
   return (
     <>
@@ -154,7 +155,7 @@ export function Sit() {
           <header className={s.head}>
             <h1 className="display" data-r=""><Words>Sit inside</Words> <span className="lit"><Words>an AI.</Words></span></h1>
             <div>
-              <p className="lede">{by === null ? 'It’s reading A Christmas Carol out loud right now. Take one of its 1,024 seats, and whenever a word calls that seat your browser works out the answer. No wallet, no tokens, nothing to install.' : `Your friend sat in seat ${n(by)}. Take the one beside it while the AI reads A Christmas Carol, and your browser works on every word that calls it. No wallet, no tokens, nothing to install.`}</p>
+              <p className="lede">{by === null ? 'It’s reading A Christmas Carol out loud right now. Take one of its 1,024 seats, and whenever a word calls that seat your browser works out the answer. No wallet, no tokens, nothing to install.' : `Your friend sat in seat ${n(by)}. Here’s one for you: the AI is reading A Christmas Carol, and whenever a word calls your seat your browser works out the answer. No wallet, no tokens, nothing to install.`}</p>
               <div className={s.acts}>
                 {at === 'sit' ? <Link href={`/seat/?seat=${id}#claim`} className="btn btn-primary">Keep seat {n(id ?? 0)}</Link> : <button type="button" className="btn btn-primary" onClick={() => void sitDown()} disabled={!seat || at === 'bring'}>{at === 'bring' ? `${Math.round(came * 100)}%` : seat ? `Take seat ${n(seat.seat)}` : 'Finding you a seat'}</button>}
                 <span className={s.size}>{at === 'sit' ? 'Hold 1,000 $QRM for it and we pay you for calls like these.' : 'It’s 13 MB, and it leaves when you do.'}</span>
@@ -163,7 +164,7 @@ export function Sit() {
           </header>
           <div className={s.room}>
             <div className={s.book} style={{ ['--hue' as string]: hue }}>
-              <p className={s.says} role="status">{says}</p>
+              <p className={s.says} role="status">{says}{quiet && !away && !wait && at !== 'bring' && <> <a className="link" href="/sit/">Take a busier one</a></>}</p>
               <div className={s.text} aria-label={`${seat?.title ?? 'The book'}, as the AI reads it`}>
                 {b.page.all.map((p) => <Para key={p.key} p={p} h={b} hue={hue} size={p.words.length + (p.words.at(-1)?.text.length ?? 0) / 100} lit={flash} />)}
               </div>
@@ -185,7 +186,7 @@ export function Sit() {
               text={`I sat inside an open AI while it read A Christmas Carol.\n\nMy browser worked on the words in color. @quorumchamber`}
               tools={<div className={s.tools}><button type="button" className="btn btn-ghost" onClick={copy}>{copied ? 'Link copied. Send it to them' : 'Copy a link for a friend'}</button><button type="button" className="btn btn-ghost" onClick={keep}>Use the latest lines</button></div>}
               label={`The last lines the AI read. The words seat ${id} worked on are in color.`}>
-              Whoever opens your link gets the seat beside yours.
+              Whoever opens your link gets a seat of their own.
             </Picture></div>
           )}
           <div className={s.how}>

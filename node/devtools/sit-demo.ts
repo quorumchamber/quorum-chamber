@@ -28,10 +28,8 @@ const leaves = Array.from({ length: total }, (_, s) => (MINE.includes(s) ? exper
 // Words cut the way a tokenizer cuts them: most whole, the long ones in two.
 const text = readFileSync(new URL('../src/real/carol.txt', import.meta.url), 'utf8').slice(0, 12_000), pieces = [...text.matchAll(/\n+|[^\S\n]*[^\s]+/g)].flatMap(([w]) => (w.trim().length > 7 ? [w.slice(0, 5), w.slice(5)] : [w]));
 let busy = false, wrong = false, read = 0;
-const often = new Array<number>(total).fill(1);
-for (const s of MINE) often[s] = 900;
 const options: GuestsOptions = {
-  title: 'A Christmas Carol', tokens: pieces.map((_, i) => i), say: () => (t) => pieces[t], busy: () => busy, seats: total, calls: () => often, perToken: 128,
+  title: 'A Christmas Carol', tokens: pieces.map((_, i) => i), say: () => (t) => pieces[t], busy: () => busy, seats: total,
   read: async (tokens, _first, note) => {
     const x = quantBatch(tokens.map((t) => Float64Array.from({ length: C.hidden }, (_, i) => Math.sin((i + 1) * (t + 1)))), C.hidden), jobs = MINE.flatMap((seat) => tokens.flatMap((t, tok) => ((t * 7 + seat) % 5 < 2 ? [{ seat, tok }] : [])));
     const outs = own.answer(x, jobs);
@@ -41,6 +39,8 @@ const options: GuestsOptions = {
   },
 };
 const guests = new Guests(options);
+await guests.warm(40);
+read = 0;
 
 const open = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, body = async (req: AsyncIterable<Buffer>) => { let s = ''; for await (const c of req) s += c; return JSON.parse(s || '{}'); };
 const server = createServer(async (req, res) => {
@@ -121,15 +121,23 @@ await new Promise((r) => setTimeout(r, 2500));
 assert.equal(read, quiet, 'nothing is read to an empty room');
 
 // A friend's link, on a phone.
-const q = await visit('/sit/?by=926', true);
-await q.getByRole('button', { name: 'Take seat 927' }).click();
+const q = await visit('/sit/?by=300', true);
+await q.getByText('Your friend sat in seat 300.').waitFor();
+await q.getByRole('button', { name: /^Take seat 92[67]$/ }).click();
 await q.getByText('You’re in.').waitFor({ timeout: 20_000 });
 await q.waitForTimeout(12_000);
 await q.screenshot({ path: join(shots, 'sit-4-phone.png') });
 await q.screenshot({ path: join(shots, 'sit-4-phone-full.png'), fullPage: true });
 assert.equal(await q.evaluate(() => document.documentElement.scrollWidth), 390, 'nothing sticks out on a phone');
-assert.deepEqual(errors.filter((e) => !/ERR_|Failed to load|NetworkError|access control/i.test(e)), []);
+
+// A seat the book hardly calls says so, and there is a way to a busier one.
+const r = await visit('/sit/?seat=300');
+await r.getByText('Seat 300 is a quiet one').waitFor();
+await r.screenshot({ path: join(shots, 'sit-5-quiet.png') });
+await r.getByRole('link', { name: 'Take a busier one' }).click();
+await r.getByRole('button', { name: /^Take seat 92[67]$/ }).waitFor();
 console.log(`${guests.answered} calls answered by guests, ${guests.same} the same. Pictures in ${shots}`);
+assert.deepEqual(errors.filter((e) => !/ERR_|Failed to load|NetworkError|access control|connection was lost/i.test(e)), []);
 await browser.close();
 guests.close();
 server.closeAllConnections();

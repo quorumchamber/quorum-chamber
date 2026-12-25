@@ -245,13 +245,14 @@ export class FloorServer {
     if (!book) return;
     let mind = new Session(c), talk = ch.talk(undefined, true);
     this.guests = new Guests({
-      title: book.title, tokens: tok.encode(book.text), say: () => tok.stream(), seats: seatCount(c), calls: () => this.seatCallsFor(), perToken: c.layers * c.topK, everyMs: book.guestMs,
+      title: book.title, tokens: tok.encode(book.text), say: () => tok.stream(), seats: seatCount(c), everyMs: book.guestMs,
       busy: () => this.active.length + this.queue.length > 0,
       read: (tokens, first, note) => {
         if (first) { mind = new Session(c); talk = ch.talk(undefined, true); }
         return prefill(this.a, this.floor!, mind, tokens, async (layer, x, jobs) => { const outs = await talk.call(layer, x, jobs); note(x, jobs, outs); return outs; }, 64);
       },
     }, this.before?.guests);
+    void this.guests.warm();
   }
 
   /** Who holds the demo's model. Answers with what is known and looks at the chain again behind it. */

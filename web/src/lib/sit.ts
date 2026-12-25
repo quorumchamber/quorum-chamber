@@ -5,6 +5,7 @@ import { OLMOE, type MoeSeats } from './moe.ts';
 
 /** `at`: the token's place in `words`. The last is the vector, base64. */
 export type Call = [k: number, at: number, x: string];
+/** `often`: the part of the book's tokens that call the seat. */
 export type Taken = { id: string; seat: number; often: number; title: string; now: number; from: number; words: string[] };
 export type Part = { from: number; words: string[]; calls: Call[]; now: number };
 export type Hears = { seat?: (d: Taken) => void; read?: (d: Part) => void; wait?: () => void };
@@ -67,8 +68,8 @@ export class Page {
 }
 
 const whole = (v: string | null) => (v !== null && /^\d{1,4}$/.test(v) && Number(v) < SEATS ? Number(v) : null);
-/** The seat a link asks for: `?seat=926`, or the one beside a friend's, `?by=926`. */
+/** The seat a link asks for, `?seat=926`, and the one a friend sat in, `?by=926`. A friend's guest gets a seat the book calls, like anybody. */
 export function wish(search: string): { seat: number | null; by: number | null } {
-  const q = new URLSearchParams(search), by = whole(q.get('by'));
-  return by !== null ? { seat: (by + 1) % SEATS, by } : { seat: whole(q.get('seat')), by: null };
+  const q = new URLSearchParams(search);
+  return { seat: whole(q.get('seat')), by: whole(q.get('by')) };
 }
