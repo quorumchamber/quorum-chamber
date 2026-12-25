@@ -3,7 +3,7 @@
 // answers it already has and pays its own price. Then a computer without a wallet shows its code, and a phone signs for it.
 // Nothing is downloaded: Hugging Face's name answers from this process. The code is read by macOS, so this runs on a Mac.
 //
-//   (cd ../web && npx next dev -p 3941)      then      npx tsx devtools/tab-demo.ts [shots dir]      (ENGINE=webkit for Safari's)
+//   (cd ../web && npx next dev -p 3941)      then      npx tsx devtools/tab-demo.ts [shots dir]      (ENGINE=webkit for Safari's, PHONE=1 to hold the seats on a phone)
 //
 // Playwright is read from ~/git/still/devtools.
 import assert from 'node:assert/strict';
@@ -29,6 +29,7 @@ import { localRelay, localRpc, standIn, testChain, until } from './testchain.ts'
 const SITE = process.env.SITE ?? 'http://localhost:3941', shots = process.argv[2] ?? mkdtempSync(join(tmpdir(), 'quorum-shots-'));
 mkdirSync(shots, { recursive: true });
 const engine = createRequire(`${homedir()}/git/still/devtools/`)('playwright')[process.env.ENGINE ?? 'chromium'];
+const PHONE = process.env.PHONE === '1';
 const U = 1_000_000n, MODEL = 3, CHAIN_PRICE = 1n, HOUSE_PRICE = 100n * U;
 
 /** Experts of the real size whose weights are noise, the same for the same name. */
@@ -94,7 +95,7 @@ async function main() {
 
   const relay = new Relay(), relayUrl = await relay.listen(), errors: string[] = [];
   // A profile on disk, as people have: Safari's private windows forget what a page kept as soon as it is left.
-  const browser = await engine.launchPersistentContext(mkdtempSync(join(tmpdir(), 'quorum-profile-')), { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, reducedMotion: 'reduce' }), page = await browser.newPage();
+  const browser = await engine.launchPersistentContext(mkdtempSync(join(tmpdir(), 'quorum-profile-')), { viewport: PHONE ? { width: 390, height: 844 } : { width: 1440, height: 900 }, hasTouch: PHONE, isMobile: PHONE, deviceScaleFactor: 2, reducedMotion: 'reduce' }), page = await browser.newPage();
   let refuse = true, pieces = 0, announced = 0;
   const open = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'range', 'access-control-expose-headers': 'content-range, content-length' };
   /** A page whose chain, relay, model files and list of holders are all in this process. */
@@ -117,6 +118,14 @@ async function main() {
   };
   let second: Awaited<ReturnType<typeof openSecond>> | null = null;
   await dress(page);
+  // What keeps a screen on, counted: a phone that goes dark stops reading and answering.
+  await page.addInitScript(`{
+    let held = 0;
+    const request = async () => { let gone = false; held++; return { release: async () => { if (!gone) { gone = true; held--; } } }; };
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } });
+    Object.defineProperty(window, 'screenHeld', { get: () => held });
+  }`);
+  const lit = (want: boolean) => page.waitForFunction((w: boolean) => (window as any).screenHeld === (w ? 1 : 0), want, { timeout: 3000 });
   await standIn(page, conn, holder, 'Test wallet', () => { if (refuse) { refuse = false; throw new Error('User rejected the request.'); } });
   const shot = async (name: string) => { await page.waitForTimeout(400); await page.locator('#claim').screenshot({ path: join(shots, `${name}.png`) }); };
   const figure = (i: number) => page.locator('#claim dl dd').nth(i).textContent() as Promise<string>;
@@ -156,11 +165,20 @@ async function main() {
   assert.ok(await page.getByText('You declined it, so nothing was sent.').isVisible(), 'the reason stays');
   await page.getByRole('button', { name: 'Claim 2 seats' }).click();
   await page.getByText('Reading your 2 seats').waitFor({ timeout: 20_000 }).catch(async (e: Error) => { await shot('demo-stuck'); console.log(errors.slice(0, 5)); throw e; });
+  await lit(true);
   await shot('demo-2-reading');
   const t0 = Date.now();
   await page.getByText('Your 2 seats are open in this tab').waitFor({ timeout: 20_000 });
   console.log(`read, checked and open after ${((Date.now() - t0) / 1000).toFixed(1)} s, in ${pieces} pieces`);
   assert.equal(relay.seats.size, 1);
+  // Once the seats are read, a phone keeps its screen on by itself and a computer only when asked to.
+  await lit(PHONE);
+  const keep = page.getByRole('button', { name: PHONE ? 'Screen stays on' : 'Keep the screen on' });
+  await keep.click();
+  await lit(!PHONE);
+  await page.getByRole('button', { name: PHONE ? 'Keep the screen on' : 'Screen stays on' }).click();
+  await lit(PHONE);
+  await shot('demo-2-open');
 
   // The house: its own tab, its own price, and a conversation it has already answered.
   const session = Keypair.generate(), tab = pda.tab(house.publicKey, 1n), trouble: string[] = [];

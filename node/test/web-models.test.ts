@@ -45,7 +45,7 @@ test('a word wakes the right number of experts in every layer, the same ones eac
 
 test('what fits agrees with the GLM-5.2 page, grows with memory and never says whole before the shared part fits', async () => {
   const { ROOMS, roomFits } = await import(lib);
-  const { fits, MEMORY } = await import('../../web/src/lib/fits');
+  const { fits, MEMORY } = await import(new URL('../../web/src/lib/fits.ts', import.meta.url).href);
   const glm = ROOMS.find((r: { id: string }) => r.id === 'zai-org/GLM-5.2');
   for (const gb of MEMORY) {
     const a = roomFits(glm, gb), b = fits(gb);

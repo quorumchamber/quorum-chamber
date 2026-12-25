@@ -33,13 +33,14 @@ function useAwake(on: boolean) {
 }
 
 export function TabServe({ t, ticker }: { t: Serving; ticker: string }) {
-  const [awake, setAwake] = useState(false), [can, setCan] = useState(false), [hears, setHears] = useState<boolean | null>(null), [shown, setShown] = useState(false);
+  const [awake, setAwake] = useState(false), [phone, setPhone] = useState(false), [can, setCan] = useState(false), [hears, setHears] = useState<boolean | null>(null), [shown, setShown] = useState(false);
   const on = t.at === 'open' || t.at === 'connecting', count = t.seats.length, seats = `${n(count)} ${count === 1 ? 'seat' : 'seats'}`;
-  useAwake(awake && on);
+  // A phone goes dark after half a minute, and then it neither reads its seats nor answers for them. So it stays lit unless told otherwise, and every machine does while it reads.
+  useAwake(t.at === 'loading' || (awake && on));
   // The first payout this tab sees brings the picture out by itself.
   const before = useRef<bigint | null>(null);
   useEffect(() => { if (!on) return; if (before.current === 0n && t.paid > 0n && t.model === DEMO_MODEL) setShown(true); before.current = t.paid; }, [on, t.paid, t.model]);
-  useEffect(() => { setCan('wakeLock' in navigator); if (canTell()) setHears(telling()); }, []);
+  useEffect(() => { const small = window.matchMedia('(pointer: coarse)').matches; setPhone(small); setAwake(small); setCan('wakeLock' in navigator); if (canTell()) setHears(telling()); }, []);
   // The tab says what it is doing, so that nobody closes it by mistake and the count shows from behind another tab.
   const open = t.at === 'open', doing = t.calls ? `${n(t.calls)} ${t.calls === 1n ? 'call' : 'calls'} answered` : `${seats} open`;
   useEffect(() => {
@@ -54,9 +55,9 @@ export function TabServe({ t, ticker }: { t: Serving; ticker: string }) {
     starting: ['Finding your seats', 'Reading what this browser holds from Solana.'],
     unread: ['Finding your seats', 'Solana did not answer just now. This tab keeps asking.'],
     waiting: ['Another tab has your seats', 'It is answering for them. Close it and this one takes over.'],
-    loading: [`Reading your ${seats}`, 'The weights come from the model’s own files on Hugging Face, and are checked against Solana before this tab answers for them. This browser keeps them, so it happens once.'],
+    loading: [`Reading your ${seats}`, 'The weights come from the model’s own files on Hugging Face, and are checked against Solana before this tab answers for them. This browser keeps them, so it happens once.' + (phone ? ' Keep this page in front until it is done.' : '')],
     connecting: [`Connecting your ${seats}`, 'The tab is reaching the relay. It keeps trying by itself.'],
-    open: [`Your ${seats} ${count === 1 ? 'is' : 'are'} open in this tab`, 'Calls reach it through the relay. Keep the tab open, and pin it so the browser never puts it to sleep.'],
+    open: [`Your ${seats} ${count === 1 ? 'is' : 'are'} open in this tab`, phone ? `Calls reach it through the relay. Keep this page in front of you.${awake && can ? ' The screen stays on by itself.' : ''}` : 'Calls reach it through the relay. Keep the tab open, and pin it so the browser never puts it to sleep.'],
     moved: ['This browser holds no seats now', `The wallet ${short(t.wallet)} runs its seats somewhere else, or gave them back. Claim below to bring them here.`],
   };
   const [title, line] = head[t.at];
