@@ -16,7 +16,7 @@ export function DownloadsLine({ className = '' }: { className?: string }) {
   return (
     <a href={brand.npmUrl} target="_blank" rel="noopener noreferrer" className={`contract ${s.line} ${className}`}>
       <span className="contract-k">npm</span>
-      <span className={s.count}><b className="num"><Roll live value={n(total)} /></b> downloads</span>
+      <span className={s.count}><b className="num"><Roll live now value={n(total)} /></b> downloads</span>
     </a>
   );
 }

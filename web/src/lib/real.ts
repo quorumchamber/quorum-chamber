@@ -39,18 +39,23 @@ export async function makeSeat(seat: number, on: (p: Progress) => void, crew: Wo
   const t0 = performance.now();
   let bytes = 0, reading = 3, readMs = 0, packMs = 0;
   on({ at: 'read', bytes });
-  const parts = await Promise.all(spots.map((p) => new Promise<Uint8Array<ArrayBuffer>>((ok, no) => {
+  // A computer does the three matrices side by side. A phone does one at a time, which takes a third of the memory.
+  const phone = window.matchMedia('(pointer: coarse)').matches;
+  const pack = (p: Piece) => new Promise<Uint8Array<ArrayBuffer>>((ok, no) => {
     const w = new Worker(new URL('./real.worker.ts', import.meta.url), { type: 'module' });
     crew.push(w);
     w.onerror = () => no(new Error('the worker stopped'));
     w.onmessage = ({ data: h }: MessageEvent<Heard>) => {
       if (h.at === 'read') { bytes += h.bytes; if (reading) on({ at: 'read', bytes: Math.min(bytes, READ_BYTES) }); }
       else if (h.at === 'packing') { if (--reading === 0) { readMs = performance.now() - t0; on({ at: 'pack' }); } }
-      else if (h.at === 'packed') { packMs = Math.max(packMs, h.ms); w.terminate(); ok(h.blob); }
+      else if (h.at === 'packed') { packMs = phone ? packMs + h.ms : Math.max(packMs, h.ms); w.terminate(); ok(h.blob); }
       else no(new Error(h.why));
     };
     w.postMessage(p);
-  })));
+  });
+  const parts: Uint8Array<ArrayBuffer>[] = [];
+  if (phone) for (const p of spots) parts.push(await pack(p));
+  else parts.push(...(await Promise.all(spots.map(pack))));
   on({ at: 'check' });
   const blob = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   parts.reduce((at, p) => (blob.set(p, at), at + p.length), 0);

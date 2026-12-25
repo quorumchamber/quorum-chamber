@@ -12,14 +12,17 @@ import s from './AskBar.module.css';
 
 /** How fast its words come, how many of the newest stay bright, and how long a page that is only looked at is read to. */
 const PACE_MS = 250, FRESH = 3, STAY_MS = 180_000, AGAIN_MS = 20_000, TRIES = 3;
+/** What the box offers to ask; pressing Ask on an empty box asks it. The model has a good answer to each. */
+const OFFERS = ['What is a black hole?', 'Why do cats purr?', 'Why do we dream?'];
 type Book = { page: Page; have: string[]; base: number; shown: number; called: Set<number> };
 const blank = (base = 0): Book => ({ page: new Page(2), have: [], base, shown: base, called: new Set() });
 
 /** The live chamber's question box, on the front page, under what the model is reading right now. The answer is written on /live/. */
 export function AskBar() {
-  const [q, setQ] = useState(''), [seat, setSeat] = useState<number | null>(null), [title, setTitle] = useState(''), [wait, setWait] = useState(false), [off, setOff] = useState(false), [, turn] = useState(0);
+  const [q, setQ] = useState(''), [seat, setSeat] = useState<number | null>(null), [title, setTitle] = useState(''), [wait, setWait] = useState(false), [off, setOff] = useState(false), [, turn] = useState(0), [offer, setOffer] = useState(OFFERS[0]);
   const box = useRef<HTMLDivElement>(null), book = useRef<Book>(blank()), router = useRouter();
-  const go = (text: string) => { if (text.trim()) { leaveAsk(text.trim()); step('homeask'); } router.push('/live/'); };
+  const go = (text: string) => { leaveAsk(text.trim() || offer); step('homeask'); router.push('/live/'); };
+  useEffect(() => setOffer(OFFERS[Math.floor(Math.random() * OFFERS.length)]), []);
 
   // It is read to a page somebody looks at, and only while the box is on screen.
   useEffect(() => {
@@ -86,7 +89,7 @@ export function AskBar() {
             : b.page.all.map((p) => <p key={p.key}>{p.words.map((w) => <Fragment key={w.from}><span className={`${on(w) ? s.called : ''} ${w.to > b.shown - FRESH ? s.fresh : ''}`}>{w.text}</span> </Fragment>)}</p>)}
         </div>
         <div className={s.bar}>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={off ? 'Ask the live model' : 'Interrupt it with a question'} aria-label="Your question to the live model" aria-describedby="ask-note" maxLength={1200} autoComplete="off" enterKeyHint="send" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Try “${offer}”`} aria-label="Your question to the live model" aria-describedby="ask-note" maxLength={1200} autoComplete="off" enterKeyHint="send" />
           <button type="submit" className="btn btn-primary">Ask</button>
         </div>
       </div>

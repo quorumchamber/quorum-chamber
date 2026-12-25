@@ -15,11 +15,13 @@ type Props = {
   value: string | number;
   live?: boolean;
   spin?: boolean;
+  /** Rolls as soon as it is there, for numbers in the first screen. */
+  now?: boolean;
   delay?: number;
   className?: string;
 };
 
-export function Roll({ value, live = false, spin = false, delay = 0, className }: Props) {
+export function Roll({ value, live = false, spin = false, now = false, delay = 0, className }: Props) {
   const text = String(value);
   const chars = text.split('');
   const root = useRef<HTMLSpanElement>(null);
@@ -51,6 +53,7 @@ export function Roll({ value, live = false, spin = false, delay = 0, className }
   useIso(() => {
     const el = root.current;
     if (!el || reducedMotion()) return;
+    if (now) { roll(() => 0, 10, 1100, 70); prev.current = latest.current; return; }
     armed.current = true;
     for (const s of strips()) s.style.transform = at(REST - 10);
     return onSeen(el, () => {
@@ -62,6 +65,8 @@ export function Roll({ value, live = false, spin = false, delay = 0, className }
   }, []);
 
   useIso(() => {
+    // A number that changes before it was seen still starts from zero, all of it.
+    if (armed.current) for (const s of strips()) s.style.transform = at(REST - 10);
     if (prev.current === null || prev.current === text || armed.current) {
       if (!armed.current && prev.current === null) prev.current = text;
       return;

@@ -196,6 +196,9 @@ function drawMap(c: HTMLCanvasElement, st: MapState, now: number): boolean {
   return animating;
 }
 
+/** Where to scroll to for the newest answer: its first line, or the end if everything after that line fits. */
+const begins = (el: HTMLElement) => { const all = el.querySelectorAll<HTMLElement>('[data-turn]'), last = all[all.length - 1]; return last ? Math.min(el.scrollHeight - el.clientHeight, last.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 14) : el.scrollHeight; };
+
 export function RealChamber() {
   const [status, setStatus] = useState<Status | null>(null);
   const [down, setDown] = useState<string | null>(null);
@@ -258,12 +261,12 @@ export function RealChamber() {
     return () => ro.disconnect();
   }, [paint]);
 
-  // Down to the newest word while it is written, and once more for the line of numbers that comes after the last one.
+  // Down to the newest word while it is written. When it is finished, back to where it begins if it no longer fits with what comes under it.
   const wrote = useRef(false), again = useRef(false);
   useEffect(() => {
     const el = scroller.current;
     // Written once more, an answer stays where it is, so that its words can be seen getting their color.
-    if (el && (running || wrote.current) && !again.current) el.scrollTop = el.scrollHeight;
+    if (el && (running || wrote.current) && !again.current) el.scrollTop = running ? el.scrollHeight : begins(el);
     wrote.current = running;
   }, [turns, running]);
 
@@ -397,7 +400,7 @@ export function RealChamber() {
     await going;
     patch(() => ({ redo: null, queue: null }));
     again.current = false;
-    requestAnimationFrame(() => box?.scrollTo({ top: box.scrollHeight, behavior: reduced() ? 'auto' : 'smooth' }));
+    requestAnimationFrame(() => box?.scrollTo({ top: begins(box), behavior: reduced() ? 'auto' : 'smooth' }));
   };
 
   const empty = (to: number) => {
@@ -523,6 +526,7 @@ export function RealChamber() {
                   {t.queue !== null && t.queue > 0 && <p className="note">{t.queue === 1 ? 'One answer ahead of yours' : `${t.queue} answers ahead of yours`}</p>}
                   {!t.toks.length && !t.queue && !t.error && t.prefillMs === null && <p className="note">Reading your message</p>}
                   {t.error && <p className={s.err}>{t.error}</p>}
+                  {t.done && ti === turns.length - 1 && !t.home && !!status?.own && <OwnSeats toks={t.toks} own={own} again={t.redo != null} stopped={t.stopped ?? ''} asked={t.own} busy={running || !ready} onTake={(seat) => void takeOwn(ti, seat)} />}
                   {t.done && (
                     <p className={s.meta}>
                       <span>{said(t.toks) === 1 ? '1 token' : `${said(t.toks)} tokens`}</span>
@@ -542,7 +546,6 @@ export function RealChamber() {
                       {ti === 1 && !t.home && t.toks.length > 1 && <Resend q={(turns[0] as UserTurn).text} t={t} />}
                     </p>
                   )}
-                  {t.done && ti === turns.length - 1 && !t.home && !!status?.own && <OwnSeats toks={t.toks} own={own} again={t.redo != null} stopped={t.stopped ?? ''} asked={t.own} busy={running || !ready} onTake={(seat) => void takeOwn(ti, seat)} />}
                 </div>
               ),
             )}
