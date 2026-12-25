@@ -140,7 +140,7 @@ export const TOKENS_A_DAY = 864_000;
 /** Answers being made for somebody who will pay, answered or in line. */
 const MAX_PAID = 4;
 /** People at a terminal, answered or in line. They wait behind the page and never fill its line. */
-const MAX_TERMINALS = 10, MAX_TELEGRAM = 8;
+const MAX_TERMINALS = 40, MAX_TELEGRAM = 8;
 const MAX_PROMPT = 800;
 /** A message the model has no room for. The asker is told in these words. */
 class TooLong extends Error {}
@@ -621,7 +621,7 @@ export class FloorServer {
     const q = questionIn(url.pathname, url.searchParams), no = this.refusal();
     if (!q) return say(200, HOW);
     if (no) return say(no.status, `\n  ${no.message}\n\n`);
-    if ([...this.active, ...this.queue].filter((j) => j.from === 'terminal').length >= MAX_TERMINALS) return say(429, '\n  Ten people are already in line from a terminal. Try again in a minute.\n\n');
+    if ([...this.active, ...this.queue].filter((j) => j.from === 'terminal').length >= MAX_TERMINALS) return say(429, '\n  Forty people are already asking from a terminal. Try again in a minute.\n\n');
     const job = { messages: [{ role: 'user' as const, content: q }], proof: null, topP: TOP_P, ...asked(MOST_WORDS, undefined, undefined) };
     try {
       this.promptFor(job);

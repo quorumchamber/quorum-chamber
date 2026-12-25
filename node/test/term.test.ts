@@ -65,7 +65,7 @@ test('browsers and whatever opens links for them go to the page, and cost no ans
   assert.equal(room.floor.served.chats, before);
 });
 
-test('ten terminals are answered or in line, one after the other, and an eleventh is told so', { timeout: 30_000 }, async () => {
+test('forty terminals are answered or in line, one after the other, and the next is told so', { timeout: 30_000 }, async () => {
   // A question the floor has read before can end without a single call, so this one is new.
   // The seats hold their answers until three were turned away: on a busy machine the first answer ends before the last question arrives.
   const chamber = room.floor.chamber!, ask = chamber.ask.bind(chamber), usual = room.floor.atOnce;
@@ -73,10 +73,10 @@ test('ten terminals are answered or in line, one after the other, and an elevent
   let open = () => {}, away = 0;
   const gate = new Promise<void>((ok) => (open = ok));
   chamber.ask = async (...a) => { await gate; return ask(...a); };
-  const all = await Promise.all(Array.from({ length: 13 }, async () => { const r = await curl('/ask/something+nobody+asked+before'); if (r.status === 429 && ++away === 3) open(); return r; }));
+  const all = await Promise.all(Array.from({ length: 43 }, async () => { const r = await curl('/ask/something+nobody+asked+before'); if (r.status === 429 && ++away === 3) open(); return r; }));
   chamber.ask = ask;
   room.floor.atOnce = usual;
-  assert.equal(all.filter((r) => r.status === 200).length, 10);
+  assert.equal(all.filter((r) => r.status === 200).length, 40);
   assert.ok(all.some((r) => /You are next/.test(r.body)) && all.some((r) => /\d in line before you/.test(r.body)));
   all.forEach((r) => { if (r.status !== 200) { assert.equal(r.status, 429); assert.match(r.body, /Try again in a minute/); } });
   // Enough goes out before the first visible letter to get "in line" past whatever holds a short answer back.
