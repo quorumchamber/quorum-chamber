@@ -158,6 +158,16 @@ A real model already runs split across machines at [quorumchamber.com/live](http
 - **Probation.** A seat's first answers to a floor are checked against a second holder of the same seat before it is paid. After that, a share of calls is still checked at random.
 - **Wrong is final.** When two holders disagree, the floor computes the expert itself from weights that match the root, drops whichever seat was wrong, never pays it again and recomputes every token it touched.
 
+## Use your seats yourself
+
+A seat is a share of the live model's day, and it is yours to use. `quorum key` prints a base URL and a key made from this machine's own key. The wallet signs nothing more and there is no account.
+
+```bash
+quorum key
+```
+
+Put both into any app that takes an OpenAI base URL. Eight of the 1,024 seats are 6,750 tokens a day, and your apps go ahead of everybody without a seat. Past that they wait in the same line as everyone. The key works while the seats are open and for a day after they close.
+
 ## Hold the token, keep your seats paid
 
 Until the network token is set on chain, anyone can claim and be paid without it. After that, a wallet holds the token for its seats (1,000 per seat, as set on chain today), and the program checks the balance at every claim and every payout. Sell below your seat count and those seats wait unpaid until you hold enough again. The most-called 5% of seats form the front bench, open to wallets holding 1,000,000 tokens; where several nodes hold one seat, its calls split by holdings.
@@ -202,6 +212,7 @@ It prints the tokens, then each node that answered, how many calls it served, wh
 | `quorum claim` | register a node and claim seats (`--seats 0-7`, `--model`, `--wallet`, `--node-key`, `--endpoint` or `--relay`) |
 | `quorum seat` | serve your seats, check tallies and redeem (`--authority`, `--node-key`, `--redeem-every 600`, `--rpc-budget 60`) |
 | `quorum seats` | your node at a glance: seats held, seated or not, reachable or not, what it has been paid (`--authority`, `--model`) |
+| `quorum key` | your own share of the live model: a base URL and a key for any app that speaks OpenAI's format |
 | `quorum tab open \| close` | lock a USDC deposit for asking (`--deposit`, `--wallet`), or take back what is left (`--id`) |
 | `quorum ask "<prompt>"` | ask the chamber from this machine, paid from a tab |
 | `quorum relay` | run your own relay for seats with no public address |

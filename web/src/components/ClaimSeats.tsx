@@ -13,6 +13,7 @@ import { seatXY, type Geometry } from '@/lib/hemi';
 import { OFF, collect, resume, serving } from '@/lib/serving';
 import { step } from '@/lib/step';
 import { spectrumRgba } from '@/lib/spectrum';
+import { TOKENS_A_DAY } from '@/lib/seatKey';
 import { getSubjects, leaning, slug, spoken, type Subjects } from '@/lib/subjects';
 import { canServe, ownKey, serveFor } from '@/lib/tabKey';
 import { connect, signAndSend, watchWallets, type Connected, type Wallet } from '@/lib/wallets';
@@ -352,6 +353,7 @@ phone ? (
                 : can === 0 ? <>One seat needs {n(st.perSeat)} {ticker}, and this wallet holds {n(st.held)}. <a href={tradeUrl(mint)}>Get {ticker}</a></>
                   : `Seats ${ranges(seats)}${keen && is ? `, ${keen < seats.length ? `${n(keen)} of them ` : keen > 1 ? 'all ' : ''}called most for ${spoken(is.names[subject])}` : ''}, backed by ${n(seats.length * st.perSeat)} ${ticker} that stay in your wallet.${model === DEMO_MODEL ? ` ${here ? 'This browser' : 'Your computer'} reads ${n(Math.round(seats.length * 12.6))} MB once and keeps half of it.` : ''}`}
             </p>
+            {model === DEMO_MODEL && st && seats.length > 0 && <p className={s.yours}>Use {seats.length === 1 ? 'it' : 'them'} yourself: <b className="num">{n(Math.floor((TOKENS_A_DAY * seats.length) / st.total))} tokens a day</b> in your own apps, ahead of everybody without a seat.</p>}
           </div>
 
           <div className={s.end} aria-live="polite">

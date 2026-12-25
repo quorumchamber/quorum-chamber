@@ -1,0 +1,25 @@
+.key { margin-top: var(--s5); padding-top: var(--s5); border-top: 1px solid var(--line); }
+.key h4 { margin: 0 0 var(--s1); font-size: 18px; font-weight: 500; letter-spacing: -0.015em; }
+.key > p { margin: 0; max-width: 62ch; font-size: 15px; color: var(--text-2); text-wrap: pretty; }
+
+.rows { display: grid; gap: 1px; margin: var(--s4) 0; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--line); }
+.row { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto; align-items: center; gap: var(--s3); min-height: 48px; padding: 0 var(--s2) 0 var(--s4); background: var(--deck-2); }
+.row dt { font-size: 14px; color: var(--text-2); }
+.row dd { margin: 0; overflow: hidden; font-family: var(--mono); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.copy { min-height: 40px; padding: 0 var(--s3); border: 0; border-radius: calc(var(--r) - 2px); background: none; color: var(--text); font-size: 14px; cursor: pointer; }
+.copy:hover { background: var(--deck-3); }
+
+.day { display: flex; align-items: center; gap: var(--s4); font-size: 15px; color: var(--text-2); }
+.day progress { flex: 1; min-width: 0; max-width: 320px; height: 6px; appearance: none; border: 0; border-radius: 3px; overflow: hidden; background: var(--deck-3); }
+.day progress::-webkit-progress-bar { background: var(--deck-3); }
+.day progress::-webkit-progress-value { background: var(--text); }
+.day progress::-moz-progress-bar { background: var(--text); }
+
+@media (max-width: 640px) {
+  .row { grid-template-columns: minmax(0, 1fr) auto; padding: var(--s2) var(--s2) var(--s2) var(--s4); row-gap: 0; }
+  .row dt { grid-column: 1; }
+  .row dd { grid-column: 1; }
+  .copy { grid-column: 2; grid-row: 1 / span 2; }
+  .day { flex-wrap: wrap; }
+  .day progress { flex-basis: 100%; max-width: none; }
+}

@@ -15,6 +15,8 @@ import { TOY, encode, floorWeights, show } from './model/toy.ts';
 import { Seat } from './seat/server.ts';
 import { stayAwake } from './seat/awake.ts';
 import { DEMO_MODEL, PRACTICE_MODEL, claimLink, holderAmong, keepHolder, keptHolder } from './seat/join.ts';
+import { FLOOR_URL } from './seat/guest.ts';
+import { makeKey } from './seat/key.ts';
 import { narrate } from './seat/narrate.ts';
 import { openSeats, seatFolder } from './seat/open.ts';
 import { redeemAll } from './seat/redeem.ts';
@@ -91,6 +93,7 @@ const HELP = `${NAME} ${VERSION}: one mixture-of-experts model, held seat by sea
   ${CLI} claim  --seats 0-7      or claim with a wallet file: 1,000 tokens held for each
   ${CLI} seat                    serve them, and redeem what they earn every 10 minutes
   ${CLI} seats                   your own seats: backed, reachable, and paid so far
+  ${CLI} key                     use your seats yourself: a key for any app that takes an OpenAI base URL
   ${CLI} atlas                   who holds which seats, and the front bench
   ${CLI} expert [seat]           make one real GLM-5.2 expert into a seat here, and time it
 
@@ -308,6 +311,7 @@ async function serve(f: Flags) {
   } else console.log(`serving ${seats.length} seats at ${await seat.listen()}`);
   if (f['let-sleep'] !== undefined) console.log('its seats answer only while this computer is awake');
   else console.log(stayAwake() ? 'this Mac stays awake for its seats while it is plugged in and open (--let-sleep turns that off)' : 'keep this computer from going to sleep: its seats answer only while it is awake');
+  if (id === DEMO_MODEL) console.log(`use these seats in your own apps too: ${CLI} key`);
   narrate(seat, (line) => console.log(line), usd);
   const every = Number(str(f, 'redeem-every', '600')) * 1000;
   setInterval(async () => {
@@ -320,6 +324,18 @@ async function serve(f: Flags) {
       console.log(`redeem skipped this round: ${maskRpc((e as Error).message)}`);
     }
   }, every);
+}
+
+/** What the holder's own apps need, made here from the key that serves the seats. The wallet isn't asked. */
+async function ownKey(f: Flags) {
+  const file = str(f, 'node-key') ?? NODE_KEY;
+  if (!existsSync(file)) throw new Error(`no node key at ${file}: ${CLI} join makes one`);
+  const k = loadKeypair(file), key = await makeKey(k.publicKey.toBytes(), signer(k.secretKey));
+  const res = await fetch(`${FLOOR_URL}/v1/key`, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
+  const got = (await res?.json().catch(() => null)) as { model?: string; seats?: number; day?: { tokens: number; left: number }; error?: { message: string } } | null;
+  console.log(`base URL  ${FLOOR_URL}/v1\nAPI key   ${key}${got?.model ? `\nmodel     ${got.model}` : ''}\n`);
+  if (got?.day) console.log(`${got.seats} ${got.seats === 1 ? 'seat gives' : 'seats give'} you ${got.day.tokens.toLocaleString('en-US')} tokens a day, first in line. ${got.day.left.toLocaleString('en-US')} left today.`);
+  else console.log(got?.error?.message ?? 'The demo did not answer just now. The key is good as it is.');
 }
 
 const tabsFile = join(HOME_DIR, 'tabs.json');
@@ -432,6 +448,7 @@ async function main() {
     case 'join': return join_(flags);
     case 'seats': return mySeats(flags);
     case 'seat': return serve(flags);
+    case 'key': return ownKey(flags);
     case 'tab': return tab(flags, cmd[1] ?? '');
     case 'ask': return ask(flags, cmd.slice(1).join(' '));
     case 'relay': return runRelay(flags);

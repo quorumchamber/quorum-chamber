@@ -120,7 +120,7 @@ const MAX_APPS = 2;
 /** Answers being made for one holder's apps, answered or in line. */
 const MAX_HOLDER = 2;
 /** What this floor can read and write in a day, in tokens, for the holders' shares of it: ten a second. */
-const TOKENS_A_DAY = 864_000;
+export const TOKENS_A_DAY = 864_000;
 /** Answers being made for somebody who will pay, answered or in line. */
 const MAX_PAID = 4;
 /** People at a terminal, answered or in line. They wait behind the page and never fill its line. */
