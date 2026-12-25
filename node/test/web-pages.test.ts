@@ -8,7 +8,7 @@ const { fits, MEMORY, RUN, WHOLE_GB, WORD_GB } = await import(new URL('lib/fits.
 
 test('every page is on the list for search engines, and nothing else is', () => {
   const app = new URL('app/', web), listed = [...readFileSync(new URL('sitemap.ts', app), 'utf8').match(/PAGES = \[(.*)\]/)![1].matchAll(/'([^']*)'/g)].map((m) => m[1]);
-  const there = readdirSync(app, { withFileTypes: true }).filter((d) => d.isDirectory() && existsSync(new URL(`${d.name}/page.tsx`, app))).map((d) => `${d.name}/`);
+  const there = readdirSync(app, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('_') && existsSync(new URL(`${d.name}/page.tsx`, app))).map((d) => `${d.name}/`);
   assert.deepEqual([...listed].sort(), ['', ...there].sort());
 });
 

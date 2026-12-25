@@ -1,0 +1,136 @@
+'use client';
+
+import Link from 'next/link';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import told from '@/data/told.json';
+import { brand } from '@/lib/brand';
+import { chat } from '@/lib/floor';
+import { books, fold, hashAt, hex, SEATS, TAB, unpackTold, wordsOf, type Books, type Token } from '@/lib/onchain';
+import { step } from '@/lib/step';
+import { Came } from './Came';
+import { Footer } from './Footer';
+import { Nav } from './Nav';
+import { WordFold } from './WordFold';
+import { Words } from './Words';
+import s from './Onchain.module.css';
+
+const KEPT = unpackTold(told), n = (v: number) => v.toLocaleString('en-US'), account = (a: string) => `https://solscan.io/account/${a}`;
+/** How long a word stays before the next one takes its turn, until somebody presses one. */
+const TURN = 3200, START = 57;
+const GLM_ROOT = '47ea548c040d165256b2a8608205b34c2c5dc25743683d01fb6f57e6be33f51a';
+const eights = (h: string) => h.match(/.{8}/g)!;
+
+function Digits({ of, live }: { of: string | null; live?: boolean }) {
+  return <code className={s.digits} data-live={live || undefined}>{(of ? eights(of) : Array<string>(8).fill('········')).map((p, i) => <span key={i}>{p}</span>)}</code>;
+}
+
+export function Onchain() {
+  const [tokens, setTokens] = useState<Token[]>(KEPT), [asked, setAsked] = useState(told.q), [draft, setDraft] = useState(''), [at, setAt] = useState(START), [mine, setMine] = useState(false);
+  const [talk, setTalk] = useState<'idle' | 'line' | 'busy'>('idle'), [why, setWhy] = useState(''), [rows, setRows] = useState<{ all: Uint8Array[]; ms: number } | null>(null), [chain, setChain] = useState<Books | null>(null), [lost, setLost] = useState('');
+  const stop = useRef<AbortController | null>(null), words = useMemo(() => wordsOf(tokens), [tokens]), word = words[Math.min(at, words.length - 1)];
+
+  useEffect(() => {
+    const ac = new AbortController();
+    (async () => {
+      const r = await fetch('/olmoe.prints', { signal: ac.signal });
+      if (!r.ok) throw new Error();
+      const prints = new Uint8Array(await r.arrayBuffer()), t0 = performance.now(), all = await fold(prints);
+      setRows({ all, ms: performance.now() - t0 });
+    })().catch(() => { if (!ac.signal.aborted) setLost('The seats’ fingerprints didn’t load. Reload the page to try again.'); });
+    const look = () => books(ac.signal).then(setChain, () => { if (!ac.signal.aborted) setLost((v) => v || 'Solana’s public address didn’t answer. The account is linked below, so you can still compare.'); });
+    void look();
+    return () => { ac.abort(); stop.current?.abort(); };
+  }, []);
+
+  useEffect(() => {
+    if (mine || talk !== 'idle' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const t = setInterval(() => { if (!document.hidden) setAt((v) => (v + 1) % KEPT_WORDS); }, TURN);
+    return () => clearInterval(t);
+  }, [mine, talk]);
+
+  const ask = async (text: string) => {
+    const q = text.trim();
+    if (!q || talk !== 'idle') return;
+    const ac = (stop.current = new AbortController()), got: Token[] = [];
+    let broke = '';
+    setMine(true); setWhy(''); setTalk('line');
+    step('ask');
+    try {
+      await chat({ messages: [{ role: 'user', content: q }], maxTokens: 80 }, {
+        token: (d) => { if (!got.length) { setAsked(q); setDraft(''); setTalk('busy'); } got.push({ text: d.text, e: d.e }); setTokens(got.slice()); setAt(wordsOf(got).length - 1); },
+        error: (d) => { broke = d.message; },
+      }, ac.signal);
+      if (broke || !got.length) setWhy(broke ? `${broke[0].toUpperCase()}${broke.slice(1)}.` : 'The model had nothing to say to that. Try another question.');
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') setWhy('The live model can’t be reached right now. Try again in a minute.');
+    }
+    setTalk('idle');
+  };
+
+  const top = rows ? hex(rows.all.at(-1)!) : null, same = !!top && !!chain && top === chain.root, seat = word?.seats[Math.floor(word.seats.length / 2)] ?? 0;
+  return (
+    <>
+      <Came to="onchain" />
+      <Nav solid />
+      <main className={s.page}>
+        <div className="wrap">
+          <header className={s.head}>
+            <h1 className="display" data-r=""><span><Words>Follow a word</Words></span> <span className="lit"><Words>down to Solana.</Words></span></h1>
+            <p className="lede">The open AI on this site is cut into 1,024 seats. Press any word it said to see which seats were called for it, and how their fingerprints fold into the one number written on Solana.</p>
+          </header>
+
+          <section className={s.say} aria-label="What the model said">
+            <div className={s.top}>
+              <p className={s.q}>{asked}</p>
+              <form className={s.ask} onSubmit={(e) => { e.preventDefault(); void ask(draft); }}>
+                <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Ask it something of your own" aria-label="Your question" maxLength={400} autoComplete="off" enterKeyHint="send" />
+                <button type="submit" className="btn btn-ghost" disabled={talk !== 'idle'}>{talk === 'idle' ? 'Ask' : talk === 'line' ? 'Asking' : 'Answering'}</button>
+              </form>
+            </div>
+            <p className={s.words}>{words.map((w, i) => <Fragment key={i}><button type="button" aria-pressed={w === word} onClick={() => { setMine(true); setAt(i); }}>{w.text}</button>{' '}</Fragment>)}</p>
+            {why && <p className={s.why} role="status">{why}</p>}
+          </section>
+
+          <figure className={s.picture}>
+            <WordFold word={word?.text ?? ''} seats={word?.seats ?? []} play={talk === 'idle'} label={`${n(word?.seats.length ?? 0)} of 1,024 seats were called for “${word?.text ?? ''}”. In ten rows their fingerprints fold, two by two, into one.`} />
+            <figcaption className={s.cap}>{word ? `${n(word.calls)} calls to ${n(word.seats.length)} of the 1,024 seats. At every row down, two fingerprints are hashed into one.` : ' '}</figcaption>
+          </figure>
+
+          <section className={s.both} aria-label="The two numbers">
+            <div><h2>Your browser got</h2><Digits of={top} /></div>
+            <div><h2>Solana has</h2><Digits of={chain?.root ?? null} live={same} /></div>
+            <p role="status" data-same={same || undefined}>{same ? `The same number. Your browser did 1,023 hashes in ${n(Math.max(1, Math.round(rows!.ms)))}\u00a0ms and read Solana at slot ${n(chain!.slot)}.` : lost || (top && chain ? 'These don’t match. Please tell us on X.' : 'Folding, and asking Solana')}</p>
+          </section>
+
+          {rows && word && (
+            <details className={s.steps}>
+              <summary>The ten steps for seat {n(seat)}</summary>
+              <ol>{rows.all.slice(0, -1).map((_, r) => { const i = seat >> r; return <li key={r}><code>{hashAt(rows.all, r, i).slice(0, 16)}</code><span>with its neighbor</span><code>{hashAt(rows.all, r, i ^ 1).slice(0, 16)}</code><span>makes</span><code>{hashAt(rows.all, r + 1, i >> 1).slice(0, 16)}</code></li>; })}</ol>
+            </details>
+          )}
+
+          <section className={s.books}>
+            <h2 className="display">What’s on Solana</h2>
+            <dl>
+              <div><dt>The weights</dt><dd>One number stands for all 1,024 seats. Change a single bit in any of them and it folds to a different one. <a href={account(chain?.model ?? 'ET2uKgUB3Y5LxBVP1srfh6z6HkpWazrq8PX4Ec6wNBeR')} target="_blank" rel="noopener noreferrer">See the account</a></dd></div>
+              <div><dt>The seats</dt><dd>Which wallet holds which seat. Taking one is a single signature, and anybody can read the list. <Link href="/seat/#seated">See who’s seated</Link></dd></div>
+              <div><dt>The pay</dt><dd>{chain ? `$${(Number(chain.setAside) / 1e6).toFixed(2)} of USDC` : 'USDC'} set aside for holders who work this model’s calls out again. <a href={account(TAB)} target="_blank" rel="noopener noreferrer">See the account</a></dd></div>
+              <div><dt>What stays off</dt><dd>The multiplying, which is far too much for any chain. Computers do it, a holder’s computer does the same calls again, and the answers have to match to the byte. Your question isn’t written to Solana either.</dd></div>
+            </dl>
+          </section>
+
+          <section className={s.glm}>
+            <div>
+              <h2 className="display">GLM-5.2 folds the same way</h2>
+              <p>19,200 seats, 386 GB of open weights, and fifteen folds instead of ten. This is the number at the bottom, and it goes on Solana when its seats are listed.</p>
+              <p className={s.go}><Link className="btn btn-primary" href="/seat/">Take a seat</Link><Link className="btn btn-ghost" href="/sit/">Try one without a wallet</Link></p>
+            </div>
+            <Digits of={GLM_ROOT} />
+          </section>
+        </div>
+      </main>
+      <Footer />
+    </>
+  );
+}
+const KEPT_WORDS = wordsOf(KEPT).length;
