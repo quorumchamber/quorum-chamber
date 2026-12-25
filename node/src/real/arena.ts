@@ -6,6 +6,7 @@
 // matters. Scaling back to floating point happens after the sum, in a fixed order.
 import { Worker } from 'node:worker_threads';
 import { KERNELS_WASM, KERNELS_WASM_SHARED } from './kernels.wasm.ts';
+import { silu } from '../model/exp.ts';
 import { placeOf, type Job, type Share } from './past.ts';
 
 export const ACT_MAX = 2047;
@@ -306,6 +307,17 @@ export function narrow(a: Arena, x: Float64Array, n: number, w?: Float64Array, e
   const each = Array.from({ length: t }, (_, i) => x.subarray(i * n, (i + 1) * n));
   if (w) each.forEach((v, i) => y.set(evened(v, w, eps), i * n));
   return { y, x: quantBatch(Array.from({ length: t }, (_, i) => y.subarray(i * n, (i + 1) * n)), n) };
+}
+
+/** The middle of an expert for several words: silu(gate) · up, `n` numbers a word, made integers. */
+export function middle(a: Arena, gate: Float64Array, up: Float64Array, n: number): QBatch {
+  const t = gate.length / n;
+  if (a.job) {
+    const q = new Int16Array(gate.length), scale = new Float64Array(t);
+    a.job(8, [a.place(gate), a.place(up), n, a.place(q), a.place(scale)], t, gate.length * 32);
+    return { q, scale, t, n };
+  }
+  return quantBatch(Array.from({ length: t }, (_, k) => Float64Array.from({ length: n }, (_, i) => silu(gate[k * n + i]) * up[k * n + i])), n);
 }
 
 /** w · x / sqrt(mean of x² + eps). */

@@ -293,15 +293,17 @@ static void mix(const double *p, const float *v, uint32_t n, uint32_t count, dou
   for (; w < count; w++) words(p + w, v + (size_t)w * n, n, 1, out);
 }
 
-// e^x for x <= 0, in fdlibm's steps: the bits of model/exp.ts on every chip, LANES at a time. Below -700 it is done one by one.
+// e^x in fdlibm's steps: the bits of model/exp.ts on every chip, LANES at a time. Beyond 700 either way it is done one by one.
 static double exp1(double x) {
   union { double d; uint64_t u; } two;
   double hi = 0, lo = 0;
-  const double size = -x;
+  const double size = fabs(x);
   int k = 0;
+  if (x != x || x == 1) return x == 1 ? 2.718281828459045 : x;
   if (size >= 0.3465735912322998) {
     if (x < -745.13321910194110842) return 0;
-    k = size < 1.0397205352783203 ? -1 : (int)(1.44269504088896338700 * x - 0.5);
+    if (x > 709.782712893383973096) return HUGE_VAL;
+    k = size < 1.0397205352783203 ? (x < 0 ? -1 : 1) : (int)(1.44269504088896338700 * x + (x < 0 ? -0.5 : 0.5));
     hi = x - k * 6.93147180369123816490e-1;
     lo = k * 1.90821492927058770002e-10;
     x = hi - lo;
@@ -309,20 +311,23 @@ static double exp1(double x) {
   const double t = x * x, c = x - t * (1.66666666666666019037e-1 + t * (-2.77777777770155933842e-3 + t * (6.61375632143793436117e-5 + t * (-1.65339022054652515390e-6 + t * 4.13813679705723846039e-8))));
   if (k == 0) return 1 - ((x * c) / (c - 2) - x);
   const double y = 1 - (lo - (x * c) / (2 - c) - hi);
+  if (k == 1024) return y * 2 * 0x1p1023;
   if (k >= -1021) { two.u = (uint64_t)(0x3ff + k) << 52; return y * two.d; }
   two.u = (uint64_t)(0x3ff + k + 1000) << 52;
   return y * two.d * 0x1p-1000;
 }
 #if defined(__AVX512VNNI__) && defined(__AVX512BW__)
 #define LESS _mm512_sub_pd
+#define SIZE _mm512_abs_pd
 #define OVER _mm512_div_pd
 #define MORE _mm512_max_pd
-// 2^k and k itself, for k = trunc(v), v from -1021 to 0.
+// k = trunc(v), and 2^k.
 #define WHOLE(v) _mm512_roundscale_pd(v, _MM_FROUND_TO_ZERO | _MM_FROUND_NO_EXC)
 #define TWO(k) _mm512_castsi512_pd(_mm512_slli_epi64(_mm512_castpd_si512(_mm512_add_pd(k, _mm512_set1_pd(0x1.8p52 + 1023))), 52))
 #define WHERE_LESS(a, b, yes, no) _mm512_mask_blend_pd(_mm512_cmp_pd_mask(a, b, _CMP_LT_OQ), no, yes)
 #elif defined(__AVX2__)
 #define LESS _mm256_sub_pd
+#define SIZE(v) _mm256_andnot_pd(_mm256_set1_pd(-0.0), v)
 #define OVER _mm256_div_pd
 #define MORE _mm256_max_pd
 #define WHOLE(v) _mm256_round_pd(v, _MM_FROUND_TO_ZERO | _MM_FROUND_NO_EXC)
@@ -330,6 +335,7 @@ static double exp1(double x) {
 #define WHERE_LESS(a, b, yes, no) _mm256_blendv_pd(no, yes, _mm256_cmp_pd(a, b, _CMP_LT_OQ))
 #else
 #define LESS vsubq_f64
+#define SIZE vabsq_f64
 #define OVER vdivq_f64
 #define MORE vmaxq_f64
 #define WHOLE vrndq_f64
@@ -337,9 +343,9 @@ static double exp1(double x) {
 #define WHERE_LESS(a, b, yes, no) vbslq_f64(vcltq_f64(a, b), yes, no)
 #endif
 INLINE D exps(D x) {
-  const D one = ALL(1), two = ALL(2), size = LESS(ZERO, x);
-  D k = WHOLE(LESS(TIMES(ALL(1.44269504088896338700), x), ALL(0.5)));
-  k = WHERE_LESS(size, ALL(1.0397205352783203), ALL(-1), k);
+  const D one = ALL(1), two = ALL(2), size = SIZE(x), side = WHERE_LESS(x, ZERO, ALL(-1), one);
+  D k = WHOLE(AND(TIMES(ALL(1.44269504088896338700), x), TIMES(side, ALL(0.5))));
+  k = WHERE_LESS(size, ALL(1.0397205352783203), side, k);
   k = WHERE_LESS(size, ALL(0.3465735912322998), ZERO, k);
   const D hi = LESS(x, TIMES(k, ALL(6.93147180369123816490e-1))), lo = TIMES(k, ALL(1.90821492927058770002e-10)), r = LESS(hi, lo), t = TIMES(r, r);
   D c = AND(ALL(-1.65339022054652515390e-6), TIMES(t, ALL(4.13813679705723846039e-8)));
@@ -430,13 +436,10 @@ static void evened(const double *x, const double *w, uint32_t n, uint32_t per, d
 }
 #if defined(__AVX512VNNI__) && defined(__AVX512BW__)
 #define UP(v) _mm512_roundscale_pd(v, _MM_FROUND_TO_POS_INF | _MM_FROUND_NO_EXC)
-#define SIZE _mm512_abs_pd
 #elif defined(__AVX2__)
 #define UP(v) _mm256_round_pd(v, _MM_FROUND_TO_POS_INF | _MM_FROUND_NO_EXC)
-#define SIZE(v) _mm256_andnot_pd(_mm256_set1_pd(-0.0), v)
 #else
 #define UP vrndpq_f64
-#define SIZE vabsq_f64
 #endif
 // One vector to 12-bit integers, rounded as Math.round does: halves go up. Returns the scale.
 static double narrowed(const double *x, uint32_t n, int16_t *q) {
@@ -459,6 +462,18 @@ static double narrowed(const double *x, uint32_t n, int16_t *q) {
     q[i] = (int16_t)(r > 2047 ? 2047 : r < -2047 ? -2047 : r);
   }
   return s;
+}
+// An expert's middle: gate / (1 + e^-gate) * up, for n numbers. e^-1 isn't one of fdlibm's special cases, but e^1 is.
+static void gated(const double *g, const double *u, uint32_t n, double *h) {
+  uint32_t i = 0;
+  for (; i + LANES <= n; i += LANES) {
+    int plain = 1;
+    for (uint32_t j = i; j < i + LANES; j++) plain &= fabs(g[j]) < 700 && g[j] != -1;
+    const D v = GET(g + i);
+    if (plain) PUT(h + i, TIMES(OVER(v, AND(ALL(1), exps(LESS(ZERO, v)))), GET(u + i)));
+    else for (uint32_t j = i; j < i + LANES; j++) h[j] = g[j] / (1 + exp1(-g[j])) * u[j];
+  }
+  for (; i < n; i++) h[i] = g[i] / (1 + exp1(-g[i])) * u[i];
 }
 // Turns every head by the angles of its place, then lays a key and a value down where `look` reads them.
 static void turned(double *x, uint32_t heads, uint32_t n, const double *cos, const double *sin) {
@@ -597,6 +612,14 @@ static napi_value node_job(napi_env env, napi_callback_info info) {
       const double *k = P(double, 8) + ((size_t)i * heads + h) * n, *w = P(double, 9) + ((size_t)i * heads + h) * wide;
       for (uint32_t d = 0; d < n; d++) lane[8 * d] = (float)k[d];
       for (uint32_t d = 0; d < wide; d++) kept[d] = (float)w[d];
+    }
+  } else if (v[0] == 8) {
+    // The middle of an expert, made integers: 1 gate, 2 up, 3 width, 4 integers, 5 scales
+    const uint32_t n = U(3);
+    double h[n];
+    for (uint32_t i = from; i < to; i++) {
+      gated(P(double, 1) + (size_t)i * n, P(double, 2) + (size_t)i * n, n, h);
+      P(double, 5)[i] = narrowed(h, n, P(int16_t, 4) + (size_t)i * n);
     }
   } else if (v[0] == 7) {
     // Rows in blocks of eight times words: 1 words, 2 width, 3 rows, 4 blocks, 5 out

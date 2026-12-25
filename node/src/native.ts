@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
 import { constants, cpus } from 'node:os';
 import { join, resolve } from 'node:path';
 import { hardest, hardestInputs } from './glm/q4.ts';
-import { ACT_MAX, W_MAX, type RowsKernel } from './real/arena.ts';
+import { ACT_MAX, Arena, middle, narrow, W_MAX, type QBatch, type RowsKernel } from './real/arena.ts';
 import { Past, pastOn, type PastKernel } from './real/past.ts';
 
 export type Native = RowsKernel & PastKernel & {
@@ -74,5 +74,16 @@ function agrees(k: Native): boolean {
     } finally { pastOn(null); }
   };
   const want = look(null);
-  return look(k).every((v, i) => v === want[i]);
+  return look(k).every((v, i) => v === want[i]) && between(k);
+}
+
+/** The work between two products: numbers of every size, on both sides of each place where e^x or rounding changes its way. */
+function between(k: Native): boolean {
+  const n = 320, small = { scratchInBytes: 1024, scratchOutBytes: 1024 }, plain = new Arena(small), mine = new Arena({ ...small, native: k });
+  const edges = [0.3465735912322998, 1.0397205352783203, 3.725290298461914e-9, 1, 699.9999, 700, 705, 0].flatMap((v) => [v, -v, v * (1 + 2 ** -52), -v * (1 - 2 ** -52)]);
+  const some = (by: number) => Float64Array.from({ length: 3 * n }, (_, i) => (i % n < edges.length ? edges[i % n] : Math.sin(i * 12.9898 + by) * 10 ** ((i % 9) - 6 + (i % n > 200 ? 1 : 0))));
+  const x = some(1), up = some(2).map((v) => v / 100), w = some(3).subarray(0, n), halves = Float64Array.from({ length: n }, (_, i) => (i ? i - n / 2 + 0.5 : ACT_MAX));
+  const same = (a: ArrayLike<number>, b: ArrayLike<number>) => a.length === b.length && Array.prototype.every.call(a, (v: number, i: number) => Object.is(v, b[i]) || v === b[i]), twins = (a: QBatch, b: QBatch) => same(a.q, b.q) && same(a.scale, b.scale);
+  const [a, b] = [plain, mine].map((on) => narrow(on, x, n, w, 1e-5));
+  return same(a.y, b.y) && twins(a.x, b.x) && twins(narrow(plain, halves, n).x, narrow(mine, halves, n).x) && twins(middle(plain, x, up, n), middle(mine, x, up, n));
 }

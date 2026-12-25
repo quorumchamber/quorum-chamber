@@ -6,11 +6,10 @@
 // bits whether an expert ran here or on a holder's machine.
 import { createHash } from 'node:crypto';
 import { Ahead } from '../ahead.ts';
-import { Arena, evened, matmul, narrow, quantBatch, quantMatrixBf16, type QBatch, type QMatrix } from './arena.ts';
+import { Arena, evened, matmul, middle, narrow, quantMatrixBf16, type QBatch, type QMatrix } from './arena.ts';
 import { Past, Rows } from './past.ts';
 import { pool, type TensorSource } from './source.ts';
 import type { Tokenizer } from './tokenizer.ts';
-import { silu } from '../model/exp.ts';
 
 export type MoeConfig = {
   name: string;
@@ -123,16 +122,7 @@ export function expertLeaf(a: Arena, e: Expert): Buffer {
 
 /** One expert over a batch of tokens. Each token's answer depends only on that token, so batching never changes bits. */
 export function runExpert(a: Arena, c: MoeConfig, e: Expert, x: QBatch): Float32Array {
-  const g = matmul(a, e.gate, x);
-  const u = matmul(a, e.up, x);
-  const h: Float64Array[] = [];
-  for (let k = 0; k < x.t; k++) {
-    const row = new Float64Array(c.inter);
-    const o = k * c.inter;
-    for (let i = 0; i < c.inter; i++) row[i] = silu(g[o + i]) * u[o + i];
-    h.push(row);
-  }
-  return Float32Array.from(matmul(a, e.down, quantBatch(h, c.inter)));
+  return Float32Array.from(matmul(a, e.down, middle(a, matmul(a, e.gate, x), matmul(a, e.up, x), c.inter)));
 }
 
 /** Who answers an expert layer: this machine, or holders over the network. Outputs follow `jobs`. */
