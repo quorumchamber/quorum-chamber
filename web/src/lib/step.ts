@@ -1,8 +1,8 @@
 import { FLOOR } from './floor';
 
 /** home, live, seat, run, runnew, models, which, together, predictable, agents, sit: a page was opened, run and runnew for GLM-5.2 and GLM-5.4. pick: somebody chose their computer's memory. ask: a first question went to the live demo. found: it told somebody their seat. friend: that page was opened from a friend's link. chair: somebody took a seat without a wallet. sat: their browser's first answer was right. beside: they came by a friend's link. invited: the group page was opened from a link with computers in it. added: somebody added one there. passed: they copied the link. post: somebody went to X with what their computer holds. look, look-phone: the claim box came into view. short: the wallet holds less than one seat's worth. no: declined in the wallet. open: the tab answers. */
-export type Page = 'home' | 'live' | 'seat' | 'run' | 'runnew' | 'models' | 'which' | 'together' | 'predictable' | 'agents' | 'sit';
-export type Step = `${Page}${'' | '-phone'}` | 'ask' | 'chair' | 'sat' | 'beside' | 'found' | 'foreseen' | 'beat' | 'friend' | 'invited' | 'added' | 'passed' | 'pick' | 'post' | 'look' | 'look-phone' | 'send' | 'wallet' | 'short' | 'sign' | 'no' | 'fail' | 'claimed' | 'open';
+export type Page = 'home' | 'live' | 'seat' | 'run' | 'runnew' | 'models' | 'which' | 'together' | 'predictable' | 'agents' | 'sit' | 'cent';
+export type Step = `${Page}${'' | '-phone'}` | 'ask' | 'chair' | 'sat' | 'beside' | 'found' | 'foreseen' | 'beat' | 'friend' | 'invited' | 'added' | 'passed' | 'pick' | 'post' | 'look' | 'look-phone' | 'send' | 'wallet' | 'short' | 'sign' | 'no' | 'fail' | 'claimed' | 'open' | 'sealed' | 'opened';
 
 const sent = new Set<Step>();
 

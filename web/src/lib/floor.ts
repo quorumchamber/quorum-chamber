@@ -126,12 +126,13 @@ export type ChatBody = { messages?: { role: 'system' | 'user' | 'assistant'; con
 export const chat = (body: ChatBody, on: Handlers, signal?: AbortSignal) => told('chat', body, on, signal);
 
 /** Sends something to the floor and hands over what it says, event by event. */
-export async function told(path: 'chat' | 'foresee' | 'sit', body: unknown, on: object, signal?: AbortSignal): Promise<void> {
-  const res = await fetch(`${FLOOR}/v1/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal });
+export async function told(path: 'chat' | 'foresee' | 'sit' | 'watch', body: unknown, on: object, signal?: AbortSignal): Promise<void> {
+  const res = await fetch(`${FLOOR}${path === 'watch' ? '/pay' : ''}/v1/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal });
   if (!res.ok || !res.body) {
     let msg = `the floor answered ${res.status}`;
     try {
-      msg = ((await res.json()) as { error?: string }).error ?? msg;
+      const { error } = (await res.json()) as { error?: string | { message: string } };
+      msg = (typeof error === 'string' ? error : error?.message) ?? msg;
     } catch {}
     throw new Error(msg);
   }

@@ -4,6 +4,7 @@
 const MAINNET = 'solana:mainnet';
 
 type Account = { address: string; publicKey: Uint8Array };
+type Sign = { signTransaction: (i: { account: Account; transaction: Uint8Array; chain: string }) => Promise<{ signedTransaction: Uint8Array }[]> };
 type Send = { signAndSendTransaction: (i: { account: Account; transaction: Uint8Array; chain: string; options?: { preflightCommitment?: string } }) => Promise<{ signature: Uint8Array }[]> };
 export type Wallet = {
   name: string;
@@ -40,4 +41,12 @@ export async function connect(wallet: Wallet): Promise<Connected> {
 export async function signAndSend({ wallet, account }: Connected, transaction: Uint8Array): Promise<Uint8Array> {
   const [out] = await wallet.features['solana:signAndSendTransaction'].signAndSendTransaction({ account, transaction, chain: MAINNET, options: { preflightCommitment: 'confirmed' } });
   return out.signature;
+}
+
+export const canSign = (w: Wallet) => !!w.features['solana:signTransaction'];
+
+/** Signed and handed back instead of sent, for a transaction somebody else sends. */
+export async function signOnly({ wallet, account }: Connected, transaction: Uint8Array): Promise<Uint8Array> {
+  const [out] = await (wallet.features['solana:signTransaction'] as Sign).signTransaction({ account, transaction, chain: MAINNET });
+  return out.signedTransaction;
 }

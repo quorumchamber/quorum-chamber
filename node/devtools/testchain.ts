@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, Transaction } from '@solana/web3.js';
+import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, Transaction, VersionedTransaction } from '@solana/web3.js';
 import { createMint, getOrCreateAssociatedTokenAccount, MintLayout, mintTo, TOKEN_PROGRAM_ID } from '@solana/spl-token';
 import bs58 from 'bs58';
 import { WebSocket } from 'ws';
@@ -131,15 +131,22 @@ export async function standIn(page: Page, conn: Connection, key: Keypair, name: 
     tx.partialSign(key);
     return [...bs58.decode(await conn.sendRawTransaction(tx.serialize()))];
   });
+  await page.exposeFunction('standInSignOnly', async (bytes) => {
+    await before();
+    const tx = VersionedTransaction.deserialize(Uint8Array.from(bytes));
+    tx.sign([key]);
+    return [...tx.serialize()];
+  });
   await page.addInitScript('globalThis.__name = (f) => f'); // tsx names its functions with a helper the page lacks
   await page.addInitScript(({ address, key, name }: { address: string; key: number[]; name: string }) => {
-    const account = { address, publicKey: Uint8Array.from(key), chains: ['solana:mainnet'], features: ['solana:signAndSendTransaction'] };
+    const account = { address, publicKey: Uint8Array.from(key), chains: ['solana:mainnet'], features: ['solana:signAndSendTransaction', 'solana:signTransaction'] };
     const icon = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><rect width="20" height="20" rx="5" fill="#8b93a7"/></svg>')}`;
     const w = {
       version: '1.0.0', name, icon, chains: ['solana:mainnet'], accounts: [],
       features: {
         'standard:connect': { version: '1.0.0', connect: async () => ({ accounts: [account] }) },
         'solana:signAndSendTransaction': { version: '1.0.0', supportedTransactionVersions: ['legacy', 0], signAndSendTransaction: async ({ transaction }: { transaction: Uint8Array }) => [{ signature: Uint8Array.from(await (window as never as { standInSign(b: number[]): Promise<number[]> }).standInSign([...transaction])) }] },
+        'solana:signTransaction': { version: '1.0.0', supportedTransactionVersions: ['legacy', 0], signTransaction: async ({ transaction }: { transaction: Uint8Array }) => [{ signedTransaction: Uint8Array.from(await (window as never as { standInSignOnly(b: number[]): Promise<number[]> }).standInSignOnly([...transaction])) }] },
       },
     };
     const announce = (api: { register(x: unknown): void }) => api.register(w);
