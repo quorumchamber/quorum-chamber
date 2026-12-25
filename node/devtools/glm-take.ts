@@ -33,6 +33,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   console.log(`\n> ${ask}\n`);
   const t = await take(server, ask, most ? Number(most) : undefined, ({ name, data }) => { if (name === 'word' && !data.stop && !data.thinking) process.stdout.write(String(data.text)); });
   writeFileSync(file, JSON.stringify(t));
-  const words = t.said.filter((s) => s.name === 'word'), calls = words.reduce((n, w) => n + Number(w.data.calls), 0), first = words[0]?.at ?? 0, last = words.at(-1)?.at ?? 0;
+  const words = t.said.filter((s) => s.name === 'word'), calls = words.flatMap((w) => w.data.calls as { seats: number[] }[]).reduce((n, c) => n + c.seats.length, 0), first = words[0]?.at ?? 0, last = words.at(-1)?.at ?? 0;
   console.log(`\n\n${words.length} words, first after ${(first / 1000).toFixed(1)} s, then ${words.length > 1 ? ((last - first) / 1000 / (words.length - 1)).toFixed(2) : '-'} s each; ${calls.toLocaleString('en-US')} calls to seats; kept in ${file}`);
 }

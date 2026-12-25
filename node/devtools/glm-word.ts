@@ -1,5 +1,5 @@
 // GLM-5.2's next word for a sentence, with every expert it calls answered by a Quorum seat. MODEL=5.4 asks GLM-5.4, which
-// walks its middle layers twice and whose seats have no fingerprints in docs/glm yet.
+// walks its middle layers twice, and MODEL=4.7-Flash the small one. Neither has its seats' fingerprints in docs/glm.
 //
 // The model is 1.5 TB, so it is read a layer at a time from the published files and let go again. The floor (src/glm/floor.ts)
 // does the attention and the gates. Each expert the gates call is packed the way a holder's machine packs it, checked against
@@ -12,17 +12,18 @@
 import { fork, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { Checkpoint, GLM54_REPO, GLM_REPO } from '../src/glm/checkpoint.ts';
-import { FloorLayer, GLM54_FLOOR, GLM_FLOOR, LapGate, chances, embed, nextToken, reading, way, type FloorShape, type Picks } from '../src/glm/floor.ts';
+import { Checkpoint, FLASH_REPO, GLM54_REPO, GLM_REPO } from '../src/glm/checkpoint.ts';
+import { FLASH_FLOOR, FloorLayer, GLM54_FLOOR, GLM_FLOOR, LapGate, chances, embed, nextToken, reading, way, type FloorShape, type Picks } from '../src/glm/floor.ts';
 import { packExpert } from '../src/glm/q4.ts';
 import { GlmRuntime, decodeOutput, encodeInput, vectorBytes } from '../src/glm/runtime.ts';
 import { cosine, original } from '../src/glm/trial.ts';
 import { leafHash, merkleTree } from '../src/model/merkle.ts';
 if (!process.env.BASE) await import('./github-only.ts');
 
-const NEWER = process.env.MODEL === '5.4', NAME = NEWER ? 'GLM-5.4' : 'GLM-5.2';
-const s: FloorShape = process.env.SHAPE ? JSON.parse(readFileSync(process.env.SHAPE, 'utf8')).shape : NEWER ? GLM54_FLOOR : GLM_FLOOR;
-const source = new Checkpoint(process.env.BASE ?? (NEWER ? GLM54_REPO : GLM_REPO)), shape = { hidden: s.hidden, inter: s.inter };
+const MODELS = { '5.2': [GLM_REPO, GLM_FLOOR], '5.4': [GLM54_REPO, GLM54_FLOOR], '4.7-Flash': [FLASH_REPO, FLASH_FLOOR] } as const;
+const MODEL = (process.env.MODEL || '5.2') as keyof typeof MODELS, NEWER = MODEL !== '5.2', NAME = `GLM-${MODEL}`, [REPO, FLOOR] = MODELS[MODEL];
+const s: FloorShape = process.env.SHAPE ? JSON.parse(readFileSync(process.env.SHAPE, 'utf8')).shape : FLOOR;
+const source = new Checkpoint(process.env.BASE ?? REPO), shape = { hidden: s.hidden, inter: s.inter };
 const LOOSE = process.env.LOOSE === '1', CHILDREN = Number(process.env.CHILDREN ?? 2), AHEAD = 2;
 type Job = { layer: number; expert: number; asked: Uint8Array[]; shown: Float64Array[] };
 type Done = { expert: number; answers: Uint8Array[]; full: Float64Array[]; ms: number; checked: boolean };

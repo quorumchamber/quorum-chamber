@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { Keypair, PublicKey } from '@solana/web3.js';
 import type { ChainReader } from '../src/chain/reader.ts';
-import { Checkpoint, FIRST, PER } from '../src/glm/checkpoint.ts';
+import { Checkpoint } from '../src/glm/checkpoint.ts';
 import type { Words } from '../src/glm/chat.ts';
-import type { FloorShape } from '../src/glm/floor.ts';
+import { expertOf, type FloorShape } from '../src/glm/floor.ts';
 import { openGlm as open, prepare, type MachineOptions } from '../src/glm/machine.ts';
 import { take } from '../devtools/glm-take.ts';
 import { makePrints } from '../src/glm/prints.ts';
@@ -20,27 +20,16 @@ import { Relay } from '../src/relay/relay.ts';
 import { Seat } from '../src/seat/server.ts';
 import { serveFiles } from './published.ts';
 
-const at = (f: string) => readFileSync(new URL(`fixtures/glm-tiny/${f}`, import.meta.url)), s = JSON.parse(at('expected.json').toString()).shape as FloorShape, shape = { hidden: s.hidden, inter: s.inter };
+const at = (f: string) => readFileSync(new URL(`fixtures/glm-tiny/${f}`, import.meta.url)), s = JSON.parse(at('expected.json').toString()).shape as FloorShape, shape = expertOf(s);
+const FILES = { '/model.safetensors': at('model.safetensors'), '/model.safetensors.index.json': at('model.safetensors.index.json') };
 const MARKS = ['[gMASK]', '<sop>', '<|system|>', '<|user|>', '<|assistant|>', '<think>'], words: Words = {
   encode: (t) => [t === '</think>' ? 95 : 90 + MARKS.indexOf(t)], encodeText: (t) => [...t].map((c) => c.charCodeAt(0) % 90), stream: () => (i) => String.fromCharCode(33 + i),
 };
 const ALL = Array.from({ length: (s.layers - s.dense) * s.experts }, (_, i) => i), PRICE = 2_000_000n, CREDIT = 1_000n, UNIT = 1_000n;
 let site: Awaited<ReturnType<typeof serveFiles>>, blobs: Buffer[], tree: ReturnType<typeof merkleTree>, prints: Buffer;
 const dirs: string[] = [], room = () => { const d = mkdtempSync(join(tmpdir(), 'glm-machine-')); dirs.push(d); return d; };
-/** The small model's files, where every seat's matrices can also be found under the name they have in GLM-5.2. */
-function named(): Record<string, Buffer> {
-  const file = at('model.safetensors'), end = 8 + Number(file.readBigUInt64LE()), head = JSON.parse(file.subarray(8, end).toString()), index = JSON.parse(at('model.safetensors.index.json').toString());
-  for (const seat of ALL) for (const m of ['gate', 'up', 'down']) {
-    const as = (layer: number, expert: number) => `model.layers.${layer}.mlp.experts.${expert}.${m}_proj.weight`, from = as(s.dense + Math.floor(seat / s.experts), seat % s.experts), to = as(FIRST + Math.floor(seat / PER), seat % PER);
-    assert.ok(!(to in head));
-    head[to] = head[from]; index.weight_map[to] = index.weight_map[from];
-  }
-  const table = Buffer.from(JSON.stringify(head)), size = Buffer.alloc(8);
-  size.writeBigUInt64LE(BigInt(table.length));
-  return { '/model.safetensors': Buffer.concat([size, table, file.subarray(end)]), '/model.safetensors.index.json': Buffer.from(JSON.stringify(index)) };
-}
 before(async () => {
-  site = await serveFiles(named());
+  site = await serveFiles(FILES);
   const from = new Checkpoint(site.base, 1);
   blobs = await Promise.all(ALL.map(async (seat) => {
     const n = (m: string) => `model.layers.${s.dense + Math.floor(seat / s.experts)}.mlp.experts.${seat % s.experts}.${m}_proj.weight`;
@@ -120,7 +109,7 @@ test('only the half that is missing is packed after a stop', async () => {
 test('a folder holds one model, and the prints must be those of the model on chain', async () => {
   const dir = room();
   await (await prepare(options(dir))).close();
-  const before = site.seen.bytes, other = await serveFiles(named());
+  const before = site.seen.bytes, other = await serveFiles(FILES);
   try { await assert.rejects(prepare(options(dir, { source: new Checkpoint(other.base, 1) })), /a folder of its own/); } finally { other.close(); }
   const reader = { config: async () => ({ pricePerMCalls: PRICE }), model: async () => ({ weightsRoot: Buffer.alloc(32, 7) }) } as unknown as ChainReader;
   await assert.rejects(openGlm(options(room(), { chain: { reader, model: 1, tab: PublicKey.default, session: Keypair.generate().secretKey, creditMicro: CREDIT } })), /does not add up to the root on chain/);
