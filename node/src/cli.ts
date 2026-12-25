@@ -15,7 +15,7 @@ import { TOY, encode, floorWeights, show } from './model/toy.ts';
 import { Seat } from './seat/server.ts';
 import { stayAwake } from './seat/awake.ts';
 import { DEMO_MODEL, PRACTICE_MODEL, claimLink, holderAmong, keepHolder, keptHolder } from './seat/join.ts';
-import { FLOOR_URL } from './seat/guest.ts';
+import { API_URL, FLOOR_URL } from './seat/guest.ts';
 import { makeKey } from './seat/key.ts';
 import { narrate } from './seat/narrate.ts';
 import { openSeats, seatFolder } from './seat/open.ts';
@@ -333,7 +333,7 @@ async function ownKey(f: Flags) {
   const k = loadKeypair(file), key = await makeKey(k.publicKey.toBytes(), signer(k.secretKey));
   const res = await fetch(`${FLOOR_URL}/v1/key`, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
   const got = (await res?.json().catch(() => null)) as { model?: string; seats?: number; day?: { tokens: number; left: number }; error?: { message: string } } | null;
-  console.log(`base URL  ${FLOOR_URL}/v1\nAPI key   ${key}${got?.model ? `\nmodel     ${got.model}` : ''}\n`);
+  console.log(`base URL  ${API_URL}\nAPI key   ${key}${got?.model ? `\nmodel     ${got.model}` : ''}\n`);
   if (got?.day) console.log(`${got.seats} ${got.seats === 1 ? 'seat gives' : 'seats give'} you ${got.day.tokens.toLocaleString('en-US')} tokens a day, first in line. ${got.day.left.toLocaleString('en-US')} left today.`);
   else console.log(got?.error?.message ?? 'The demo did not answer just now. The key is good as it is.');
 }

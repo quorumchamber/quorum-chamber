@@ -3,6 +3,9 @@ import { b58decode } from './b58.ts';
 
 export const FLOOR = (process.env.NEXT_PUBLIC_FLOOR_URL ?? 'https://quorum-floor.onrender.com').replace(/\/$/, '');
 
+/** Where an app finds the same floor, in OpenAI's format: this site's own name, passed on by its host. */
+export const API = FLOOR === 'https://quorum-floor.onrender.com' ? 'https://quorumchamber.com/v1' : `${FLOOR}/v1`;
+
 export type MachineView = {
   index: number;
   label: string;

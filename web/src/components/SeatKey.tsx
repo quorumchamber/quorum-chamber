@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { FLOOR } from '@/lib/floor';
+import { API, FLOOR } from '@/lib/floor';
 import { makeKey, shareOf, type Share } from '@/lib/seatKey';
 import { keptKey, signWith } from '@/lib/tabKey';
 import s from './SeatKey.module.css';
@@ -32,7 +32,7 @@ export function SeatKey({ address }: { address: string }) {
 
   if (!key || share === undefined) return null;
   const copy = (name: string, text: string) => void navigator.clipboard.writeText(text).then(() => { setCopied(name); setTimeout(() => setCopied((c) => (c === name ? '' : c)), 1600); }, () => {});
-  const rows: [string, string, string][] = [['Base URL', `${FLOOR}/v1`, `${FLOOR}/v1`], ['API key', hide(key), key], ...(share ? [['Model', share.model, share.model] as [string, string, string]] : [])];
+  const rows: [string, string, string][] = [['Base URL', API, API], ['API key', hide(key), key], ...(share ? [['Model', share.model, share.model] as [string, string, string]] : [])];
   return (
     <div className={s.key}>
       <h4>Your key</h4>

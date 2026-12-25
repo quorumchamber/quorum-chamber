@@ -5,6 +5,8 @@ import { createHash } from 'node:crypto';
 import type { Runtime } from './server.ts';
 
 export const FLOOR_URL = process.env.QUORUM_FLOOR ?? 'https://quorum-floor.onrender.com';
+/** The same floor for apps, in OpenAI's format. */
+export const API_URL = process.env.QUORUM_FLOOR ? `${process.env.QUORUM_FLOOR}/v1` : 'https://quorumchamber.com/v1';
 
 /** The number of a call, its token's place in `words`, the vector in base64, and the seat. */
 type Call = [k: number, at: number, x: string, seat: number];

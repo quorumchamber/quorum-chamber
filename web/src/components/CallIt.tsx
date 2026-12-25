@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { FLOOR } from '@/lib/floor';
+import { API } from '@/lib/floor';
 import answer from '@/data/termAnswer.json';
 import s from './CallIt.module.css';
 
@@ -12,7 +12,7 @@ const CODE: Record<string, string> = {
   Python: `from openai import OpenAI
 
 quorum = OpenAI(
-    base_url="${FLOOR}/v1",
+    base_url="${API}",
     api_key="none",
 )
 ask = {"role": "user", "content": "${ASK}"}
@@ -27,7 +27,7 @@ for piece in answer:
   JavaScript: `import OpenAI from 'openai';
 
 const quorum = new OpenAI({
-  baseURL: '${FLOOR}/v1',
+  baseURL: '${API}',
   apiKey: 'none',
 });
 const ask = { role: 'user', content: '${ASK}' };
@@ -40,7 +40,7 @@ const answer = await quorum.chat.completions.create({
 for await (const piece of answer) {
   process.stdout.write(piece.choices[0].delta.content ?? '');
 }`,
-  HTTP: `curl ${FLOOR}/v1/chat/completions \\
+  HTTP: `curl ${API}/chat/completions \\
   -H 'content-type: application/json' \\
   -d '{
     "model": "${MODEL}",
@@ -105,7 +105,7 @@ export function CallIt() {
         <p className="lede">Paste the command and the seats light up in your terminal while the answer comes. For code, the chamber takes OpenAI&rsquo;s chat format, so a library or an app you already use only needs this address.</p>
         <ul className={s.facts}>
           <li><b>Terminal</b>Your question goes after /ask/, with a plus for every space. Four are answered at once, and the rest wait in line.</li>
-          <li><b>Address</b><span className="mono">{FLOOR.replace('https://', '')}/v1</span></li>
+          <li><b>Address</b><span className="mono">{API.replace('https://', '')}</span></li>
           <li><b>Agents</b><span><Link className="link" href="/agents/">Add it to Claude, Codex</Link> or any other that speaks MCP.</span></li>
           <li><b>Key</b><span>Any text will do. There are no accounts. <Link className="link" href="/seat/#claim">Hold a seat</Link> and your own key goes first in line.</span></li>
           <li><b>Room</b>Up to 800 tokens in and 200 out. Two apps wait in line at a time, behind the people asking on this page.</li>

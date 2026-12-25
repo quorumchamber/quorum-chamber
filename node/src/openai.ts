@@ -82,7 +82,7 @@ export function chatOut(res: ServerResponse, id: string, { stream, usage }: { st
   waiting?.unref();
   res.on('close', () => clearInterval(waiting));
   if (stream) {
-    res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+    res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
     chunk({ role: 'assistant', content: '' });
   }
   return {

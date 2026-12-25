@@ -189,7 +189,7 @@ export class GlmServer {
     if (!turns.length || turns.at(-1)?.role !== 'user' || turns.some((t) => !ROLES.includes(t?.role) || typeof t.content !== 'string' || !t.content)) return json(res, 400, { error: 'messages need a role and some text, and the last one is the user\'s' });
     let start: ReturnType<GlmServer['take']>;
     try { start = this.take(turns, most); } catch (e) { if (e instanceof Refused) return json(res, e.status, { error: e.message }); throw e; }
-    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
     res.on('close', start(sseOut(res)));
   }
 

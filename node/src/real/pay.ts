@@ -67,7 +67,7 @@ export async function payDoor(req: IncomingMessage, res: ServerResponse, path: s
       console.error('till:', e.message);
       if (watch) { sse(res, 'error', { message: 'the answer could not be sealed; please ask again' }); res.end(); } else if (!res.headersSent && !res.destroyed) json(res, 503, refusal(new Refused('the answer could not be sealed; please ask again', 503, 'till')));
     }));
-    if (watch) res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+    if (watch) res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
     quit = start({
       event(name, data) {
         const v = data as Record<string, any>;

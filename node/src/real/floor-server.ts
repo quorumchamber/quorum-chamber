@@ -681,7 +681,7 @@ export class FloorServer {
       ? body.messages.filter((m) => m && ['system', 'user', 'assistant'].includes(m.role) && typeof m.content === 'string').map((m) => ({ role: m.role, content: m.content.slice(0, 4000) })).slice(-MAX_MESSAGES)
       : typeof body.prompt === 'string' ? [{ role: 'user', content: body.prompt.slice(0, 4000) }] : [];
     if (!messages.length || messages[messages.length - 1].role !== 'user') return json(res, 400, { error: 'the last message must be from the user' });
-    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
     const leave = this.join({ messages, topP: proof?.topP ?? TOP_P, ...asked(body.maxTokens, body.temperature, body.seed), proof: proof?.seed ?? null, out: sseOut(res), gone: false, ...(empty && !proof ? { empty } : {}) });
     res.on('close', () => { if (!res.writableFinished) leave(); });
   }
@@ -699,7 +699,7 @@ export class FloorServer {
     const read = this.tok!.encodeText(text);
     if (!text.includes(' ')) return json(res, 400, { error: 'write at least two words' });
     if (read.length > MOST_READ) return json(res, 400, { error: `that is ${read.length} tokens; keep it under ${MOST_READ}` });
-    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
     const leave = this.join({ messages: [], topP: TOP_P, ...asked(1, 0, ''), proof: null, out: sseOut(res), gone: false, read });
     res.on('close', () => { if (!res.writableFinished) leave(); });
   }
@@ -719,7 +719,7 @@ export class FloorServer {
     if (seats.length > MOST_SEATS || !(Number.isInteger(count) && (count as number) >= 1 && (count as number) <= MOST_SEATS)) return json(res, 400, { error: `a guest takes 1 to ${MOST_SEATS} seats` });
     const none = seats.find((s) => !(Number.isInteger(s) && (s as number) >= 0 && (s as number) < seatCount(this.o.c)));
     if (none !== undefined) return json(res, 400, { error: `there is no seat ${String(none).slice(0, 20)}` });
-    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
     const leave = this.guests.join(sseOut(res), { seats: seats as number[], count: count as number, computer: computer === true });
     res.on('close', leave);
   }

@@ -10,8 +10,8 @@ It is a small demo model. Don't rely on it for facts, and don't send it anything
 
 ## Use it from code
 
-- Chat, in OpenAI's format, no key: `POST https://quorum-floor.onrender.com/v1/chat/completions` with model `OLMoE-1B-7B-0125-Instruct`. Up to 800 tokens in and 200 out. Four answers at a time.
-- A holder's own key: whoever holds seats of this model gets a key (`qrm_…`) where the seats are open, at https://quorumchamber.com/seat/#claim. Sent as the bearer token, it goes ahead of everybody without a seat, for about 840 tokens a day a seat. `GET https://quorum-floor.onrender.com/v1/key` with it says what is left today.
+- Chat, in OpenAI's format, no key: `POST https://quorumchamber.com/v1/chat/completions` with model `OLMoE-1B-7B-0125-Instruct`. Up to 800 tokens in and 200 out. Four answers at a time.
+- A holder's own key: whoever holds seats of this model gets a key (`qrm_…`) where the seats are open, at https://quorumchamber.com/seat/#claim. Sent as the bearer token, it goes ahead of everybody without a seat, for about 840 tokens a day a seat. `GET https://quorumchamber.com/v1/key` with it says what is left today.
 - From a terminal: `curl -N https://quorumchamber.com/ask/why+do+open+models+matter`
 - As tools for an agent, over MCP (streamable HTTP, no sign-in): `https://quorumchamber.com/mcp`
 

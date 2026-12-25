@@ -32,6 +32,8 @@ const SITE = process.env.SITE ?? 'http://localhost:3941', shots = process.argv[2
 mkdirSync(shots, { recursive: true });
 const engine = createRequire(`${homedir()}/git/still/devtools/`)('playwright')[process.env.ENGINE ?? 'chromium'];
 const PHONE = process.env.PHONE === '1';
+/** KEY=64 stops where the tab has its key, and takes its picture: so many seats, all read and open. */
+const KEY_OF = Number(process.env.KEY ?? 2);
 const U = 1_000_000n, MODEL = 3, CHAIN_PRICE = 1n, HOUSE_PRICE = 100n * U;
 
 /** What a phone's camera would read off the page: the code's own squares, sampled from the picture and decoded by macOS. */
@@ -50,7 +52,7 @@ print((d.features(in: i).first as? CIQRCodeFeature)?.messageString ?? "")`;
 async function main() {
   const { conn, admin, holder: fund, pay, usdc, stop } = await testChain(CHAIN_PRICE), holder = await fund(1, 80_500n), house = await fund(1, 0n);
   await pay(house.publicKey, 5n);
-  const total = seatCount(C), from = holder.publicKey.toBytes().slice(0, 4).reduce((n, b, i) => n + b * 256 ** i, 0) % total, mine = [from, (from + 1) % total].sort((a, b) => a - b);
+  const total = seatCount(C), from = holder.publicKey.toBytes().slice(0, 4).reduce((n, b, i) => n + b * 256 ** i, 0) % total, mine = Array.from({ length: KEY_OF }, (_, i) => (from + i) % total).sort((a, b) => a - b);
   const source = new Noise(), arena = new Arena(), own = new LocalExperts(arena, C);
   await own.load(source, mine);
   const leaves = Array.from({ length: total }, (_, s) => (mine.includes(s) ? expertLeaf(arena, own.held.get(s)!) : Buffer.alloc(32, s % 251))), files = await published(source, mine);
@@ -123,6 +125,26 @@ async function main() {
     await page.getByText(/^Costs /).waitFor();
     await page.waitForTimeout(900);
     await page.locator('#claim .panel').last().screenshot({ path: join(shots, 'guide-claim.png') });
+    await browser.close(); stop(); process.exit(0);
+  }
+  if (process.env.KEY) {
+    await page.addStyleTag({ content: 'header { position: static !important; }' });
+    await page.locator('#claim-count').fill(`${KEY_OF}`);
+    await page.getByRole('button', { name: `Claim ${KEY_OF} seats` }).waitFor();
+    await page.getByText(/^Costs /).waitFor();
+    await page.locator('#claim-count').evaluate((e: Element) => e.closest('div')!.parentElement!.setAttribute('id', 'pick'));
+    await page.locator('#pick').screenshot({ path: join(shots, 'key-pick.png') });
+    refuse = false;
+    await page.getByRole('button', { name: `Claim ${KEY_OF} seats` }).click();
+    await page.getByText(`Your ${KEY_OF} seats are open in this tab`).waitFor({ timeout: 90_000 });
+    const session = Keypair.generate(), tab = pda.tab(house.publicKey, 1n);
+    await sendIxs(conn, [ins.openTab(house.publicKey, usdc, 1n, 5n * U, session.publicKey)], [house]);
+    second = await openSecond({ c: C, source, reader: new Near(conn, relayUrl), model: MODEL, tab, session: session.secretKey, share: 1, pricePerMCalls: HOUSE_PRICE, dailyMicro: 5n * U, onTrouble: () => {} });
+    await page.getByText('tokens used today').waitFor({ timeout: 30_000 });
+    await page.waitForTimeout(600);
+    const box = page.getByRole('heading', { name: 'Your key' }).locator('..');
+    await box.screenshot({ path: join(shots, 'key-box.png') });
+    console.log(await box.innerText());
     await browser.close(); stop(); process.exit(0);
   }
   await page.locator('#claim-count').fill('2');
