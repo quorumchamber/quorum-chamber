@@ -26,3 +26,14 @@ test('what a computer holds of GLM-5.2', () => {
   // Only a computer that also has room for the shared part holds it alone.
   assert.ok(!fits(400).alone && fits(400).seats === 19_200 && fits(400).computers === 2);
 });
+
+test('the loop on the GLM-5.4 page adds up: 78 layers held, 106 walked, 824 calls', async () => {
+  const { GLM, LOOP } = await import(new URL('lib/glm.ts', web).href);
+  assert.equal(LOOP.before + LOOP.twice + LOOP.after, GLM.layers);
+  assert.equal(GLM.layers + LOOP.twice, 106);
+  assert.equal((GLM.sparse + LOOP.twice) * GLM.topK, RUN['5.4'].calls);
+  const css = readFileSync(new URL('components/Loop.module.css', web), 'utf8');
+  assert.ok(css.includes('steps(106, end)') && css.includes('steps(54, end)') && css.includes('steps(52, end)'), 'the bright block takes one step a layer');
+  assert.equal(LOOP.before + LOOP.twice, 54);
+  assert.equal(LOOP.twice + LOOP.after, 52);
+});
