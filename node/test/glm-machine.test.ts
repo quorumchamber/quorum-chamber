@@ -10,14 +10,15 @@ import type { Words } from '../src/glm/chat.ts';
 import { expertOf, type FloorShape } from '../src/glm/floor.ts';
 import { FLASH_ROOT, openGlm as open, prepare, type MachineOptions } from '../src/glm/machine.ts';
 import { openEarly } from '../src/http.ts';
-import { take } from '../devtools/glm-take.ts';
+import { bothWays, type Told } from '../devtools/glm-apart.ts';
+import { take, type Take } from '../devtools/glm-take.ts';
 import { makePrints } from '../src/glm/prints.ts';
 import { packExpert, seatBytes } from '../src/glm/q4.ts';
 import { GlmRuntime } from '../src/glm/runtime.ts';
-import { meetShares, openShare, shareOf } from '../src/glm/share.ts';
+import { keyOf, meetShares, openShare, shareOf } from '../src/glm/share.ts';
 import { seatFile } from '../src/glm/shelf.ts';
 import { leafHash, merkleTree } from '../src/model/merkle.ts';
-import { Relay } from '../src/relay/relay.ts';
+import { Relay, relayEndpoint } from '../src/relay/relay.ts';
 import { Seat } from '../src/seat/server.ts';
 import { serveFiles } from './published.ts';
 
@@ -70,13 +71,14 @@ test('a machine without memory for every seat says the same, reading the others 
   assert.ok(some.spare.served.read > 3 && !lines.includes('every seat is in memory'));
 });
 
+// The small test model has no guesser, so its last layer plays one, on made-up numbers where that layer has nothing.
+class Longer extends Checkpoint {
+  private last(name: string) { return name.replace(`layers.${s.layers}.`, `layers.${s.layers - 1}.`).replace(/(enorm|hnorm|shared_head\.norm)\./, 'input_layernorm.'); }
+  async rows(name: string, a: number, b: number, rows: number, cols: number) { return name.includes('eh_proj') ? Float32Array.from({ length: (b - a) * cols }, (_, i) => Math.sin(i + a) / 9) : super.rows(this.last(name), a, b, rows, cols); }
+  vector(name: string, size: number) { return super.vector(this.last(name), size); }
+}
+
 test('with the model\'s guesser at home it says the same, and the second start packs the guesser\'s experts no more', async () => {
-  // The small test model has no guesser, so its last layer plays one, on made-up numbers where that layer has nothing.
-  class Longer extends Checkpoint {
-    private last(name: string) { return name.replace(`layers.${s.layers}.`, `layers.${s.layers - 1}.`).replace(/(enorm|hnorm|shared_head\.norm)\./, 'input_layernorm.'); }
-    async rows(name: string, a: number, b: number, rows: number, cols: number) { return name.includes('eh_proj') ? Float32Array.from({ length: (b - a) * cols }, (_, i) => Math.sin(i + a) / 9) : super.rows(this.last(name), a, b, rows, cols); }
-    vector(name: string, size: number) { return super.vector(this.last(name), size); }
-  }
   const dir = room(), plain = await openGlm(options(room())), right = said(await ask(await plain.server.listen())), lines: string[] = [];
   for (const start of [1, 2]) {
     const before = site.seen.bytes, m = await openGlm(options(dir, { guess: true, source: new Longer(site.base, 1), log: (l) => lines.push(l) })), files = readdirSync(join(dir, 'guesser'));
@@ -254,4 +256,24 @@ test('dealt out over machines of our own, the model says the same, and goes on w
   assert.equal(said(await ask(url)), text);
   assert.ok(floor.spare.served.calls > 0);
   await assert.rejects(openGlm(options(dir, { shares: { urls, tab, session: session.secretKey } })), /not there: machine 2 /);
+});
+
+test('machines that only share a few words with the floor are found by them, and a question asked both ways gets the same answer', async () => {
+  const dir = room(), total = ALL.length, relay = new Relay(), via = await relay.listen(), seed = 'three homes', tab = keyOf(seed, 'tab').publicKey, session = keyOf(seed, 'session');
+  closing.push(() => relay.close());
+  assert.notEqual(keyOf(seed, 0).publicKey.toBase58(), keyOf('two homes', 0).publicKey.toBase58());
+  const machines = await Promise.all([0, 1].map((k) => openShare({ k, of: 2, dir: room(), prints, root: tree.root, tab, sessionKey: session.publicKey, total, shape, source: new Checkpoint(site.base, 1), relay: via, key: keyOf(seed, k), name: 'small' })));
+  machines.forEach((m) => closing.push(() => m.close()));
+  const urls = [0, 1].map((k) => relayEndpoint(via, keyOf(seed, k).publicKey));
+  assert.deepEqual(machines.map((m) => m.endpoint), urls);
+  const m = await openGlm(options(dir, { guess: true, source: new Longer(site.base, 1), shares: { urls, tab, session: session.secretKey }, keep: false })), url = await m.server.listen(), all: { n: number; way: string; t: Take; short: Told }[] = [];
+  await bothWays(m.server, url, ['What is a quorum?', 'And who is in it?'], 6, (n, way, t, short) => all.push({ n, way, t, short }));
+  assert.deepEqual(all.map((a) => [a.n, a.way]), [[0, 'plain'], [0, 'ahead'], [1, 'ahead'], [1, 'plain']]);
+  for (const { way, short } of all) {
+    assert.ok(short.words.length > 0 && short.tokens <= 6);
+    assert.ok(way === 'plain' ? short.trips === short.tokens - 1 : short.trips <= short.tokens - 1, `${way}: ${short.trips} trips for ${short.tokens} tokens`);
+    assert.deepEqual(Object.keys(short.machines).sort(), ['machine 1', 'machine 2'], 'the floor answered itself');
+  }
+  assert.equal(all[0].short.words, all[1].short.words);
+  await m.close();
 });

@@ -15,24 +15,18 @@ import { join } from 'node:path';
 import { Connection, PublicKey } from '@solana/web3.js';
 import { ChainReader } from '../chain/reader.ts';
 import { Tokenizer } from '../real/tokenizer.ts';
-import { listOf } from '../seat/open.ts';
-import { FLASH, GLM52, GLM54 } from './chat.ts';
-import { Checkpoint, FLASH_REPO, GLM54_REPO, GLM_REPO } from './checkpoint.ts';
-import { FLASH_FLOOR, GLM54_FLOOR, GLM_FLOOR } from './floor.ts';
+import { Checkpoint } from './checkpoint.ts';
+import { GLM_FLOOR } from './floor.ts';
 import { openEarly } from '../http.ts';
-import { FLASH_ROOT, floorRoom, openGlm, prepare, talkRoom, type MachineOptions } from './machine.ts';
+import { floorRoom, openGlm, prepare, talkRoom, type MachineOptions } from './machine.ts';
+import { published } from './models.ts';
 
 const intro = (name: string, seats: number) => `You are ${name}, an open model, answering on Quorum: your experts are split into ${seats.toLocaleString('en-US')} seats that people hold on their own computers. Answer briefly.`;
 const env = (name: string, or?: string) => { const v = process.env[name] ?? or; if (v === undefined) throw new Error(`set ${name}`); return v; };
 let front: Awaited<ReturnType<typeof openEarly>> | null = null;
 const log = (line: string) => { if (front) front.step = line; console.log(`${new Date().toISOString().slice(11, 19)} ${line}`); }, gb = (n: number) => `${(n / 1e9).toFixed(1)} GB`;
 
-const MODELS = {
-  '5.2': { repo: GLM_REPO, shape: undefined, list: listOf('glm-5.2'), root: undefined, speech: GLM52 }, '5.4': { repo: GLM54_REPO, shape: GLM54_FLOOR, list: undefined, root: undefined, speech: GLM54 },
-  '4.7-Flash': { repo: FLASH_REPO, shape: FLASH_FLOOR, list: listOf('glm-4.7-flash'), root: FLASH_ROOT, speech: FLASH },
-};
-const which = env('GLM', '5.2'), model = MODELS[which as keyof typeof MODELS], list = process.env.PRINTS ?? model?.list;
-if (!model) throw new Error(`GLM is ${Object.keys(MODELS).join(' or ')}, not ${which}`);
+const model = published(env('GLM', '5.2')), list = process.env.PRINTS ?? model.list;
 const whole = model.shape ?? GLM_FLOOR, dir = env('DIR'), threads = Number(env('THREADS', String(availableParallelism()))), passes = env('PASSES', '2') === '1' ? 1 : 2;
 // All conversations together: 2,048 tokens take 21 GB, and 28 GB in GLM-5.4, which reads its middle layers twice.
 const atOnce = Number(env('AT_ONCE', '4')), together = Number(env('TOGETHER', '2048'));
