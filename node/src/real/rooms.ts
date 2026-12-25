@@ -28,6 +28,11 @@ type Turn = { id: number; by: number; name: string; text: string; said: string[]
 /** A call somebody's browser was sent, the right answer, and whether it is theirs to color the token with. */
 type Sent = { right: string; paints: boolean };
 
+/** The live demo's seats in the order a room gives them out: each one adds the most words the ones before it are not called for. The
+ *  busiest seats of all calls won't do, because most of those are for reading a question. Heard on 66 answers given to made-up
+ *  groups (devtools/room-seats.py, 2026-12-25): on answers left out of the choice one seat was called for 61 to 78% of the words,
+ *  two for 76 to 87%, three for 79 to 92% and four for 87 to 97%. */
+export const SPOKEN: readonly number[] = [394, 132, 6, 41, 757, 924, 885, 396, 402, 512, 11, 872, 662, 970, 987, 551, 656, 58, 400, 131, 299, 304, 657, 650, 793, 917, 413, 241, 476, 873, 687, 691, 453, 895, 767, 665, 811, 380, 955, 204, 181, 349, 723, 69, 463, 502, 318, 477];
 export const MOST_PEOPLE = 30, MOST_ROOMS = 200, LONGEST = 400, LONGEST_NAME = 20;
 /** Answers being written in one room at the same time, turns it remembers, and finished turns the model is reminded of. */
 const AT_ONCE = 6, TURNS = 60, REMINDED = 4;

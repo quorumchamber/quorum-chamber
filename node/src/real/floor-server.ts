@@ -12,7 +12,7 @@ import { foresee, MOST_READ, vocabOf, type Vocab } from './foresee.ts';
 import { roomFrom, sameRoom } from './gone.ts';
 import { Crowd, crowdDoor } from './crowd.ts';
 import { Pace, paceDoor } from './pace.ts';
-import { roomDoor, Rooms } from './rooms.ts';
+import { roomDoor, Rooms, SPOKEN } from './rooms.ts';
 import { Guests, MOST_SEATS } from './guests.ts';
 import { MOST_OWN, Own, ownFrom } from './own.ts';
 import { readHistory, type Crowded } from './history.ts';
@@ -25,7 +25,7 @@ import { payDoor } from './pay.ts';
 import { Reader } from './reader.ts';
 import { Rounds, type House } from './second.ts';
 import { Chamber, CaughtLying, discoverMachines, type Machine } from './chamber.ts';
-import { chatIds, forward, generate, LocalExperts, loadFloor, placeOf, prefill, seatCount, seatOf, Session, shared, Together, type FloorW, type MoeConfig, type Route } from './moe.ts';
+import { chatIds, forward, generate, LocalExperts, loadFloor, placeOf, prefill, seatCount, seatOf, Session, shared, Together, OLMOE, type FloorW, type MoeConfig, type Route } from './moe.ts';
 import type { TensorSource } from './source.ts';
 import { Telegram, type TgRoom } from './telegram.ts';
 import type { Till, TillCount } from './till.ts';
@@ -395,8 +395,9 @@ export class FloorServer {
     };
   }
 
-  /** Seats by how often the answers so far have called them, the busiest first. */
-  private livelySeats(): number[] {
+  /** Seats for people in a room, the best first: those that answers were heard to call, or for another model those called most so far. */
+  private livelySeats(): readonly number[] {
+    if (this.o.c.name === OLMOE.name && seatCount(this.o.c) === seatCount(OLMOE)) return SPOKEN;
     const calls = this.seatCallsFor();
     return calls.map((_, s) => s).sort((a, b) => calls[b] - calls[a] || a - b);
   }

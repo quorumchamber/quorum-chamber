@@ -77,7 +77,7 @@ function Sample() {
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || new URLSearchParams(window.location.search).has('still')) return;
     let at = 0, id = 0;
-    const go = () => { setN(at); if (at < SAMPLE.said.length) id = window.setTimeout(go, at ? Math.min(SAMPLE.ms[at++], 320) * 0.6 : (at++, 700)); };
+    const go = () => { setN(at); if (at < SAMPLE.said.length) id = window.setTimeout(go, at ? SAMPLE.ms[at++] : (at++, 700)); };
     id = window.setTimeout(go, 500);
     return () => window.clearTimeout(id);
   }, []);
@@ -85,7 +85,7 @@ function Sample() {
   return (
     <figure className={s.sample}>
       <ul><Said turn={turn} people={TRIO} /></ul>
-      <figcaption>A real answer of the live model. Ana, Ben and Cy are made up, and the colors show the words that called three of its busiest seats.</figcaption>
+      <figcaption>A real answer of the live model. Ana, Ben and Cy are made up, and the colors show which words called their three seats.</figcaption>
     </figure>
   );
 }
@@ -205,7 +205,7 @@ export function SharedRoom() {
           <section className={s.how}>
             <h2 className="display">How a word gets your color</h2>
             <div>
-              <p>The AI is OLMoE, an open model made of 1,024 experts. Every word of an answer is worked out by 128 of them, and in a room each of you holds one of the busy ones.</p>
+              <p>The AI is OLMoE, an open model made of 1,024 experts. Every word of an answer is worked out by 128 of them, and in a room each of you holds one that answers call for all the time.</p>
               <p>Our six machines write the answer. Whenever a word calls your seat, your browser is sent the same numbers, does the same math and sends back a fingerprint. When that matches ours to the byte, the word is yours. If it was called for by several of you, it goes to whoever has the fewest.</p>
               <p>Anyone with the link can come in, up to 30 of you. A room is forgotten half an hour after the last one has left.</p>
             </div>

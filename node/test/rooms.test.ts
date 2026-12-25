@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { historyOf } from '../src/real/history.ts';
 import { packMoeSeat } from '../src/real/holder.ts';
-import { lead, Room, Rooms, type RoomMsg } from '../src/real/rooms.ts';
+import { lead, MOST_PEOPLE, Room, Rooms, SPOKEN, type RoomMsg } from '../src/real/rooms.ts';
 import type { Out } from '../src/http.ts';
 import { C, Random, randomChamber } from './random-moe.ts';
 
@@ -155,6 +155,7 @@ test('thirty people fit, twelve of them share an answer, those with the fewest w
   for (let i = 0; i < 30; i++) assert.ok(come(r, `p${i}`).in);
   assert.ok(!come(r, 'late').in);
   assert.equal(new Set([...r.people.values()].map((p) => p.seat)).size, 30);
+  assert.ok(new Set(SPOKEN).size === SPOKEN.length && SPOKEN.length >= MOST_PEOPLE && SPOKEN.every((s) => s >= 0 && s < 1024), 'a good seat for everybody');
   for (let i = 0; i < 20; i++) { const p = r.people.get(`p${i}`)!; r.lend(`p${i}`, p.seat); p.words = 20 - i; }
   // Somebody can bring a seat they already have, but not one another person holds.
   assert.equal(r.lend('p29', 60)!.seat, 60);
