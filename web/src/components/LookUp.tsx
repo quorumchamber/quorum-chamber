@@ -27,9 +27,10 @@ export function LookUp({ q, busy, onFound }: { /** What to search for. */ q: str
 const names = (found: Found) => found.from.map(({ title, url }, i) => <span key={title}>{i === 0 ? '' : i === found.from.length - 1 ? ' and ' : ', '}<a href={url} target="_blank" rel="noreferrer">{title}</a></span>);
 
 /** Under the box: the switch that has every question of fact looked up while it is typed, and how far that is. */
-export function LookFirst({ on, set, typing, looking, none, found, read, ready, begun, soon }: { on: boolean; set: (is: boolean) => void; /** Something is in the box, */ typing: boolean; looking: boolean; none: boolean; found: Found | null; read: EarlyRead | null; ready: boolean; begun: boolean; /** The floor begins answers before Ask. */ soon: boolean }) {
+export function LookFirst({ on, set, typing, looking, none, found, read, ready, begun, soon, work }: { on: boolean; set: (is: boolean) => void; /** Something is in the box, */ typing: boolean; looking: boolean; none: boolean; found: Found | null; read: EarlyRead | null; ready: boolean; begun: boolean; /** The floor begins answers before Ask. */ soon: boolean; /** The question is one the browser works out. */ work: boolean }) {
   const about = found?.from[0]?.title.replace(/\.$/, '');
   const says = begun ? 'Your answer has started. Press Ask to see it.'
+    : work ? 'Your browser works this one out and hands it over.'
     : !on ? (soon ? 'It starts on your answer while you type.' : '')
     : looking ? 'Looking it up'
     : about ? ready ? `It has read about ${about}. Press Ask.` : `Found ${about}${read ? `, reading it, ${read.got} of ${read.of} tokens` : ''}`

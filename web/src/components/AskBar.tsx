@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Fragment, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { leaveAsk, leaveSeat } from '@/lib/ask';
-import { A_PAGE, leaveSoon, mayBeginHere, newSoon } from '@/lib/begin';
+import { firstAsk, leaveSoon, mayBeginHere, newSoon } from '@/lib/begin';
 import { newSeed } from '@/lib/again';
 import { listen, Page } from '@/lib/sit';
 import { pauseAfter, worthBeginning, type Soon } from '@/lib/soon';
@@ -16,7 +16,7 @@ import s from './AskBar.module.css';
 /** How fast its words come, how many of the newest stay bright, and how long a page that is only looked at is read to. */
 const PACE_MS = 250, FRESH = 3, STAY_MS = 180_000, AGAIN_MS = 20_000, TRIES = 3;
 /** One press asks these. The model has a good answer to each. */
-const PICKS = ['What is a black hole?', 'Why do cats purr?', 'Why do we dream?'];
+const PICKS = ['How many r’s in strawberry?', 'What is a black hole?', 'Why do cats purr?'];
 /** What the empty box offers; pressing Ask on an empty box asks it. */
 const OFFER = 'Why is the sky blue?';
 type Book = { page: Page; have: string[]; base: number; shown: number; called: Set<number> };
@@ -28,11 +28,10 @@ export function AskBar() {
   const box = useRef<HTMLDivElement>(null), book = useRef<Book>(blank()), router = useRouter();
   // The answer begins while its question is still in the box, and /live/ takes it from here.
   const soon = useRef<Soon | null>(null), pause = useRef<ReturnType<typeof setTimeout>>(undefined), [begun, setBegun] = useState(false), [early, setEarly] = useState(false);
-  const wants = (text: string) => ({ messages: [{ role: 'user' as const, content: text.trim() }], maxTokens: A_PAGE, temperature: undefined });
   const begin = (text: string, after: number) => {
     clearTimeout(pause.current); soon.current?.drop(); setBegun(false);
     if (!worthBeginning(text)) return;
-    pause.current = setTimeout(async () => { if (await mayBeginHere()) (soon.current ??= newSoon()).begin({ ...wants(text), seed: newSeed() }, () => setBegun(true)); }, after);
+    pause.current = setTimeout(async () => { if (await mayBeginHere()) (soon.current ??= newSoon()).begin({ ...firstAsk(text), seed: newSeed() }, () => setBegun(true)); }, after);
   };
   useEffect(() => () => { clearTimeout(pause.current); soon.current?.drop(); }, []);
   // A pointer resting on a question, or a finger landing on it, already starts its answer.
@@ -44,7 +43,7 @@ export function AskBar() {
   const go = (text: string) => {
     const asked = text.trim() || OFFER;
     clearTimeout(pause.current);
-    if (soon.current?.press(wants(asked))) { leaveSoon(soon.current); soon.current = null; }
+    if (soon.current?.press(firstAsk(asked))) { leaveSoon(soon.current); soon.current = null; }
     leaveAsk(asked); step('homeask'); router.push('/live/');
   };
 

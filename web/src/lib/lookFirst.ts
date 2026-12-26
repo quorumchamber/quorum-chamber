@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { lookUp, MOST_READ, searchFor, worthLooking, type Found } from './lookup';
 import { ofUs } from './ofUs';
+import { workOut } from './pencil';
 import { pauseAfter } from './soon';
 
 const KEPT = 'quorum-look-first', LONGEST_MS = 8000;
 /** The same question with and without its question mark is looked up once. */
 const keyOf = (text: string) => text.trim().replace(/[?.!\s]+$/, '').toLowerCase();
-export const wantsLook = (q: string): boolean => worthLooking(q) && !ofUs(q) && q.trim().split(/\s+/).length >= 3;
+export const wantsLook = (q: string): boolean => worthLooking(q) && !ofUs(q) && !workOut(q) && q.trim().split(/\s+/).length >= 3;
 
 type Asked = { p: Promise<Found | null>; got?: Found | null };
 /** `may`: nothing else is going on. `before`: the question before this one, for "when was it built?". */

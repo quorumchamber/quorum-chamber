@@ -1,0 +1,16 @@
+.work { margin: var(--s3) 0 0; }
+.work p { margin: 0; }
+.count { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); }
+.word { display: flex; flex-wrap: wrap; gap: 4px; }
+.word b { display: grid; place-items: center; min-width: 28px; height: 36px; padding: 0 6px; border-radius: 8px; background: var(--deck-2); box-shadow: inset 0 0 0 1px var(--line-2); font-weight: 400; font-size: 17px; color: var(--text-3); }
+.word b[data-on] { background: var(--air); box-shadow: none; color: #05080e; font-weight: 500; }
+.word i { width: 10px; }
+.count strong { font-size: 24px; font-weight: 500; line-height: 36px; color: var(--text); }
+.line { font-size: 20px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+.work figcaption { margin-top: var(--s2); font-size: 13px; line-height: 1.5; color: var(--text-3); }
+@media (max-width: 640px) {
+  .count { gap: var(--s2) var(--s3); }
+  .word { gap: 3px; }
+  .word b { min-width: 22px; height: 32px; padding: 0 3px; border-radius: 6px; font-size: 15px; }
+  .count strong { font-size: 22px; line-height: 32px; }
+}

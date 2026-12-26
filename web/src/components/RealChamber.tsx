@@ -19,6 +19,7 @@ import { Asking } from './Asking';
 import { Decode } from './Decode';
 import { colored, doneBy, hueIn, OwnSeats, useOwnSeats, type Did } from './OwnSeats';
 import { LookFirst, LookUp, Read, RestsOn } from './LookUp';
+import { WorkedOut } from './WorkedOut';
 import { LineOn, PageAsked, PageBar } from './PageBar';
 import { Unsaid } from './Unsaid';
 import { Roll } from './Roll';
@@ -26,6 +27,7 @@ import { fenced, together } from '@/lib/answer';
 import { along, front, isLong, leadFor, NOTHING, read as readName, typeOn, type Grabbed, type Had, type Typed } from '@/lib/grab';
 import { markedToks, marksIn, type Mark } from '@/lib/unsaid';
 import { useEarly, type EarlyRead } from '@/lib/readEarly';
+import { withWork, workOut, type Worked } from '@/lib/pencil';
 import { pauseAfter, worthBeginning, type Asked, type Soon } from '@/lib/soon';
 import { askable, searchFor, wikiFront, withText, type Found } from '@/lib/lookup';
 import { useLookFirst, wantsLook } from '@/lib/lookFirst';
@@ -60,9 +62,10 @@ const said = (toks: Tok[]) => toks.filter((k) => k.text).length;
 type Sent = { messages: { role: 'user' | 'assistant'; content: string }[]; maxTokens: number; temperature?: number; seed: string };
 /** Something to read that went along: from Wikipedia, or from a page that was brought here. `keep`: it stays in the talk. */
 type Along = Found & { page?: Grabbed; keep?: boolean; stays?: string };
-type UserTurn = { role: 'user'; text: string; /** What was looked up for it, sent along with it. */ found?: Along; /** The page it is about. */ about?: Grabbed; /** Looked up before its first answer. */ first?: boolean; /** Asked again with something to read, so no longer part of the talk. */ gone?: boolean };
+type UserTurn = { role: 'user'; text: string; /** What was looked up for it, sent along with it. */ found?: Along; /** The page it is about. */ about?: Grabbed; /** Looked up before its first answer. */ first?: boolean; /** Asked again with something to read, so no longer part of the talk. */ gone?: boolean; /** What the browser worked out for it. */ work?: Worked };
 type BotTurn = { role: 'assistant'; gone?: boolean; toks: Tok[]; queue: number | null; prefillMs: number | null; /** Tokens of the question read so far, of how many. */ read?: [number, number]; /** Tokens of it read before Ask. */ early?: number; /** Tokens of the answer that were there when Ask was pressed. */ ready?: number; done: DoneEv | null; error: string | null; /** Seats left empty for this answer. */ home: number; /** What its dice were thrown from. */ seed: string; /** What was sent for it. */ sent: Sent; /** Seats this tab held for it. */ own: number[]; /** Tokens written so far while the same answer is written once more over the first. */ redo?: number | null; /** Why that stopped. */ stopped?: string; /** The seats that put it before the others in line: the asker's own, or lent by a friend. */ mine?: number; lent?: boolean };
 type Turn = UserTurn | BotTurn;
+const lastWork = (turns: readonly Turn[]) => turns.filter((t): t is UserTurn => t.role === 'user' && !t.gone).at(-1)?.work;
 const sentAs = (q: string, found: Along) => (found.page ? front(found) + q : withText(q, found));
 /** A question this long has a text in it to compare the answer with. */
 const PASTED = 600, NONE: readonly Mark[] = [];
@@ -416,7 +419,7 @@ export function RealChamber() {
   const soFar = (of: Turn[] = turns, other = false) => of
     .filter((t) => !t.gone)
     // What was looked up goes along once more only for the question right after it. A part of a page doesn't when another one takes its place; how the page begins stays.
-    .map((t, i, all) => (t.role === 'user' ? { role: 'user' as const, content: t.found && (t.found.keep || (i >= all.length - 2 && !other)) ? sentAs(t.text, t.found) : t.found?.stays ? sentAs(t.text, { ...t.found, text: t.found.stays }) : t.text } : { role: 'assistant' as const, content: t.toks.map((x) => x.text).join('') }))
+    .map((t, i, all) => (t.role === 'user' ? { role: 'user' as const, content: t.found && (t.found.keep || (i >= all.length - 2 && !other)) ? sentAs(t.text, t.found) : t.found?.stays ? sentAs(t.text, { ...t.found, text: t.found.stays }) : withWork(t.text, t.work ?? null) } : { role: 'assistant' as const, content: t.toks.map((x) => x.text).join('') }))
     .filter((m) => m.content)
     .slice(-20);
   const home = () => map.current.home;
@@ -443,7 +446,7 @@ export function RealChamber() {
   // A short question is begun on while it's still in the box, or under the pointer, if nobody else is asking.
   const soon = useRef<Soon | null>(null), pause = useRef<ReturnType<typeof setTimeout>>(undefined), [begun, setBegun] = useState(false);
   const mayBegin = !!status?.soon && status.phase === 'ready' && !running && !share && !own.seats.length && !own.coming;
-  const wants = (q: string, temperature?: number, found?: Along): Omit<Asked, 'seed'> => ({ messages: [...soFar(turns, !!found && !found.keep), { role: 'user', content: found ? sentAs(q.trim(), found) : q.trim() }], maxTokens: A_PAGE, temperature });
+  const wants = (q: string, temperature?: number, found?: Along): Omit<Asked, 'seed'> => { const work = found || page ? null : workOut(q, undefined, lastWork(turns)); return { messages: [...soFar(turns, !!found && !found.keep), { role: 'user', content: found ? sentAs(q.trim(), found) : withWork(q.trim(), work) }], maxTokens: A_PAGE, temperature: work ? 0 : temperature }; };
   // The pointer may come to rest on a question of this page with the press that brought one from the front page. That one stays.
   const leave = () => { if (brought.current) return; clearTimeout(pause.current); soon.current?.drop(); setBegun(false); };
   const begin = (q: string, after: number, temperature?: number) => {
@@ -481,13 +484,15 @@ export function RealChamber() {
     const q = text.trim();
     if (!q || running || own.coming) return;
     if (q.length >= 800 && !q.startsWith('Here is a page from a book.')) step('pasted');
+    const work = found || about ? null : workOut(q, undefined, lastWork(turns));
+    if (work) { step('worked'); temperature = 0; }
     const history = soFar(instead ? turns.slice(0, -2) : turns, !!found && !found.keep && !instead), read = instead ? undefined : ahead.taken(), early = home() ? undefined : read;
     clearTimeout(pause.current);
     const at = turns.length + 1, gone = home(), mine = gone || !status?.own ? [] : own.seats, had = gone || mine.length || instead || (!about && !found && early) ? null : soon.current?.take(wants(q, temperature, found)), seed = had?.seed ?? newSeed();
     if (!had) soon.current?.drop();
     setBegun(false);
-    const sent: Sent = { messages: [...history, { role: 'user', content: found ? sentAs(q, found) : q }], maxTokens: A_PAGE, temperature, seed };
-    setTurns((ts) => [...(instead ? ts.map((t, i) => (i >= ts.length - 2 ? { ...t, gone: true } : t)) : ts), { role: 'user', text: q, found, about, first: !!found && !about && !instead }, { role: 'assistant', toks: [], queue: null, prefillMs: null, done: null, error: null, home: gone ? gone.reduce((a, b) => a + b, 0) : 0, seed, sent, own: mine, ready: had?.words }]);
+    const sent: Sent = { messages: [...history, { role: 'user', content: found ? sentAs(q, found) : withWork(q, work) }], maxTokens: A_PAGE, temperature, seed };
+    setTurns((ts) => [...(instead ? ts.map((t, i) => (i >= ts.length - 2 ? { ...t, gone: true } : t)) : ts), { role: 'user', text: q, found, about, first: !!found && !about && !instead, work: work ?? undefined }, { role: 'assistant', toks: [], queue: null, prefillMs: null, done: null, error: null, home: gone ? gone.reduce((a, b) => a + b, 0) : 0, seed, sent, own: mine, ready: had?.words }]);
     if (!instead) setDraft('');
     const patch = (p: Partial<BotTurn>) => setTurns((ts) => ts.map((t, i) => (i === at && t.role === 'assistant' ? { ...t, ...p } : t)));
     run(
@@ -694,6 +699,7 @@ export function RealChamber() {
                     <span className={s.who}>You</span>
                     {t.found && !t.about ? <Read found={t.found} asked={t.first ? t.text : undefined} /> : <Said text={t.text} />}
                     {t.about && <PageAsked page={t.about} text={t.found?.text} />}
+                    {t.work && <WorkedOut work={t.work} />}
                   </div>
                 ) : (
                   <div key={ti} className={s.bot} data-turn={ti} data-gone={t.gone || undefined}>
@@ -711,7 +717,7 @@ export function RealChamber() {
                       if (u.about) return <>{by && <Unsaid {...by} />}<LineOn page={u.about} q={u.text} answer={answer} /></>;
                       if (u.found) return <>{by && <Unsaid {...by} />}<RestsOn q={u.text} answer={answer} found={u.found} told={!!by?.marks.length} /></>;
                       if (by) return <Unsaid {...by} />;
-                      return ti === turns.length - 1 && !t.home && t.redo == null && askable(u.text) && !ofUs(u.text) && <LookUp key={ti} q={searchFor(u.text, first?.role === 'user' ? first.text : undefined)} busy={running || !ready} onFound={(f) => ask(u.text, 0, f)} />;
+                      return ti === turns.length - 1 && !t.home && t.redo == null && !u.work && askable(u.text) && !ofUs(u.text) && <LookUp key={ti} q={searchFor(u.text, first?.role === 'user' ? first.text : undefined)} busy={running || !ready} onFound={(f) => ask(u.text, 0, f)} />;
                     })()}
                     {t.done && ti === turns.length - 1 && !t.home && !!status?.own && <OwnSeats toks={t.toks} own={own} again={t.redo != null} stopped={t.stopped ?? ''} asked={t.own} busy={running || !ready} onTake={(seat) => void takeOwn(ti, seat)} />}
                     {t.done && !t.gone && (
@@ -732,7 +738,7 @@ export function RealChamber() {
                         {is && <Leaned toks={t.toks} is={is} />}
                         {ti === turns.length - 1 && <a href="#picture">See this answer as a picture</a>}
                         <Link href="/word/" onClick={() => { const q = turns[ti - 1]; leaveTold(q?.role === 'user' ? q.text : '', t.toks); }}>Follow a word of it to Solana</Link>
-                        {ti === 1 && !t.home && !(turns[0] as UserTurn).about && t.toks.length > 1 && t.toks.length <= MOST && <Resend q={(turns[0] as UserTurn).text} t={t} />}
+                        {ti === 1 && !t.home && !(turns[0] as UserTurn).about && !(turns[0] as UserTurn).work && t.toks.length > 1 && t.toks.length <= MOST && <Resend q={(turns[0] as UserTurn).text} t={t} />}
                       </p>
                     )}
                   </div>
@@ -775,7 +781,7 @@ export function RealChamber() {
                 </button>
               )}
             </form>
-            {status && !page && (wiki.found || !ahead.read) && <LookFirst on={wiki.on} set={wiki.set} typing={!!draft.trim()} looking={wiki.looking || waiting} none={wiki.none} found={wiki.found} read={ahead.read} ready={ahead.ready} begun={begun} soon={!!status.soon} />}
+            {status && !page && (wiki.found || !ahead.read) && <LookFirst on={wiki.on} set={wiki.set} typing={!!draft.trim()} looking={wiki.looking || waiting} none={wiki.none} found={wiki.found} read={ahead.read} ready={ahead.ready} begun={begun} soon={!!status.soon} work={!!draft && !!workOut(draft, undefined, lastWork(turns))} />}
           </div>
 
           <div className={s.mapCol}>
