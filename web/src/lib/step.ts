@@ -9,6 +9,8 @@ const sent = new Set<Step>();
 /** Counts how far people get, from the first page to a seat. The step's name is all that is sent: no wallet, no amount, nothing that tells two visitors apart. */
 export function step(name: Step) {
   if (sent.has(name) || navigator.webdriver || !/(^|\.)quorumchamber\.com$/.test(window.location.hostname)) return;
+  // A search page opens its first results out of sight, in case one is pressed. That is nobody yet.
+  if ((document as { prerendering?: boolean }).prerendering) return document.addEventListener('prerenderingchange', () => step(name), { once: true });
   sent.add(name);
   void fetch(`${FLOOR}/v1/step/${name}`, { mode: 'no-cors', keepalive: true, credentials: 'omit', referrerPolicy: 'no-referrer' }).catch(() => {});
 }
