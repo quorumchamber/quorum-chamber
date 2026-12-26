@@ -46,6 +46,19 @@ test('another question, a busy floor or a broken line give nothing, and the firs
   assert.equal(went.length, 0, 'the floor is told only of answers somebody waits for');
 });
 
+test('asked on one page and read on the next: told once, and only what was there at Ask counts as ready', () => {
+  const { soon, calls, went } = floor(), asked = without(q('Why is it dark?')), heard: number[] = [];
+  assert.equal(soon.press(asked), false, 'nothing was begun');
+  soon.begin(q('Why is it dark?'), () => {}); calls[0].on.token({ i: 1 });
+  assert.equal(soon.press(asked), true);
+  calls[0].on.token({ i: 2 });
+  const got = soon.take(asked)!;
+  void got.listen({ token: (d: any) => heard.push(d.i) }, new AbortController().signal);
+  assert.deepEqual([got.words, went.length, heard.join()], [1, 1, '1,2']);
+  soon.begin(q('And at noon?'), () => {});
+  assert.equal(soon.press(asked), false); assert.ok(calls[1].signal.aborted, 'another question calls it off');
+});
+
 test('Stop reaches the answer, and a line that breaks after Ask is told', async () => {
   const { soon, calls } = floor(), stop = new AbortController();
   soon.begin(q('Go on then?'), () => {});

@@ -4,7 +4,7 @@ import type { ChatBody, Handlers } from './floor.ts';
 
 export type Asked = { messages: NonNullable<ChatBody['messages']>; maxTokens: number; temperature?: number; seed: string };
 type Open = (body: ChatBody & { soon: string }, on: Handlers, signal: AbortSignal) => Promise<void>;
-type Kept = { key: string; asked: Asked; said: [keyof Handlers, never][]; to: Handlers | null; words: number; ac: AbortController; over: Promise<void>; lost: Error | null; timer?: ReturnType<typeof setTimeout> };
+type Kept = { key: string; asked: Asked; said: [keyof Handlers, never][]; to: Handlers | null; words: number; /** Its words when Ask was pressed, if that was on another page. */ pressed?: number; ac: AbortController; over: Promise<void>; lost: Error | null; timer?: ReturnType<typeof setTimeout> };
 
 /** A question is taken for finished this long after the last key, and sooner when it ends like one. */
 export const pauseAfter = (q: string): number => (/[?!.？。]["')\]]?\s*$/.test(q) ? 120 : 380);
@@ -47,15 +47,24 @@ export class Soon {
     this.kept = null;
   }
 
+  /** Ask was pressed, and another page will take the answer in a moment. False when there is none for this question. */
+  press(asked: Omit<Asked, 'seed'>): boolean {
+    const k = this.kept;
+    if (!k || k.lost || k.key !== keyOf(asked)) { this.drop(); return false; }
+    k.pressed = k.words;
+    this.go(this.id);
+    return true;
+  }
+
   /** The question is asked. Gives the answer begun for it, if there is one and it's still going well. */
   take(asked: Omit<Asked, 'seed'>): { seed: string; words: number; listen: (on: Handlers, signal: AbortSignal) => Promise<void> } | null {
     const k = this.kept;
     if (!k || k.lost || k.key !== keyOf(asked)) { this.drop(); return null; }
     clearTimeout(k.timer);
     this.kept = null;
-    this.go(this.id);
+    if (k.pressed === undefined) this.go(this.id);
     return {
-      seed: k.asked.seed, words: k.words,
+      seed: k.asked.seed, words: k.pressed ?? k.words,
       listen: async (on, signal) => {
         signal.addEventListener('abort', () => k.ac.abort());
         for (const [name, d] of k.said) (on[name] as ((d: never) => void) | undefined)?.(d);

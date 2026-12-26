@@ -7,6 +7,7 @@ import { linkOf, marksOf, MOST, newSeed, rulerOf } from '@/lib/again';
 import { brand } from '@/lib/brand';
 import { leaveTold } from '@/lib/carry';
 import { takeAsk } from '@/lib/ask';
+import { A_PAGE, newSoon, takeSoon } from '@/lib/begin';
 import { aboutPage, STARTERS } from '@/lib/questions';
 import { chat, FLOOR, getStatus, short, usd, verifyVoucher, type DoneEv, type Handlers, type StartEv, type Status, type TokenEv, type VoucherEv } from '@/lib/floor';
 import { SEAT_PASS } from '@/lib/friendPass';
@@ -19,8 +20,8 @@ import { Decode } from './Decode';
 import { colored, doneBy, hueIn, OwnSeats, useOwnSeats, type Did } from './OwnSeats';
 import { Roll } from './Roll';
 import { fenced, together } from '@/lib/answer';
-import { newId, useEarly, type EarlyRead } from '@/lib/readEarly';
-import { Soon, pauseAfter, worthBeginning, type Asked } from '@/lib/soon';
+import { useEarly, type EarlyRead } from '@/lib/readEarly';
+import { pauseAfter, worthBeginning, type Asked, type Soon } from '@/lib/soon';
 import { step } from '@/lib/step';
 import { wordsOf } from '@/lib/wordtrace';
 import { AnswerPicture, type Told } from './AnswerPicture';
@@ -50,7 +51,6 @@ type UserTurn = { role: 'user'; text: string };
 type BotTurn = { role: 'assistant'; toks: Tok[]; queue: number | null; prefillMs: number | null; /** Tokens of the question read so far, of how many. */ read?: [number, number]; /** Tokens of it read before Ask. */ early?: number; /** Tokens of the answer that were there when Ask was pressed. */ ready?: number; done: DoneEv | null; error: string | null; /** Seats left empty for this answer. */ home: number; /** What its dice were thrown from. */ seed: string; /** What was sent for it. */ sent: Sent; /** Seats this tab held for it. */ own: number[]; /** Tokens written so far while the same answer is written once more over the first. */ redo?: number | null; /** Why that stopped. */ stopped?: string; /** The seats that put it before the others in line: the asker's own, or lent by a friend. */ mine?: number; lent?: boolean };
 type Turn = UserTurn | BotTurn;
 /** The longest answer asked for here, in tokens: about a page. The floor keeps it shorter when many ask at once. */
-const A_PAGE = 400;
 /** The first answer of a talk has nothing before it, so a link can have the model write it again for somebody else. */
 function Resend({ q, t }: { q: string; t: BotTurn }) {
   const [copied, setCopied] = useState(false);
@@ -396,11 +396,13 @@ export function RealChamber() {
     pause.current = setTimeout(async () => {
       // Whoever has a seat goes first with every question, and it counts for the seat, so it waits for Ask.
       if (await askingPass()) return;
-      soon.current ??= new Soon(newId(), chat, (id) => void fetch(`${FLOOR}/v1/go`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }) }).catch(() => {}));
+      soon.current ??= newSoon();
       soon.current.begin({ ...wants(q, temperature), seed: newSeed() }, () => setBegun(true));
     }, after);
   };
   useEffect(() => {
+    // One brought from the front page may have been begun there.
+    if (brought.current) return;
     if (worthBeginning(draft)) begin(draft, pauseAfter(draft)); else leave();
     return () => clearTimeout(pause.current);
   }, [draft, mayBegin]);
@@ -491,7 +493,7 @@ export function RealChamber() {
   // A question brought from the front page is asked as soon as the chamber can take it, unless it is changed first.
   useEffect(() => {
     const q = takeAsk();
-    if (q) { brought.current = q; setDraft(q); }
+    if (q) { brought.current = q; soon.current = takeSoon(); setDraft(q); }
   }, []);
   useEffect(() => {
     if (status?.phase !== 'ready' || !brought.current) return;

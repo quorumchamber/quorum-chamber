@@ -1,7 +1,9 @@
 // The live page (/live/) beginning an answer before Ask, in a browser, against the floor's own code with made-up weights: the
 // words are letters at random, everything else is real. A proxy on 3979 slows the words to the pace of the live demo.
 //
-//   (cd ../web && NEXT_PUBLIC_FLOOR_URL=http://localhost:3979 npx next dev -p 3977)      then      npx tsx devtools/soon-demo.ts [shots dir]
+// It needs a built site: the dev server mounts every page twice, and the second time the front page's answer is gone.
+//   (cd ../web && NEXT_DIST_DIR=.next-soon NEXT_PUBLIC_FLOOR_URL=http://localhost:3979 npx next build && python3 -I -m http.server 3977 -d .next-soon --bind 127.0.0.1)
+//   npx tsx devtools/soon-demo.ts [shots dir]
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { createServer, request } from 'node:http';
@@ -86,7 +88,20 @@ try {
     if (!phone) { await chip.hover(); await pause(800); await chip.click(); await q.getByText(/ready when you asked/).waitFor({ timeout: 40_000 }); assert.equal(asks.length, n + 1); }
     // A finger stays down for about a tenth of a second.
     else { await chip.dispatchEvent('pointerdown', { pointerType: 'touch' }); await pause(100); await chip.evaluate((e: any) => e.click()); await q.getByText('fingerprint').first().waitFor({ timeout: 40_000 }); assert.equal(asks.length, n + 1); assert.ok(asks.at(-1)!.soon); }
-    await q.close(); await p.close();
+    await q.close();
+    // On the front page: begun there, asked there, read on /live/.
+    const f = await browser.newPage({ viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 }, deviceScaleFactor: 2, hasTouch: phone, isMobile: phone }), m = asks.length, w = went.length; f.on('pageerror', (e: Error) => errors.push(e.message));
+    await f.goto(`${SITE}/`); const bar = f.getByLabel('Your question to the live model'); await bar.scrollIntoViewIfNeeded(); await pause(400); await bar.click();
+    await f.getByText('starts on your answer while you type').waitFor();
+    await bar.pressSequentially('Why is the sea salty?', { delay: 30 }); await f.getByText('Your answer has started').waitFor(); await pause(700);
+    await f.screenshot({ path: join(shots, `soon-${as}-3-front.png`) });
+    await f.locator('form', { has: bar }).getByRole('button', { name: 'Ask' }).click(); const t = Date.now();
+    await f.waitForURL('**/live/'); await f.waitForFunction(() => (document.querySelector('[data-turn] p') as HTMLElement)?.innerText.trim().length > 7, undefined, { timeout: 15_000 });
+    const took = Date.now() - t;
+    await f.getByText(/tokens were ready when you asked/).waitFor({ timeout: 40_000 });
+    await f.screenshot({ path: join(shots, `soon-${as}-4-taken.png`) });
+    assert.deepEqual([asks.length - m, went.length - w], [1, 1], 'asked once, begun once'); console.log(as, 'front page to words', took, 'ms');
+    await p.close(); await f.close();
     console.log(as, 'good', there);
   }
   assert.ok(heard.length >= 6 && heard.every(Boolean), `the floor heard every Ask: ${heard}`);

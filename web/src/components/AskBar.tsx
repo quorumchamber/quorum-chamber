@@ -4,7 +4,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { leaveAsk, leaveSeat } from '@/lib/ask';
+import { A_PAGE, leaveSoon, mayBeginHere, newSoon } from '@/lib/begin';
+import { newSeed } from '@/lib/again';
 import { listen, Page } from '@/lib/sit';
+import { pauseAfter, worthBeginning, type Soon } from '@/lib/soon';
 import { spectrumRgba } from '@/lib/spectrum';
 import { step } from '@/lib/step';
 import { EXPERTS } from '@/lib/which';
@@ -21,7 +24,21 @@ const blank = (base = 0): Book => ({ page: new Page(2), have: [], base, shown: b
 export function AskBar() {
   const [q, setQ] = useState(''), [seat, setSeat] = useState<number | null>(null), [title, setTitle] = useState(''), [wait, setWait] = useState(false), [off, setOff] = useState(false), [, turn] = useState(0), [offer, setOffer] = useState(OFFERS[0]);
   const box = useRef<HTMLDivElement>(null), book = useRef<Book>(blank()), router = useRouter();
-  const go = (text: string) => { leaveAsk(text.trim() || offer); step('homeask'); router.push('/live/'); };
+  // The answer begins while its question is still in the box, and /live/ takes it from here.
+  const soon = useRef<Soon | null>(null), pause = useRef<ReturnType<typeof setTimeout>>(undefined), [begun, setBegun] = useState(false), [early, setEarly] = useState(false);
+  const wants = (text: string) => ({ messages: [{ role: 'user' as const, content: text.trim() }], maxTokens: A_PAGE, temperature: undefined });
+  const begin = (text: string, after: number) => {
+    clearTimeout(pause.current); soon.current?.drop(); setBegun(false);
+    if (!worthBeginning(text)) return;
+    pause.current = setTimeout(async () => { if (await mayBeginHere()) (soon.current ??= newSoon()).begin({ ...wants(text), seed: newSeed() }, () => setBegun(true)); }, after);
+  };
+  useEffect(() => () => { clearTimeout(pause.current); soon.current?.drop(); }, []);
+  const go = (text: string) => {
+    const asked = text.trim() || offer;
+    clearTimeout(pause.current);
+    if (soon.current?.press(wants(asked))) { leaveSoon(soon.current); soon.current = null; }
+    leaveAsk(asked); step('homeask'); router.push('/live/');
+  };
   useEffect(() => setOffer(OFFERS[Math.floor(Math.random() * OFFERS.length)]), []);
 
   // It is read to a page somebody looks at, and only while the box is on screen.
@@ -81,7 +98,7 @@ export function AskBar() {
     <form className={s.ask} action="/live/" onSubmit={(e) => { e.preventDefault(); go(q); }}>
       <div ref={box} className={s.box}>
         <div className={s.top}>
-          <span className={s.says}><i className={off ? s.off : undefined} />{off ? 'An open 7B model' : wait ? 'Answering somebody' : title ? `Reading ${title}` : 'Opening its book'}</span>
+          <span className={s.says}><i className={off && !begun ? s.off : undefined} />{begun ? 'Your answer has started' : off ? 'An open 7B model' : wait ? 'Answering somebody' : title ? `Reading ${title}` : 'Opening its book'}</span>
           <Link href={id === null ? '/sit/' : `/sit/?seat=${id}`} className={s.take} onClick={() => { if (id !== null) leaveSeat(id); step('homesit'); }}>{id === null ? 'Take a seat in it' : `Take seat ${id.toLocaleString('en-US')}`}</Link>
         </div>
         <div className={s.text} style={{ ['--hue' as string]: spectrumRgba(id === null ? 0.5 : (id % EXPERTS) / (EXPERTS - 1), 1) }}>
@@ -89,11 +106,11 @@ export function AskBar() {
             : b.page.all.map((p) => <p key={p.key}>{p.words.map((w) => <Fragment key={w.from}><span className={`${on(w) ? s.called : ''} ${w.to > b.shown - FRESH ? s.fresh : ''}`}>{w.text}</span> </Fragment>)}</p>)}
         </div>
         <div className={s.bar}>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Try “${offer}”`} aria-label="Your question to the live model" aria-describedby="ask-note" maxLength={1200} autoComplete="off" enterKeyHint="send" />
-          <button type="submit" className="btn btn-primary">Ask</button>
+          <input value={q} onChange={(e) => { setQ(e.target.value); begin(e.target.value, pauseAfter(e.target.value)); }} onFocus={() => void mayBeginHere().then(setEarly)} placeholder={`Try “${offer}”`} aria-label="Your question to the live model" aria-describedby="ask-note" maxLength={1200} autoComplete="off" enterKeyHint="send" />
+          <button type="submit" className="btn btn-primary" onPointerEnter={(e) => { if (!q.trim() && e.pointerType === 'mouse') begin(offer, 60); }} onPointerLeave={(e) => { if (!q.trim() && e.pointerType === 'mouse') begin('', 0); }} onPointerDown={(e) => { if (!q.trim() && e.pointerType !== 'mouse') begin(offer, 0); }}>Ask</button>
         </div>
       </div>
-      <p id="ask-note" className={s.note}>{id !== null && <>Underlined words call seat {id.toLocaleString('en-US')}. Your browser can take it without a wallet. </>}A smaller open model, OLMoE 7B, reads and answers for now. Leave out anything private.</p>
+      <p id="ask-note" className={s.note}>{id !== null && <>Underlined words call seat {id.toLocaleString('en-US')}. Your browser can take it without a wallet. </>}A smaller open model, OLMoE 7B, reads and answers for now{early ? ', and starts on your answer while you type' : ''}. Leave out anything private.</p>
     </form>
   );
 }
