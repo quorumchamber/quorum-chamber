@@ -120,6 +120,9 @@ test('only a talk that asks about this project is told about it', () => {
   for (const none of ['', ' ']) assert.ok(!read([{ role: 'system', content: none }, q]).includes('<|system|>'), 'an empty system prompt is none');
   for (const talk of [[text], [text, said, q], [q, said, text], [text, said, q, said, q]]) assert.ok(!read(talk).includes('Quorum') && read(talk).includes('Answer from the text'));
   assert.ok(!read([{ role: 'system', content: 'Be brief.' }, text]).includes('Answer from the text'), 'an app says its own');
+  // What the live page brings from a web page grows while its question is typed, and starts the same way at every length.
+  const brought = (letters: number) => read([{ role: 'user', content: `From a web page:\n\n${'a ship left the harbour. '.repeat(100).slice(0, letters)}` }]);
+  assert.ok(brought(40).includes('Answer from the text')); assert.ok(brought(2400).startsWith(brought(40).slice(0, brought(40).indexOf('harbour'))));
 });
 
 test('a chat moved to a bigger room goes on with the same bits, and a full one says so', async () => {

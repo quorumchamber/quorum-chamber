@@ -157,9 +157,9 @@ const LONG = 1_200;
 class TooLong extends Error {}
 const MAX_MESSAGES = 40;
 const DROP_STEP = 4;
-/** A message of this many letters is a text to talk about. */
-const A_TEXT = 1_200;
-const isText = (m: Msg) => m.role === 'user' && m.content.length >= A_TEXT;
+/** A message of this many letters is a text to talk about, and so is anything the live page brings from a web page. That one is read while it still grows, and what stands in front of it must not change on the way. */
+const A_TEXT = 1_200, BROUGHT = 'From a web page:';
+const isText = (m: Msg) => m.role === 'user' && (m.content.length >= A_TEXT || m.content.startsWith(BROUGHT));
 /** What the model is told before a talk about a text. The intro would find its way into the answers: asked who pays the postage, it said the token holders do. */
 const FROM_THE_TEXT: Msg = { role: 'system', content: 'Answer from the text the user gives you. If it is not in the text, say so.' };
 const MAX_NEW = 600;

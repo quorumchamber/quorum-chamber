@@ -85,8 +85,8 @@ test('while a question is typed, what was read of the page stays in front and th
   assert.ok(own.length >= 2);
   for (let i = 1; i < own.length; i++) assert.ok(own[i].startsWith(own[i - 1]), `reading ${i} goes on from the one before`);
   assert.ok(own[0].length < 1500, 'the first word is worth only a little reading');
-  for (const line of given(books, q, false)!.text.split('\n')) assert.ok(own.at(-1)!.includes(line), 'all that the whole question needs is there');
-  assert.ok(own.at(-1)!.includes('Bela Example') && own.at(-1)!.length < 6000);
+  assert.ok(own.at(-1)!.includes('Bela Example'), 'and the line it is about is there');
+  assert.ok(own.at(-1)!.length - own.at(-2)!.length < 1000, 'little is left to read once the typing rests');
   assert.equal(along(books, t, false)!.text.length + 'From a web page:\n\n'.length, own.at(-1)!.length);
   assert.equal(typeOn(books, t, q, true), t); assert.equal(typeOn(books, t, '', true), NOTHING);
 });

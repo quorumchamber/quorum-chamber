@@ -73,10 +73,12 @@ const START = 'From a web page:\n\n';
 export type Typed = { typed: string; rested: boolean; from: string; got: Passage[] };
 export const NOTHING: Typed = { typed: '', rested: true, from: '', got: [] };
 /** Letters looked out at every word, while the question isn't finished: about what is read until the next one. */
-const PER_WORD = 1000, /** Letters after which it starts over with only what the question needs now. */ ENOUGH = 5600;
+const PER_WORD = 1000, /** Letters added for the whole question, after what its words had brought. */ AT_REST = 700, /** Letters after which it starts over with only what the question needs now. */ ENOUGH = 5600;
 /** A page is cut into passages once, and the same ones are the same objects from then on. */
 const articles = new WeakMap<Grabbed, Article>();
 const asArticle = (g: Grabbed): Article => { if (!articles.has(g)) articles.set(g, { title: g.title, text: g.text }); return articles.get(g)!; };
+/** The best of them that fit into so many letters, and the very best in any case. */
+const upTo = (ps: readonly Passage[], left: number) => ps.filter((p, i) => (i === 0 || p.text.length <= left) && ((left -= p.text.length), true));
 const long = (ps: readonly Passage[]) => ps.reduce((n, p) => n + p.text.length, 0);
 
 /** The next words are here, or the typing has come to `rest`. What was picked before stays where it is and the new passages go after it, so nothing is read twice. */
@@ -89,8 +91,8 @@ export function typeOn(g: Grabbed, was: Typed, draft: string, rest: boolean): Ty
   let want = picked(typed, [asArticle(g)], FOR_ONE);
   // A word that changes nothing: the question is only longer.
   if (was.rested && before.length && want.every((p) => before.includes(p))) return { ...was, typed };
-  if (!rest) { let left = PER_WORD; want = want.filter((p, i) => (i === 0 || p.text.length <= left) && (left -= p.text.length, true)); }
-  const fresh = want.filter((p) => !before.includes(p)).sort((a, b) => a.at - b.at), all = [...before, ...fresh];
+  if (!rest) want = upTo(want, PER_WORD);
+  const next = want.filter((p) => !before.includes(p)), fresh = (before.length ? upTo(next, AT_REST) : next).sort((a, b) => a.at - b.at), all = [...before, ...fresh];
   const got = long(all) > ENOUGH ? [...want].sort((a, b) => a.at - b.at) : all;
   return { typed, rested: rest, from: before.length ? was.from : typed, got };
 }

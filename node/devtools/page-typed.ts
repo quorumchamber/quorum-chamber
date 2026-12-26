@@ -35,11 +35,11 @@ const ask = async (content: string) => {
   return ((await r.json()) as { choices: { message: { content: string } }[] }).choices[0].message.content;
 };
 const said: Record<string, { plain: string; typed: string; right: [boolean, boolean] }> = existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) : {};
-const line = tries.filter((t, i) => i % Number(nth) === 0 && !(t.q in said));
+const line = tries.filter((t, i) => i % Number(nth) === 0 && !said[t.q]?.typed);
 await Promise.all(Array.from({ length: Number(together) }, async () => {
   for (let t = line.shift(); t; t = line.shift()) {
     try {
-      const plain = await ask(t.plain + t.q), typed = t.typed === t.plain ? plain : await ask(t.typed + t.q);
+      const plain = said[t.q]?.plain ?? await ask(t.plain + t.q), typed = t.typed === t.plain ? plain : await ask(t.typed + t.q);
       said[t.q] = { plain, typed, right: [t.right.test(plain), t.right.test(typed)] };
       writeFileSync(out, JSON.stringify(said, null, 1));
     } catch (e) { console.log('left out:', t.q, (e as Error).message); await new Promise((go) => setTimeout(go, 3000)); }
