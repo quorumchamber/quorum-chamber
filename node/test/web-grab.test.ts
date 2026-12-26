@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { along, asksForAll, button, clean, front, given, HEAD, leadFor, lineFor, NOTHING, opening, read, sure, typeOn, words, type Grabbed, type Typed } from '../../web/src/lib/grab.ts';
+import { along, asksForAll, button, clean, front, given, HEAD, leadFor, lineFor, NOTHING, opening, read, sure, typeOn, words, type Grabbed, type Had, type Typed } from '../../web/src/lib/grab.ts';
 
 const para = (n: number) => `Paragraph ${n} says that a ship left the harbour of town number ${n} with a load of salt, and that nobody aboard knew how long the crossing would take them.`;
 const long = Array.from({ length: 90 }, (_, i) => (i === 70 ? 'The captain of the third ship was Ada Example, who had sailed since she was eleven years old.' : para(i))).join('\n');
@@ -40,14 +40,14 @@ test('a window with another name, or a broken one, brings nothing', () => {
 });
 
 test('a page is given once, and one thing on a long page is looked out for', () => {
-  const g = read(press({ title: 'Ships', parts: [long] }).name!)!, all = given(g, 'Sum it up in three sentences.', false)!, one = given(g, 'Who was the captain of the third ship?', true)!;
+  const g = read(press({ title: 'Ships', parts: [long] }).name!)!, all = given(g, 'Sum it up in three sentences.', '')!, one = given(g, 'Who was the captain of the third ship?', 'all')!;
   assert.equal(all.text, opening(g).text); assert.ok(all.keep && all.text.length <= HEAD + 10);
-  assert.equal(given(g, 'What is the main point?', true), null);
+  assert.equal(given(g, 'What is the main point?', 'all'), null);
   assert.ok(!all.text.includes('Ada Example')); assert.ok(one.text.includes('Ada Example') && !one.keep && one.text.length < 2800);
   assert.match(lineFor(g, 'Who was the captain of the third ship?', 'Ada Example.')!, /Ada Example/);
   assert.equal(lineFor(g, 'Sum it up.', 'Ada Example.'), null);
   const short = { ...g, text: para(1) };
-  assert.ok(given(short, 'Who left?', false)!.keep); assert.equal(given(short, 'Who left?', true), null);
+  assert.ok(given(short, 'Who left?', '')!.keep); assert.equal(given(short, 'Who left?', 'all'), null);
   assert.ok(front(all).endsWith('Question: '));
 });
 
@@ -67,7 +67,7 @@ test('what a paper cites at its end is left out, and an appendix after it stays'
 });
 
 /** The question goes into the box letter by letter, and what is to be read is looked at after every one. */
-const type = (g: Grabbed, q: string, from: Typed = NOTHING, had = false, talk = false) => {
+const type = (g: Grabbed, q: string, from: Typed = NOTHING, had: Had = '', talk = false) => {
   const leads: string[] = []; let t = from;
   for (let i = 1; i <= q.length; i++) { t = typeOn(g, t, q.slice(0, i), false); const { lead } = leadFor(g, t, had, talk); if (lead !== leads.at(-1)) leads.push(lead); }
   t = typeOn(g, t, q, true); const { lead } = leadFor(g, t, had, talk); if (lead !== leads.at(-1)) leads.push(lead);
@@ -84,26 +84,47 @@ test('while a question is typed, what was read of the page stays in front and th
   const own = leads.slice(1).map((l) => l.slice(0, l.lastIndexOf('\n\nQuestion: ')));
   assert.ok(own.length >= 2);
   for (let i = 1; i < own.length; i++) assert.ok(own[i].startsWith(own[i - 1]), `reading ${i} goes on from the one before`);
-  assert.ok(own[0].length < 1500, 'the first word is worth only a little reading');
+  assert.ok(leads[0].startsWith(own[0].slice(0, 1200)), 'it starts with what has been read already');
+  assert.ok(own[0].length < 2800, 'and the first word adds a little to that');
   assert.ok(own.at(-1)!.includes('Bela Example'), 'and the line it is about is there');
   assert.ok(own.at(-1)!.length - own.at(-2)!.length < 1000, 'little is left to read once the typing rests');
-  assert.equal(along(books, t, false)!.text.length + 'From a web page:\n\n'.length, own.at(-1)!.length);
+  assert.equal(along(books, t, '')!.text.length + 'From a web page:\n\n'.length, own.at(-1)!.length);
   assert.equal(typeOn(books, t, q, true), t); assert.equal(typeOn(books, t, '', true), NOTHING);
 });
 
 test('a question put in the box in one go gets what it always got, and another question starts over', () => {
   const q = 'Who counted the silk letters?', one = typeOn(books, NOTHING, q, true);
-  assert.equal(front(along(books, one, false)!), front(given(books, q, false)!));
+  assert.equal(front(along(books, one, '')!), front(given(books, q, '')!));
   const next = typeOn(books, type(books, 'Which road was the tin carried over?').t, q, true);
   assert.deepEqual(next.got, one.got);
   const sum = typeOn(books, one, 'Sum it up in three sentences.', true);
-  assert.equal(sum.got.length, 0); assert.ok(along(books, sum, false)!.keep); assert.equal(along(books, sum, true), null);
+  assert.equal(sum.got.length, 0); assert.ok(along(books, sum, '')!.keep); assert.equal(along(books, sum, 'all'), null);
 });
 
 test('after an answer only the talk is read again until the next question says what it is about', () => {
-  const { leads } = type(books, 'And who counted the letters?', NOTHING, false, true);
-  assert.equal(leads[0], 'From a web page:\n\n'); assert.ok(leads[1].startsWith('From a web page:\n\nThe library\n'));
-  assert.deepEqual(leadFor(books, NOTHING, false, true), { lead: 'From a web page:\n\n', found: false, part: false });
+  const { leads } = type(books, 'And who counted the letters?', NOTHING, '', true);
+  assert.ok(leads[0].startsWith('From a web page:\n\nThe library\nShelf 0 of') && leads[0].length < 1600, 'how the page begins is read before the question is there');
+  assert.ok(leads[1].startsWith(leads[0]) && leads[1].length > leads[0].length);
+  // When that has been given in the talk, it isn't given twice.
+  assert.deepEqual(leadFor(books, NOTHING, 'start', true), { lead: 'From a web page:\n\nThe library\n', found: false, part: false });
+  const again = type(books, 'And who counted the letters?', NOTHING, 'start', true).leads.at(-1)!;
+  assert.ok(!again.includes('Shelf 0 of') && again.length < 2200);
+});
+
+test('what stays of a page in the talk is how it begins, and a question with nothing to look for goes on from the one before', () => {
+  const one = given(books, 'Who counted the silk letters?', '')!, stays = `From a web page:\n\n${one.stays}`;
+  assert.ok(front(one).startsWith(stays) && stays.length < 1600 && !one.keep, 'so it has been read when the talk goes on');
+  assert.equal(given(books, 'Who counted the silk letters?', 'start')!.stays, undefined);
+  for (const q of ['Why?', 'Are you sure?']) { assert.equal(given(books, q, 'start'), null, q); assert.equal(leadFor(books, typeOn(books, NOTHING, q, true), 'start', true).lead, '', q); }
+  // All that opens the page is more than how it begins, and somebody who wants the gist gets it.
+  assert.ok(given(books, 'Sum it up in three sentences.', 'start')!.keep);
+});
+
+test('the best of the page for the whole question is always in there, whatever its first words had brought', () => {
+  for (const q of ['How many silk letters did the clerk find after the fire?', 'Which road was the tin carried over?', 'Has anybody counted the maps since the flood?']) {
+    const at = given(books, q, '')!.text.split('\n'), typed = along(books, type(books, q).t, '')!.text;
+    for (const l of at) assert.ok(typed.includes(l), `${q}: ${l}`);
+  }
 });
 
 test('a word counts once it is finished, and a corrected one is not taken back', () => {

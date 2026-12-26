@@ -1,7 +1,7 @@
 // A question about a long page: is the answer as good when the page's passages were looked out word by word while it was typed as
 // when they were looked out once for the whole question? The pages are Wikipedia articles, the questions those of lookup.ts.
 //   npx tsx devtools/page-typed.ts find <wiki cache.json>                              how many pages hold the answer, and how much is read
-//   npx tsx devtools/page-typed.ts https://quorumchamber.com/v1 <wiki cache.json> <out.json> [at once] [every nth]
+//   npx tsx devtools/page-typed.ts https://quorumchamber.com/v1 <wiki cache.json> <out.json> [at once] [every nth, or a file whose questions to ask]
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { along, carrying, front, given, isLong, NOTHING, read, typeOn, type Grabbed } from '../../web/src/lib/grab.ts';
 import { reading } from '../../web/src/lib/lookup.ts';
@@ -17,11 +17,11 @@ for (const [q, right] of QS) {
   for (const a of await reading(q, undefined, get).catch(() => [])) {
     const page = read(carrying(a.title, 'en.wikipedia.org', a.text));
     if (!page || !isLong(page)) continue;
-    const plain = given(page, q, false)!;
+    const plain = given(page, q, '')!;
     if (plain.keep || !right.test(plain.text)) continue;
     let t = NOTHING;
     for (let i = 1; i <= q.length; i++) if (q[i] === ' ' || i === q.length) t = typeOn(page, t, q.slice(0, i + 1), i === q.length);
-    tries.push({ q, right, page, plain: front(plain), typed: front(along(page, t, false)!) });
+    tries.push({ q, right, page, plain: front(plain), typed: front(along(page, t, '')!) });
     break;
   }
 }
@@ -35,7 +35,8 @@ const ask = async (content: string) => {
   return ((await r.json()) as { choices: { message: { content: string } }[] }).choices[0].message.content;
 };
 const said: Record<string, { plain: string; typed: string; right: [boolean, boolean] }> = existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) : {};
-const line = tries.filter((t, i) => i % Number(nth) === 0 && !said[t.q]?.typed);
+const these = Number(nth) ? null : new Set(Object.keys(JSON.parse(readFileSync(nth, 'utf8'))));
+const line = tries.filter((t, i) => (these ? these.has(t.q) : i % Number(nth) === 0) && !said[t.q]?.typed);
 await Promise.all(Array.from({ length: Number(together) }, async () => {
   for (let t = line.shift(); t; t = line.shift()) {
     try {

@@ -1,7 +1,7 @@
 // A button for the bookmarks bar: on any web page it takes the words that are on it to the live chamber, to ask about. Nothing is
 // installed, and nothing is read before the press. The words travel in the new window's name, which only that window can see, so
 // they are in no address, no history and no log.
-import { cut, keywords, passages, picked, restsOn, type Article, type Found, type Passage } from './lookup.ts';
+import { keywords, passages, picked, restsOn, type Article, type Found, type Passage } from './lookup.ts';
 
 /** What was on a page: its name, the site it is on, and its words. `part`: only what was marked with the pointer. */
 export type Grabbed = { title: string; host: string; text: string; /** All of its words, short lines and tables too, for a page short enough to be read whole. */ all: string; part?: boolean };
@@ -54,29 +54,43 @@ export const isLong = (g: Grabbed) => g.text.length > HEAD;
 export const opening = (g: Grabbed): Found & { page: Grabbed } => ({ text: `${g.title}\n${head(g.text)}`, from: [], page: g });
 
 const ALL_OF_IT = /\b(sum(mari[sz]e|mary)?\b|sum it up|tl;?dr|gist|main (point|idea|argument)|key (points?|takeaways?)|remember from|(this|the) (page|article|text|post|story|thing)( about)?\W*$|what is (this|it) about|explain (it|this)|simpl(e|er|ify))/i;
+/** The words of a question that name something. "Are you sure?" and "Tell me more" have none. */
+const things = (q: string) => keywords(q).filter((w) => !/^(sure|lot|more|right|true|really|mean|else|go|on)$/i.test(w));
 /** Does a question ask about the page as a whole, rather than about one thing on it? */
-export const asksForAll = (q: string) => ALL_OF_IT.test(q) || !keywords(q).length;
+export const asksForAll = (q: string) => ALL_OF_IT.test(q) || !things(q).length;
 
-/** What goes along with a question. `had`: the opening has been given already, so it is part of the talk. Null when nothing more is needed. */
-export function given(g: Grabbed, q: string, had: boolean): (Found & { page: Grabbed; keep?: boolean }) | null {
-  const first = { ...opening(g), keep: true };
-  if (!isLong(g) || asksForAll(q)) return had ? null : first;
-  const one = cut(q, [asArticle(g)], FOR_ONE);
-  return one ? { ...one, page: g } : had ? null : first;
-}
-
-/** How the model gets it. The question comes last, so everything before it can be read ahead. */
-export const front = (found: Found) => `${START}${found.text}\n\nQuestion: `;
-const START = 'From a web page:\n\n';
-
-/** What has been looked out on a page for the question in the box: the words of it that are sure, and the passages, in the order they were read. `from`: how the question began when the first ones were picked. */
-export type Typed = { typed: string; rested: boolean; from: string; got: Passage[] };
-export const NOTHING: Typed = { typed: '', rested: true, from: '', got: [] };
-/** Letters looked out at every word, while the question isn't finished: about what is read until the next one. */
-const PER_WORD = 1000, /** Letters added for the whole question, after what its words had brought. */ AT_REST = 700, /** Letters after which it starts over with only what the question needs now. */ ENOUGH = 5600;
 /** A page is cut into passages once, and the same ones are the same objects from then on. */
 const articles = new WeakMap<Grabbed, Article>();
 const asArticle = (g: Grabbed): Article => { if (!articles.has(g)) articles.set(g, { title: g.title, text: g.text }); return articles.get(g)!; };
+
+/** How a long page begins, up to the end of a passage, and the passages that are in there. It goes in front of every question about one thing: it has been read by then, and says what the page is about. */
+const starts = new WeakMap<Grabbed, { text: string; has: Set<Passage> }>();
+function start(g: Grabbed) {
+  if (!starts.has(g)) {
+    const has = new Set<Passage>();
+    let end = 0;
+    for (const p of passages(asArticle(g))) {
+      const at = g.text.indexOf(p.text, end);
+      if (at < 0 || at > end + 80 || at + p.text.length > START_OF) break;
+      end = at + p.text.length;
+      has.add(p);
+    }
+    starts.set(g, { text: g.text.slice(0, end), has });
+  }
+  return starts.get(g)!;
+}
+
+/** How much of a page is part of the talk already: nothing, how it begins, or all that opens it. */
+export type Had = '' | 'start' | 'all';
+/** `keep`: all of it stays in the talk. `stays`: only this much does, once another part of the page is asked about. */
+type Given = Found & { page: Grabbed; keep?: boolean; stays?: string };
+/** What has been looked out on a page for the question in the box: the words of it that are sure, whether they ask about one thing on it, and the passages, in the order they were read. `from`: how the question began when the first ones were picked. */
+export type Typed = { typed: string; rested: boolean; one: boolean; from: string; got: Passage[] };
+export const NOTHING: Typed = { typed: '', rested: true, one: false, from: '', got: [] };
+/** Letters of a long page that go in front of every question about one thing on it. */
+const START_OF = 1500, /** The best letters of the page for the words so far, while the question isn't finished: about what is read until the next one. */ PER_WORD = 600;
+/** The best letters for the whole question. All of them are always in there, whatever its words had brought before. */
+const AT_ONCE = 1100, /** Letters after which it starts over with only what the question needs now. */ ENOUGH = 4200;
 /** The best of them that fit into so many letters, and the very best in any case. */
 const upTo = (ps: readonly Passage[], left: number) => ps.filter((p, i) => (i === 0 || p.text.length <= left) && ((left -= p.text.length), true));
 const long = (ps: readonly Passage[]) => ps.reduce((n, p) => n + p.text.length, 0);
@@ -84,29 +98,40 @@ const long = (ps: readonly Passage[]) => ps.reduce((n, p) => n + p.text.length, 
 /** The next words are here, or the typing has come to `rest`. What was picked before stays where it is and the new passages go after it, so nothing is read twice. */
 export function typeOn(g: Grabbed, was: Typed, draft: string, rest: boolean): Typed {
   const typed = rest ? draft : sure(was.typed, draft);
-  if (!draft.trim()) return was.typed || was.got.length ? NOTHING : was;
+  if (!draft.trim()) return was.typed || was.one ? NOTHING : was;
   if (typed === was.typed && (was.rested || !rest)) return was;
-  if (!isLong(g) || asksForAll(typed)) return { typed, rested: rest, from: '', got: [] };
-  const before = was.from && typed.startsWith(was.from) ? was.got : [];
-  let want = picked(typed, [asArticle(g)], FOR_ONE);
+  if (!isLong(g) || asksForAll(typed)) return { ...NOTHING, typed, rested: rest };
+  const before = was.from && typed.startsWith(was.from) ? was.got : [], has = start(g).has;
+  const want = upTo(picked(typed, [asArticle(g)], FOR_ONE).filter((p) => !has.has(p)), rest ? AT_ONCE : PER_WORD), next = want.filter((p) => !before.includes(p));
   // A word that changes nothing: the question is only longer.
-  if (was.rested && before.length && want.every((p) => before.includes(p))) return { ...was, typed };
-  if (!rest) want = upTo(want, PER_WORD);
-  const next = want.filter((p) => !before.includes(p)), fresh = (before.length ? upTo(next, AT_REST) : next).sort((a, b) => a.at - b.at), all = [...before, ...fresh];
-  const got = long(all) > ENOUGH ? [...want].sort((a, b) => a.at - b.at) : all;
-  return { typed, rested: rest, from: before.length ? was.from : typed, got };
+  if (was.rested && before.length && !next.length) return { ...was, typed };
+  const inOrder = (ps: Passage[]) => ps.sort((a, b) => a.at - b.at), all = [...before, ...inOrder(next)];
+  // Its words are nowhere on the page.
+  if (!all.length) return { ...NOTHING, typed, rested: rest };
+  return { typed, rested: rest, one: true, from: before.length ? was.from : typed, got: long(all) > ENOUGH ? inOrder(want) : all };
 }
-const laid = (g: Grabbed, got: readonly Passage[]) => ({ text: `${g.title}\n${got.map((p) => p.text).join('\n')}`, from: [], page: g });
 
 /** How much of a question is sure while it's being typed: up to its last space. That goes on from `was` and never back, since the word after it may only have grown. */
 export const sure = (was: string, draft: string): string => { const whole = draft.replace(/\S+$/, ''); return whole.length > was.length || !draft.startsWith(was) && !was.startsWith(whole) ? whole : was; };
 /** What goes along with the question in the box, or null when nothing more is needed. */
-export const along = (g: Grabbed, t: Typed, had: boolean): ReturnType<typeof given> => (t.got.length ? laid(g, t.got) : given(g, t.typed, had));
-/** What can be read before that question is finished. Before it has words that say something, that is how the page begins, or once people have talked about it only what was said. */
-export function leadFor(g: Grabbed, t: Typed, had: boolean, talk: boolean): { lead: string; /** There is something of the page in it, */ found: boolean; /** and that is a part picked for this question. */ part: boolean } {
-  const found = talk && !keywords(t.typed).length ? null : along(g, t, had);
+export function along(g: Grabbed, t: Typed, had: Had): Given | null {
+  // "Why is that?" says nothing to look for: it goes on from what was given with the question before.
+  if (!t.one) return had === 'all' || (had && !ALL_OF_IT.test(t.typed)) ? null : { ...opening(g), keep: true };
+  const stays = `${g.title}\n${start(g).text}`;
+  return { text: [had ? g.title : stays, ...t.got.map((p) => p.text)].join('\n'), from: [], page: g, ...(!had && { stays }) };
+}
+/** The same for a question that is there all at once. */
+export const given = (g: Grabbed, q: string, had: Had) => along(g, typeOn(g, NOTHING, q, true), had);
+
+/** How the model gets it. The question comes last, so everything before it can be read ahead. */
+export const front = (found: Found) => `${FROM}${found.text}\n\nQuestion: `;
+const FROM = 'From a web page:\n\n';
+/** What can be read before that question is finished: how the page begins, as much of that as every question needs once people have talked about it, and the passages its words have brought so far. */
+export function leadFor(g: Grabbed, t: Typed, had: Had, talk: boolean): { lead: string; /** There is something in it that wasn't given before, */ found: boolean; /** and that is a part picked for this question. */ part: boolean } {
+  if (talk && isLong(g) && !(t.rested && t.typed) && !things(t.typed).length) return { lead: `${FROM}${g.title}\n${had ? '' : `${start(g).text}\n`}`, found: false, part: false };
+  const found = along(g, t, had);
   // More of the page may still go after what there is, so where the question begins is left out until the typing rests.
-  return { lead: !found ? START : t.got.length && !t.rested ? `${START}${found.text}\n` : front(found), found: !!found, part: !!found && !found.keep };
+  return { lead: !found ? '' : t.one && !t.rested ? `${FROM}${found.text}\n` : front(found), found: !!found, part: !!found && t.one };
 }
 
 /** The line of the page an answer to a question about one thing on it seems to come from. */
