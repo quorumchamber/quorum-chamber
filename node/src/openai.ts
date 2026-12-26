@@ -41,7 +41,7 @@ const number = (b: Record<string, unknown>, name: string, low: number, high: num
 };
 
 /** The form in `response_format`, or in a schema by itself. */
-export function readForm(v: unknown, style = 0): Filled | undefined {
+export function readForm(v: unknown): Filled | undefined {
   if (v === undefined || v === null) return undefined;
   const f = v as { type?: unknown; json_schema?: { schema?: unknown } }, no = (why: string) => new Refused(why, 400, 'invalid_schema', 'response_format');
   if (f.type === 'text') return undefined;
@@ -49,7 +49,7 @@ export function readForm(v: unknown, style = 0): Filled | undefined {
   if (f.type !== 'json_schema') throw no('response_format is {"type": "text"}, {"type": "json_object"} or {"type": "json_schema", "json_schema": {"name": …, "schema": …}}');
   const schema = f.json_schema?.schema;
   if (typeof schema !== 'object' || schema === null) throw no('json_schema needs a schema');
-  try { return { form: formOf(schema, style), schema }; } catch (e) { if (e instanceof BadForm) throw no(e.message); throw e; }
+  try { return { form: formOf(schema), schema }; } catch (e) { if (e instanceof BadForm) throw no(e.message); throw e; }
 }
 
 /** What an app asked for. A setting that shapes the answer and is not done here is refused, so nobody thinks it was. */

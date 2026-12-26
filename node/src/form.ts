@@ -24,9 +24,8 @@ export class BadForm extends Error {}
 const utf8 = new TextEncoder(), text = (s: string): Part => ({ k: 'text', bytes: utf8.encode(s) });
 const ANY_LETTERS = Infinity, DIGITS = 15, DEEP = 6, MOST_PARTS = 400, MOST_LEAST = 100;
 const words = (most = ANY_LETTERS): Part => ({ k: 'row', of: [text('"'), { k: 'words', most }] });
-/** The rows of a table go on lines of their own. There are no spaces: each would be a token more to put through every layer. */
-const listOf = (item: Part, least: number, most: number, outside: boolean, style = 0): Part =>
-  ({ k: 'list', item, least, most, had: 0, none: '[]', ...(outside && style < 2 ? { open: '[\n', gap: ',\n', close: '\n]' } : { open: '[', gap: ',', close: ']' }), ...(outside && !style && { open: '[\n    ', gap: ',\n    ' }) });
+/** There are no spaces between things: each would be a token more to put through every layer. */
+const listOf = (item: Part, least: number, most: number): Part => ({ k: 'list', item, least, most, had: 0, none: '[]', open: '[', gap: ',', close: ']' });
 
 type Schema = Record<string, unknown>;
 const isObject = (v: unknown): v is Schema => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -35,7 +34,7 @@ const SAID = new Set(['title', 'description', 'default', 'examples', '$schema', 
 const KEPT: Record<string, string[]> = { object: ['properties'], array: ['items', 'minItems', 'maxItems'], string: ['maxLength'], number: [], integer: [], boolean: [], null: [] };
 
 /** A JSON schema as a form. Throws `BadForm` in words an app's maker can use. */
-export function formOf(schema: unknown, style = 0): Part {
+export function formOf(schema: unknown): Part {
   let parts = 0;
   const root = isObject(schema) ? schema : {};
   const count = (v: unknown, name: string, or: number) => {
@@ -43,7 +42,7 @@ export function formOf(schema: unknown, style = 0): Part {
     if (!Number.isInteger(v) || (v as number) < 0) throw new BadForm(`${name} has to be a whole number`);
     return v as number;
   };
-  const read = (s: unknown, where: string, inside: string[], outside: boolean): Part => {
+  const read = (s: unknown, where: string, inside: string[]): Part => {
     if (++parts > MOST_PARTS) throw new BadForm(`the form has more than ${MOST_PARTS} parts`);
     if (s === true || (isObject(s) && !Object.keys(s).some((k) => !SAID.has(k)))) return { k: 'any', deep: DEEP };
     if (!isObject(s)) throw new BadForm(`${where} is not a schema`);
@@ -51,7 +50,7 @@ export function formOf(schema: unknown, style = 0): Part {
       if (inside.includes(s.$ref)) throw new BadForm(`${s.$ref} contains itself, which this floor doesn't do`);
       const to = s.$ref === '#' ? null : s.$ref.match(/^#\/(\$defs|definitions)\/([^/]+)$/), found = to && (root[to[1]] as Schema | undefined)?.[to[2]];
       if (!found) throw new BadForm(`${where}: there is no ${s.$ref}`);
-      return read(found, where, [...inside, s.$ref], outside);
+      return read(found, where, [...inside, s.$ref]);
     }
     if ('const' in s) return text(JSON.stringify(s.const, null, 0));
     if (Array.isArray(s.enum)) {
@@ -59,10 +58,10 @@ export function formOf(schema: unknown, style = 0): Part {
       return { k: 'either', of: s.enum.map((v) => { parts++; return text(JSON.stringify(v)); }) };
     }
     const some = s.anyOf ?? s.oneOf;
-    if (Array.isArray(some)) return { k: 'either', of: some.map((o, i) => read(o, `${where}, choice ${i + 1}`, inside, outside)) };
+    if (Array.isArray(some)) return { k: 'either', of: some.map((o, i) => read(o, `${where}, choice ${i + 1}`, inside)) };
     if (Array.isArray(s.type)) {
       const all = s.type.flatMap((t) => KEPT[String(t)] ?? []), only = (type: unknown) => Object.fromEntries(Object.entries(s).filter(([k]) => !all.includes(k) || KEPT[String(type)]?.includes(k)));
-      return { k: 'either', of: s.type.map((type) => read({ ...only(type), type }, where, inside, outside)) };
+      return { k: 'either', of: s.type.map((type) => read({ ...only(type), type }, where, inside)) };
     }
     const type = s.type ?? (s.properties ? 'object' : s.items ? 'array' : undefined), mine = KEPT[String(type)];
     if (!mine) throw new BadForm(`${where}: type ${JSON.stringify(type)} is not one this floor knows`);
@@ -76,22 +75,22 @@ export function formOf(schema: unknown, style = 0): Part {
       const least = count(s.minItems, `${where}: minItems`, 0), most = count(s.maxItems, `${where}: maxItems`, Infinity);
       if (most < least) throw new BadForm(`${where}: maxItems is less than minItems`);
       if (least > MOST_LEAST) throw new BadForm(`${where}: minItems is over ${MOST_LEAST}`);
-      return listOf(read(s.items ?? true, `${where}, its items`, inside, false), least, most, outside, style);
+      return listOf(read(s.items ?? true, `${where}, its items`, inside), least, most);
     }
     if (isObject(s.additionalProperties)) throw new BadForm(`${where}: this floor writes only fields that are named in properties`);
     const fields = Object.entries((s.properties as Schema | undefined) ?? {});
     if (!fields.length) return { k: 'any', deep: DEEP };
-    return { k: 'row', of: [...fields.flatMap(([name, v], i) => [text(`${i ? (style ? ',' : ', ') : '{'}${JSON.stringify(name)}:${style ? '' : ' '}`), read(v, `"${name}"`, inside, false)]), text('}')] };
+    return { k: 'row', of: [...fields.flatMap(([name, v], i) => [text(`${i ? ',' : '{'}${JSON.stringify(name)}:`), read(v, `"${name}"`, inside)]), text('}')] };
   };
-  return read(schema, 'the schema', [], true);
+  return read(schema, 'the schema', []);
 }
 
 /** Any object: what `json_object` asks for. */
 export const anyObject = (): Part => objectOf(DEEP);
 const objectOf = (deep: number): Part =>
-  ({ k: 'list', item: { k: 'row', of: [words(), text(': '), { k: 'any', deep: deep - 1 }] }, least: 0, most: Infinity, had: 0, none: '{}', open: '{', gap: ', ', close: '}' });
+  ({ k: 'list', item: { k: 'row', of: [words(), text(':'), { k: 'any', deep: deep - 1 }] }, least: 0, most: Infinity, had: 0, none: '{}', open: '{', gap: ',', close: '}' });
 const anything = (deep: number): Part[] =>
-  [words(), { k: 'number', whole: false }, text('true'), text('false'), text('null'), ...(deep > 0 ? [listOf({ k: 'any', deep: deep - 1 }, 0, Infinity, false), objectOf(deep)] : [])];
+  [words(), { k: 'number', whole: false }, text('true'), text('false'), text('null'), ...(deep > 0 ? [listOf({ k: 'any', deep: deep - 1 }, 0, Infinity), objectOf(deep)] : [])];
 
 /** The form in the words a model is asked with: `[{"item": text, "price": number or null}]`. */
 export function sketch(schema: unknown): string {

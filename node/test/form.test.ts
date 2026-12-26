@@ -9,7 +9,7 @@ import { generate, loadFloor, LocalExperts, seatCount, seeded } from '../src/rea
 import { C, Random } from './random-moe.ts';
 
 /** Every byte by itself, and some of the longer pieces a model's words are made of. TOKENIZER=<file> tries a real model's. */
-const PIECES = ['",', ' "', '":', '},', '"}', '    ', 'item', 'price', 'null', 'card', 'cash', ' lamp', '" ', '": ', ', "', '1', '12'].map((s) => s.replaceAll(' ', '\u0120'));
+const PIECES = ['","', '":"', '":', '"},{"', '"}', '{"', 'item', 'price', 'null', 'card', 'cash', ' lamp', '1', '12'].map((s) => s.replaceAll(' ', '\u0120'));
 async function small() {
   const j = await new Random().readJson<{ model: { vocab: Record<string, number>; merges: string[] } }>('tokenizer.json');
   let id = Math.max(...Object.values(j.model.vocab), 300);
@@ -45,7 +45,7 @@ function write(form: Form, want: string | null, most = 400, seed = 'a') {
 }
 
 test('a table comes out as it was meant, and what the form knows is given', () => {
-  const want = '[\n    {"item": "oak shelf", "price": 45.5, "how": "card"},\n    {"item": "a \\"good\\" lamp, für 3 €", "price": null, "how": "cash"}\n]';
+  const want = '[{"item":"oak shelf","price":45.5,"how":"card"},{"item":"a \\"good\\" lamp, für 3 €","price":null,"how":"cash"}]';
   const { text, pen, tokens } = write(formOf(ROWS), want);
   assert.equal(text, want);
   assert.equal(JSON.parse(text).length, 2);
@@ -72,7 +72,7 @@ test('whatever is drawn, by a hundred kinds of luck, is JSON in the form', () =>
 
 test('the rest of a field is read ahead in the text, and a guess is never more than a guess', () => {
   const text = 'Ana Ruiz (ana.ruiz@tiles.example) paid 1,150.40 and\n Bo Lind, bo@freight.example, paid 88.', form = formOf({ type: 'array', items: { type: 'object', properties: { who: { type: 'string' }, mail: { type: 'string' }, paid: { type: 'string' } } } });
-  const want = '[\n    {"who": "Ana Ruiz", "mail": "ana.ruiz@tiles.example", "paid": "1,150.40"},\n    {"who": "Bo Lind", "mail": "bo@freight.example", "paid": "88"}\n]';
+  const want = '[{"who":"Ana Ruiz","mail":"ana.ruiz@tiles.example","paid":"1,150.40"},{"who":"Bo Lind","mail":"bo@freight.example","paid":"88"}]';
   const plain = write(form, want).tokens, pen = new Pen(form, abc, new Source(text)), out: number[] = [];
   const draw = () => { const id = pen.full ? END : pen.next(999); if (id === undefined) { const said = plain[out.length]; assert.ok(pen.fits(said)); assert.equal(pen.take(said), said); out.push(said); return said; } out.push(id); return id; };
   let trips = 0, next = draw();
@@ -95,7 +95,7 @@ test('where a field begins and ends in a text', () => {
 });
 
 test('a real run comes out the same with guesses and without, to the last number', async () => {
-  const a = new Arena(), src = new Random(), f = await loadFloor(a, src, C), all = new LocalExperts(a, C), bytes = new Tokenizer(await src.readJson('tokenizer.json')), letters = new Alphabet(bytes, C.eos), text = 'aa bb ab, ba bab abb. a1 b2 22 1a';
+  const a = new Arena(), src = new Random(), f = await loadFloor(a, src, C), all = new LocalExperts(a, C), bytes = new Tokenizer(await src.readJson('tokenizer.json')), letters = new Alphabet(bytes, C.eos), text = [...'abcdefghijklmnopqrstuvwxyz0123456789'].join(' ');
   await all.load(src, Array.from({ length: seatCount(C) }, (_, i) => i), 4);
   const form = formOf({ type: 'array', items: { type: 'object', properties: { a: { type: 'string', maxLength: 6 }, b: { type: 'string', maxLength: 3 } } }, minItems: 3, maxItems: 5 });
   let tried = 0;
@@ -111,7 +111,7 @@ test('a real run comes out the same with guesses and without, to the last number
 test('nothing outside the form fits', () => {
   const pen = new Pen(formOf(ROWS), abc);
   assert.equal(pen.next(300) === undefined || pen.given > 0, true);
-  for (const bad of ['Sure', ' Here', '```', '{']) assert.equal(pen.fits(tok.encodeText(bad)[0]), false, bad);
+  for (const bad of ['Sure', ' Here', '```', ' {']) assert.equal(pen.fits(tok.encodeText(bad)[0]), false, bad);
   for (const id of tok.marks) assert.equal(pen.fits(id), false);
   assert.equal(pen.fits(END), false);
 });
