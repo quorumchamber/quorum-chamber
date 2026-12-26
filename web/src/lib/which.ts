@@ -12,7 +12,7 @@ export const question = (line: string): { role: 'system' | 'user'; content: stri
 ];
 
 /** A phone types a curly apostrophe and a careful person a full stop. Neither should change somebody's seat. */
-export const tidy = (line: string) => line.replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ').trim().replace(/(?<!\.)\.$/, '');
+export const tidy = (line: string) => line.replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ').trim().replace(/(^|[^.])\.$/, '$1');
 
 /** An answer that ran out of room, back to its last whole sentence. */
 export const whole = (text: string) => { const t = text.trim(); return /[.!?…)"'\p{Emoji_Presentation}]$/u.test(t) ? t : /^(.*[.!?])\s/su.exec(t)?.[1] ?? (t && `${t}…`); };

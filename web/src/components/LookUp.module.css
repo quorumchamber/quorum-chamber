@@ -1,0 +1,16 @@
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: var(--s3) 0 0; font-size: 14px; color: var(--text-3); }
+.row span { flex: 1 1 240px; }
+.read p { margin: 0; color: var(--text); }
+.read a, .on a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.read a:hover, .on a:hover { color: var(--air); }
+.read .from { margin-top: var(--s1); font-size: 14px; line-height: 1.5; color: var(--text-2); }
+.read details { margin-top: var(--s2); font-size: 14px; color: var(--text-3); }
+.read summary { cursor: pointer; width: fit-content; }
+.read summary:hover { color: var(--text); }
+.read details div { margin-top: var(--s3); }
+.read details b { font-weight: 500; color: var(--text-2); }
+.read details div p { margin-top: var(--s1); line-height: 1.55; color: var(--text-3); white-space: pre-wrap; }
+.read small { display: block; margin-top: var(--s3); font-size: 13px; }
+.on { margin: var(--s4) 0 0; max-width: 620px; }
+.on blockquote { margin: 0; padding: var(--s3) var(--s4); border-radius: var(--r); background: var(--air-dim); color: var(--text); font-size: 15px; line-height: 1.55; }
+.on figcaption { margin-top: var(--s2); font-size: 13px; line-height: 1.5; color: var(--text-3); }

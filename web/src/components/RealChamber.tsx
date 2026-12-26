@@ -18,10 +18,13 @@ import { getSubjects, leaning, leansOn, slug, spoken, subjectHue, type Subjects 
 import { Asking } from './Asking';
 import { Decode } from './Decode';
 import { colored, doneBy, hueIn, OwnSeats, useOwnSeats, type Did } from './OwnSeats';
+import { LookUp, Read, RestsOn } from './LookUp';
 import { Roll } from './Roll';
 import { fenced, together } from '@/lib/answer';
 import { useEarly, type EarlyRead } from '@/lib/readEarly';
 import { pauseAfter, worthBeginning, type Asked, type Soon } from '@/lib/soon';
+import { askable, searchFor, withText, type Found } from '@/lib/lookup';
+import { ofUs } from '@/lib/ofUs';
 import { step } from '@/lib/step';
 import { wordsOf } from '@/lib/wordtrace';
 import { AnswerPicture, type Told } from './AnswerPicture';
@@ -41,14 +44,17 @@ function total(items) {
   return sum;
 }`;
 
+/** Something that happened after the live model was trained. */
+const NEWS = 'Which city hosted Expo 2025?';
+
 type Tok = { text: string; e: number[][]; m: number[][]; ms: number; pass?: [number, number]; /** What this tab worked out for it. */ own?: Did };
 /** How long a word took, or that it came with others. */
 const took = ({ ms, pass }: Tok) => (pass?.[0] ? 'same trip as the word before' : pass && pass[1] > 1 ? `${ms} ms for ${pass[1]} words` : `${ms} ms`);
 /** Tokens with something to read in them. An answer of a word or two says nothing about speed. */
 const said = (toks: Tok[]) => toks.filter((k) => k.text).length;
 type Sent = { messages: { role: 'user' | 'assistant'; content: string }[]; maxTokens: number; temperature?: number; seed: string };
-type UserTurn = { role: 'user'; text: string };
-type BotTurn = { role: 'assistant'; toks: Tok[]; queue: number | null; prefillMs: number | null; /** Tokens of the question read so far, of how many. */ read?: [number, number]; /** Tokens of it read before Ask. */ early?: number; /** Tokens of the answer that were there when Ask was pressed. */ ready?: number; done: DoneEv | null; error: string | null; /** Seats left empty for this answer. */ home: number; /** What its dice were thrown from. */ seed: string; /** What was sent for it. */ sent: Sent; /** Seats this tab held for it. */ own: number[]; /** Tokens written so far while the same answer is written once more over the first. */ redo?: number | null; /** Why that stopped. */ stopped?: string; /** The seats that put it before the others in line: the asker's own, or lent by a friend. */ mine?: number; lent?: boolean };
+type UserTurn = { role: 'user'; text: string; /** What was looked up for it, sent along with it. */ found?: Found; /** Asked again with something to read, so no longer part of the talk. */ gone?: boolean };
+type BotTurn = { role: 'assistant'; gone?: boolean; toks: Tok[]; queue: number | null; prefillMs: number | null; /** Tokens of the question read so far, of how many. */ read?: [number, number]; /** Tokens of it read before Ask. */ early?: number; /** Tokens of the answer that were there when Ask was pressed. */ ready?: number; done: DoneEv | null; error: string | null; /** Seats left empty for this answer. */ home: number; /** What its dice were thrown from. */ seed: string; /** What was sent for it. */ sent: Sent; /** Seats this tab held for it. */ own: number[]; /** Tokens written so far while the same answer is written once more over the first. */ redo?: number | null; /** Why that stopped. */ stopped?: string; /** The seats that put it before the others in line: the asker's own, or lent by a friend. */ mine?: number; lent?: boolean };
 type Turn = UserTurn | BotTurn;
 /** The longest answer asked for here, in tokens: about a page. The floor keeps it shorter when many ask at once. */
 /** The first answer of a talk has nothing before it, so a link can have the model write it again for somebody else. */
@@ -225,7 +231,10 @@ function drawMap(c: HTMLCanvasElement, st: MapState, now: number): boolean {
 }
 
 /** Where to scroll to for the newest answer: its first line, or the end if everything after that line fits. */
-const begins = (el: HTMLElement) => { const all = el.querySelectorAll<HTMLElement>('[data-turn]'), last = all[all.length - 1]; return last ? Math.min(el.scrollHeight - el.clientHeight, last.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 14) : el.scrollHeight; };
+const begins = (el: HTMLElement) => { const all = el.querySelectorAll<HTMLElement>('[data-turn]'), end = all[all.length - 1], from = all[all.length - 2];
+  // An answer from memory stays in sight above the one after reading, if both fit.
+  const last = from?.dataset.gone !== undefined && end.getBoundingClientRect().top - from.getBoundingClientRect().top < el.clientHeight * 0.5 ? from : end;
+  return last ? Math.min(el.scrollHeight - el.clientHeight, last.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 14) : el.scrollHeight; };
 
 export function RealChamber() {
   const [status, setStatus] = useState<Status | null>(null);
@@ -376,12 +385,14 @@ export function RealChamber() {
   );
 
   /** The talk up to here, the way it goes with the next question. */
-  const soFar = () => turns
-    .map((t) => (t.role === 'user' ? { role: 'user' as const, content: t.text } : { role: 'assistant' as const, content: t.toks.map((x) => x.text).join('') }))
+  const soFar = (of: Turn[] = turns) => of
+    .filter((t) => !t.gone)
+    // What was looked up goes along once more only for the question right after it.
+    .map((t, i, all) => (t.role === 'user' ? { role: 'user' as const, content: t.found && i >= all.length - 2 ? withText(t.text, t.found) : t.text } : { role: 'assistant' as const, content: t.toks.map((x) => x.text).join('') }))
     .filter((m) => m.content)
     .slice(-20);
   const home = () => map.current.home;
-  const ahead = useEarly(draft, !!status?.early && status.phase === 'ready' && !running && !share, A_PAGE, soFar, (d, first) => {
+  const ahead = useEarly(draft, !!status?.early && status.phase === 'ready' && !running && !share, A_PAGE, () => soFar(), (d, first) => {
     if (first) { map.current.heat = new Float32Array(LAYERS * EXPERTS); map.current.recent = []; setPin(null); }
     d.heat?.forEach((h, i) => (map.current.heat[i] += h));
     paint();
@@ -418,18 +429,19 @@ export function RealChamber() {
     onClick: () => ask(q, temperature),
   });
 
-  const ask = (text: string, temperature?: number) => {
+  /** `found`: the last question once more, now with something to read. */
+  const ask = (text: string, temperature?: number, found?: Found) => {
     const q = text.trim();
     if (!q || running || own.coming) return;
     if (q.length >= 800 && !q.startsWith('Here is a page from a book.')) step('pasted');
-    const history = soFar(), early = home() ? undefined : ahead.taken();
+    const history = soFar(found ? turns.slice(0, -2) : turns), early = home() || found ? undefined : ahead.taken();
     clearTimeout(pause.current);
-    const at = turns.length + 1, gone = home(), mine = gone || !status?.own ? [] : own.seats, had = gone || mine.length || early ? null : soon.current?.take(wants(q, temperature)), seed = had?.seed ?? newSeed();
+    const at = turns.length + 1, gone = home(), mine = gone || !status?.own ? [] : own.seats, had = gone || mine.length || early || found ? null : soon.current?.take(wants(q, temperature)), seed = had?.seed ?? newSeed();
     if (!had) soon.current?.drop();
     setBegun(false);
-    const sent: Sent = { messages: [...history, { role: 'user', content: q }], maxTokens: A_PAGE, temperature, seed };
-    setTurns((ts) => [...ts, { role: 'user', text: q }, { role: 'assistant', toks: [], queue: null, prefillMs: null, done: null, error: null, home: gone ? gone.reduce((a, b) => a + b, 0) : 0, seed, sent, own: mine, ready: had?.words }]);
-    setDraft('');
+    const sent: Sent = { messages: [...history, { role: 'user', content: found ? withText(q, found) : q }], maxTokens: A_PAGE, temperature, seed };
+    setTurns((ts) => [...(found ? ts.map((t, i) => (i >= ts.length - 2 ? { ...t, gone: true } : t)) : ts), { role: 'user', text: q, found }, { role: 'assistant', toks: [], queue: null, prefillMs: null, done: null, error: null, home: gone ? gone.reduce((a, b) => a + b, 0) : 0, seed, sent, own: mine, ready: had?.words }]);
+    if (!found) setDraft('');
     const patch = (p: Partial<BotTurn>) => setTurns((ts) => ts.map((t, i) => (i === at && t.role === 'assistant' ? { ...t, ...p } : t)));
     run(
       { ...sent, ...(gone ? { empty: seatMap(gone) } : {}), ...(mine.length ? { own: mine } : {}), ...(early && { early }) },
@@ -591,6 +603,7 @@ export function RealChamber() {
                         {q}
                       </button>
                     ))}
+                    <button className={s.chip} {...nearly(NEWS)} disabled={!ready || running}>{NEWS} It was trained before that, so have it look it up</button>
                     <button className={s.chip} onClick={() => void handPage()} disabled={!ready || running}>Hand it a full page of A Christmas Carol, and ask what kind of person Scrooge is</button>
                     <button className={s.chip} {...nearly(EDIT, 0)} disabled={!ready || running}>Add a comment to a short piece of code, and see which words come back together</button>
                   </div>
@@ -601,11 +614,11 @@ export function RealChamber() {
                 t.role === 'user' ? (
                   <div key={ti} className={s.user}>
                     <span className={s.who}>You</span>
-                    <Said text={t.text} />
+                    {t.found ? <Read found={t.found} /> : <Said text={t.text} />}
                   </div>
                 ) : (
-                  <div key={ti} className={s.bot} data-turn={ti}>
-                    <span className={s.who}>Chamber</span>
+                  <div key={ti} className={s.bot} data-turn={ti} data-gone={t.gone || undefined}>
+                    <span className={s.who}>{t.gone ? 'Chamber, from memory' : (turns[ti - 1] as UserTurn).found ? 'Chamber, after reading' : 'Chamber'}</span>
                     <p className={s.answer}>
                       <Answer toks={t.toks} own={t.own} redo={t.redo ?? null} pinned={pin?.turn === ti ? pin.tok : null} onPin={running ? null : (tok) => setPin(tok === null ? null : { turn: ti, tok })} />
                       {!t.done && !t.error && <span className={s.caret} />}
@@ -614,8 +627,13 @@ export function RealChamber() {
                     {!t.toks.length && !t.queue && !t.error && !t.done && (t.read && t.read[1] >= LONG ? <Reading read={t.read} /> : t.prefillMs === null && <p className="note">Reading your message</p>)}
                     {t.error && <p className={s.err}>{t.error}</p>}
                     {t.done?.stopped === false && !t.home && ti === turns.length - 1 && t.redo == null && <p className={s.goOn}><button type="button" className="btn btn-ghost" disabled={running || !ready} onClick={() => { step('goon'); ask('Go on from where you stopped.'); }}>Go on</button><span>It stopped at {t.done.tokens} tokens, with more to say.</span></p>}
+                    {t.done && (() => {
+                      const u = turns[ti - 1] as UserTurn, first = turns[ti - 3];
+                      if (u.found) return <RestsOn q={u.text} answer={t.toks.map((k) => k.text).join('')} found={u.found} />;
+                      return ti === turns.length - 1 && !t.home && t.redo == null && askable(u.text) && !ofUs(u.text) && <LookUp key={ti} q={searchFor(u.text, first?.role === 'user' ? first.text : undefined)} busy={running || !ready} onFound={(f) => ask(u.text, 0, f)} />;
+                    })()}
                     {t.done && ti === turns.length - 1 && !t.home && !!status?.own && <OwnSeats toks={t.toks} own={own} again={t.redo != null} stopped={t.stopped ?? ''} asked={t.own} busy={running || !ready} onTake={(seat) => void takeOwn(ti, seat)} />}
-                    {t.done && (
+                    {t.done && !t.gone && (
                       <p className={s.meta}>
                         <span>{said(t.toks) === 1 ? '1 token' : `${said(t.toks)} tokens`}</span>
                         {!!t.mine && <span className={s.good}>first in line, {t.lent ? 'on a friend’s' : 'for your'} {t.mine === 1 ? 'seat' : `${t.mine} seats`}</span>}

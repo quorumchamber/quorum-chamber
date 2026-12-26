@@ -1,0 +1,152 @@
+// Looks a question up on Wikipedia, in the visitor's own browser, and cuts out the few passages that seem to hold the answer, so
+// that the live model can answer from them instead of from memory. Wikipedia's text is CC BY-SA 4.0: whoever shows it links to it.
+
+const API = 'https://en.wikipedia.org/w/api.php';
+const DULL = new Set('a an the is are was were be been being do does did has have had can could will would should may might must of in on at to from for by with about into over after before between and or but not no so as than then there here it its this that these those he she they them his her their we you i me my your our what which who whom whose when where why how many much long far tall high old big large deep wide fast heavy year name called tell give please say explain answer one word short sentence sentences first last also any some'.split(' '));
+
+/** The words of a question worth searching for, as they were typed. */
+export const keywords = (q: string): string[] => q.replace(/[’']s\b/g, '').split(/[^\p{L}\p{N}.-]+/u).map((w) => w.replace(/^[.-]+|[.-]+$/g, '')).filter((w) => w && !DULL.has(w.toLowerCase()));
+
+/** Near enough the same word: cities and city, opened and opening. */
+const stem = (w: string) => { const t = w.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/^(\w*)metre/, '$1meter'); return t.length < 5 ? t.replace(/s$/, '') : t.replace(/(ies|ied)$/, 'y').replace(/(ings?|ed|es|s|er|or|ion|ions)$/, '').replace(/e$/, ''); };
+/** What a question about a size or a date is after, in the words an article uses for it. */
+const MEANS: [RegExp, string][] = [[/\bhow (high|tall)\b/i, 'height elevation tall metres above sea level'], [/\bhow (long|far)\b/i, 'length long km distance'], [/\bhow (deep)\b/i, 'depth deep metres'], [/\bhow (big|large)\b/i, 'area size population km2'], [/\bhow old\b/i, 'age born founded'], [/\bcurrency\b/i, 'currency official'], [/\b(founded|opened|built|finished|invented|created)\b/i, 'founded opened completed established invented created']];
+const stems = (t: string) => t.split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(stem);
+
+/** Sentence by sentence. Without a lookbehind, which Safari before 16.4 can't read. The joined pieces are the text again. */
+const pieces = (t: string): string[] => {
+  const out: string[] = [], end = /[.!?]["”’)\]]*\s+(?=["“(]?[\p{Lu}\d])/gu;
+  let from = 0;
+  for (let m = end.exec(t); m; m = end.exec(t)) { out.push(t.slice(from, end.lastIndex)); from = end.lastIndex; }
+  if (from < t.length) out.push(t.slice(from));
+  return out;
+};
+const sentencesOf = (t: string) => t.split(/\n+/).flatMap(pieces).map((x) => x.trim()).filter(Boolean);
+export type Article = { title: string; text: string };
+export type Passage = { title: string; /** Where in its article it stands. */ at: number; text: string; words: string[]; /** The words of each of its sentences. */ lines: string[][] };
+export type Found = { text: string; from: { title: string; url: string }[] };
+export const urlOf = (title: string) => `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, '_')).replace(/%2C/g, ',').replace(/%3A/g, ':')}`;
+
+/** An article as pieces of a few sentences each. Its headings stay with what comes under them. */
+const known = new WeakMap<Article, Passage[]>();
+export function passages(article: Article): Passage[] {
+  if (known.has(article)) return known.get(article)!;
+  const { title, text } = article, all: Omit<Passage, 'words' | 'lines'>[] = [];
+  let head = '';
+  for (const line of text.split('\n')) {
+    const h = /^(=+)\s*(.*?)\s*\1$/.exec(line.trim());
+    if (h) { if (/^(references|see also|external links|further reading|notes|sources|bibliography)$/i.test(h[2]) && h[1].length === 2) break; head = h[2]; continue; }
+    const t = line.trim();
+    if (t.length < 40 && !/\d/.test(t)) continue;
+    let part = '';
+    for (const s of pieces(t)) {
+      if (part && part.length + s.length > 520) { all.push({ title, at: all.length, text: part.trim() }); part = ''; }
+      part += s;
+    }
+    const last = all.at(-1);
+    // A line of a list is short: neighbours go together.
+    if (last && last.text.length + part.length < 420 && last.at > 0 && part.trim()) last.text += `\n${part.trim()}`;
+    else if (part.trim()) all.push({ title, at: all.length, text: (head && part.length < 200 ? `${head}: ` : '') + part.trim() });
+  }
+  const whole = all.map((p) => { const lines = sentencesOf(p.text).map(stems); return { ...p, words: lines.flat(), lines }; });
+  known.set(article, whole);
+  return whole;
+}
+
+/** The passages with the question's words in them, best first (BM25). */
+export function rank(q: string, all: readonly Passage[]): { p: Passage; score: number }[] {
+  const want = [...new Set(keywords(q).flatMap(stems))], also = [...new Set(MEANS.filter(([r]) => r.test(q)).flatMap(([, w]) => stems(w)))].filter((w) => !want.includes(w)), docs = all.map((p) => p.words), mean = docs.reduce((n, d) => n + d.length, 0) / (docs.length || 1);
+  const titles = new Map([...new Set(all.map((p) => p.title))].map((t) => [t, new Set(stems(t))])), heads = all.map((p) => titles.get(p.title)!);
+  const idf = new Map([...want, ...also].map((w) => { const n = docs.filter((d) => d.includes(w)).length; return [w, Math.log(1 + (docs.length - n + 0.5) / (n + 0.5))]; }));
+  const number = /\b(year|when|date|how (many|much|high|tall|long|far|old|deep|big|large|heavy|fast)|number|population|height|length|age)\b/i.test(q);
+  const whole = want.reduce((n, w) => n + idf.get(w)!, 0) || 1;
+  return all.map((p, i) => {
+    let score = 0;
+    for (const w of [...want, ...also]) {
+      const n = docs[i].filter((x) => x === w).length;
+      score += (also.includes(w) ? 0.4 : 1) * idf.get(w)! * ((n * 2.2) / (n + 1.2 * (0.25 + (0.75 * docs[i].length) / mean)));
+      // A year in the title is what tells one prize or cup from the next.
+      if (/^\d{4}$/.test(w) && heads[i].has(w)) score += 4;
+    }
+    // A plain fact usually stands where an article opens.
+    score += p.at === 0 ? 1.6 : p.at < 4 ? 0.3 : 0;
+    // One sentence with all of it in says more than a paragraph that has it here and there.
+    score += Math.max(0, ...p.lines.map((l) => want.reduce((n, w) => n + (l.includes(w) ? idf.get(w)! : 0), 0) / whole)) ** 2;
+    if (number && /\d/.test(p.text.replace(/\[\d+\]/g, ''))) score += 0.6;
+    return { p, score };
+  }).sort((a, b) => b.score - a.score);
+}
+
+const near = (a: string, b: string) => ` ${stems(b).join(' ')} `.includes(` ${stems(a).join(' ')} `);
+/** The article a question is about: the one whose whole name stands in it, the longest of those. */
+export const about = (q: string, articles: readonly Article[]): Article | null => articles.filter((a) => /\p{L}/u.test(a.title) && near(a.title.replace(/ \(.*\)$/, ''), q) && a.text.length > 60).sort((a, b) => stems(b.title.replace(/ \(.*\)$/, '')).length - stems(a.title.replace(/ \(.*\)$/, '')).length || b.text.length - a.text.length)[0] ?? null;
+
+/** The passages to hand over, in at most `most` letters, in the order they stand in their articles: how the article the question is about begins, then the best of all the others. */
+export function cut(q: string, articles: readonly Article[], most: number): Found | null {
+  const all = articles.flatMap(passages), on = about(q, articles)?.title, got: Passage[] = [];
+  let left = most;
+  const take = (p: Passage) => { if (got.includes(p) || p.text.length > left) return; got.push(p); left -= p.text.length; };
+  for (const p of all) if (p.title === on && p.at < 2) take(p);
+  // Other articles only count for less, unless their name says they belong to it.
+  const best = rank(q, all).map(({ p, score }) => ({ p, score: !on || near(on, p.title) ? score : score / 2 })).sort((a, b) => b.score - a.score);
+  for (const { p } of best) { if (left < 200 || got.length >= 10) break; take(p); }
+  if (!got.length) return null;
+  const titles = [...new Set(got.map((p) => p.title))];
+  return { from: titles.map((title) => ({ title, url: urlOf(title) })), text: titles.map((t) => `${t}\n${got.filter((p) => p.title === t).sort((a, b) => a.at - b.at).map((p) => p.text).join('\n')}`).join('\n\n') };
+}
+
+type Get = (url: string, signal?: AbortSignal) => Promise<unknown>;
+const plain: Get = async (url, signal) => { const r = await fetch(url, { signal }); if (!r.ok) throw new Error(`wikipedia ${r.status}`); return r.json(); };
+const call = (get: Get, params: Record<string, string>, signal?: AbortSignal) => get(`${API}?${new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', origin: '*', ...params })}`, signal);
+
+type Page = { title: string; index?: number; extract?: string };
+/** What the search gives for all of a question and for its names alone, each with its opening: one request a search. Best first. */
+export async function openings(q: string, signal?: AbortSignal, get: Get = plain): Promise<Article[]> {
+  const words = keywords(q), names = words.filter((w, i) => /^[\p{Lu}\d]/u.test(w) && !(i === 0 && q.trim().startsWith(w) && words.length > 1 && !/^\p{Lu}/u.test(words[1])));
+  const asks = [...new Set([words.join(' '), names.join(' ')].filter(Boolean))];
+  const lists = await Promise.all(asks.map(async (gsrsearch) => (((await call(get, { generator: 'search', gsrsearch, gsrlimit: '5', prop: 'extracts', exintro: '1', explaintext: '1', exlimit: '5' }, signal)) as { query?: { pages?: Page[] } }).query?.pages ?? []).sort((x, y) => (x.index ?? 9) - (y.index ?? 9))));
+  const out: Article[] = [];
+  for (let i = 0; i < 5; i++) for (const l of lists) if (l[i] && !out.some((a) => a.title === l[i].title)) out.push({ title: l[i].title, text: l[i].extract ?? '' });
+  return out;
+}
+
+export async function article(title: string, signal?: AbortSignal, get: Get = plain): Promise<Article | null> {
+  const d = (await call(get, { prop: 'extracts', explaintext: '1', redirects: '1', titles: title }, signal)) as { query?: { pages?: Page[] } }, p = d.query?.pages?.[0];
+  return p?.extract ? { title: p.title, text: p.extract } : null;
+}
+
+/** The articles to cut from: every opening the search gave, and the whole of the two that matter most. */
+export async function reading(q: string, signal?: AbortSignal, get: Get = plain): Promise<Article[]> {
+  const open = await openings(q, signal, get), first = [...new Set([about(q, open)?.title, ...rank(q, open.flatMap(passages)).map((r) => r.p.title), ...open.map((a) => a.title)])].filter((t) => t !== undefined).slice(0, 2);
+  const whole = await Promise.all(first.map((t) => article(t, signal, get).catch((e) => { if (signal?.aborted) throw e; return null; })));
+  return [...whole.filter((a): a is Article => !!a), ...open.filter((a) => !whole.some((w) => w?.title === a.title))];
+}
+
+/** What Wikipedia has on a question, in at most `most` letters. Null when it has nothing. */
+export const lookUp = async (q: string, most = 2000, signal?: AbortSignal, get: Get = plain): Promise<Found | null> => cut(q, await reading(q, signal, get), most);
+
+/** How the model gets it. */
+export const withText = (q: string, found: Found) => `From Wikipedia:\n\n${found.text}\n\nQuestion: ${q.trim()}`;
+
+/** The sentence of what was read that an answer seems to rest on: it shares a name or a number with the answer that the question didn't have. Null when none does. */
+export function restsOn(q: string, answer: string, found: Found): { title: string; sentence: string } | null {
+  const asked = new Set(stems(q)), said = answer.replace(/(\d),(?=\d{3}\b)/g, '$1');
+  const facts = new Set([...said.matchAll(/\d+(?:\.\d+)?|\p{Lu}[\p{L}’'-]+/gu)].map((m) => stem(m[0])).filter((w) => w.length > 1 || /\d/.test(w)).filter((w) => !asked.has(w) && !DULL.has(w)));
+  if (!facts.size) return null;
+  let best: { title: string; sentence: string; score: number } | null = null;
+  for (const block of found.text.split('\n\n')) {
+    const [title, ...rest] = block.split('\n');
+    for (const sentence of rest.flatMap(sentencesOf)) {
+      const words = new Set(sentence.replace(/(\d),(?=\d{3}\b)/g, '$1').match(/\d+(?:\.\d+)?|[\p{L}’'-]+/gu)?.map(stem)), hit = [...facts].filter((f) => words.has(f)).length;
+      if (!hit) continue;
+      const score = (2 * hit) / Math.sqrt(facts.size) + [...asked].filter((w) => w.length > 2 && !DULL.has(w) && words.has(w)).length * 0.5 - sentence.length / 1200;
+      if (!best || score > best.score) best = { title, sentence, score };
+    }
+  }
+  return best && { title: best.title, sentence: best.sentence };
+}
+
+/** Is this something an encyclopedia could settle? */
+export const askable = (q: string) => q.length <= 300 && keywords(q).length > 0 && /^\W*(who|whom|whose|what|when|where|which|how (many|much|high|tall|long|far|old|deep|big|large|heavy|fast|hot|cold)|(in|on|at|of|by|from|for|to) (which|what|whom)|is|are|was|were|did|does|do|has|have)\b/i.test(q) && !/\b(you|your|i|my|me|we|our)\b/i.test(q);
+/** What to search for. A question that points back ("when was it built?") takes the one before it along. */
+export const searchFor = (q: string, before?: string) => (before && /\b(it|its|he|him|his|she|her|they|them|their|that|this|there|these|those)\b/i.test(q) ? `${before.trim()} ${q.trim()}` : q.trim());
