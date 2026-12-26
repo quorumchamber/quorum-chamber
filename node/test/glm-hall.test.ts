@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildNative } from '../src/native.ts';
 import { FloorThreads } from '../src/glm/floor-threads.ts';
 import { SeatHall } from '../src/glm/hall.ts';
 import { packExpert, type ExpertShape } from '../src/glm/q4.ts';
@@ -7,7 +11,8 @@ import { GlmRuntime, decodeOutput, encodeInput } from '../src/glm/runtime.ts';
 import { randomInputs } from '../src/glm/trial.ts';
 
 const open: FloorThreads[] = [], crew = async (n: number, wide = 1024) => { const t = n === 1 ? FloorThreads.alone(wide) : await FloorThreads.open(n, wide); open.push(t); return t; };
-after(async () => { await Promise.all(open.map((t) => t.close())); });
+const dir = mkdtempSync(join(tmpdir(), 'hall-')), native = buildNative(dir), compiled = async (n: number) => { const t = await FloorThreads.open(n, 1024, 0, native); open.push(t); return t; };
+after(async () => { await Promise.all(open.map((t) => t.close())); rmSync(dir, { recursive: true, force: true }); });
 const packed = (shape: ExpertShape, seat: number) => { const n = shape.hidden * shape.inter, [g, u, d] = randomInputs(3, n, seat + 1); return packExpert(Float32Array.from(g), Float32Array.from(u), Float32Array.from(d), shape); };
 /** What a holder's machine sends for these seats. */
 const holder = (shape: ExpertShape, blobs: Uint8Array[]) => { const rt = new GlmRuntime('a holder', shape); blobs.forEach((b, s) => rt.sit(s, b)); return (seats: number[], x: Float64Array) => seats.map((s) => decodeOutput(rt.answer([s], encodeInput(x))!, shape.hidden)); };
@@ -36,6 +41,23 @@ test('questions that come together are answered together, each with its own answ
     const got = await Promise.all(xs.map((x, i) => hall.answer(ask(i), x)));
     got.forEach((g, i) => assert.deepEqual(g, right(ask(i), xs[i]), `question ${i}`));
     assert.equal(rounds.length, 3);
+  }
+});
+
+test('the compiled kernel gives a holder\'s own bytes too, for one question, for hundreds, and for numbers of any size', { skip: !native }, async () => {
+  for (const shape of [{ hidden: 256, inter: 192 }, { hidden: 64, inter: 128 }]) {
+    const blobs = Array.from({ length: 200 }, (_, s) => packed(shape, s % 9)), right = holder(shape, blobs), [x] = vectors(1, shape.hidden, 4), xs = vectors(300, shape.hidden, 3);
+    for (const n of [1, 3]) {
+      const hall = new SeatHall(await compiled(n), shape);
+      blobs.forEach((b, s) => hall.room(s).set(b));
+      assert.deepEqual(await hall.answer([5, 0, 3, 2], x), right([5, 0, 3, 2], x));
+      for (const k of [0, 1e-30, 1e12]) { const v = x.map((e) => e * k); assert.deepEqual(await hall.answer([0, 7], v), right([0, 7], v), `times ${k}`); }
+      await assert.rejects(hall.answer([0], x.map((e) => e * 1e30)), /not an answer/);
+      // Some seats are asked by more than a product takes at once, and the round has more seats than one stretch.
+      const ask = (i: number) => [i % 8, (i * 5 + 1) % 8, 7, 8 + ((i * 7) % 190)].filter((s, k, all) => all.indexOf(s) === k), got = await Promise.all(xs.map((v, i) => hall.answer(ask(i), v)));
+      got.forEach((g, i) => assert.deepEqual(g, right(ask(i), xs[i]), `question ${i}`));
+      assert.equal(hall.served.calls, 4 + 6 + 1 + xs.reduce((a, _, i) => a + ask(i).length, 0));
+    }
   }
 });
 

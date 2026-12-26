@@ -4,7 +4,7 @@
 // is what runs wherever there is no kernel compiled for the chip.
 import type { Past, Share } from '../real/past.ts';
 import type { TableLies, Tables } from './delta.ts';
-import { BLOCK, TOGETHER } from './q4.ts';
+import { BLOCK, TOGETHER, matrixBytes, type ExpertShape } from './q4.ts';
 
 /** The threads that do it (src/glm/floor-threads.ts): how many, how they are given a job, and where a view lies for one. */
 export type Crew = { readonly size: number; readonly job?: Share; at(view: ArrayBufferView): number };
@@ -22,7 +22,8 @@ const PIECE = 2 ** 17;
 const NUMBERS = 11, PRODUCTS = 512;
 
 /** Vectors laid out for a product: their integers, what is taken off again, their scales. */
-type Laid = { q: number; fix: number; scales: number; n: number; t: number };
+type Laid = { q: number; fix: number; scales: number; n: number; t: number; by: () => Float64Array };
+type Numbers = { v: Float64Array; at: number };
 
 /** Memory for one stretch after another. Nothing in it outlives the call that filled it. */
 export class Stretch {
@@ -58,8 +59,8 @@ export class Stretch {
   }
   private lane(name: string, n: number, t: number): Laid {
     if (n % BLOCK) throw new Error(`a product in C takes whole blocks of ${BLOCK}, not ${n} values`);
-    const ints = Math.ceil((t * n * 2) / 64) * 64, fixes = Math.ceil(t / TOGETHER) * TOGETHER * (n / BLOCK) * 8, { at } = this.room(`laid ${name}`, ints + fixes + t * 8);
-    return { q: at, fix: at + ints, scales: at + ints + fixes, n, t };
+    const ints = Math.ceil((t * n * 2) / 64) * 64, fixes = Math.ceil(t / TOGETHER) * TOGETHER * (n / BLOCK) * 8, { at, view } = this.room(`laid ${name}`, ints + fixes + t * 8);
+    return { q: at, fix: at + ints, scales: at + ints + fixes, n, t, by: () => new Float64Array(view.buffer, ints + fixes, t) };
   }
   /** `t` vectors of `n` values, `apart` from each other, evened out when there are weights, and laid out. `stay` is where the evened ones are kept. */
   private lay(name: string, x: number, apart: number, n: number, t: number, w?: Even, eps = 0, stay = 0): Laid {
@@ -69,8 +70,8 @@ export class Stretch {
   }
 
   /** Several products at once, their answers [vector][row] under their names. */
-  private times(all: { m: Lies; x: Laid; out: string }[]): { v: Float64Array; at: number }[] {
-    const outs = all.map(({ m, x, out }) => this.numbers(out, m.rows * x.t)), work = all.reduce((a, { m, x }) => a + m.rows * m.cols * m.at.length * x.t, 0), each = Math.max(PIECE, work / (this.on.size * 6)), { v, at } = this.table;
+  private times(all: { m: Omit<Lies, 'on'>; x: Laid; out: string | Numbers }[]): Numbers[] {
+    const outs = all.map(({ m, x, out }) => (typeof out === 'string' ? this.numbers(out, m.rows * x.t) : out)), work = all.reduce((a, { m, x }) => a + m.rows * m.cols * m.at.length * x.t, 0), each = Math.max(PIECE, work / (this.on.size * 6)), { v, at } = this.table;
     let k = 0, first = 0;
     all.forEach(({ m, x }, i) => {
       if (m.cols !== x.n) throw new Error(`this matrix takes ${m.cols} values, got ${x.n}`);
@@ -82,6 +83,12 @@ export class Stretch {
     });
     this.on.job!(10, [at, k], first, work);
     return outs;
+  }
+
+  /** Rows of published weights times `t` words of `n` values. */
+  private rowsOf(w: Float32Array, rows: number, x: number, n: number, t: number, out: number) {
+    const step = t >= this.on.size * 2 ? rows : Math.max(8, Math.ceil(rows / (this.on.size * 2) / 4) * 4);
+    this.on.job!(13, [x, n, this.on.at(w), rows, out, step], t * Math.ceil(rows / step), t * n * rows);
   }
 
   /** The cosines and sines of the words' places, `rope` numbers a word. The same in every layer, so they are worked out once. */
@@ -111,7 +118,7 @@ export class Stretch {
     this.on.job!(12, [this.asks.at], heads, heads * t * (n + value) * (first + t + 8));
     if (a.open) {
       const open = this.numbers('open', t * heads);
-      this.on.job!(13, [stay!.at, hidden, this.on.at(a.open), heads, open.at], t, t * hidden * heads);
+      this.rowsOf(a.open, heads, stay!.at, hidden, t, open.at);
       for (let i = 0; i < t * heads; i++) for (let j = i * value, by = 1 / (1 + Math.exp(-open.v[i])); j < (i + 1) * value; j++) found.v[j] *= by;
     }
     const [y] = this.times([{ m: a.o, x: this.lay('told', found.at, heads * value, heads * value, t), out: 'y' }]);
@@ -123,7 +130,7 @@ export class Stretch {
     const { hidden, heads } = s, { head, conv, low } = s.delta!, n = heads * head, t = xs.length, stay = this.numbers('evened', t * hidden), bs = this.numbers('corrects', t * heads);
     const seen = this.lay('seen', this.flat('x', xs).at, hidden, hidden, t, before, s.eps, stay.at);
     const [q, k, v, f, g] = this.times((['q', 'k', 'v', 'f', 'g'] as const).map((m) => ({ m: a[m], x: seen, out: `raw ${m}` })));
-    this.on.job!(13, [stay.at, hidden, this.on.at(a.beta), heads, bs.at], t, t * hidden * heads);
+    this.rowsOf(a.beta, heads, stay.at, hidden, t, bs.at);
     // The words as they were before they were mixed: the next ones are mixed with them. After a guess all of them may have to be read again.
     const all = t > 1 && t <= AGAIN, first = all ? 0 : Math.max(0, t - conv + 1), part = (m: { v: Float64Array }, w: number, n: number) => m.v.subarray(w * n, (w + 1) * n);
     const raws = xs.slice(first).map((_, i) => { const raw = new Float64Array(3 * n); [q, k, v].forEach((m, j) => raw.set(part(m, first + i, n), j * n)); return raw; });
@@ -147,7 +154,7 @@ export class Stretch {
   gate(xs: Float64Array[], after: Even, eps: number, w: Float32Array, rows: number): { shown: Float64Array; score: Float64Array }[] {
     const t = xs.length, n = xs[0].length, stay = this.numbers('shown', t * n), score = this.numbers('score', t * rows);
     this.lay('x', this.flat('x', xs).at, n, n, t, after, eps, stay.at);
-    this.on.job!(13, [stay.at, n, this.on.at(w), rows, score.at], t, t * n * rows);
+    this.rowsOf(w, rows, stay.at, n, t, score.at);
     return xs.map((_, i) => ({ shown: stay.v.slice(i * n, (i + 1) * n), score: score.v.slice(i * rows, (i + 1) * rows) }));
   }
 
@@ -158,6 +165,34 @@ export class Stretch {
     this.on.job!(14, [gate.at, up.at, g.rows, mid.q, mid.fix, mid.scales, t], t, t * g.rows * 32);
     const [y] = this.times([{ m: d, x: mid, out: 'y' }]);
     return shown.map((_, i) => y.v.slice(i * d.rows, (i + 1) * d.rows));
+  }
+
+  /**
+   * What seats answer, as it is once it has travelled. `asked` has where each one's bytes lie and which of `xs` it is asked, up
+   * to `TOGETHER` of them; the answers come one after the other in that order. The bytes are those of `GlmRuntime`.
+   */
+  seats({ hidden, inter }: ExpertShape, asked: { at: number; of: number[] }[], xs: Float64Array[]): Float64Array {
+    const one = matrixBytes(inter, hidden), count = asked.reduce((n, a) => n + a.of.length, 0), answers = this.numbers('answers', count * hidden), laid = new Map<string, Laid>();
+    const mids = this.numbers('middles', 7 * asked.length), gates = this.numbers('gates', count * inter), ups = this.numbers('ups', count * inter), sub = (p: Numbers, from: number, n: number): Numbers => ({ v: p.v.subarray(from, from + n), at: p.at + from * 8 });
+    let first = 0;
+    const all = asked.map(({ at, of }, i) => {
+      const key = of.join(), t = of.length;
+      let x = laid.get(key);
+      if (!x) {
+        x = this.lay(`asked ${laid.size}`, this.flat('x', of.map((k) => xs[k])).at, hidden, hidden, t);
+        const by = x.by(); for (let k = 0; k < t; k++) by[k] = Math.fround(by[k]); // a vector's scale travels as a float32
+        laid.set(key, x);
+      }
+      const mid = this.lane(`middle ${i}`, inter, t), part = { x, mid, gate: sub(gates, first * inter, t * inter), up: sub(ups, first * inter, t * inter), out: sub(answers, first * hidden, t * hidden), at };
+      mids.v.set([part.gate.at, part.up.at, inter, mid.q, mid.fix, mid.scales, t], i * 7);
+      first += t;
+      return part;
+    });
+    this.times(all.flatMap(({ x, gate, up, at }) => [{ m: { at: [at], rows: inter, cols: hidden }, x, out: gate }, { m: { at: [at + one], rows: inter, cols: hidden }, x, out: up }]));
+    this.on.job!(18, [mids.at], asked.length, count * inter * 32);
+    this.times(all.map(({ mid, out, at }) => ({ m: { at: [at + 2 * one], rows: hidden, cols: inter }, x: mid, out })));
+    this.on.job!(17, [answers.at, hidden], count, count * hidden * 16);
+    return answers.v;
   }
 
   /** Several parts of one matrix, each for the same vectors: the output head. */

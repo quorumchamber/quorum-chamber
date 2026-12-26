@@ -12,10 +12,13 @@ import { silu } from '../model/exp.ts';
 import type { FloorThreads } from './floor-threads.ts';
 import { matrixBytes, seatBytes, type ExpertShape } from './q4.ts';
 import { TOGETHER, type Hands, type Place } from './shared.ts';
+import { Stretch } from './stretch.ts';
 
 const I16 = 32767;
 /** Vectors and answers one round may have. More wait for the next. */
 const VECTORS = 128, ANSWERS = 1024;
+/** Seats one stretch of C has at once. */
+const SEATS = 128;
 /** A piece worth going back to the counter for, in weights. */
 const PIECE = 2 ** 17;
 /** The next piece of the first half and of the second, seats asked, pieces and rows a piece in each half, seats whose first half is done. */
@@ -88,6 +91,8 @@ type Ask = { seats: number[]; x: Float64Array; ok: (outs: Float64Array[]) => voi
 export class SeatHall {
   readonly served = { calls: 0, read: 0 };
   private readonly at = new Map<number, Place>();
+  /** Where each seat's bytes lie, for the C kernel. */
+  private readonly lies = new Map<number, number>();
   private readonly desk: SeatDesk;
   private waiting: Ask[] = [];
   private soon: NodeJS.Immediate | null = null;
@@ -102,6 +107,7 @@ export class SeatHall {
   room(seat: number): Uint8Array {
     const { place, into } = this.on.room(seatBytes(this.shape));
     this.at.set(seat, place);
+    if (this.on.job) this.lies.set(seat, this.on.at(into));
     return into;
   }
 
@@ -130,6 +136,7 @@ export class SeatHall {
   private ask(asks: Ask[]): Float64Array[][] {
     const { hidden, inter } = this.shape, d = open(this.desk), { ctl } = d, groups = new Map<number, { j: number; t: number }>(), where: number[][] = [];
     if (asks.some((a) => a.seats.length > ANSWERS)) throw new Error(`${ANSWERS} seats at a time`);
+    if (this.on.job) return this.inC(asks);
     asks.forEach(({ x }, v) => { d.scale[v] = Math.fround(quantVec(x, d.q, v * hidden)); });
     let jobs = 0;
     asks.forEach(({ seats }, v) => where.push(seats.map((seat) => {
@@ -150,6 +157,23 @@ export class SeatHall {
     if (jobs) this.on.seats();
     this.served.calls += first;
     return where.map((own) => own.map((w) => { const k = d.first[Math.floor(w / TOGETHER)] + (w % TOGETHER); return d.out.slice(k * hidden, (k + 1) * hidden); }));
+  }
+
+  /** The same in long jobs of the C kernel, a hundred seats or so at a time. */
+  private inC(asks: Ask[]): Float64Array[][] {
+    const { hidden } = this.shape, xs = asks.map((a) => a.x), asked: { at: number; of: number[]; to: { ask: number; k: number }[] }[] = [], open = new Map<number, (typeof asked)[number]>(), outs = asks.map((a): Float64Array[] => new Array(a.seats.length));
+    asks.forEach(({ seats }, ask) => seats.forEach((seat, k) => {
+      let a = open.get(seat);
+      if (!a || a.of.length === TOGETHER) { open.set(seat, (a = { at: this.lies.get(seat)!, of: [], to: [] })); asked.push(a); }
+      a.of.push(ask); a.to.push({ ask, k });
+    }));
+    for (let i = 0; i < asked.length; i += SEATS) {
+      const some = asked.slice(i, i + SEATS), y = Stretch.on(this.on).seats(this.shape, some, xs);
+      let first = 0;
+      for (const { to } of some) for (const { ask, k } of to) outs[ask][k] = y.slice(first * hidden, ++first * hidden);
+    }
+    this.served.calls += asks.reduce((n, a) => n + a.seats.length, 0);
+    return outs;
   }
 
   async close() {

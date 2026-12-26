@@ -853,14 +853,15 @@ static napi_value node_job(napi_env env, napi_callback_info info) {
     // 12 words, 13 the first one's place, 14 inv, 15 the answers
     for (uint32_t h = from; h < to; h++) turn_of(P(double, 1), h);
   } else if (v[0] == 13) {
-    // Published rows times words: 1 words, 2 width, 3 rows, 4 how many rows, 5 out
-    const uint32_t n = U(2), rows = U(4);
+    // Published rows times words: 1 words, 2 width, 3 rows, 4 how many rows, 5 out, 6 rows a piece
+    const uint32_t n = U(2), rows = U(4), step = U(6), each = (rows + step - 1) / step;
     for (uint32_t i = from; i < to; i++) {
-      const double *x = P(double, 1) + (size_t)i * n;
-      double *y = P(double, 5) + (size_t)i * rows;
-      uint32_t r = 0;
-      for (; r + 4 <= rows; r += 4) sums4(P(float, 3) + (size_t)r * n, n, x, 4, y + r);
-      for (; r < rows; r++) sums4(P(float, 3) + (size_t)r * n, n, x, 1, y + r);
+      const double *x = P(double, 1) + (size_t)(i / each) * n;
+      double *y = P(double, 5) + (size_t)(i / each) * rows;
+      uint32_t r = i % each * step;
+      const uint32_t end = r + step < rows ? r + step : rows;
+      for (; r + 4 <= end; r += 4) sums4(P(float, 3) + (size_t)r * n, n, x, 4, y + r);
+      for (; r < end; r++) sums4(P(float, 3) + (size_t)r * n, n, x, 1, y + r);
     }
   } else if (v[0] == 14) {
     // The middle of an expert for a 4-bit product: 1 gate, 2 up, 3 width, 4 integers, 5 fixes, 6 scales, 7 words
@@ -869,6 +870,29 @@ static napi_value node_job(napi_env env, napi_callback_info info) {
     for (uint32_t i = from; i < to; i++) {
       gated(P(double, 1) + (size_t)i * n, P(double, 2) + (size_t)i * n, n, h);
       ready(h, n, i, U(7), P(int16_t, 4), P(int64_t, 5), P(double, 6));
+    }
+  } else if (v[0] == 17) {
+    // Seats' answers as they are once they have travelled as 16-bit integers (glm/hall.ts): 1 the answers, 2 width
+    const uint32_t n = U(2);
+    for (uint32_t i = from; i < to; i++) {
+      double *y = P(double, 1) + (size_t)i * n, m = 0;
+      for (uint32_t d = 0; d < n; d++) { y[d] = (float)y[d]; const double a = fabs(y[d]); m = a > m ? a : m; }
+      const double s = (float)(m / 32767);
+      for (uint32_t d = 0; d < n; d++) {
+        const double a = y[d] / s, up = ceil(a), r = a < up - 0.5 ? up - 1 : up, w = r > 32767 ? 32767 : r < -32767 ? -32767 : r;
+        y[d] = s > 0 && w == w ? (w + 0.0) * s : 0 * s;
+      }
+    }
+  } else if (v[0] == 18) {
+    // The middles of several experts, 1 the seven numbers of job 14 for each
+    for (uint32_t i = from; i < to; i++) {
+      const double *m = P(double, 1) + (size_t)i * 7;
+      const uint32_t n = (uint32_t)m[2], t = (uint32_t)m[6];
+      double h[n];
+      for (uint32_t w = 0; w < t; w++) {
+        gated((const double *)(uintptr_t)m[0] + (size_t)w * n, (const double *)(uintptr_t)m[1] + (size_t)w * n, n, h);
+        ready(h, n, w, t, (int16_t *)(uintptr_t)m[3], (int64_t *)(uintptr_t)m[4], (double *)(uintptr_t)m[5]);
+      }
     }
   } else if (v[0] == 16) {
     // Heads that keep tables take new words in (glm/delta.ts), 1 twenty numbers: 0-2 queries, keys and values before they are mixed, 3 how fast to forget, 4 how far a head
