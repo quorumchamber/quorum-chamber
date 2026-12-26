@@ -240,7 +240,7 @@ const make = {
     const src = await rooms(p);
     await p.setViewportSize({ width: 1200, height: 630 });
     await p.addStyleTag({ content: CSS });
-    await card(p, ['28 big open', 'models.', 'All made of', 'experts.'], [{ src, css: 'left:490px;top:66px;width:710px' }]);
+    await card(p, ['29 big open', 'models.', 'All made of', 'experts.'], [{ src, css: 'left:490px;top:66px;width:688px' }]);
     await relight(p);
     await p.waitForTimeout(300);
     await save(p, 'og-models');
@@ -255,7 +255,7 @@ const make = {
     const glm = (await p.locator('h1 .lit').innerText()).replace(/^All/, 'all').replace(' GLM', '\nGLM').split('\n');
     await p.setViewportSize({ width: 1200, height: 630 });
     await p.addStyleTag({ content: `${CSS} #og h1 { font-size: 88px !important; }` });
-    await card(p, [`${gb} GB`, 'holds', ...glm], [{ src, css: 'left:490px;top:66px;width:710px' }]);
+    await card(p, [`${gb} GB`, 'holds', ...glm], [{ src, css: 'left:490px;top:66px;width:688px' }]);
     await relight(p);
     await p.waitForTimeout(300);
     await save(p, `og-models-${gb}`);

@@ -6,7 +6,7 @@ export type Room = { id: string; name: string; rows: number; per: number; topK: 
 
 /** What people call it: the repository name without the maker, the size of the active part or the hyphens. */
 export function plainName(id: string): string {
-  const n = id.slice(id.indexOf('/') + 1).replace(/-A\d+B$/, '');
+  const n = id.slice(id.indexOf('/') + 1).replace(/-A\d+B(?=-|$)/, '');
   return n.startsWith('GLM-') ? n.replace(/^(GLM-[\d.]+)-/, '$1 ') : n.replace(/-/g, ' ');
 }
 

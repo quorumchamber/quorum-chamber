@@ -5,7 +5,7 @@ const lib = '../../web/src/lib/openModels';
 
 test('every listed model is made of experts, and GLM-5.2 has the seats the program sells', async () => {
   const { ROOMS } = await import(lib);
-  assert.equal(ROOMS.length, 28);
+  assert.equal(ROOMS.length, 29);
   for (const r of ROOMS) {
     assert.ok(r.rows > 0 && r.per > 1 && r.topK > 0 && r.topK < r.per, r.id);
     assert.equal(r.seats, r.rows * r.per);
@@ -18,6 +18,7 @@ test('names read the way people say them', async () => {
   const { plainName } = await import(lib);
   assert.equal(plainName('zai-org/GLM-5.3-Flash'), 'GLM-5.3 Flash');
   assert.equal(plainName('Qwen/Qwen3.8-2.4T-A95B'), 'Qwen3.8 2.4T');
+  assert.equal(plainName('mistralai/NemoChonk-Flash-422B-A24B-Preview'), 'NemoChonk Flash 422B Preview');
   assert.equal(plainName('moonshotai/Kimi-K3'), 'Kimi K3');
 });
 
