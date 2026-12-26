@@ -118,3 +118,25 @@ test('an answer that ended by itself is the same whatever length was allowed, so
     await room.close();
   }
 });
+
+test('what is asked after a text is still about the text, however long the talk gets', async () => {
+  const text = pages(2700, 'f'), read = (messages: { role: string; content: string }[], more: object = {}) => Buffer.from(ch.floor.promptFor({ messages, proof: null, maxNew: 160, ...more } as Parameters<typeof ch.floor.promptFor>[0])).toString('latin1');
+  const talk = [{ role: 'user', content: text }];
+  for (let n = 1; n <= 9; n++) {
+    talk.push({ role: 'assistant', content: `answer ${n} ${'v'.repeat(150)}` }, { role: 'user', content: `question ${n} ${'w'.repeat(60)}` });
+    const p = read(talk);
+    assert.ok(p.length <= 4096 - 160);
+    assert.ok(p.includes(text) && p.includes('answer 1 ') && p.endsWith(`question ${n} ${'w'.repeat(60)}\n<|assistant|>\n`), `question ${n}`);
+  }
+  assert.ok(!read(talk).includes('question 1 ') && read(talk).includes('answer 9 '), 'the turns between are what goes');
+  // Its answer left no room for another question: the text and the question go together.
+  const full = read([{ role: 'user', content: text }, { role: 'assistant', content: 'x'.repeat(900) }, { role: 'user', content: 'and why?' }]);
+  assert.ok(full.includes(`${text}\n\nand why?`) && !full.includes('xxx'));
+  // A second text takes the place of the first, and one longer than the window is refused by itself.
+  const other = pages(2600, 'g'), two = read([...talk, { role: 'assistant', content: 'yes' }, { role: 'user', content: other }]);
+  assert.ok(two.includes(other) && !two.includes(text));
+  assert.throws(() => read([...talk, { role: 'assistant', content: 'yes' }, { role: 'user', content: pages(3300, 'h') }]), /keep it under 3400/);
+  // In a smaller window too: a page and a question about it.
+  const page = pages(1300, 'i'), small = read([{ role: 'user', content: page }, { role: 'assistant', content: 'y'.repeat(120) }, { role: 'user', content: 'who?' }], { window: 1750 });
+  assert.ok(small.includes(page) && small.includes('who?'));
+});

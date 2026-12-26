@@ -379,7 +379,7 @@ export function RealChamber() {
     .filter((m) => m.content)
     .slice(-20);
   const home = () => map.current.home;
-  const ahead = useEarly(draft, !!status?.early && status.phase === 'ready' && !running && !share, soFar, (d, first) => {
+  const ahead = useEarly(draft, !!status?.early && status.phase === 'ready' && !running && !share, A_PAGE, soFar, (d, first) => {
     if (first) { map.current.heat = new Float32Array(LAYERS * EXPERTS); map.current.recent = []; setPin(null); }
     d.heat?.forEach((h, i) => (map.current.heat[i] += h));
     paint();

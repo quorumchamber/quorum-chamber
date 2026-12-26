@@ -153,6 +153,8 @@ const LONG = 1_200;
 class TooLong extends Error {}
 const MAX_MESSAGES = 40;
 const DROP_STEP = 4;
+/** A message of this many letters is a text to talk about. */
+const A_TEXT = 1_200;
 const MAX_NEW = 600;
 /** With this many chats going, an answer is kept to this many tokens, so that all of them have room. */
 const CROWD = 12, IN_A_CROWD = 160;
@@ -336,20 +338,29 @@ export class FloorServer {
   /**
    * The prompt for a chat: the intro, then the latest turns that fit. Old turns are dropped two exchanges at a time,
    * so the start of the window stays put for several turns and the floor keeps reusing what it has already read.
+   * A text somebody sent stays, with the answer to it: what they ask next is about that.
    */
-  promptFor(job: Pick<Job, 'messages' | 'proof' | 'window'>): number[] {
-    const tok = this.tok!, most = Math.min(job.window ?? MAX_PROMPT, this.longest - MAX_NEW);
+  promptFor(job: Pick<Job, 'messages' | 'proof' | 'window'> & { maxNew?: number }): number[] {
+    const tok = this.tok!, whole = Math.min(job.window ?? this.longest, this.longest - (job.maxNew ?? MAX_NEW));
     const own = job.messages[0]?.role === 'system';
     const lead = own ? [job.messages[0]] : job.proof ? [] : [this.introMsg()];
-    const turns = own ? job.messages.slice(1) : job.messages;
-    const last = turns.length - 1;
-    for (let from = 0; from <= last; from += DROP_STEP) {
+    const turns = own ? job.messages.slice(1) : job.messages, last = turns.length - 1;
+    const idsOf = (some: Msg[]) => chatIds(tok, this.o.c, [...lead, ...some]);
+    const text = turns.findLastIndex((m, i) => i < last && m.role === 'user' && m.content.length >= A_TEXT), first = text < 0 ? [] : turns.slice(text, text + (turns[text + 1].role === 'assistant' ? 2 : 1));
+    const after = (at: number) => (at > text ? [...first, ...turns.slice(Math.max(at, text + first.length))] : turns.slice(at));
+    for (let from = 0; ; from += DROP_STEP) {
       let at = from;
       while (at < last && turns[at].role !== 'user') at++;
-      const ids = chatIds(tok, this.o.c, [...lead, ...turns.slice(at)]);
-      if (ids.length <= most) return ids;
+      if (at >= last) break;
+      const ids = idsOf(after(at));
+      if (ids.length <= whole) return ids;
     }
-    const ids = chatIds(tok, this.o.c, [...lead, turns[last]]);
+    // Only the newest question is left, with the text if there is room for it, and without its first answer if there isn't for that.
+    for (const some of first.length ? [after(last), [{ ...turns[last], content: `${first[0].content}\n\n${turns[last].content}` }]] : []) {
+      const ids = idsOf(some);
+      if (ids.length <= whole) return ids;
+    }
+    const ids = idsOf([turns[last]]), most = Math.min(job.window ?? MAX_PROMPT, whole);
     if (ids.length > most) throw new TooLong(`your message is ${ids.length} tokens long, counting the few lines that go in front of it; keep it under ${most}`);
     return ids;
   }
@@ -790,23 +801,23 @@ export class FloorServer {
   }
 
   /** The tokens a chat starts with whatever is still added to its last message. That one's last word may yet grow, unless a space follows it. */
-  private sureOf(messages: Msg[]): number[] {
+  private sureOf(messages: Msg[], maxNew: number): number[] {
     const last = messages[messages.length - 1], sure = last.content.slice(0, Math.max(0, last.content.search(/\s\S*$/))).trimEnd();
     if (!sure) return [];
-    const [a, b] = [' A', '\nZ'].map((next) => this.promptFor({ messages: [...messages.slice(0, -1), { role: 'user', content: sure + next }], proof: null }));
+    const [a, b] = [' A', '\nZ'].map((next) => this.promptFor({ messages: [...messages.slice(0, -1), { role: 'user', content: sure + next }], proof: null, maxNew }));
     return a.slice(0, shared(a, b));
   }
 
-  /** {id, messages}: a chat whose last message is still being written. It is read as far as it goes, and /v1/chat with `early: id` starts from there. */
+  /** {id, messages, maxTokens}: a chat whose last message is still being written, and how long its answer may be. It is read as far as it goes, and /v1/chat with `early: id` starts from there. */
   private async readEarly(req: IncomingMessage, res: ServerResponse) {
     if (this.phase !== 'ready') return json(res, 503, { error: `the chamber is ${this.phase}: ${this.step}` });
     let ids: number[], id: string;
     try {
-      const b = JSON.parse((await readBody(req, 256 * 1024)).toString('utf8')) as { id?: unknown; messages?: Msg[] };
+      const b = JSON.parse((await readBody(req, 256 * 1024)).toString('utf8')) as { id?: unknown; messages?: Msg[]; maxTokens?: unknown };
       const messages = Array.isArray(b.messages) ? turnsOf(b.messages) : [];
       if (typeof b.id !== 'string' || !EARLY_ID.test(b.id) || messages.at(-1)?.role !== 'user') return json(res, 400, { error: 'body must be JSON: {id, messages}, the last message from the user' });
       id = b.id;
-      ids = this.sureOf(messages);
+      ids = this.sureOf(messages, asked(b.maxTokens, 0, '').maxNew);
     } catch (e) {
       return json(res, 400, { error: e instanceof TooLong ? e.message : 'body must be JSON: {id, messages}' });
     }
