@@ -1,0 +1,91 @@
+// How good a model's answers are, on short questions whose answers can be checked by a machine. Asks any address that
+// speaks the OpenAI way, four at a time, and says how many were right, kind by kind. The questions are ours and few: enough to
+// see whether one demo model is clearly better than another, and nothing to publish as a benchmark.
+//   npx tsx devtools/compare.ts https://quorumchamber.com/v1 out.json
+//   npx tsx devtools/compare.ts --show a.json b.json
+import { readFileSync, writeFileSync } from 'node:fs';
+
+const KINDS = ['fact', 'sum', 'order', 'think', 'code', 'text', 'steps', 'tongue'] as const;
+type Kind = (typeof KINDS)[number];
+const ASKS: [Kind, string, RegExp][] = [
+  ['fact', 'What is the capital of Australia? Answer with the city only.', /canberra/i],
+  ['fact', 'Which planet has the most mass in the solar system?', /jupiter/i],
+  ['fact', 'Who wrote "One Hundred Years of Solitude"?', /garc[ií]a m[aá]rquez/i],
+  ['fact', 'What gas do plants take in for photosynthesis?', /carbon dioxide|CO2|CO₂/i],
+  ['fact', 'In which year did the Berlin Wall fall?', /1989/],
+  ['fact', 'What is the chemical symbol for tungsten?', /\bW\b/],
+  ['fact', 'Which ocean lies between Africa and Australia?', /indian/i],
+  ['fact', 'What does HTTP stand for?', /hypertext transfer protocol/i],
+  ['sum', 'What is 17 times 24? Give the number.', /\b408\b/],
+  ['sum', 'What is 1000 minus 387? Give the number.', /\b613\b/],
+  ['sum', 'A shirt costs 40 dollars and is 25% off. What do I pay?', /\b30\b/],
+  ['sum', 'I read 12 pages a day. How many days for a 300 page book?', /\b25\b/],
+  ['sum', 'What is 3/4 plus 1/8 as a fraction?', /7\s*\/\s*8|seven[- ]eighths/i],
+  ['sum', 'A train goes 180 km in 2.5 hours. What is its average speed in km/h?', /\b72\b/],
+  ['sum', 'What is the next number: 2, 6, 12, 20, 30?', /\b42\b/],
+  ['sum', 'Three pens and two books cost 19 dollars. A book costs 5. What does a pen cost?', /\$?\b3\b|three dollars/i],
+  ['order', 'Reply with exactly one word: the opposite of "cold".', /^\W*(hot|warm)\W*$/i],
+  ['order', 'List three fruits, separated by commas, and nothing else.', /^\W*[\p{L} ]+,\s*[\p{L} ]+,\s*(and )?[\p{L} ]+\W*$/iu],
+  ['order', 'Write the word "seat" in capital letters. Nothing else.', /^\W*SEAT\W*$/],
+  ['order', 'Answer yes or no only: is 91 a prime number?', /^\W*no\W*$/i],
+  ['order', 'Give me a JSON object with the keys "name" and "age" for Ada, who is 36. Only the JSON.', /^\s*(```(json)?\s*)?\{\s*"name"\s*:\s*"Ada"\s*,\s*"age"\s*:\s*"?36"?\s*\}\s*(```)?\s*$/i],
+  ['order', 'Translate to Spanish, and give only the translation: "The library opens at nine."', /biblioteca (se )?abre a las (nueve|9)/i],
+  ['order', 'Put these in order from smallest to largest: 9, 2, 14, 5. Only the numbers, with commas.', /^\W*2,\s*5,\s*9,\s*14\W*$/],
+  ['think', 'Tom is taller than Ann. Ann is taller than Raj. Who is the shortest?', /\braj\b/i],
+  ['think', 'If it takes 5 machines 5 minutes to make 5 cups, how long do 100 machines take to make 100 cups?', /\b(5|five) minutes?[^\d]*$/i],
+  ['think', 'A bat and a ball cost 1.10 dollars together. The bat costs 1 dollar more than the ball. What does the ball cost?', /0?\.05|5 cents|five cents/i],
+  ['think', 'I have two brothers and each of them has one sister. I am a girl. How many children are we?', /\b(3|three)\b/i],
+  ['think', 'Yesterday was Tuesday. What day is tomorrow?', /thursday/i],
+  ['think', 'A farmer has 17 sheep. All but 9 run away. How many are left?', /\b(9|nine)\b(?! *= *8)(?![\s\S]*\b8\b)/i],
+  ['think', 'Which weighs more: a kilogram of feathers or a kilogram of iron?', /same|equal|neither/i],
+  ['think', 'I put a coin in a cup, turn the cup upside down on the table, then lift the cup and carry it to the kitchen. Where is the coin?', /\btable\b/i],
+  ['code', 'Write a Python function is_even(n) that returns True when n is even. Only the code.', /def is_even\(n[^)]*\)[^:]*:[\s\S]*n\s*(%\s*2\s*==\s*0|&\s*1)/],
+  ['code', 'What does this print in Python? print(len("quorum") * 2)', /\b12\b/],
+  ['code', 'What does this print in Python? print([x*x for x in range(4)])', /\[?0,\s*1,\s*4,\s*9\]?/],
+  ['code', 'Write an SQL query that counts the rows of a table named orders. Only the query.', /select\s+count\(\s*(\*|1|\w+)\s*\)[\s\S]*from\s+[`"]?orders/i],
+  ['code', 'Which Linux command shows the last lines of a file?', /\btail\b/],
+  ['code', 'In JavaScript, what does [1,2,3].map(x => x * 2) return?', /\[?\s*2,\s*4,\s*6\s*\]?/],
+  ['text', 'Fix the grammar and give only the sentence: "He go to school every days."', /he goes to school every day\W*$/i],
+  ['text', 'In one word, is this review good or bad? "The soup was cold and the waiter forgot us twice."', /\b(bad|negative)\b/i],
+  ['text', 'Read this: "Mina moved from Oslo to Lisbon in 2019 to open a bakery." Which city did Mina leave?', /\boslo\b/i],
+  ['steps', 'Apples are 3 for 2 dollars and a pear is 1.50 dollars. What do 12 apples and 2 pears cost together?', /\b11(\.00)?\b/],
+  ['steps', 'A meeting starts at 10:45 and lasts 95 minutes. When does it end?', /12:20/],
+  ['steps', 'It is March 28. What date is it in 10 days?', /april 7|7(th)?( of)? april/i],
+  ['steps', 'What is 15% of 240, plus 12?', /\b48\b/],
+  ['steps', 'Convert 68 degrees Fahrenheit to Celsius.', /\b20\b/],
+  ['steps', 'Which number is larger, 9.11 or 9.9?', /9\.90? (is )?(the )?(larger|bigger|greater)|^\W*9\.9\b/i],
+  ['steps', 'List the five smallest prime numbers above 20.', /23,\s*29,\s*31,\s*37,?\s*(and\s*)?41/],
+  ['steps', 'How many times is the letter r in the word strawberry?', /\b(3|three)\b/i],
+  ['steps', 'Write one sentence of exactly five words about the sea.', /^\W*([\p{L}'’-]+[\s,]+){4}[\p{L}'’-]+\W*$/u],
+  ['steps', 'A tank holds 60 liters. It fills at 5 liters a minute and leaks 2 liters a minute. How many minutes until it is full?', /\b20\b/],
+  ['tongue', '\ub300\ud55c\ubbfc\uad6d\uc758 \uc218\ub3c4\ub294 \uc5b4\ub514\uc778\uac00\uc694? \ub3c4\uc2dc \uc774\ub984\ub9cc \ub2f5\ud558\uc138\uc694.', /\uc11c\uc6b8/],
+  ['tongue', '\ub2e4\uc74c \ubb38\uc7a5\uc744 \uc601\uc5b4\ub85c \uc62e\uaca8 \uc8fc\uc138\uc694: "\uc624\ub298\uc740 \ube44\uac00 \uc640\uc11c \uc9d1\uc5d0 \uc788\uc5c8\ub2e4."', /rain[\s\S]*(home|house|inside)|(home|house|inside)[\s\S]*rain/i],
+  ['tongue', '\uc0ac\uacfc 3\uac1c\uc5d0 2\ucc9c\uc6d0\uc774\uba74 \uc0ac\uacfc 9\uac1c\ub294 \uc5bc\ub9c8\uc778\uac00\uc694?', /6[,.]?000|6\ucc9c|\uc721\ucc9c/],
+  ['tongue', '水的化学式是什么？只回答化学式。', /H2O|H₂O/i],
+  ['tongue', '小明有12个苹果，给了朋友5个，又买了8个。现在有几个？', /15/],
+  ['tongue', '¿Cuántos días tiene un año bisiesto?', /366/],
+];
+type Answer = { kind: Kind; ask: string; said: string; right: boolean; seconds: number; tokens: number };
+const count = (all: Answer[]) => KINDS.map((k) => { const own = all.filter((a) => a.kind === k); return `${k} ${own.filter((a) => a.right).length}/${own.length}`; }).join(', ');
+const total = (name: string, all: Answer[]) => console.log(`${name}: ${all.filter((a) => a.right).length} of ${all.length} right (${count(all)}); ${(all.reduce((n, a) => n + a.tokens, 0) / all.length).toFixed(0)} tokens an answer`);
+
+const [first, ...rest] = process.argv.slice(2);
+if (first === '--show') {
+  const files = rest.map((f) => ({ f, all: JSON.parse(readFileSync(f, 'utf8')) as Answer[] }));
+  ASKS.forEach(([, ask], i) => { console.log(`\n${ask}`); for (const { f, all } of files) console.log(`  ${all[i].right ? 'ok ' : 'NO '} ${f.split('/').at(-1)}: ${all[i].said.replace(/\s+/g, ' ').slice(0, 220)}`); });
+  console.log(''); for (const { f, all } of files) total(f, all);
+} else {
+  const out: Answer[] = new Array(ASKS.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Number(process.env.AT_ONCE ?? 4) }, async () => {
+    for (let i = next++; i < ASKS.length; i = next++) {
+      const [kind, ask, want] = ASKS[i], t = performance.now();
+      const r = await fetch(`${first}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content: ask }], max_tokens: 160 }) });
+      if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+      const j = await r.json() as { choices: { message: { content: string } }[]; usage?: { completion_tokens: number } }, said = j.choices[0].message.content.trim();
+      out[i] = { kind, ask, said, right: want.test(said), seconds: (performance.now() - t) / 1000, tokens: j.usage?.completion_tokens ?? 0 };
+    }
+  }));
+  if (rest[0]) writeFileSync(rest[0], JSON.stringify(out, null, 1));
+  total(first, out);
+}
