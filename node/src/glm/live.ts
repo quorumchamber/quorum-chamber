@@ -3,6 +3,7 @@
 // going back after a bad answer is only forgetting the last few.
 //
 // The floor's half is 17B weights: 70 GB of memory as they were published, 9.7 or 18.9 packed (src/glm/packed.ts).
+import { setImmediate as sent } from 'node:timers/promises';
 import type { Wire } from '../floor/pool.ts';
 import { SeatPool, type PoolOptions } from '../floor/pool.ts';
 import { WORTH, type Ahead } from '../ahead.ts';
@@ -178,7 +179,8 @@ export class LiveGlm {
       if (opens) came = xs;
       const at = layer.attend(xs, pasts[stop], first === undefined ? undefined : pasts[first], picked), told = layer.routes(at), seen = at.map((x, t) => ({ x, ...told[t] }));
       const asks = seen.map(({ shown, picks }) => ({ x: shown, seats: [...(picks?.keys() ?? [])].map((e) => (i - dense) * experts + e) }));
-      const back = layer.seated ? await pool.many(i, asks) : asks.map(() => []), own = layer.share(seen.map((a) => a.shown));
+      // The floor has an expert of its own in every layer, and works it out while the seats' answers are on their way.
+      const ours = () => layer.share(seen.map((a) => a.shown)), [back, own] = layer.seated ? await Promise.all([pool.many(i, asks), sent().then(ours)]) : [asks.map(() => []), ours()];
       if (layer.seated) calls.push({ layer: i, seats: asks.flatMap((a) => a.seats) });
       xs = seen.map(({ x, shown, picks }, t) => layer.finish(x, shown, picks, new Map([...(picks?.keys() ?? [])].map((e, k) => [e, back[t][k]])), own[t]));
       if (closes !== undefined) xs = xs.map((x, t) => this.gates[closes].close(came[t], x));

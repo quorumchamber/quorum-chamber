@@ -90,6 +90,22 @@ test('machines that hold a few seats each say what one machine holding all of th
   } finally { await c.close(); }
 });
 
+test('the floor works out its own expert while the seats are still answering', async (t) => {
+  const { pool, close } = await chamber([['a', ALL]]), ask = pool.many, share = FloorLayer.prototype.share;
+  let own = 0, meanwhile = 0;
+  t.after(() => { FloorLayer.prototype.share = share; return close(); });
+  FloorLayer.prototype.share = function (shown) { own++; return share.call(this, shown); };
+  pool.many = async (...asked) => {
+    const had = own, back = await ask(...asked);
+    for (let i = 0; own === had && i < 200; i++) await new Promise((go) => setTimeout(go, 5));
+    if (own > had) meanwhile++;
+    return back;
+  };
+  const { tokens } = await live.say(PROMPT, 1, pool);
+  assert.deepEqual(tokens, alone.slice(0, 1));
+  assert.equal(meanwhile, s.layers - s.dense);
+});
+
 test('every machine ends with a signed voucher for exactly the calls it answered', async () => {
   const c = await chamber(HALVES);
   try {
