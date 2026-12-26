@@ -26,6 +26,7 @@ export function Footer() {
             <Link href="/predictable/">How predictable are you?</Link>
             <Link href="/which/">Which seat are you?</Link>
             <Link href="/together/">Your group chat</Link>
+            <Link href="/page/">Ask any web page</Link>
             <Link href="/agents/">Ask your AI</Link>
             <Link href="/models/">Open models</Link>
             <Link href="/600/">Answer for GLM-5.2</Link>

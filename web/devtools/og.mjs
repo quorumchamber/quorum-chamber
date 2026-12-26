@@ -1,5 +1,5 @@
 // Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-predictable, og-sit, og-room, og-friend, og-together, og-ling, og-agents, og-word, og-cent, og-shipped, og-poem, og-run, og-runnew.
-// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home six fast race prompt seat live atlas models memory which predictable sit room friend together ling agents word again cent shipped poem run runnew]
+// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home six fast race prompt page seat live atlas models memory which predictable sit room friend together ling agents word again cent shipped poem run runnew]
 // `live` and `which` ask the real demo something and shoot what it lights up. PLAYWRIGHT_FROM=<dir>/ says where playwright lives.
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -137,6 +137,19 @@ const make = {
     await relight(p);
     await p.waitForTimeout(300);
     await save(p, 'og-race');
+  },
+  /** A bookmarks bar with the button on it, over the top of the page's own article. */
+  async page() {
+    const p = await open('/page/?test', 1200, 630);
+    await p.addStyleTag({ content: `${CSS} #og h1 { top: 92px; transform: none; width: auto; font-size: 104px !important; line-height: 1 !important; }
+      #og .bm { position: absolute; left: 0; right: 0; top: 356px; display: flex; align-items: center; gap: 44px; height: 92px; padding: 0 48px; background: #17202e; font-size: 25px; letter-spacing: -0.015em; color: #8a96a8; }
+      #og .bm b { display: inline-flex; align-items: center; height: 60px; padding: 0 26px; border-radius: 11px; background: #fff; color: #05080e; font-size: 29px; font-weight: 500; letter-spacing: -0.025em; }
+      #og .pg { position: absolute; left: 0; right: 0; top: 448px; bottom: 0; padding: 40px 48px 0; background: #f4f1ea; color: #14120f; font-size: 50px; line-height: 1.12; font-weight: 500; letter-spacing: -0.035em; }` });
+    await card(p, ['Ask the page', 'you’re on.'], []);
+    await p.evaluate(() => { const og = document.getElementById('og'), bar = document.createElement('div'), pg = document.createElement('div'); bar.className = 'bm'; bar.innerHTML = '<span>Mail</span><span>News</span><span>Recipes</span><b>Ask this page</b><span>Maps</span><span>To read</span>'; pg.className = 'pg'; pg.textContent = document.querySelector('article h3').textContent; og.append(bar, pg); });
+    await relight(p);
+    await p.waitForTimeout(300);
+    await save(p, 'og-page');
   },
   /** The board of the page, with what a pirate does to it. */
   async prompt() {
