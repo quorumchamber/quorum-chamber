@@ -45,6 +45,7 @@
     "!dist/real/agent.js",
     "!dist/real/chamber.js",
     "!dist/real/crowd.js",
+    "!dist/real/early.js",
     "!dist/real/floor-server.js",
     "!dist/real/foresee.js",
     "!dist/real/gone.js",

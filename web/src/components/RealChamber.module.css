@@ -42,6 +42,9 @@
 .reading > div { height: 4px; border-radius: 2px; background: var(--line-2); overflow: hidden; }
 .reading i { display: block; height: 100%; background: var(--air); transform-origin: left; transition: transform 180ms linear; }
 @media (prefers-reduced-motion: reduce) { .reading i { transition: none; } }
+/* It sits on the box it speaks of. */
+.already { margin: 0; max-width: none; padding: var(--s3) var(--s4) 0; background: var(--deck-2); border-top: 1px solid var(--line); }
+.already + .composer { border-top: 0; }
 .user { padding-left: var(--s3); border-left: 1px solid var(--line-3); }
 .bot { scroll-margin-top: 88px; padding-left: var(--s3); border-left: 1px solid var(--air); }
 .answer { margin: 0; white-space: pre-wrap; line-height: 1.65; color: var(--text); font-size: 16px; }
@@ -134,4 +137,5 @@
   .mapCol { padding: var(--s4); }
   .canvas { height: 220px; }
   .composer { padding: var(--s3); }
+  .already { padding: var(--s3) var(--s3) 0; }
 }

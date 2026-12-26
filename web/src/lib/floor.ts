@@ -64,9 +64,11 @@ export type Status = {
   rooms?: boolean;
   /** How many seats a question may have its asker's own tab work on. */
   own?: number;
+  /** This floor reads a long text before its question is asked. */
+  early?: boolean;
 };
 
-export type StartEv = { /** The asker's own seats, when they put this answer before the others in line. */ seats?: number; promptTokens: number; reused?: number; seed: string; temperature: number; topP: number; maxNew: number; proof: string | null; tab: string; machines: { index: number; label: string; node: string; seats: number }[] };
+export type StartEv = { /** The asker's own seats, when they put this answer before the others in line. */ seats?: number; promptTokens: number; reused?: number; /** Tokens of this question that were read before it was asked. */ early?: number; seed: string; temperature: number; topP: number; maxNew: number; proof: string | null; tab: string; machines: { index: number; label: string; node: string; seats: number }[] };
 /** `pass`: which word of its trip to the seats this is, of how many. The first one carries the time. */
 export type TokenEv = { /** What the asker's own seats were asked for this word: the seat, its vector, and the fingerprint of the right answer. */ own?: [number, string, string][]; i: number; id: number; text: string; ms: number; pass?: [number, number]; e: number[][]; m: number[][]; c: number[]; a: [number, number] };
 export type VoucherEv = { m: number; node: string; tab: string; cumulative: string; usage: string; sig: string };
@@ -125,13 +127,13 @@ export const takenBy = (h: Holders, wallet = ''): Set<number> => new Set(h.holde
   return Array.from({ length: h.seats }, (_, i) => i).filter((i) => bits[i >> 3] & (1 << (i & 7)));
 }));
 
-export type ChatBody = { messages?: { role: 'system' | 'user' | 'assistant'; content: string }[]; proof?: string; maxTokens?: number; temperature?: number; seed?: string; /** Seats to leave empty: base64, one bit a seat. */ empty?: string; /** Seats this tab holds, whose calls it wants to work out too. */ own?: number[] };
+export type ChatBody = { messages?: { role: 'system' | 'user' | 'assistant'; content: string }[]; proof?: string; maxTokens?: number; temperature?: number; seed?: string; /** Seats to leave empty: base64, one bit a seat. */ empty?: string; /** Seats this tab holds, whose calls it wants to work out too. */ own?: number[]; /** The name its question was read under before it was asked (readEarly.ts). */ early?: string };
 
 /** POST a chat and dispatch the server-sent events as they arrive. Resolves when the stream ends. */
 export const chat = (body: ChatBody, on: Handlers, signal?: AbortSignal, seatKey?: string) => told('chat', body, on, signal, seatKey);
 
 /** Sends something to the floor and hands over what it says, event by event. */
-export async function told(path: 'chat' | 'foresee' | 'sit' | 'watch', body: unknown, on: object, signal?: AbortSignal, seatKey?: string): Promise<void> {
+export async function told(path: 'chat' | 'early' | 'foresee' | 'sit' | 'watch', body: unknown, on: object, signal?: AbortSignal, seatKey?: string): Promise<void> {
   const res = await fetch(`${FLOOR}${path === 'watch' ? '/pay' : ''}/v1/${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(seatKey && { authorization: `Bearer ${seatKey}` }) }, body: JSON.stringify(body), signal });
   if (!res.ok || !res.body) {
     let msg = `the floor answered ${res.status}`;

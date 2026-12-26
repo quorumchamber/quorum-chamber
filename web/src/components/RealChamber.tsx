@@ -19,6 +19,7 @@ import { Decode } from './Decode';
 import { colored, doneBy, hueIn, OwnSeats, useOwnSeats, type Did } from './OwnSeats';
 import { Roll } from './Roll';
 import { fenced, together } from '@/lib/answer';
+import { useEarly, type EarlyRead } from '@/lib/readEarly';
 import { step } from '@/lib/step';
 import { wordsOf } from '@/lib/wordtrace';
 import { AnswerPicture, type Told } from './AnswerPicture';
@@ -45,7 +46,7 @@ const took = ({ ms, pass }: Tok) => (pass?.[0] ? 'same trip as the word before' 
 const said = (toks: Tok[]) => toks.filter((k) => k.text).length;
 type Sent = { messages: { role: 'user' | 'assistant'; content: string }[]; maxTokens: number; temperature?: number; seed: string };
 type UserTurn = { role: 'user'; text: string };
-type BotTurn = { role: 'assistant'; toks: Tok[]; queue: number | null; prefillMs: number | null; /** Tokens of the question read so far, of how many. */ read?: [number, number]; done: DoneEv | null; error: string | null; /** Seats left empty for this answer. */ home: number; /** What its dice were thrown from. */ seed: string; /** What was sent for it. */ sent: Sent; /** Seats this tab held for it. */ own: number[]; /** Tokens written so far while the same answer is written once more over the first. */ redo?: number | null; /** Why that stopped. */ stopped?: string; /** The seats that put it before the others in line: the asker's own, or lent by a friend. */ mine?: number; lent?: boolean };
+type BotTurn = { role: 'assistant'; toks: Tok[]; queue: number | null; prefillMs: number | null; /** Tokens of the question read so far, of how many. */ read?: [number, number]; /** Tokens of it read before Ask. */ early?: number; done: DoneEv | null; error: string | null; /** Seats left empty for this answer. */ home: number; /** What its dice were thrown from. */ seed: string; /** What was sent for it. */ sent: Sent; /** Seats this tab held for it. */ own: number[]; /** Tokens written so far while the same answer is written once more over the first. */ redo?: number | null; /** Why that stopped. */ stopped?: string; /** The seats that put it before the others in line: the asker's own, or lent by a friend. */ mine?: number; lent?: boolean };
 type Turn = UserTurn | BotTurn;
 /** The first answer of a talk has nothing before it, so a link can have the model write it again for somebody else. */
 function Resend({ q, t }: { q: string; t: BotTurn }) {
@@ -64,6 +65,13 @@ const Reading = ({ read: [got, of] }: { read: [number, number] }) => (
   <div className={s.reading}>
     <p className="note">Reading your page, <b className="num">{Math.min(got, of)}</b> of <b className="num">{of}</b> tokens</p>
     <div role="progressbar" aria-label="Tokens read" aria-valuemin={0} aria-valuemax={of} aria-valuenow={Math.min(got, of)}><i style={{ transform: `scaleX(${of ? Math.min(1, got / of) : 0})` }} /></div>
+  </div>
+);
+/** A long text in the box, read before Ask. */
+const ReadingAlready = ({ read: { got, of } }: { read: EarlyRead }) => (
+  <div className={`${s.reading} ${s.already}`} role="status">
+    <p className="note">{got < of ? <>Reading it already, <b className="num">{got}</b> of <b className="num">{of}</b> tokens</> : <><b>It has read this.</b> Add your question, or just press Ask</>}</p>
+    <div aria-hidden="true"><i style={{ transform: `scaleX(${of ? Math.min(1, got / of) : 0})` }} /></div>
   </div>
 );
 /** What somebody asked. A pasted page shows its first lines and its last. */
@@ -300,7 +308,8 @@ export function RealChamber() {
       setRunning(true);
       setPin(null);
       setAudit([0, 0]);
-      map.current.heat = new Float32Array(LAYERS * EXPERTS);
+      // What was read of it before Ask stays lit.
+      if (!body.early) map.current.heat = new Float32Array(LAYERS * EXPERTS);
       map.current.recent = [];
       paint();
       step('ask');
@@ -315,7 +324,7 @@ export function RealChamber() {
               setStart(d);
               map.current.n = d.machines.length;
               setLanes(d.machines.map(() => ({ calls: 0, vouchers: 0, verified: 0, noCrypto: false, last: null })));
-              sink.meta({ queue: null, mine: d.seats, lent, read: [got = 0, (of = d.promptTokens - (d.reused ?? 0))] });
+              sink.meta({ queue: null, mine: d.seats, lent, early: d.early, read: [got = 0, (of = d.promptTokens - (d.reused ?? 0))] });
             },
             prefill: (d) => {
               d.heat.forEach((h, i) => (map.current.heat[i] += h));
@@ -362,21 +371,30 @@ export function RealChamber() {
     [paint],
   );
 
+  /** The talk up to here, the way it goes with the next question. */
+  const soFar = () => turns
+    .map((t) => (t.role === 'user' ? { role: 'user' as const, content: t.text } : { role: 'assistant' as const, content: t.toks.map((x) => x.text).join('') }))
+    .filter((m) => m.content)
+    .slice(-20);
+  const home = () => map.current.home;
+  const ahead = useEarly(draft, !!status?.early && status.phase === 'ready' && !running && !share, soFar, (d, first) => {
+    if (first) { map.current.heat = new Float32Array(LAYERS * EXPERTS); map.current.recent = []; setPin(null); }
+    d.heat?.forEach((h, i) => (map.current.heat[i] += h));
+    paint();
+  });
+
   const ask = (text: string, temperature?: number) => {
     const q = text.trim();
     if (!q || running || own.coming) return;
     if (q.length >= 800 && !q.startsWith('Here is a page from a book.')) step('pasted');
-    const history = turns
-      .map((t) => (t.role === 'user' ? { role: 'user' as const, content: t.text } : { role: 'assistant' as const, content: t.toks.map((x) => x.text).join('') }))
-      .filter((m) => m.content)
-      .slice(-20);
-    const at = turns.length + 1, home = map.current.home, seed = newSeed(), mine = home || !status?.own ? [] : own.seats;
+    const history = soFar(), early = home() ? undefined : ahead.taken();
+    const at = turns.length + 1, gone = home(), seed = newSeed(), mine = gone || !status?.own ? [] : own.seats;
     const sent: Sent = { messages: [...history, { role: 'user', content: q }], maxTokens: MOST, temperature, seed };
-    setTurns((ts) => [...ts, { role: 'user', text: q }, { role: 'assistant', toks: [], queue: null, prefillMs: null, done: null, error: null, home: home ? home.reduce((a, b) => a + b, 0) : 0, seed, sent, own: mine }]);
+    setTurns((ts) => [...ts, { role: 'user', text: q }, { role: 'assistant', toks: [], queue: null, prefillMs: null, done: null, error: null, home: gone ? gone.reduce((a, b) => a + b, 0) : 0, seed, sent, own: mine }]);
     setDraft('');
     const patch = (p: Partial<BotTurn>) => setTurns((ts) => ts.map((t, i) => (i === at && t.role === 'assistant' ? { ...t, ...p } : t)));
     run(
-      { ...sent, ...(home ? { empty: seatMap(home) } : {}), ...(mine.length ? { own: mine } : {}) },
+      { ...sent, ...(gone ? { empty: seatMap(gone) } : {}), ...(mine.length ? { own: mine } : {}), ...(early && { early }) },
       {
         tok: (t, ev) => { setTurns((ts) => ts.map((x, i) => (i === at && x.role === 'assistant' ? { ...x, toks: [...x.toks, t] } : x))); void worked(at, ev); },
         meta: patch,
@@ -533,7 +551,7 @@ export function RealChamber() {
                   <button className={s.chip} onClick={() => void handPage()} disabled={!ready || running}>Hand it a full page of A Christmas Carol, and ask what kind of person Scrooge is</button>
                   <button className={s.chip} onClick={() => ask(EDIT, 0)} disabled={!ready || running}>Add a comment to a short piece of code, and see which words come back together</button>
                 </div>
-                <p className="note">Every word of the answer is written by experts held on six other machines. Click any word afterwards to see which 128 experts wrote it. It is a small 7B model trained on text from a few years ago, so it can be confidently wrong, about Quorum too. This is a public demo: our machines read what you type, and holders who check the work get numbers from inside the model that can give parts of it away.</p>
+                <p className="note">Every word of the answer is written by experts held on six other machines. Click any word afterwards to see which 128 experts wrote it. It is a small 7B model trained on text from a few years ago, so it can be confidently wrong, about Quorum too. This is a public demo: our machines read what you type, a long text as soon as it is in the box, and holders who check the work get numbers from inside the model that can give parts of it away.</p>
               </div>
             )}
             {turns.map((t, ti) =>
@@ -558,9 +576,10 @@ export function RealChamber() {
                       <span>{said(t.toks) === 1 ? '1 token' : `${said(t.toks)} tokens`}</span>
                       {!!t.mine && <span className={s.good}>first in line, {t.lent ? 'on a friend’s' : 'for your'} {t.mine === 1 ? 'seat' : `${t.mine} seats`}</span>}
                       {said(t.toks) >= 8 && <span>{t.done.tokPerSec.toFixed(1)} tok/s</span>}
+                      {(t.early ?? 0) >= LONG && <span className={s.good}>read {t.early} tokens before you asked</span>}
                       {(t.read?.[1] ?? 0) >= LONG ? <span className={s.good}>read {t.read![1]} tokens in {(t.done.firstMs / 1000).toFixed(1)} s</span> : <span>first word {(t.done.firstMs / 1000).toFixed(1)} s</span>}
                       {t.done.right && t.done.passes ? <span title="When an answer repeats something already on the page, the floor tries several words in one trip and keeps the ones the model agrees with"><i className={s.key} />{t.done.passes} trips to the seats, tinted words came together</span> : null}
-                      {t.done.promptTokens ? <span title="Prompt tokens the floor had already read, from the intro or the turns before, and did not read again">read {t.done.promptTokens - (t.done.reused ?? 0)} new of {t.done.promptTokens} prompt tokens</span> : null}
+                      {t.done.promptTokens && !((t.early ?? 0) >= LONG) ? <span title="Prompt tokens the floor had already read, from the intro or the turns before, and did not read again">read {t.done.promptTokens - (t.done.reused ?? 0)} new of {t.done.promptTokens} prompt tokens</span> : null}
                       <span className={t.done.identical === t.done.checked ? s.good : s.bad}>
                         {t.done.identical}/{t.done.checked} checked answers identical
                       </span>
@@ -576,6 +595,7 @@ export function RealChamber() {
               ),
             )}
           </div>
+          {ahead.read && <ReadingAlready read={ahead.read} />}
           <form
             className={s.composer}
             onSubmit={(e) => {

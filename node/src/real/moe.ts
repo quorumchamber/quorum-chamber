@@ -602,9 +602,9 @@ const TOGETHER = 4;
 /**
  * Read `tokens` into the session in chunks, and return what the model wants after the last one. Neither the chunks nor
  * having several under way changes a bit: every position depends only on earlier ones, and a chunk enters a layer only
- * when all of those are there.
+ * when all of those are there. `enough` ends it early: what is under way still lands, and the session stands there.
  */
-export async function prefill(a: Arena, f: FloorW, s: Session, tokens: number[], experts: ExpertCall, chunk = 64, onStep?: (s: GenStep) => void | Promise<void>) {
+export async function prefill(a: Arena, f: FloorW, s: Session, tokens: number[], experts: ExpertCall, chunk = 64, onStep?: (s: GenStep) => void | Promise<void>, enough?: () => boolean) {
   const under: { part: number[]; run: Promise<Forward> }[] = [];
   let r: Forward | null = null, before: Way | undefined, since = performance.now();
   const land = async () => {
@@ -620,6 +620,7 @@ export async function prefill(a: Arena, f: FloorW, s: Session, tokens: number[],
   try {
     for (let i = 0; i < tokens.length; i += chunk) {
       if (under.length === TOGETHER) await land();
+      if (enough?.()) break;
       const part = tokens.slice(i, i + chunk), mine = new Way(), from = s.pos + under.reduce((n, u) => n + u.part.length, 0);
       const run = pass(a, f, [{ s, from, tokens: part, experts, say: i + chunk >= tokens.length ? 'last' : 'none' }], before, mine).then(([r]) => r);
       run.catch((e: Error) => mine.failed(e));
