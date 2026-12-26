@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type { ServerResponse } from 'node:http';
 import { after, before, test } from 'node:test';
 import { Keypair } from '@solana/web3.js';
-import { chatOut, readAsk, Refused } from '../src/openai.ts';
+import { chatOut, readAsk, Refused, responseOut } from '../src/openai.ts';
 import { signer } from '../src/keys.ts';
 import { makeKey } from '../src/seat/key.ts';
 import { randomChamber } from './random-moe.ts';
@@ -234,4 +234,51 @@ test('a holder who asks on the site goes first too, and a key that no longer cou
   const day = ((await (await fetch(`${small.url}/v1/key`, { headers: { authorization: `Bearer ${key}` } })).json()) as { day: { tokens: number; used: number } }).day;
   assert.deepEqual([day.tokens, day.used], [6400 * 4 / 64, c.start.promptTokens + c.done.tokens], 'and it is counted against the same share');
   await small.close();
+});
+
+/** The steps of a streamed response, each under its own name. */
+const steps = (text: string) => text.split('\n\n').filter((l) => l.includes('data: ')).map((l) => { const [a, b] = l.split('\n').slice(-2), d = JSON.parse(b.slice(6)); assert.equal(a, `event: ${d.type}`); return d; });
+const respond = (body: object) => fetch(`${room.url}/v1/responses`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'random', max_output_tokens: 12, ...body }) });
+
+test('the newer format gets the same words, whole or step by step', async () => {
+  const old = await (await ask({ ...ASK, temperature: 0 })).json(), text = old.choices[0].message.content, want = { input: 'hello chamber', temperature: 0 };
+  const whole = await (await respond(want)).json();
+  assert.equal(whole.object, 'response'); assert.match(whole.id, /^resp_/); assert.equal(whole.output.length, 1);
+  assert.deepEqual(whole.output[0].content, [{ type: 'output_text', text, annotations: [], logprobs: [] }]);
+  assert.deepEqual([whole.status, whole.incomplete_details, whole.output[0].status], ['incomplete', { reason: 'max_output_tokens' }, 'incomplete']);
+  assert.deepEqual([whole.usage.input_tokens, whole.usage.output_tokens, whole.usage.total_tokens], [old.usage.prompt_tokens, 12, old.usage.total_tokens]);
+  assert.equal(whole.quorum.fingerprint, old.quorum.fingerprint);
+
+  const all = steps(await (await respond({ ...want, stream: true })).text());
+  assert.deepEqual(all.map((s) => s.sequence_number), all.map((_, i) => i));
+  assert.deepEqual(all.slice(0, 4).map((s) => s.type), ['response.created', 'response.in_progress', 'response.output_item.added', 'response.content_part.added']);
+  assert.deepEqual(all.slice(-4).map((s) => s.type), ['response.output_text.done', 'response.content_part.done', 'response.output_item.done', 'response.incomplete']);
+  assert.equal(all.filter((s) => s.type === 'response.output_text.delta').map((s) => s.delta).join(''), text);
+  const { response } = all.at(-1);
+  assert.equal(response.output[0].content[0].text, text); assert.equal(response.id, all[0].response.id); assert.equal(response.output[0].id, all[2].item.id);
+});
+
+test('it takes instructions, a talk so far and a form, and says what it doesn\'t do', async () => {
+  const talk = [{ role: 'user', content: [{ type: 'input_text', text: 'hello' }] }, { type: 'message', id: 'msg_1', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: 'hi', annotations: [] }] }, { type: 'reasoning', id: 'rs_1', summary: [] }, { role: 'user', content: 'chamber' }];
+  const a = await (await respond({ instructions: 'be brief', input: talk, temperature: 0 })).json(), b = await (await ask({ ...ASK, temperature: 0, messages: [{ role: 'system', content: 'be brief' }, { role: 'user', content: 'hello' }, { role: 'assistant', content: 'hi' }, { role: 'user', content: 'chamber' }] })).json();
+  assert.equal(a.quorum.fingerprint, b.quorum.fingerprint); assert.equal(a.instructions, 'be brief');
+  const schema = { type: 'object', properties: { ok: { type: 'boolean' }, n: { type: 'integer' } }, required: ['ok', 'n'], additionalProperties: false }, format = { type: 'json_schema', name: 'x', strict: true, schema };
+  const form = await (await respond({ input: 'hello', max_output_tokens: 60, text: { format } })).json(), got = JSON.parse(form.output[0].content[0].text);
+  assert.equal(form.status, 'completed'); assert.deepEqual([typeof got.ok, Number.isInteger(got.n)], ['boolean', true]); assert.deepEqual(form.text.format, format);
+  for (const [body, status, param] of [
+    [{ input: 'x', previous_response_id: 'resp_1' }, 400, 'previous_response_id'], [{ input: 'x', background: true }, 400, 'background'], [{ input: 'x', tools: [{ type: 'web_search' }] }, 400, 'tools'], [{}, 400, 'input'], [{ input: [] }, 400, 'input'],
+    [{ input: [{ type: 'function_call_output', output: '1' }] }, 400, 'input'], [{ input: [{ role: 'user', content: [{ type: 'input_image', image_url: 'x' }] }] }, 400, 'input'], [{ input: 'x', max_output_tokens: 0 }, 400, 'max_output_tokens'],
+    [{ input: 'x', model: 'gpt' }, 404, 'model'], [{ input: 'x', text: { format: { type: 'xml' } } }, 400, 'text.format'], [{ input: 'x', text: { format: { type: 'json_schema', name: 'x', schema: { type: 'string', pattern: 'a' } } } }, 400, 'text.format'],
+  ] as const) {
+    const res = await respond(body), { error } = await res.json();
+    assert.deepEqual([res.status, error.param], [status, param], JSON.stringify(body)); assert.doesNotMatch(error.message, /messages needs|response_format|max_tokens/);
+  }
+});
+
+test('an answer that breaks off in the newer format has failed', () => {
+  const lines: string[] = [], res = { destroyed: false, writableEnded: false, on() {}, writeHead() {}, write: (l: string) => lines.push(l), end() {} } as unknown as ServerResponse;
+  const out = responseOut(res, 'm', { stream: true, format: { type: 'text' }, told: null }, 0, () => {});
+  out.event('start', { promptTokens: 3 }); out.event('token', { text: 'half' }); out.end();
+  const all = steps(lines.join(''));
+  assert.deepEqual(all.slice(-2).map((s) => s.type), ['response.output_text.delta', 'response.failed']); assert.equal(all.at(-1).response.error.code, 'server_error');
 });

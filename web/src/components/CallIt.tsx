@@ -102,10 +102,10 @@ export function CallIt() {
       </div>
       <div>
         <h2 className="display">Ask from a terminal, or from your own code.</h2>
-        <p className="lede">Paste the command and the seats light up in your terminal while the answer comes. For code, the chamber takes OpenAI&rsquo;s chat format, so a library or an app you already use only needs this address.</p>
+        <p className="lede">Paste the command and the seats light up in your terminal while the answer comes. For code, OpenAI&rsquo;s own library works as it is, with our address in it. So does nearly any app that lets you change the base URL.</p>
         <ul className={s.facts}>
           <li><b>Terminal</b>Your question goes after /ask/, with a plus for every space. Up to forty people can ask this way at the same time.</li>
-          <li><b>Address</b><span className="mono">{API.replace('https://', '')}</span></li>
+          <li><b>Address</b><span><span className="mono">{API.replace('https://', '')}</span>, for chat completions and for responses.</span></li>
           <li><b>Agents</b><span><Link className="link" href="/agents/">Add it to Claude, Codex</Link> or any other that speaks MCP.</span></li>
           <li><b>Key</b><span>Any text will do. There are no accounts. <Link className="link" href="/seat/#claim">Hold a seat</Link> and your own key goes first in line.</span></li>
           <li><b>Room</b>Up to 3,400 tokens in and 600 out. Six apps at a time, behind the people asking on this page.</li>

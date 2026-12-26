@@ -75,3 +75,10 @@ test('the page opens with an answer the demo really gave, and says how it came a
   assert.ok(rows.every((r: { cells: string[] }) => r.cells.length === TRIES[0].columns.length));
   assert.equal(kept.tokens.filter((t) => t[1] === 1).length + 1, kept.trips, 'each one asked is a trip, and in the last one it says that it is done');
 });
+
+test('the code for a program names its columns the way Python can', async () => {
+  const { CODE, fieldsOf } = await import(new URL('lib/tableCode.ts', web).href);
+  assert.deepEqual(fieldsOf(['invoice', 'Total due', 'total due', 'class', '\uac00\uaca9', '2nd']), ['invoice: str', 'total_due: str = Field(alias="Total due")', 'total_due_3: str = Field(alias="total due")', 'field_4: str = Field(alias="class")', 'field_5: str = Field(alias="\uac00\uaca9")', 'field_6: str = Field(alias="2nd")']);
+  assert.ok(!CODE.Python(['invoice', 'client']).includes('Field')); assert.match(CODE.Python(['due by']), /import BaseModel, Field\n/);
+  assert.match(CODE.JavaScript(['a "b"']), /const columns = \["a \\"b\\""\];/);
+});
