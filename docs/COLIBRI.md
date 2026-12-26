@@ -94,6 +94,17 @@ Run GLM-5.2 over a public prompt set (published with the counts), count calls pe
   | 5 ms | 0.81 s | 0.70 s | 1.80 s | 1.67 s |
   | 20 ms | 2.06 s | 1.97 s | 2.88 s | 2.75 s |
 
+- **A byte a weight** (`node/src/glm/pack8.ts`, `bytes` in `native.c`, 2026-12-26). Where the kernel is compiled for the chip, the floor's matrices are no longer packed twice at 4 bits but once at 8: 127 steps either way, 256 weights to a 16-bit scale, a float32 unit a row, 17.5 GB against 18.4. A row's sum is still an exact integer, and the inputs are laid out as before, so 4-bit seats and 8-bit floors take the same ones. Machines without a compiler keep the two passes; `PASSES=1`, `2` or `bytes` decides by hand. Looking back changed as well: multiply and add are one step rounded once (`fused`), four heads share every note fetched, and new words are split between the threads sixteen at a time. **All 78 layers, made-up numbers in GLM-5.2's shape, experts left out, one M4 with 4 threads, old and new measured in turn** (`devtools/glm-past-bench.ts 4 [--read]`):
+
+  | | before | after |
+  |---|---|---|
+  | a question of 256 tokens read | 50-59 s | 22.5 s |
+  | 1,024 tokens | 251-267 s | 113-115 s |
+  | 2,048 tokens | 601-612 s | 283-286 s |
+  | one token after 1,000 | 0.36-0.38 s | 0.28 s |
+  | one token after 2,000 | 0.46-0.53 s | 0.33-0.36 s |
+
+  *Checked:* the integer sums on this M4, as AVX2 under Rosetta, and the AVX-512 version with its instructions written out in C; `test/glm-pack8.test.ts` holds C and plain JavaScript to the same bits. *Not yet:* the real weights, a real server chip.
 - **Reading far** (`node/src/glm/seek.ts`, jobs 19 and 20 of `native.c`, 2026-12-27). Past 2,048 tokens GLM-5.2 doesn't look at everything it has read (DeepSeek Sparse Attention, arXiv 2512.02556). 21 of its 78 layers carry a small index: 128 numbers a word, asked by 32 heads at once. It says which 2,048 earlier words are worth a look, attention goes only there, and the layers up to the next index look in the same places. `glmUpTo(32768)` or `WINDOW=32768` builds such a floor: 205 MB more weights, 190 KB a word instead of 180. With `WINDOW` at 2,048 nothing is different and the index isn't even read. **The whole attention of a word in all 78 layers, made-up numbers in GLM-5.2's shape, one M4, 4 threads, experts left out (`devtools/glm-far-bench.ts`):**
 
   | words before it | looking at everything | with the index |
@@ -103,7 +114,7 @@ Run GLM-5.2 over a public prompt set (published with the counts), count calls pe
   | 100,000 | 11.2-11.4 s | 0.62-0.65 s |
   | 1,000,000 | 112 s | 1.64 s (Mac busy) |
 
-  Three timed runs for the film (`devtools/glm-far-take.ts`, all 78 layers one after another, 100,000 tokens in, the Mac busier than for the table): one token looking at everything took 12.47, 12.76 and 12.45 s, and in that time the index got 18, 17 and 17 tokens done.
+  With the changes of the entry above (same day, load 10-13): 10,000 words 1.06 s and 0.43 s, 100,000 words 10.3 s and 0.54 s, 1,000,000 words 120 s and 1.57 s. The film (`devtools/glm-far-take.ts`, all 78 layers one after another, 100,000 tokens in) is a run of that code: one token looking at everything took 9.90 s, and in that time the index got 19 done (a second run: 9.58 s and 18; before the changes 12.5-12.8 s and 17-18). A million words need `--5.2`: with GLM-5.4's notes beside them this Mac runs out of memory and the numbers mean nothing.
 
   What the words were was made up in memory, and two layers were timed (one with an index, one after it), so 1,000,000 words, 190 GB in all layers, were never held at once. *What it was checked against:* `devtools/glm-index.py` is the published code line by line in numpy. With nothing left out it gives the numbers the published code gave for the small random model (1.4e-5 off), and with an index of 12 words out of 60 our picks are the same in every word and the logits within 5e-4 (`test/glm-seek.test.ts`). The published code itself hasn't been run with a biting index, nor any of this on the real weights. The C jobs and the WebAssembly give the same bits (`test/glm-stretch.test.ts`). *What it doesn't change:* a question still has to be read once, word by word through every layer and its experts, so a book takes hours to read on one server. What got cheap is every word after that. *GLM-5.4* (2026-12-26) has the same index in the same 21 layers (`glmUpTo(32768, GLM54_FLOOR)`, or `WINDOW=32768` with `GLM=5.4`). Its 28 middle layers are walked twice: the second time a word looks where the first lap's index said, at what the first lap kept there, and at the last 128 words of the second lap itself. `glm-index.py glm-loop-tiny` is that code in numpy, 1.2e-4 from the published code's own answers with nothing left out; with 12 words of 60 our picks are the same and the logits within 1e-3 (`test/glm-loop.test.ts`).
   Before this (2026-12-22, `node/src/real/past.ts`, which the live demo's OLMoE still uses): plain JavaScript took 5.67 s for word 1,000 on an M4, unpacked keys and values in a WebAssembly kernel 0.38 s on one core, and shared among threads by heads 0.17 s with 8.

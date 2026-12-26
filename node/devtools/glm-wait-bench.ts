@@ -14,7 +14,7 @@ let h = 1;
 const next = () => (h = (Math.imul(h ^ (h >>> 15), 2246822519) + 0x9e3779b9) >>> 0) / 4294967296 - 0.5, some = (n: number, by: number) => Float32Array.from({ length: n }, () => next() * by);
 const from = { vector: async (_: string, n: number) => some(n, 0.2).map((v) => 1 + v), rows: async (_: string, a: number, b: number, _r: number, cols: number) => some((b - a) * cols, 2 / Math.sqrt(cols)) };
 const mid = (v: number[]) => [...v].sort((a, b) => a - b)[v.length >> 1];
-const on = await FloorThreads.open(threads, widest(S), Math.ceil((2 * floorBytes(S)) / S.layers), native), mats = packed(from, { shape: S, threads: on });
+const on = await FloorThreads.open(threads, widest(S), Math.ceil((2 * floorBytes(S)) / S.layers), native), mats = packed(from, { shape: S, threads: on, passes: on.bytes ? 'bytes' : 2 });
 try {
   const layer = await FloorLayer.read(from, 40, S, mats), kept = reading(S, 1100, 40);
   for (let i = 0; i < kept.notes!.f32.length; i++) kept.notes!.f32[i] = ((Math.imul(i, 2654435761) >>> 0) / 4294967296 - 0.5) * 0.4;

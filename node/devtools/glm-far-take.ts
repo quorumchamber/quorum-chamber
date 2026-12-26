@@ -16,7 +16,7 @@ let h = 1;
 const next = () => (h = (Math.imul(h ^ (h >>> 15), 2246822519) + 0x9e3779b9) >>> 0) / 4294967296 - 0.5, some = (n: number, by: number) => Float32Array.from({ length: n }, () => next() * by);
 const from = { vector: async (_: string, n: number) => some(n, 0.2).map((v) => 1 + v), rows: async (_: string, a: number, b: number, _r: number, cols: number) => some((b - a) * cols, 2 / Math.sqrt(cols)) };
 const far = glmUpTo(at + 64), all: FloorShape = { ...far, index: undefined };
-const on = await FloorThreads.open(threads, widest(far), Math.ceil((3 * floorBytes(far)) / far.layers), native), mats = packed(from, { shape: far, threads: on }), words = Array.from({ length: 64 }, () => [Float64Array.from(some(far.hidden, 2))]);
+const on = await FloorThreads.open(threads, widest(far), Math.ceil((3 * floorBytes(far)) / far.layers), native), mats = packed(from, { shape: far, threads: on, passes: on.bytes ? 'bytes' : 2 }), words = Array.from({ length: 64 }, () => [Float64Array.from(some(far.hidden, 2))]);
 try {
   const own = await FloorLayer.read(from, 6, far, mats), after = await FloorLayer.read(from, 7, far, mats), plain = await FloorLayer.read(from, 7, all, mats), a = reading(far, at + 64, 6), b = reading(far, at + 64, 7);
   for (const { f32 } of [a.notes!, b.notes!, a.index!.keys]) for (let i = 0; i < f32.length; i++) f32[i] = next() * 0.4;
