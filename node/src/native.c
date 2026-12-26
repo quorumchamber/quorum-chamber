@@ -11,6 +11,7 @@
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 // How many vectors go through a row together, and blocks before the 32-bit sums are emptied.
@@ -405,9 +406,39 @@ INLINE void told(const double *p, size_t room, const float *v, size_t n, double 
   }
   for (; d < n; d++) for (int i = 0; i < 4; i++) for (int w = 0; w < 8; w++) out[i * apart + d] = out[i * apart + d] + p[i * room + w] * (double)v[w * n + d];
 }
+// `look` for many words with a long way to look back. They all look at one stretch of it before any goes on to the next, so that the
+// stretch comes out of memory once and not once for every four of them. Each sum is still added first word to last.
+#define STRETCH 256
+static void look_far(const double *q, size_t apart, const float *k, const float *v, uint32_t n, uint32_t wide, uint32_t t, uint32_t count, double inv, double *out, size_t outs, double *p, size_t room) {
+  const uint32_t fours = t / 4 * 4, all = count + t - 1;
+  for (uint32_t from = 0; from < all; from += STRETCH) for (uint32_t i = 0; i < t; i += 4) {
+    const uint32_t many = i < fours ? 4 : t - i, last = (count + i + many - 1 + 7) / 8, end = (from + STRETCH) / 8 < last ? (from + STRETCH) / 8 : last;
+    for (uint32_t b = from / 8; b < end; b++) {
+      const float *kb = k + (size_t)b * 8 * n;
+      if (many == 4) asked(q + i * apart, apart, kb, n, 4, p + i * room + b * 8, room);
+      else for (uint32_t j = i; j < t; j++) asked(q + j * apart, apart, kb, n, 1, p + j * room + b * 8, room);
+    }
+  }
+  for (uint32_t i = 0; i < t; i++) shares(p + i * room, count + i, inv);
+  for (uint32_t from = 0; from < all; from += STRETCH) {
+    for (uint32_t i = 0; i < fours; i += 4) {
+      const uint32_t last = (count + i) / 8 * 8, end = from + STRETCH < last ? from + STRETCH : last;
+      for (uint32_t w = from; w < end; w += 8) told(p + i * room + w, room, v + (size_t)w * wide, wide, out + i * outs, outs);
+    }
+    for (uint32_t i = fours; i < t; i++) {
+      const uint32_t last = (count + i) / 8 * 8, end = from + STRETCH < last ? from + STRETCH : last;
+      if (from < end) mix(p + i * room + from, v + (size_t)from * wide, wide, end - from, out + i * outs);
+    }
+  }
+  for (uint32_t i = 0; i < t; i++) {
+    const uint32_t w = i < fours ? (count + i / 4 * 4) / 8 * 8 : (count + i) / 8 * 8;
+    mix(p + i * room + w, v + (size_t)w * wide, wide, count + i - w, out + i * outs);
+  }
+}
 // One head for t neighbouring words: word i asks q[i] and looks at the first count + i words. Its answer goes to out[i], which starts at zero.
 static void look(const double *q, size_t apart, const float *k, const float *v, uint32_t n, uint32_t wide, uint32_t t, uint32_t count, double inv, double *out, size_t outs) {
   const size_t room = ((size_t)(count + t - 1 + 7) / 8) * 8;
+  if (t >= 8 && count > STRETCH) { double *p = malloc(sizeof *p * t * room); if (p) { look_far(q, apart, k, v, n, wide, t, count, inv, out, outs, p, room); free(p); return; } }
   double p[4 * room];
   for (uint32_t i = 0; i < t; i += 4) {
     const uint32_t many = t - i < 4 ? t - i : 4, least = count + i, blocks = (least + many - 1 + 7) / 8;

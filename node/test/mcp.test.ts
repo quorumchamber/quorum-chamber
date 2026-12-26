@@ -110,7 +110,7 @@ test('look_at_seat reads the count and costs no answer', async () => {
 test('an agent that sends something wrong hears what to change', async () => {
   for (const [name, args, says] of [
     ['which_seat', {}, /"line" is some text/], ['which_seat', { line: 'x'.repeat(141) }, /141 characters and there is room for 140/], ['which_seat', { line: 4 }, /some text/],
-    ['ask_open_model', { question: 'hi', max_tokens: 9000 }, /from 1 to 200/], ['ask_open_model', { question: ' ' }, /some text/],
+    ['ask_open_model', { question: 'hi', max_tokens: 9000 }, /from 1 to 600/], ['ask_open_model', { question: ' ' }, /some text/],
     ['look_at_seat', { seat: 1024 }, /from 0 to 1,023/], ['look_at_seat', { seat: '4' }, /whole number/], ['look_at_seat', { seat: -1 }, /whole number/],
   ] as const) {
     const r = await use(name, args);

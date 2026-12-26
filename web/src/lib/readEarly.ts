@@ -12,6 +12,12 @@ const MORE = 60;
 export const worthTelling = (told: string, now: string): boolean =>
   now.trim().length >= LONG_ENOUGH && (!told || !now.startsWith(told) || now.length - told.length >= MORE);
 
+/** The floor's "your message is 5120 tokens long, …; keep it under 3400", told to somebody who counts in pages. Anything else that went wrong is no news to them. */
+export function tooLong(why: string): string {
+  const [, is, most] = /is (\d+) tokens long.* under (\d+)/.exec(why) ?? [];
+  return is ? `That is ${Number(is).toLocaleString('en-US')} tokens with the few lines that go in front of it. The model reads ${Number(most).toLocaleString('en-US')} at a time, about five pages.` : '';
+}
+
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
 
 /** `heat`: how often each seat was called for the part just read. */
@@ -19,7 +25,7 @@ export type EarlyRead = { got: number; of: number; heat?: number[] };
 
 /** `before`: the talk so far. `on`: the floor can do it, and nothing else is going on. `heard`: called with every part, and whether it is the first of a new text. */
 export function useEarly(draft: string, on: boolean, before: () => Msgs, heard: (d: EarlyRead, first: boolean) => void) {
-  const [read, setRead] = useState<EarlyRead | null>(null);
+  const [read, setRead] = useState<EarlyRead | null>(null), /** Why the text can't be read, in the floor's words. */ [no, setNo] = useState('');
   const id = useRef(''), sent = useRef(''), ac = useRef<AbortController | null>(null), now = useRef({ before, heard });
   now.current = { before, heard };
 
@@ -29,6 +35,7 @@ export function useEarly(draft: string, on: boolean, before: () => Msgs, heard: 
       ac.current?.abort();
       sent.current = '';
       setRead(null);
+      setNo('');
       return;
     }
     if (!worthTelling(sent.current, text)) return;
@@ -40,9 +47,9 @@ export function useEarly(draft: string, on: boolean, before: () => Msgs, heard: 
       sent.current = text;
       id.current ||= newId();
       told('early', { id: id.current, messages: [...now.current.before(), { role: 'user', content: text }] }, {
-        read: (d: EarlyRead) => { if (ac.current !== mine) return; setRead(d); now.current.heard(d, first); first = false; },
+        read: (d: EarlyRead) => { if (ac.current !== mine) return; setNo(''); setRead(d); now.current.heard(d, first); first = false; },
       }, mine.signal)
-        .catch(() => { if (ac.current === mine && !mine.signal.aborted) setRead(null); });
+        .catch((e: Error) => { if (ac.current !== mine || mine.signal.aborted) return; setRead(null); setNo(tooLong(e.message)); });
     }, text.length - sent.current.length >= LONG_ENOUGH ? 60 : 700);
     return () => clearTimeout(t);
   }, [draft, on]);
@@ -54,7 +61,8 @@ export function useEarly(draft: string, on: boolean, before: () => Msgs, heard: 
     ac.current?.abort();
     id.current = sent.current = '';
     setRead(null);
+    setNo('');
     return was || undefined;
   }, []);
-  return { read, taken };
+  return { read, taken, no };
 }

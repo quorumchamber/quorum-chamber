@@ -37,6 +37,7 @@ test('seeds are ones the floor takes, and the page asks the way the live page do
   for (let i = 0; i < 50; i++) assert.match(newSeed(), /^[\w-]{12}$/);
   const floor = readFileSync(new URL('../src/real/floor-server.ts', import.meta.url), 'utf8'), live = readFileSync(new URL('../../web/src/components/RealChamber.tsx', import.meta.url), 'utf8');
   assert.ok(floor.includes(`Number(temperature ?? ${TEMPERATURE})`));
-  assert.ok(live.includes('maxTokens: MOST'));
+  // It asks for longer answers than a link does, so a link is offered for those that are no longer than one may be (test/long.test.ts).
+  assert.ok(live.includes('t.toks.length <= MOST && <Resend') && live.includes('max: MOST'));
   assert.equal(MOST, 160);
 });

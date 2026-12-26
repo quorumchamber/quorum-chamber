@@ -16,7 +16,7 @@ import { join } from 'node:path';
 const TINY: MoeConfig = {
   name: 'tiny-moe', repo: 'test/tiny', revision: '0000000', license: 'none',
   hidden: 64, inter: 32, layers: 3, experts: 8, topK: 2, heads: 4, headDim: 16, vocab: 97,
-  eps: 1e-5, theta: 10000, normTopK: false, bos: 0, eos: [1], maxCtx: 64,
+  eps: 1e-5, theta: 10000, normTopK: false, bos: 0, eos: [1], maxCtx: 64, longest: 4096,
 };
 
 /** Seeded random bf16 tensors with the OLMoE names, held in memory. */
@@ -324,7 +324,7 @@ test('a chat starts with the intro and drops its oldest turns to fit, a proof ne
   floor.tok = { encode: (s: string) => [...Buffer.from(s)], decode: () => '' } as unknown as Tokenizer;
   const text = (n: number, ch: string) => ch.repeat(n);
   const job = (messages: { role: 'user' | 'assistant'; content: string }[], proof: string | null = null) =>
-    ({ messages, maxNew: 1, temperature: 0, topP: 1, seed: 's', proof, res: null, gone: false }) as unknown as Parameters<FloorServer['promptFor']>[0];
+    ({ messages, maxNew: 1, temperature: 0, topP: 1, seed: 's', proof, res: null, gone: false, window: 800 }) as unknown as Parameters<FloorServer['promptFor']>[0];
   const intro = floor.introIds();
   const short = floor.promptFor(job([{ role: 'user', content: 'hi' }]));
   assert.equal(shared(intro, short), intro.length, 'every chat starts with the intro tokens');
@@ -352,7 +352,7 @@ test('old turns are dropped two exchanges at a time, so the window start stays p
   let stable = 0, slid = 0;
   for (let n = 0; n < 16; n++) {
     messages.push({ role: 'user', content: `q${n} ${'w '.repeat(60)}` });
-    const ids = floor.promptFor({ messages: messages.slice(), maxNew: 1, temperature: 0, topP: 1, seed: 's', proof: null, res: null, gone: false } as unknown as Parameters<FloorServer['promptFor']>[0]);
+    const ids = floor.promptFor({ messages: messages.slice(), maxNew: 1, temperature: 0, topP: 1, seed: 's', proof: null, res: null, gone: false, window: 800 } as unknown as Parameters<FloorServer['promptFor']>[0]);
     assert.ok(ids.length <= 800);
     assert.ok(ids.includes(id(`q${n}`)), 'the newest question is always there');
     if (prev) {

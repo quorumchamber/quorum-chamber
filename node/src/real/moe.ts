@@ -33,7 +33,9 @@ export type MoeConfig = {
   normTopK: boolean;
   bos: number;
   eos: number[];
+  /** Words a conversation has room for when nobody says otherwise, and the most the model was made for. */
   maxCtx: number;
+  longest?: number;
   /** How this model marks who is speaking. */
   chat?: 'olmoe' | 'chatml';
 };
@@ -57,6 +59,7 @@ export const OLMOE: MoeConfig = {
   bos: 50279,
   eos: [50279],
   maxCtx: 1024,
+  longest: 4096,
 };
 
 /** The next chamber on the road: 6,144 seats. Numbers from the model's own config.json and generation_config.json. */
@@ -81,6 +84,7 @@ export const QWEN30: MoeConfig = {
   bos: 151643,
   eos: [151645, 151643],
   maxCtx: 1024,
+  longest: 4096,
   chat: 'chatml',
 };
 
@@ -296,10 +300,10 @@ export class Session {
   /** Time this machine itself has worked on it, the experts not counted. */
   workMs = 0;
   readonly past: Past;
-  /** `gone`: seats nobody is sitting in, one entry a seat. The gate chooses among the others. */
-  constructor(readonly c: MoeConfig, readonly gone?: Uint8Array) {
+  /** `gone`: seats nobody is sitting in, one entry a seat. The gate chooses among the others. `room`: the words it can come to. */
+  constructor(readonly c: MoeConfig, readonly gone?: Uint8Array, readonly room = c.maxCtx) {
     if (gone && gone.length !== seatCount(c)) throw new Error(`${gone.length} entries for ${seatCount(c)} seats`);
-    this.past = new Past(c);
+    this.past = new Past({ ...c, maxCtx: room });
   }
 
   /** Keep the first n positions. Each position depends only on the ones before it, so they stay exact. */
@@ -309,10 +313,10 @@ export class Session {
     this.tokens.length = n;
   }
 
-  /** A new session that starts with a copy of this one's first n positions. */
-  copy(n = this.pos): Session {
+  /** A new session that starts with a copy of this one's first n positions, with this much room or as much as this one has. */
+  copy(n = this.pos, room = this.room): Session {
     if (n > this.pos) throw new Error(`cannot copy ${n} of ${this.pos} positions`);
-    const s = new Session(this.c, this.gone);
+    const s = new Session(this.c, this.gone, room);
     s.past.copy(this.past, n);
     s.pos = n;
     s.tokens = this.tokens.slice(0, n);
@@ -388,7 +392,7 @@ async function pass(a: Arena, f: FloorW, parts: Part[], before?: Way, mine?: Way
   /** Everything here between two waits is this machine's own work, shared by the words it was for. */
   const spent = () => { const ms = performance.now() - since; for (const p of parts) p.s.workMs += (ms * p.tokens.length) / t; };
   const away = async <T>(p: Promise<T>) => { spent(); try { return await p; } finally { since = performance.now(); } };
-  for (const p of parts) if (p.from + p.tokens.length > c.maxCtx) throw new Error(`context is full (${c.maxCtx} tokens)`);
+  for (const { s, from, tokens } of parts) if (from + tokens.length > s.room) throw new Error(`context is full (${s.room} tokens)`);
   const n = c.hidden, hk = c.heads * c.headDim, kv = kvDim(c), kept = kv / c.headDim, half = c.headDim / 2;
   /** Where each conversation's words begin among all of them, and the place of every word in its own conversation. */
   const starts: number[] = [], places: number[] = [];
@@ -650,7 +654,7 @@ export async function generate(a: Arena, f: FloorW, prompt: number[], experts: E
   const ahead = new Ahead(o.ahead ?? 0, o.usual);
   /** The next word, or nothing when the answer is as long as it may be after `read` positions. */
   const draw = (logits: Float64Array, read: number) => {
-    if (out.length >= o.maxNew || read >= f.c.maxCtx) return undefined;
+    if (out.length >= o.maxNew || read >= s.room) return undefined;
     fp.update(new Uint8Array(logits.buffer, logits.byteOffset, logits.byteLength));
     out.push(sample(logits, o.temperature, o.topP, rand));
     return out.at(-1)!;
@@ -664,7 +668,7 @@ export async function generate(a: Arena, f: FloorW, prompt: number[], experts: E
   let next = draw(read.logits, s.pos);
   while (next !== undefined && !f.c.eos.includes(next)) {
     const t0 = performance.now(), at = s.pos, first = out.length - 1;
-    const guesses = ahead.guess([...s.tokens, next], Math.min(o.maxNew - out.length, f.c.maxCtx - at - 1)), said = [next, ...guesses];
+    const guesses = ahead.guess([...s.tokens, next], Math.min(o.maxNew - out.length, s.room - at - 1)), said = [next, ...guesses];
     const r = await (o.together ? o.together.forward(s, said, experts, true) : forward(a, f, s, said, experts, true));
     // Every word is drawn from the numbers it would have been drawn from alone, so the first wrong guess is where it goes on.
     let n = 1;

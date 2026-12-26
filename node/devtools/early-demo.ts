@@ -32,6 +32,7 @@ async function floor(req: IncomingMessage, res: ServerResponse) {
   if (req.url === '/v1/status') return void res.writeHead(200, { ...open, 'content-type': 'application/json' }).end(JSON.stringify(status()));
   if (req.url !== '/v1/chat' && req.url !== '/v1/early') return void res.writeHead(404, { ...open, 'content-type': 'application/json' }).end('{"error":"not here"}');
   const b = await body(req), text = b.messages.at(-1).content as string, ids = idsOf(text);
+  if (INTRO + ids.length > 3400) return void res.writeHead(400, { ...open, 'content-type': 'application/json' }).end(JSON.stringify({ error: `your message is ${INTRO + ids.length} tokens long, counting the few lines that go in front of it; keep it under 3400` }));
   res.writeHead(200, { ...open, 'content-type': 'text/event-stream' });
   const say = (name: string, d: unknown) => void (res.destroyed || res.write(`event: ${name}\ndata: ${JSON.stringify(d)}\n\n`));
   if (req.url === '/v1/early') {
@@ -46,7 +47,7 @@ async function floor(req: IncomingMessage, res: ServerResponse) {
   for (let n = left; n > 0; n -= PART) { await pause(PART_MS * Math.min(1, n / PART)); say('prefill', { tokens: Math.min(PART, n), ms: PART_MS, heat: heat() }); }
   const firstMs = performance.now() - t0, words = SAYS.split(/(?=\s)/);
   for (const [i, t] of words.entries()) { say('token', { i: i + 1, id: i, text: t, ms: 60, pass: [0, 1], e: Array.from({ length: 16 }, (_, l) => Array.from({ length: 8 }, (_, k) => (k * 8 + l + i) % 64)), m: Array.from({ length: 16 }, () => new Array(8).fill(i % 6)), c: machines.map(() => i * 21), a: [i, i] }); await pause(40); }
-  say('done', { tokens: words.length, fingerprint: 'a'.repeat(64), ms: 3000, firstMs, tokPerSec: 16, passes: 28, right: 0, promptTokens: INTRO + ids.length, reused: INTRO + had, checked: 64, identical: 64, machines, proof: null });
+  say('done', { tokens: words.length, stopped: !text.includes('at length'), fingerprint: 'a'.repeat(64), ms: 3000, firstMs, tokPerSec: 16, passes: 28, right: 0, promptTokens: INTRO + ids.length, reused: INTRO + had, checked: 64, identical: 64, machines, proof: null });
   res.end();
 }
 const server = createServer((req, res) => void floor(req, res));
@@ -56,7 +57,7 @@ const errors: string[] = [], browser = await engine.launch();
 async function visit(phone = false) {
   const p = await browser.newPage({ viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 }, deviceScaleFactor: 2, hasTouch: phone, ...(process.env.ENGINE === 'firefox' ? {} : { isMobile: phone }) });
   p.on('pageerror', (e: Error) => errors.push(e.message));
-  p.on('console', (m: { type(): string; text(): string }) => { if (m.type() === 'error' && !/404|script tag/.test(m.text())) errors.push(m.text()); });
+  p.on('console', (m: { type(): string; text(): string }) => { if (m.type() === 'error' && !/404|script tag|status of 400/.test(m.text())) errors.push(m.text()); });
   await p.goto(`${SITE}/live/`);
   await p.getByPlaceholder('Ask anything').waitFor();
   return p;
@@ -96,6 +97,22 @@ for (const phone of [false, true]) {
   await p.getByRole('button', { name: 'Ask', exact: true }).click();
   await p.getByText(/tokens before you asked/).nth(1).waitFor();
   assert.ok(seen.chat.at(-1)!.left > 60, JSON.stringify(seen.chat.at(-1)));
+  // Longer than the model has room for, and an answer that was cut off.
+  await box.fill(book.slice(0, 40_000));
+  await p.getByText('The model reads 3,400 at a time, about five pages.').waitFor();
+  assert.equal((await box.inputValue()).length, 40_000, 'nothing is cut off behind their back');
+  await shot(p, `${as}-4-too-long`);
+  await box.fill('Tell me about him at length.');
+  assert.equal(await p.getByText('The model reads 3,400').count(), 0);
+  await p.getByRole('button', { name: 'Ask', exact: true }).click();
+  const more = p.getByRole('button', { name: 'Go on' });
+  await more.waitFor();
+  await more.scrollIntoViewIfNeeded();
+  await p.screenshot({ path: join(shots, `early-${as}-5-cut.png`) });
+  await more.click();
+  await p.getByText('Go on from where you stopped.').waitFor();
+  await p.getByRole('button', { name: 'Ask', exact: true }).waitFor();
+  assert.equal(await more.count(), 0, 'and this one ended by itself');
   await p.close();
 }
 seen.off = true;

@@ -86,7 +86,7 @@ export class Contexts {
   }
 }
 /** One question in line. `read`: a sentence to read one word ahead instead of a question. `app` marks one that came from somebody's program or terminal: it waits behind the people on the page. `empty`: seats the asker sent home. */
-type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; fills?: number; app?: boolean; /** Who goes first with this one: the wallet that holds the seats or a friend it lent them to, and how many seats. */ seat?: string; seats?: number; from?: 'terminal' | 'telegram'; /** Its answer is sold (pay.ts), so whoever checks it is paid out of that. */ paid?: boolean; empty?: Uint8Array; read?: number[]; /** Seats the asker's own tab holds (own.ts). */ own?: number[]; /** One of our own checks, which says so. */ test?: boolean; /** Under this name its question was being read before it was asked (early.ts). */ early?: string };
+type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; fills?: number; /** Its question is still being read. */ reading?: boolean; /** Tokens its question and what came before may come to, when that is less than usual. */ window?: number; app?: boolean; /** Who goes first with this one: the wallet that holds the seats or a friend it lent them to, and how many seats. */ seat?: string; seats?: number; from?: 'terminal' | 'telegram'; /** Its answer is sold (pay.ts), so whoever checks it is paid out of that. */ paid?: boolean; empty?: Uint8Array; read?: number[]; /** Seats the asker's own tab holds (own.ts). */ own?: number[]; /** One of our own checks, which says so. */ test?: boolean; /** Under this name its question was being read before it was asked (early.ts). */ early?: string };
 
 export type FloorOptions = {
   c: MoeConfig;
@@ -143,12 +143,19 @@ export const TOKENS_A_DAY = 864_000;
 const MAX_PAID = 4;
 /** People at a terminal, answered or in line. They wait behind the page and never fill its line. */
 const MAX_TERMINALS = 40, MAX_TELEGRAM = 8;
-const MAX_PROMPT = 800;
+/** What somebody may send, their earlier turns with it: five pages. With the longest answer it fills what the model was made for. */
+const MAX_PROMPT = 3_400;
+/** As much for a chat many share, and for an answer that is sold: a page. */
+const A_PAGE = 800;
+/** One text longer than this is read at a time. The others wait, and whoever asks something short goes by them. */
+const LONG = 1_200;
 /** A message the model has no room for. The asker is told in these words. */
 class TooLong extends Error {}
 const MAX_MESSAGES = 40;
 const DROP_STEP = 4;
-const MAX_NEW = 200;
+const MAX_NEW = 600;
+/** With this many chats going, an answer is kept to this many tokens, so that all of them have room. */
+const CROWD = 12, IN_A_CROWD = 160;
 /** With this many answers going or in line, nobody's text is read before they ask. */
 const EARLY_BESIDE = 4;
 const TOP_P = 0.9;
@@ -160,7 +167,9 @@ const asked = (most: unknown, temperature: unknown, seed: unknown) => ({
   seed: typeof seed === 'string' && seed.length <= 64 ? seed : randomBytes(6).toString('hex'),
 });
 
-const turnsOf = (all: Msg[]): Msg[] => all.filter((m) => m && ['system', 'user', 'assistant'].includes(m.role) && typeof m.content === 'string').map((m) => ({ role: m.role, content: m.content.slice(0, 4000) })).slice(-MAX_MESSAGES);
+/** More letters than that many tokens can stand for in nearly any language: past here a message is too long whatever it says. */
+const MOST_LETTERS = 60_000;
+const turnsOf = (all: Msg[]): Msg[] => all.filter((m) => m && ['system', 'user', 'assistant'].includes(m.role) && typeof m.content === 'string').map((m) => ({ role: m.role, content: m.content.slice(0, MOST_LETTERS) })).slice(-MAX_MESSAGES);
 
 export class FloorServer {
   phase: 'loading' | 'waiting' | 'proving' | 'ready' | 'error' = 'loading';
@@ -185,7 +194,8 @@ export class FloorServer {
   readonly contexts = new Contexts();
   /** Long texts people have in the box, read before they press Ask. */
   readonly early = new Early<Route[][]>({
-    start: (ids) => this.startFor(ids) ?? new Session(this.o.c),
+    start: (ids) => this.startFor(ids, undefined, null, ids.length + MAX_NEW) ?? new Session(this.o.c, undefined, this.roomy(ids.length + MAX_NEW)),
+    fit: (s, tokens) => this.fitted(s, tokens + MAX_NEW),
     read: (s, tokens, enough, landed) => prefill(this.a, this.floor!, s, tokens, this.chamber!.talk().call, 64, (g) => { countSeatCalls(this.seatCallsFor(), g.routes); landed(g.routes); }, enough),
     busy: () => this.active.length + this.queue.length >= EARLY_BESIDE,
   });
@@ -215,7 +225,7 @@ export class FloorServer {
     this.pace = new Pace(this.before?.pace);
     this.rooms = new Rooms({
       seats: seatCount(o.c), lively: () => this.livelySeats(), refuse: () => this.refusal(), before: this.before?.shared,
-      ask: ({ messages, own, out, test }) => this.join({ messages, topP: TOP_P, ...asked(160, undefined, undefined), proof: null, out, gone: false, ...(own.length && { own }), ...(test && { test }) }),
+      ask: ({ messages, own, out, test }) => this.join({ messages, topP: TOP_P, ...asked(160, undefined, undefined), proof: null, window: A_PAGE, out, gone: false, ...(own.length && { own }), ...(test && { test }) }),
     });
     this.telegram = o.telegram ? new Telegram({ ...o.telegram, before: this.before?.telegram, room: this.forTelegram() }) : null;
     this.a = new Arena({ threads: o.threads, native: o.native });
@@ -327,8 +337,8 @@ export class FloorServer {
    * The prompt for a chat: the intro, then the latest turns that fit. Old turns are dropped two exchanges at a time,
    * so the start of the window stays put for several turns and the floor keeps reusing what it has already read.
    */
-  promptFor(job: Pick<Job, 'messages' | 'proof'>): number[] {
-    const tok = this.tok!;
+  promptFor(job: Pick<Job, 'messages' | 'proof' | 'window'>): number[] {
+    const tok = this.tok!, most = Math.min(job.window ?? MAX_PROMPT, this.longest - MAX_NEW);
     const own = job.messages[0]?.role === 'system';
     const lead = own ? [job.messages[0]] : job.proof ? [] : [this.introMsg()];
     const turns = own ? job.messages.slice(1) : job.messages;
@@ -337,22 +347,36 @@ export class FloorServer {
       let at = from;
       while (at < last && turns[at].role !== 'user') at++;
       const ids = chatIds(tok, this.o.c, [...lead, ...turns.slice(at)]);
-      if (ids.length <= MAX_PROMPT) return ids;
+      if (ids.length <= most) return ids;
     }
     const ids = chatIds(tok, this.o.c, [...lead, turns[last]]);
-    if (ids.length > MAX_PROMPT) throw new TooLong(`your message is ${ids.length} tokens long, counting the few lines that go in front of it; keep it under ${MAX_PROMPT}`);
+    if (ids.length > most) throw new TooLong(`your message is ${ids.length} tokens long, counting the few lines that go in front of it; keep it under ${most}`);
     return ids;
   }
 
-  /** A session to start this prompt from: what was read of it before Ask, a kept conversation that shares more than the intro, or a copy of the intro. */
-  startFor(ids: number[], empty?: Uint8Array, early?: Session | null): Session | undefined {
-    if (empty) return this.contexts.take(ids, 0, empty) ?? new Session(this.o.c, empty);
+  /** The most tokens a conversation can come to. */
+  private get longest() { return this.o.c.longest ?? this.o.c.maxCtx; }
+  /** Room for this many tokens, in one of the few sizes conversations are given. */
+  private roomy(tokens: number) {
+    let room = Math.min(this.o.c.maxCtx, this.longest);
+    while (room < tokens && room < this.longest) room = Math.min(room * 2, this.longest);
+    return room;
+  }
+  /** The same conversation, in a bigger room if it needs one. */
+  private fitted(s: Session, tokens: number): Session {
+    const room = this.roomy(tokens);
+    return s.room >= room ? s : s.copy(s.pos, room);
+  }
+
+  /** A session to start this prompt from, with room for `tokens`: what was read of it before Ask, a kept conversation that shares more than the intro, or a copy of the intro. */
+  startFor(ids: number[], empty?: Uint8Array, early?: Session | null, tokens = ids.length): Session | undefined {
+    if (empty) { const was = this.contexts.take(ids, 0, empty); return was ? this.fitted(was, tokens) : new Session(this.o.c, empty, this.roomy(tokens)); }
     const intro = this.intro;
     const fromIntro = intro ? shared(intro.tokens, ids) : 0, fromEarly = early ? shared(early.tokens, ids) : 0;
     const kept = this.contexts.take(ids, Math.max(fromIntro, fromEarly));
-    if (kept) return kept;
-    if (early && fromEarly > fromIntro) return early;
-    return intro && fromIntro > 0 ? intro.copy(fromIntro) : undefined;
+    if (kept) return this.fitted(kept, tokens);
+    if (early && fromEarly > fromIntro) return this.fitted(early, tokens);
+    return intro && fromIntro > 0 ? intro.copy(fromIntro, this.roomy(tokens)) : undefined;
   }
 
   machineOf(seat: number): number {
@@ -435,6 +459,10 @@ export class FloorServer {
   private get left(): number {
     return this.active.reduce((n, j) => n - this.fills(j), (this.o.room ?? ROOM) - this.early.tokens);
   }
+  /** A long text that would have to wait for another to be read first. */
+  private later(job: Job): boolean {
+    return this.fills(job) > LONG && this.active.some((j) => j.reading && this.fills(j) > LONG);
+  }
   /** Whether it can start now: there is a place for it, and memory for everything it may say. */
   private fits(job: Job): boolean {
     return this.active.length < this.atOnce && (!this.active.length || this.fills(job) <= this.left);
@@ -442,9 +470,12 @@ export class FloorServer {
 
   private pump() {
     if (this.phase !== 'ready') return;
-    if (this.queue.length && this.early.tokens && !this.fits(this.queue[0])) this.early.clear();
-    while (this.queue.length && this.fits(this.queue[0])) {
-      const job = this.queue.shift()!;
+    const next = () => this.queue.find((j) => !this.later(j));
+    for (let job = next(); job; job = next()) {
+      if (this.early.tokens && !this.fits(job)) this.early.clear();
+      if (!this.fits(job)) break;
+      this.queue.splice(this.queue.indexOf(job), 1);
+      job.reading = true;
       this.active.push(job);
       this.contexts.leave(Math.max(0, this.left));
       this.queue.forEach((j, i) => j.out.event('queue', { position: i + 1 }));
@@ -485,8 +516,8 @@ export class FloorServer {
     const c = this.o.c, t0 = performance.now();
     const tok = this.tok!;
     const ids = this.promptFor(job);
-    const early = job.early && !job.proof && !job.empty ? await this.early.take(job.early) : null;
-    const from = job.proof ? undefined : this.startFor(ids, job.empty, early);
+    const need = ids.length + job.maxNew, was = job.early && !job.proof && !job.empty ? await this.early.take(job.early) : null, early = was && this.fitted(was, need);
+    const from = job.proof ? undefined : this.startFor(ids, job.empty, early, need) ?? new Session(c, job.empty, this.roomy(need));
     const ch = this.chamber!;
     const talk = ch.talk((m, v) => job.out.event('voucher', { m: m.index, node: m.node.toBase58(), tab: ch.tab.toBase58(), cumulative: v.cumulative.toString(), usage: v.usageHash.toString('hex'), sig: v.signature.toString('hex') }));
     const own = job.own ? new Own(job.own) : null;
@@ -504,7 +535,11 @@ export class FloorServer {
         return;
       }
       n++;
-      if (n === 1) firstMs = performance.now() - t0;
+      if (n === 1) {
+        firstMs = performance.now() - t0;
+        job.reading = false;
+        if (this.queue.length) setImmediate(() => this.pump());
+      }
       const text = c.eos.includes(s.token) ? '' : dec(s.token);
       const route = s.routes[0], calls = own?.of(s.place);
       job.out.event('token', {
@@ -624,7 +659,7 @@ export class FloorServer {
     if (paid && all.filter((j) => j.paid).length >= MAX_PAID) throw new Refused('four answers are being made for others who pay; try again in a moment', 429, 'busy');
     if (ahead && this.lane.full(pass, all)) throw new Refused('two of your questions are being answered already; ask again when one is done', 429, 'busy');
     if (!paid && !ahead && all.filter((j) => j.app && !j.from).length >= MAX_APPS) throw new Refused('six apps are already in line; try again in a moment', 429, 'busy');
-    const job = { messages: ask.turns, proof: null, topP: ask.topP ?? TOP_P, ...asked(ask.most, ask.temperature, ask.seed) };
+    const job = { messages: ask.turns, proof: null, topP: ask.topP ?? TOP_P, ...asked(ask.most, ask.temperature, ask.seed), ...(paid && { window: A_PAGE }) };
     try {
       this.promptFor(job);
     } catch (e) {
@@ -712,6 +747,7 @@ export class FloorServer {
 
   /** Puts a job in line, holders' apps first and other apps last, and gives back what takes it out again. */
   private join(job: Job): () => void {
+    if (this.talking >= CROWD && !job.seat && !job.paid) job.maxNew = Math.min(job.maxNew, IN_A_CROWD);
     const next = this.queue.findIndex((j) => (job.seat ? !j.seat : j.app));
     const at = job.app || next < 0 ? this.queue.length : next;
     this.queue.splice(at, 0, job);
@@ -746,7 +782,7 @@ export class FloorServer {
     if (proof) body = { prompt: proof.prompt, maxTokens: proof.maxNew, temperature: proof.temperature, seed: proof.seed };
     const messages: Msg[] = Array.isArray(body.messages)
       ? turnsOf(body.messages)
-      : typeof body.prompt === 'string' ? [{ role: 'user', content: body.prompt.slice(0, 4000) }] : [];
+      : typeof body.prompt === 'string' ? [{ role: 'user', content: body.prompt.slice(0, MOST_LETTERS) }] : [];
     if (!messages.length || messages[messages.length - 1].role !== 'user') return json(res, 400, { error: 'the last message must be from the user' });
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
     const leave = this.join({ messages, topP: proof?.topP ?? TOP_P, ...asked(body.maxTokens, body.temperature, body.seed), proof: proof?.seed ?? null, out: pass ? this.lane.count(pass, sseOut(res)) : sseOut(res), gone: false, ...(/quorum-check/.test(req.headers['user-agent'] ?? '') && { test: true }), ...(own && !proof ? { own } : {}), ...(empty && !proof ? { empty } : {}), ...(typeof body.early === 'string' && { early: body.early }), ...(ahead ? { seat: pass.who, seats: pass.seats } : {}) });

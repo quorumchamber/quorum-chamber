@@ -7,6 +7,8 @@ type Mind = { s: Session; /** Everything it was asked to read. */ want: number; 
 export type EarlyOptions<Part> = {
   /** Something to start this text from: a conversation read before, or the intro. */
   start: (ids: number[]) => Session;
+  /** The same with room for this many tokens and an answer. Left out, whatever `start` gave has to do. */
+  fit?: (s: Session, tokens: number) => Session;
   /** Reads these tokens into it, part by part, until `enough` says so. What was under way still lands. */
   read: (s: Session, tokens: number[], enough: () => boolean, landed: (part?: Part) => void) => Promise<unknown>;
   /** Others are waiting for answers, which come first. */
@@ -49,6 +51,7 @@ export class Early<Part = unknown> {
     }
     const mind = m;
     mind.s.truncate(shared(mind.s.tokens, ids));
+    if (this.o.fit) mind.s = this.o.fit(mind.s, ids.length);
     mind.want = ids.length;
     mind.at = Date.now();
     say(mind.s.tokens.length);

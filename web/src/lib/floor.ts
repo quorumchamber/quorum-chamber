@@ -74,6 +74,8 @@ export type TokenEv = { /** What the asker's own seats were asked for this word:
 export type VoucherEv = { m: number; node: string; tab: string; cumulative: string; usage: string; sig: string };
 export type DoneEv = {
   tokens: number;
+  /** It ended by itself. False when it was as long as it may be. */
+  stopped?: boolean;
   fingerprint: string;
   ms: number;
   firstMs: number;

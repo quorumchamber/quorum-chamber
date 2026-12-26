@@ -20,7 +20,7 @@ const kept = <T,>(name: string) => JSON.parse(readFileSync(new URL(`./data/${nam
 /** How often each seat of the demo's model is called in answers to lines about people. */
 export const usualCalls = () => unpack(kept<{ usual: string }>('which').usual);
 const n = (v: number) => v.toLocaleString('en-US');
-const SITE = 'https://quorumchamber.com', LONGEST = 1_500, MOST_WORDS = 200;
+const SITE = 'https://quorumchamber.com', LONGEST = 12_000, MOST_WORDS = 600;
 
 type Said = { text: string; words: number[][]; checked: number; identical: number; tokPerSec: number };
 

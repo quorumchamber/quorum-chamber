@@ -48,6 +48,8 @@ type Sent = { messages: { role: 'user' | 'assistant'; content: string }[]; maxTo
 type UserTurn = { role: 'user'; text: string };
 type BotTurn = { role: 'assistant'; toks: Tok[]; queue: number | null; prefillMs: number | null; /** Tokens of the question read so far, of how many. */ read?: [number, number]; /** Tokens of it read before Ask. */ early?: number; done: DoneEv | null; error: string | null; /** Seats left empty for this answer. */ home: number; /** What its dice were thrown from. */ seed: string; /** What was sent for it. */ sent: Sent; /** Seats this tab held for it. */ own: number[]; /** Tokens written so far while the same answer is written once more over the first. */ redo?: number | null; /** Why that stopped. */ stopped?: string; /** The seats that put it before the others in line: the asker's own, or lent by a friend. */ mine?: number; lent?: boolean };
 type Turn = UserTurn | BotTurn;
+/** The longest answer asked for here, in tokens: about a page. The floor keeps it shorter when many ask at once. */
+const A_PAGE = 400;
 /** The first answer of a talk has nothing before it, so a link can have the model write it again for somebody else. */
 function Resend({ q, t }: { q: string; t: BotTurn }) {
   const [copied, setCopied] = useState(false);
@@ -63,7 +65,7 @@ const LONG = 128;
 /** How far the floor has got with a long question. */
 const Reading = ({ read: [got, of] }: { read: [number, number] }) => (
   <div className={s.reading}>
-    <p className="note">Reading your page, <b className="num">{Math.min(got, of)}</b> of <b className="num">{of}</b> tokens</p>
+    <p className="note">Reading what you sent, <b className="num">{Math.min(got, of)}</b> of <b className="num">{of}</b> tokens</p>
     <div role="progressbar" aria-label="Tokens read" aria-valuemin={0} aria-valuemax={of} aria-valuenow={Math.min(got, of)}><i style={{ transform: `scaleX(${of ? Math.min(1, got / of) : 0})` }} /></div>
   </div>
 );
@@ -389,7 +391,7 @@ export function RealChamber() {
     if (q.length >= 800 && !q.startsWith('Here is a page from a book.')) step('pasted');
     const history = soFar(), early = home() ? undefined : ahead.taken();
     const at = turns.length + 1, gone = home(), seed = newSeed(), mine = gone || !status?.own ? [] : own.seats;
-    const sent: Sent = { messages: [...history, { role: 'user', content: q }], maxTokens: MOST, temperature, seed };
+    const sent: Sent = { messages: [...history, { role: 'user', content: q }], maxTokens: A_PAGE, temperature, seed };
     setTurns((ts) => [...ts, { role: 'user', text: q }, { role: 'assistant', toks: [], queue: null, prefillMs: null, done: null, error: null, home: gone ? gone.reduce((a, b) => a + b, 0) : 0, seed, sent, own: mine }]);
     setDraft('');
     const patch = (p: Partial<BotTurn>) => setTurns((ts) => ts.map((t, i) => (i === at && t.role === 'assistant' ? { ...t, ...p } : t)));
@@ -570,6 +572,7 @@ export function RealChamber() {
                   {t.queue !== null && t.queue > 0 && <p className="note">{t.queue === 1 ? 'One answer ahead of yours' : `${t.queue} answers ahead of yours`}</p>}
                   {!t.toks.length && !t.queue && !t.error && !t.done && (t.read && t.read[1] >= LONG ? <Reading read={t.read} /> : t.prefillMs === null && <p className="note">Reading your message</p>)}
                   {t.error && <p className={s.err}>{t.error}</p>}
+                  {t.done?.stopped === false && !t.home && ti === turns.length - 1 && t.redo == null && <p className={s.goOn}><button type="button" className="btn btn-ghost" disabled={running || !ready} onClick={() => { step('goon'); ask('Go on from where you stopped.'); }}>Go on</button><span>It stopped at {t.done.tokens} tokens, with more to say.</span></p>}
                   {t.done && ti === turns.length - 1 && !t.home && !!status?.own && <OwnSeats toks={t.toks} own={own} again={t.redo != null} stopped={t.stopped ?? ''} asked={t.own} busy={running || !ready} onTake={(seat) => void takeOwn(ti, seat)} />}
                   {t.done && (
                     <p className={s.meta}>
@@ -588,7 +591,7 @@ export function RealChamber() {
                       {is && <Leaned toks={t.toks} is={is} />}
                       {ti === turns.length - 1 && <a href="#picture">See this answer as a picture</a>}
                       <Link href="/word/" onClick={() => { const q = turns[ti - 1]; leaveTold(q?.role === 'user' ? q.text : '', t.toks); }}>Follow a word of it to Solana</Link>
-                      {ti === 1 && !t.home && t.toks.length > 1 && <Resend q={(turns[0] as UserTurn).text} t={t} />}
+                      {ti === 1 && !t.home && t.toks.length > 1 && t.toks.length <= MOST && <Resend q={(turns[0] as UserTurn).text} t={t} />}
                     </p>
                   )}
                 </div>
@@ -596,6 +599,7 @@ export function RealChamber() {
             )}
           </div>
           {ahead.read && <ReadingAlready read={ahead.read} />}
+          {ahead.no && <p className={`${s.err} ${s.already}`} role="status">{ahead.no}</p>}
           <form
             className={s.composer}
             onSubmit={(e) => {
@@ -612,9 +616,9 @@ export function RealChamber() {
                   ask(draft);
                 }
               }}
-              placeholder={ready ? 'Ask anything, or paste a page and ask about it' : 'The chamber is starting'}
+              placeholder={ready ? 'Ask anything, or paste up to five pages' : 'The chamber is starting'}
               rows={2}
-              maxLength={2800}
+              maxLength={60_000}
               aria-label="Your message"
             />
             {running ? (

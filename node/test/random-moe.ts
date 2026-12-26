@@ -8,7 +8,7 @@ import type { TensorInfo, TensorSource } from '../src/real/source.ts';
 export const C: MoeConfig = {
   name: 'random-moe', repo: 'none/random', revision: '0000000', license: 'none',
   hidden: 64, inter: 32, layers: 4, experts: 16, topK: 4, heads: 4, headDim: 16, vocab: 272,
-  eps: 1e-5, theta: 10000, normTopK: false, bos: 256, eos: [257], maxCtx: 1024,
+  eps: 1e-5, theta: 10000, normTopK: false, bos: 256, eos: [257], maxCtx: 1024, longest: 4096,
 };
 
 /** The same size with Qwen3's layout: shared keys and values, a norm per head, called seats' shares adding up to one, ChatML. */

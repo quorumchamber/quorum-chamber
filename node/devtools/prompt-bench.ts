@@ -17,7 +17,7 @@ console.log(`${cpus()[0]?.model}; node ${process.version}; ${threads} threads; $
 const time = async (run: () => unknown) => { const at = performance.now(); await run(); return performance.now() - at; };
 const nothing = new Float32Array(c.hidden), CHUNK = 64, xs = quantBatch(Array.from({ length: CHUNK }, (_, k) => Float64Array.from({ length: c.hidden }, (_, i) => Math.cos(i * 1.7 + k))), c.hidden);
 
-const s = new Session(c);
+const s = new Session(c, undefined, 4096);
 for (let i = 0; i < 3; i++) matmul(a, f.layers[i].q, xs);
 let whole = 0, wire = 0;
 while (s.pos < tokens) {
@@ -45,7 +45,7 @@ for (const [ms, chunk] of [[0.1, 64], [0.25, 64], [0.1, 32], [0.1, 128]]) {
     await new Promise((r) => setTimeout(r, end + 1 - performance.now()));
     return jobs.map(() => nothing);
   };
-  const one = new Session(c), took = await time(() => prefill(a, f, one, Array.from({ length: tokens }, (_, i) => i % 5000), asked, chunk));
+  const one = new Session(c, undefined, 4096), took = await time(() => prefill(a, f, one, Array.from({ length: tokens }, (_, i) => i % 5000), asked, chunk));
   console.log(`read ${tokens} tokens, ${chunk} to a chunk, seats at ${ms} ms a call: ${(took / 1000).toFixed(2)} s, the floor working ${(one.workMs / 1000).toFixed(2)}`);
 }
 // Writing: one pass with a word and the guesses that go along with it (src/ahead.ts), on the floor alone and with those six machines.

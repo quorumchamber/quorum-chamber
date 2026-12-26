@@ -70,7 +70,9 @@ test(`${on}: neighbouring words looking back together get the bits each gets alo
   pastOn(kernel);
   const a = kernel ? new Arena({ threads: 3, native: kernel }) : null;
   // Heads that share keys, a width no vector register divides, and one conversation long enough to be worth sharing.
-  for (const [s, words, big] of [[{ layers: 2, heads: 6, kvHeads: 2, headDim: 11, valueDim: 6, maxCtx: 90 }, [1, 2, 3, 4, 5, 8, 13], 1], [{ layers: 1, heads: 4, headDim: 64, maxCtx: 300 }, [64, 1, 7, 130], 1], [{ layers: 1, heads: 2, headDim: 8, maxCtx: 60 }, [9, 30], 300]] as const) {
+  for (const [s, words, big] of [[{ layers: 2, heads: 6, kvHeads: 2, headDim: 11, valueDim: 6, maxCtx: 90 }, [1, 2, 3, 4, 5, 8, 13], 1], [{ layers: 1, heads: 4, headDim: 64, maxCtx: 300 }, [64, 1, 7, 130], 1], [{ layers: 1, heads: 2, headDim: 8, maxCtx: 60 }, [9, 30], 300],
+    // Farther back than one stretch of native.c's look_far.
+    [{ layers: 1, heads: 2, headDim: 10, valueDim: 6, maxCtx: 900 }, [250, 5, 8, 11, 64, 1, 173, 64, 9], 1]] as const) {
     const hk = s.heads * s.headDim, kept = 'kvHeads' in s ? s.kvHeads : s.heads, wide = 'valueDim' in s ? s.valueDim : s.headDim, past = new Past(s), inv = 1 / Math.sqrt(s.headDim);
     for (let l = 0; l < s.layers; l++) for (let i = 0; i < s.maxCtx; i++) past.put(l, i, vec(kept * s.headDim), vec(kept * wide));
     let at = 1;

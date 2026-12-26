@@ -66,7 +66,7 @@ test('what it does not do is refused with the setting\'s name', async () => {
     [{ ...ASK, n: 2 }, 400, 'n', /not something/], [{ ...ASK, stop: ['x'] }, 400, 'stop', /not something/], [{ ...ASK, tools: [{ type: 'function' }] }, 400, 'tools', /not something/], [{ ...ASK, response_format: { type: 'json_object' } }, 400, 'response_format', /not something/],
     [{ ...ASK, temperature: 'hot' }, 400, 'temperature', /from 0 to 2/], [{ ...ASK, max_tokens: 0 }, 400, 'max_tokens', /from 1/],
     [{ ...ASK, messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'x' } }] }] }, 400, 'messages', /text only/], [{ ...ASK, messages: [{ role: 'assistant', content: 'hi' }] }, 400, 'messages', /last message/],
-    [{ ...ASK, messages: [{ role: 'user', content: 'long '.repeat(400) }] }, 400, 'messages', /keep it under 800/],
+    [{ ...ASK, messages: [{ role: 'user', content: 'long '.repeat(900) }] }, 400, 'messages', /keep it under 3400/],
   ];
   for (const [body, status, param, why] of cases) {
     const r = await ask(body), { error } = await r.json();
