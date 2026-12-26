@@ -87,7 +87,7 @@ test('a conversation goes on from where it stands, and says what it would have s
 });
 
 test('a machine caught lying is left out, and the words since are worked out again', async () => {
-  const turns = [user('Who answers here?')], want = await plain(turns);
+  const turns = [user('And who are you?')], want = await plain(turns);
   for (const lies of [0, 200, 260]) {
     const { url, server } = await serve({ intro: INTRO }, lies), got = await ask(url, turns);
     assert.deepEqual(got.ids, want, `lies after ${lies} calls`);
@@ -96,7 +96,7 @@ test('a machine caught lying is left out, and the words since are worked out aga
 });
 
 test('conversations at once say what each says alone, and memory counts what the tables take', async () => {
-  const { url, server } = await serve({ intro: INTRO, atOnce: 3 }), all = ['One?', 'Two of them?', 'And three?'].map((t) => [user(t)]);
+  const { url, server } = await serve({ intro: INTRO, atOnce: 3 }), all = ['One quorum?', 'Two holders?', 'And your name?'].map((t) => [user(t)]);
   const got = await Promise.all(all.map((t) => ask(url, t)));
   for (const [i, t] of all.entries()) assert.deepEqual(got[i].ids, await plain(t));
   await idle(server);

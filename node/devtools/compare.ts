@@ -83,7 +83,7 @@ if (first === '--show') {
   await Promise.all(Array.from({ length: Number(process.env.AT_ONCE ?? 4) }, async () => {
     for (let i = next++; i < USED.length; i = next++) {
       const [kind, ask, want] = USED[i], t = performance.now();
-      const r = await fetch(`${first}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [...(process.env.SYSTEM ? [{ role: 'system', content: process.env.SYSTEM }] : []), { role: 'user', content: ask }], max_tokens: Number(process.env.MOST ?? 160), ...(process.env.SEED && { seed: Number(process.env.SEED) }), ...(process.env.TEMPERATURE && { temperature: Number(process.env.TEMPERATURE) }) }) });
+      const r = await fetch(`${first}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [...(process.env.SYSTEM !== undefined ? [{ role: 'system', content: process.env.SYSTEM }] : []), { role: 'user', content: ask }], max_tokens: Number(process.env.MOST ?? 160), ...(process.env.SEED && { seed: Number(process.env.SEED) }), ...(process.env.TEMPERATURE && { temperature: Number(process.env.TEMPERATURE) }) }) });
       if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
       const j = await r.json() as { choices: { message: { content: string } }[]; usage?: { completion_tokens: number } }, said = j.choices[0].message.content.trim();
       out[i] = { kind, ask, said, right: want.test(said), seconds: (performance.now() - t) / 1000, tokens: j.usage?.completion_tokens ?? 0 };

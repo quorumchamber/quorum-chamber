@@ -353,7 +353,8 @@ export class FloorServer {
     const tok = this.tok!, whole = Math.min(job.window ?? this.longest, this.longest - (job.maxNew ?? MAX_NEW));
     const own = job.messages[0]?.role === 'system';
     const turns = own ? job.messages.slice(1) : job.messages, last = turns.length - 1;
-    const lead = own ? [job.messages[0]] : job.proof ? [] : [turns.some(isText) ? FROM_THE_TEXT : turns.some((m) => m.role === 'user' && ofUs(m.content)) ? this.introMsg() : FIRST];
+    // An empty system prompt is a wish for none.
+    const lead = own ? job.messages.slice(0, job.messages[0].content.trim() ? 1 : 0) : job.proof ? [] : [turns.some(isText) ? FROM_THE_TEXT : turns.some((m) => m.role === 'user' && ofUs(m.content)) ? this.introMsg() : FIRST];
     const idsOf = (some: Msg[]) => chatIds(tok, this.o.c, [...lead, ...some]);
     const text = turns.findLastIndex((m, i) => i < last && isText(m)), first = text < 0 ? [] : turns.slice(text, text + (turns[text + 1].role === 'assistant' ? 2 : 1));
     const after = (at: number) => (at > text ? [...first, ...turns.slice(Math.max(at, text + first.length))] : turns.slice(at));

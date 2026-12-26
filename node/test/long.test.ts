@@ -117,6 +117,7 @@ test('only a talk that asks about this project is told about it', () => {
   const text = { role: 'user', content: pages(1300, 'k') }, said = { role: 'assistant', content: 'yes' }, q = { role: 'user', content: 'who?' };
   assert.ok(!read([q]).includes('Quorum') && read([q]).includes('You are a helpful assistant.'));
   assert.ok(read([{ role: 'user', content: 'who are you?' }, said, q]).includes('Quorum'));
+  for (const none of ['', ' ']) assert.ok(!read([{ role: 'system', content: none }, q]).includes('<|system|>'), 'an empty system prompt is none');
   for (const talk of [[text], [text, said, q], [q, said, text], [text, said, q, said, q]]) assert.ok(!read(talk).includes('Quorum') && read(talk).includes('Answer from the text'));
   assert.ok(!read([{ role: 'system', content: 'Be brief.' }, text]).includes('Answer from the text'), 'an app says its own');
 });

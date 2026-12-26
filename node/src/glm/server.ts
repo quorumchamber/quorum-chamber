@@ -7,6 +7,7 @@ import { cors, json, openEarly, readBody, sseOut, type Out } from '../http.ts';
 import { SITE_BLOCK, openAi, refusal, Refused } from '../openai.ts';
 import type { Rounds } from '../real/second.ts';
 import { SeatLane, type Held } from '../seat/key.ts';
+import { ofUs } from '../real/ofUs.ts';
 import { GLM52, GLM54, GLM_STOPS, chatTokens, introTokens, mark, openers, type Speech, type Turn, type Words } from './chat.ts';
 import { AHEAD, Ahead } from '../ahead.ts';
 import { Kept } from './kept.ts';
@@ -19,7 +20,7 @@ export type GlmServerOptions = {
   pool: Omit<PoolOptions<GlmRuntime>, 'wire' | 'onEvent'>;
   /** The pool's machines are all our own, so the intro may be read with their seats too. */
   ours?: boolean;
-  /** What the model is told about itself before every conversation. */
+  /** What the model is told about itself when somebody asks about it or about us. */
   intro?: string;
   stops?: number[];
   /** How it is spoken to; left out, the model's own shape says which of the two it is. */
@@ -236,7 +237,7 @@ export class GlmServer {
     if (ahead && this.lane!.full(pass, [...this.active, ...this.line])) throw new Refused('two of your questions are being answered already; ask again when one is done', 429, 'busy');
     if (!ahead && this.line.length >= (this.o.queue ?? 6)) throw new Refused('many people are asking right now; try again in a minute', 429, 'busy');
     const { intro, words, live, longest = live.s.window } = this.o, top = (ahead ? HOLDER_NEW : NEW) + (this.speech.thinks ? THOUGHT : 0), most = Math.max(1, Math.min(top, Math.floor(Number(wanted ?? top)) || top));
-    const ids = chatTokens(words, [...(intro && turns[0].role !== 'system' ? [{ role: 'system' as const, content: intro }] : []), ...turns], this.speech);
+    const ids = chatTokens(words, [...(intro && turns[0].role !== 'system' && turns.some((m) => m.role === 'user' && ofUs(m.content)) ? [{ role: 'system' as const, content: intro }] : []), ...turns], this.speech);
     if (ids.length + most > longest) throw new Refused(`that is ${ids.length} tokens; this conversation can be ${longest - most} at most`, 400, 'context_length_exceeded', 'messages');
     return (to) => {
       const out = pass ? this.lane!.count(pass, to) : to;
