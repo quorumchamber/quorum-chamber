@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { leaveAsk, leaveSeat } from '@/lib/ask';
 import { A_PAGE, leaveSoon, mayBeginHere, newSoon } from '@/lib/begin';
 import { newSeed } from '@/lib/again';
@@ -15,14 +15,16 @@ import s from './AskBar.module.css';
 
 /** How fast its words come, how many of the newest stay bright, and how long a page that is only looked at is read to. */
 const PACE_MS = 250, FRESH = 3, STAY_MS = 180_000, AGAIN_MS = 20_000, TRIES = 3;
-/** What the box offers to ask; pressing Ask on an empty box asks it. The model has a good answer to each. */
-const OFFERS = ['What is a black hole?', 'Why do cats purr?', 'Why do we dream?'];
+/** One press asks these. The model has a good answer to each. */
+const PICKS = ['What is a black hole?', 'Why do cats purr?', 'Why do we dream?'];
+/** What the empty box offers; pressing Ask on an empty box asks it. */
+const OFFER = 'Why is the sky blue?';
 type Book = { page: Page; have: string[]; base: number; shown: number; called: Set<number> };
 const blank = (base = 0): Book => ({ page: new Page(2), have: [], base, shown: base, called: new Set() });
 
 /** The live chamber's question box, on the front page, under what the model is reading right now. The answer is written on /live/. */
 export function AskBar() {
-  const [q, setQ] = useState(''), [seat, setSeat] = useState<number | null>(null), [title, setTitle] = useState(''), [wait, setWait] = useState(false), [off, setOff] = useState(false), [, turn] = useState(0), [offer, setOffer] = useState(OFFERS[0]);
+  const [q, setQ] = useState(''), [seat, setSeat] = useState<number | null>(null), [title, setTitle] = useState(''), [wait, setWait] = useState(false), [off, setOff] = useState(false), [, turn] = useState(0);
   const box = useRef<HTMLDivElement>(null), book = useRef<Book>(blank()), router = useRouter();
   // The answer begins while its question is still in the box, and /live/ takes it from here.
   const soon = useRef<Soon | null>(null), pause = useRef<ReturnType<typeof setTimeout>>(undefined), [begun, setBegun] = useState(false), [early, setEarly] = useState(false);
@@ -33,13 +35,18 @@ export function AskBar() {
     pause.current = setTimeout(async () => { if (await mayBeginHere()) (soon.current ??= newSoon()).begin({ ...wants(text), seed: newSeed() }, () => setBegun(true)); }, after);
   };
   useEffect(() => () => { clearTimeout(pause.current); soon.current?.drop(); }, []);
+  // A pointer resting on a question, or a finger landing on it, already starts its answer.
+  const nearly = (text: string) => ({
+    onPointerEnter: (e: PointerEvent) => { if (e.pointerType === 'mouse') begin(text, 60); },
+    onPointerLeave: (e: PointerEvent) => { if (e.pointerType === 'mouse') begin(q, pauseAfter(q)); },
+    onPointerDown: (e: PointerEvent) => { if (e.pointerType !== 'mouse') begin(text, 0); },
+  });
   const go = (text: string) => {
-    const asked = text.trim() || offer;
+    const asked = text.trim() || OFFER;
     clearTimeout(pause.current);
     if (soon.current?.press(wants(asked))) { leaveSoon(soon.current); soon.current = null; }
     leaveAsk(asked); step('homeask'); router.push('/live/');
   };
-  useEffect(() => setOffer(OFFERS[Math.floor(Math.random() * OFFERS.length)]), []);
 
   // It is read to a page somebody looks at, and only while the box is on screen.
   useEffect(() => {
@@ -106,9 +113,12 @@ export function AskBar() {
             : b.page.all.map((p) => <p key={p.key}>{p.words.map((w) => <Fragment key={w.from}><span className={`${on(w) ? s.called : ''} ${w.to > b.shown - FRESH ? s.fresh : ''}`}>{w.text}</span> </Fragment>)}</p>)}
         </div>
         <div className={s.bar}>
-          <input value={q} onChange={(e) => { setQ(e.target.value); begin(e.target.value, pauseAfter(e.target.value)); }} onFocus={() => { router.prefetch('/live/'); void mayBeginHere().then(setEarly); }} placeholder={`Try “${offer}”`} aria-label="Your question to the live model" aria-describedby="ask-note" maxLength={1200} autoComplete="off" enterKeyHint="send" />
-          <button type="submit" className="btn btn-primary" onPointerEnter={(e) => { if (!q.trim() && e.pointerType === 'mouse') begin(offer, 60); }} onPointerLeave={(e) => { if (!q.trim() && e.pointerType === 'mouse') begin('', 0); }} onPointerDown={(e) => { if (!q.trim() && e.pointerType !== 'mouse') begin(offer, 0); }}>Ask</button>
+          <input value={q} onChange={(e) => { setQ(e.target.value); begin(e.target.value, pauseAfter(e.target.value)); }} onFocus={() => { router.prefetch('/live/'); void mayBeginHere().then(setEarly); }} placeholder={`Try “${OFFER}”`} aria-label="Your question to the live model" aria-describedby="ask-note" maxLength={1200} autoComplete="off" enterKeyHint="send" />
+          <button type="submit" className="btn btn-primary" {...(q.trim() ? {} : nearly(OFFER))}>Ask</button>
         </div>
+      </div>
+      <div className={s.picks} role="group" aria-label="Questions to start with">
+        {PICKS.map((p) => <button key={p} type="button" {...nearly(p)} onClick={() => { step('homepick'); go(p); }}>{p}</button>)}
       </div>
       <p id="ask-note" className={s.note}>{id !== null && <>Underlined words call seat {id.toLocaleString('en-US')}. Your browser can take it without a wallet. </>}A smaller open model, OLMoE 7B, reads and answers for now{early ? ', and starts on your answer while you type' : ''}. Leave out anything private.</p>
     </form>

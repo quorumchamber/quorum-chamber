@@ -18,6 +18,11 @@
 .bar input::placeholder { color: var(--text-2); }
 .bar input:focus { outline: none; }
 .bar :global(.btn) { flex: none; min-width: 84px; border-radius: 10px; }
+.picks { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
+.picks button { height: 36px; padding: 0 var(--s3); background: rgba(8, 16, 26, 0.86); border: 1px solid var(--line-3); border-radius: 10px; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; transition: border-color 160ms var(--ease), background 160ms var(--ease); }
+.picks button:hover { border-color: var(--air); background: rgba(140, 200, 255, 0.12); }
+.picks button:active { translate: 0 1px; }
 .note { margin: var(--s3) 0 0; padding-left: 2px; font-size: 13px; line-height: 1.5; color: var(--text-3); text-wrap: pretty; }
-@media (pointer: coarse) { .top .take { min-height: 44px; } }
+@media (max-width: 480px) { .picks button:nth-child(3) { display: none; } }
+@media (pointer: coarse) { .top .take { min-height: 44px; } .picks button { height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .text span { transition: none; } }

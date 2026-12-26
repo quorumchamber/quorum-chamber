@@ -59,13 +59,48 @@ test('asked on one page and read on the next: told once, and only what was there
   assert.equal(soon.press(asked), false); assert.ok(calls[1].signal.aborted, 'another question calls it off');
 });
 
-test('Stop reaches the answer, and a line that breaks after Ask is told', async () => {
+test('Stop reaches the answer', async () => {
   const { soon, calls } = floor(), stop = new AbortController();
   soon.begin(q('Go on then?'), () => {});
   const over = soon.take(without(q('Go on then?')))!.listen({}, stop.signal);
   stop.abort();
   assert.ok(calls[0].signal.aborted);
   await assert.rejects(over, { name: 'AbortError' });
+});
+
+test('the floor is told of Ask once it has heard of the answer, never before', () => {
+  const { soon, calls, went } = floor(), asked = without(q('Why is it dark?'));
+  soon.begin(q('Why is it dark?'), () => {});
+  assert.ok(soon.press(asked)); assert.equal(went.length, 0, 'the question itself is still on its way');
+  calls[0].on.queue({ position: 0 }); calls[0].on.start({});
+  assert.equal(went.join(), 'page0001');
+});
+
+test('an answer the floor lets go of is asked for again with the same dice, and goes on where it stopped', async () => {
+  for (const [ready, how] of [[0, 'busy'], [2, 'end'], [2, 'error'], [1, 'fail']] as const) {
+    const { soon, calls, went } = floor(), heard: number[] = []; let done = 0;
+    soon.begin(q('Why is it dark?', 'dice'), () => {});
+    const over = soon.take(without(q('Why is it dark?')))!.listen({ token: (d: any) => heard.push(d.i), done: () => done++, error: () => assert.fail('nobody has to hear of it') }, new AbortController().signal);
+    for (let i = 1; i <= ready; i++) calls[0].on.token({ i });
+    if (how === 'busy') calls[0].on.busy(); if (how === 'error') calls[0].on.error({ message: 'x' });
+    if (how === 'fail') calls[0].fail(new Error('network')); else calls[0].end();
+    await new Promise((ok) => setTimeout(ok, 0));
+    assert.equal(calls.length, 2, how); assert.deepEqual([calls[1].body.soon, calls[1].body.seed], [undefined, 'dice']);
+    for (let i = 1; i <= 4; i++) calls[1].on.token({ i });
+    calls[1].on.done({}); calls[1].end(); await over;
+    assert.deepEqual([heard.join(), done, went.length], ['1,2,3,4', 1, how === 'busy' ? 0 : 1], how);
+  }
+  const { soon, calls } = floor();
+  soon.begin(q('And then?'), () => {}); calls[0].on.token({ i: 1 }); calls[0].end(); await new Promise((ok) => setTimeout(ok, 0));
+  assert.equal(soon.take(without(q('And then?'))), null, 'one that ended before Ask is no answer');
+});
+
+test('when it breaks a second time, that is told', async () => {
+  const { soon, calls } = floor();
+  soon.begin(q('Go on then?'), () => {});
+  const over = soon.take(without(q('Go on then?')))!.listen({}, new AbortController().signal);
+  calls[0].fail(new Error('network')); await new Promise((ok) => setTimeout(ok, 0)); calls[1].fail(new Error('gone'));
+  await assert.rejects(over, /gone/);
 });
 
 test('only a short question of two words or more is begun, sooner when it looks finished', () => {
