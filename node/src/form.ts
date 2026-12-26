@@ -236,7 +236,7 @@ export class Alphabet {
 
 /** Words a field seldom goes on over. */
 const STOPS = new Set('and at but by for from has have in is it on or that the then to was were which who will with'.split(' ')), MOST_GUESSED = 5;
-const WORD = /[\p{L}\p{N}]/u, NUMBER = /\p{N}/u, HOLDS = /[.@_:'’&+]/;
+const THOUSANDS = /(?<=\d),(?=\d{3}(?!\d))/g, WORD = /[\p{L}\p{N}]/u, NUMBER = /\p{N}/u, HOLDS = /[.@_:'’&+]/;
 /**
  * The text an answer is about. What stands in a form is mostly cut out of it, so once a field has begun, the rest of the
  * word is there to be read, and often the words after it.
@@ -244,8 +244,19 @@ const WORD = /[\p{L}\p{N}]/u, NUMBER = /\p{N}/u, HOLDS = /[.@_:'’&+]/;
 export class Source {
   readonly text: string;
   private readonly low: string;
+  /** Where the last paragraph begins. What is asked about a text mostly stands under it, and nothing is cut out of that. */
+  private asks: number;
+  /** The same text with its thousands run together, if it has any: "1,280" is mostly written down as 1280. */
+  private readonly plain: Source | null;
+  /** Where the commas stood that `plain` is without, counted in it. */
+  private readonly commas: number[] = [];
   constructor(text: string) {
     this.text = text.replace(/\s+/g, ' ').trim();
+    const above = text.trim().search(/\n\s*\n(?![^]*\n\s*\n)/);
+    this.asks = above < 0 ? this.text.length : text.trim().slice(0, above).trimEnd().replace(/\s+/g, ' ').length;
+    const plain = this.text.replace(THOUSANDS, (_, at: number) => { this.commas.push(at - this.commas.length); return ''; });
+    this.plain = this.commas.length ? new Source(plain) : null;
+    if (this.plain) this.plain.asks = this.asks - this.commas.filter((c, i) => c + i < this.asks).length;
     this.low = Array.from(this.text, (c) => (c.toLowerCase().length === c.length ? c.toLowerCase() : c)).join('');
   }
   /** Whether a word goes on across this place: inside "42.50" and "ana@fernbank.example" too, but not after "end." */
@@ -256,25 +267,37 @@ export class Source {
     const join = (c: string, before: string | undefined, after: string | undefined) => before !== undefined && after !== undefined && WORD.test(before) && WORD.test(after) && (HOLDS.test(c) || ((c === ',' || c === '-' || c === '/') && NUMBER.test(before) && NUMBER.test(after)));
     return join(a, this.text[at - 2], b) || join(b, a, this.text[at + 1]);
   }
+  /** Where a field that begins like this was cut from, and what it reads there. */
+  cut(begun: string, from: number): { source: Source; at: number } | null {
+    const at = this.find(begun, from);
+    if (at >= 0) return { source: this, at };
+    const there = this.plain && /^\d/.test(begun) ? this.plain.find(begun, from - this.commas.filter((c, i) => c + i < from).length) : -1;
+    return there >= 0 ? { source: this.plain!, at: there } : null;
+  }
+  /** A place in what `cut` gave, in this text. */
+  here(source: Source, at: number): number { return source === this ? at : at + this.commas.filter((c) => c <= at).length; }
   /** Where a field that begins like this was cut from: the first place from `from` on, or before that. -1 when it wasn't. */
   find(begun: string, from: number): number {
-    const what = begun.toLowerCase(), next = (i: number): number => { let at = this.low.indexOf(what, i); while (at > 0 && this.holds(at)) at = this.low.indexOf(what, at + 1); return at; }, later = next(from);
-    return later >= 0 ? later : next(0);
+    const next = (all: string, what: string, i: number): number => { let at = all.indexOf(what, i); while (at > 0 && this.holds(at)) at = all.indexOf(what, at + 1); return at; };
+    // "L" is LHR before it is "leaves", and only then anything written another way.
+    for (const i of from > 0 ? [from, 0] : [0]) for (const [all, what] of [[this.text, begun], [this.low, begun.toLowerCase()]]) { const at = next(all, what, i); if (at >= 0) return at; }
+    return -1;
   }
   /** Where a field that has got this far probably ends: after as many words as it had last time, or before a mark or a word that usually ends one. */
   end(start: number, at: number, words: number | undefined): number {
     const { text } = this, numbers = NUMBER.test(text.slice(start, at)), name = /\p{Lu}/u.test(text[start]), done = (i: number) => i >= text.length || (!this.holds(i) && WORD.test(text[i - 1]));
+    const stop = start < this.asks ? this.asks : text.length;
     let end = at;
     while (!done(end)) end++;
     for (;;) {
-      const more = /^ ([^ ]+)/.exec(text.slice(end, end + 60))?.[1], count = text.slice(start, end).split(' ').length;
+      const more = /^ ([^ ]+)/.exec(text.slice(end, Math.min(end + 60, stop)))?.[1], count = text.slice(start, end).split(' ').length;
       if (!more || !WORD.test(more[0]) || count >= (words ?? MOST_GUESSED) || STOPS.has(more.toLowerCase()) || (words === undefined && ((!numbers && NUMBER.test(more)) || (name && /\p{Ll}/u.test(more[0]))))) return end;
       end++;
       do end++; while (!done(end));
     }
   }
   /** Whether there is enough left after this place for something else. */
-  more(at: number) { return this.text.length - at > 12; }
+  more(at: number) { return (at <= this.asks ? this.asks : this.text.length) - at > 12; }
 }
 
 /** One answer being written into a form. */
@@ -352,9 +375,9 @@ export class Pen {
   private get begun() { return new TextDecoder().decode(Uint8Array.from(this.said.slice(this.from))); }
   /** A field is written: how long it was, and where in the text it stood. */
   private closed(field: Part) {
-    const v = this.begun.slice(0, -1), at = this.source && v ? this.source.find(v, this.read) : -1;
+    const v = this.begun.slice(0, -1), at = this.source && v ? this.source.cut(v, this.read) : null;
     this.long.set(field, v.split(' ').length);
-    if (at >= 0) this.read = at + v.length;
+    if (at) this.read = this.source!.here(at.source, at.at + v.length);
   }
 
   private copy(): Pen {
@@ -371,15 +394,15 @@ export class Pen {
   guess(most: number): { id: number; asked: boolean }[] {
     const top = this.places[0]?.top, out: { id: number; asked: boolean }[] = [];
     if (!this.source || this.from < 0 || this.places.length !== 1 || top?.k !== 'words' || this.due.length || (this.places[0]!.at & 15) !== LETTER) return out;
-    const begun = this.begun, at = begun.trim() ? this.source.find(begun, this.read) : -1;
-    if (at < 0 || begun.includes('\\')) return out;
-    const end = this.source.end(at, at + begun.length, this.long.get(top)), rest = this.source.text.slice(at + begun.length, end), pen = this.copy();
+    const begun = this.begun, cut = begun.trim() ? this.source.cut(begun, this.read) : null;
+    if (!cut || begun.includes('\\')) return out;
+    const { source, at } = cut, end = source.end(at, at + begun.length, this.long.get(top)), rest = source.text.slice(at + begun.length, end), pen = this.copy();
     const ahead = (ids: number[]) => { for (const id of ids) { if (out.length >= most || !pen.fits(id)) return false; out.push({ id: pen.take(id), asked: true }); } return true; };
     if (/["\\]/.test(rest) || (rest && !ahead(this.abc.read(utf8.encode(rest))))) return out;
     // The mark that ends a field goes with what follows it.
     let after = this.places[0]!.then, close = '"';
     for (; after?.top.k === 'text'; after = after.then) close += new TextDecoder().decode(after.top.bytes);
-    if (after?.top.k === 'list') close += this.source.more(end) ? after.top.gap : after.top.close;
+    if (after?.top.k === 'list') close += source.more(end) ? after.top.gap : after.top.close;
     if (!ahead(this.abc.read(utf8.encode(close)).slice(0, 1))) return out;
     for (let id; out.length < most && (id = pen.next(1e6)) !== undefined;) out.push({ id, asked: false });
     return out;

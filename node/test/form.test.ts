@@ -94,6 +94,27 @@ test('where a field begins and ends in a text', () => {
   assert.equal(cut('to'), 'tom.reyes@x.example'); assert.equal(cut('two', 2), 'two bedrooms'); assert.equal(cut('HOTEL'), 'hotel'); assert.equal(cut('18.00'), null);
 });
 
+test('a sum is found whether its thousands are written together or not, and the answer goes on from there', () => {
+  const s = new Source('Invoice 2041: $1,280, nine days late. 12 in all; then 3,975.50 from Omni, 1,200,300 in total'), read = (begun: string, from = 0) => { const c = s.cut(begun, from); return c && c.source.text.slice(c.at, c.source.end(c.at, c.at + begun.length, 1)); };
+  assert.equal(read('128'), '1280'); assert.equal(read('1,2'), '1,280'); assert.equal(read('39'), '3975.50'); assert.equal(read('1200'), '1200300');
+  assert.equal(read('12'), '12', 'what stands there as it is comes first'); assert.equal(read('77'), null);
+  const { source, at } = s.cut('3975', 0)!;
+  assert.ok(s.text.slice(s.here(source, at)).startsWith('3,975.50')); assert.ok(s.text.slice(s.here(source, at + 7)).startsWith(' from Omni'));
+});
+
+test('letters as they are written come first', () => {
+  const s = new Source('It leaves at 9 for LHR, tonight Tigers play'), word = (begun: string) => s.text.slice(s.find(begun, 0)).split(/[ ,]/)[0];
+  assert.deepEqual(['L', 'T', 'l', 'TON'].map(word), ['LHR', 'Tigers', 'leaves', 'tonight']);
+});
+
+test('what is asked about a text is not more of it', () => {
+  const s = new Source('Ana owes 40.\n\nBo owes 1,250.\n\nWrite a row for each thing in the text above.'), after = (what: string) => s.text.indexOf(what) + what.length, c = s.cut('125', 0)!;
+  assert.ok(s.more(after('40'))); assert.ok(!s.more(after('1,250')));
+  assert.equal(c.source.text.slice(c.at, c.source.end(c.at, c.at + 3, undefined)), '1250'); assert.ok(!c.source.more(c.at + 4));
+  assert.ok(new Source('Make a list of these.\n\nAna owes 40. Bo owes 1,250.').more(35), 'asked first, the text comes last');
+  assert.ok(new Source('Ana owes 40. Bo owes 50 as well').more(12));
+});
+
 test('a real run comes out the same with guesses and without, to the last number', async () => {
   const a = new Arena(), src = new Random(), f = await loadFloor(a, src, C), all = new LocalExperts(a, C), bytes = new Tokenizer(await src.readJson('tokenizer.json')), letters = new Alphabet(bytes, C.eos), text = [...'abcdefghijklmnopqrstuvwxyz0123456789'].join(' ');
   await all.load(src, Array.from({ length: seatCount(C) }, (_, i) => i), 4);

@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import kept from '@/data/table.json';
-import { chat } from '@/lib/floor';
+import { chat, told } from '@/lib/floor';
+import { newId } from '@/lib/readEarly';
 import { step } from '@/lib/step';
 import { askAll, askOf, COLUMN, csv, LONGEST, MOST_COLUMNS, named, partsOf, sheet, tableOf, TRIES, type Cut, type Part } from '@/lib/table';
 import { Footer } from './Footer';
@@ -37,12 +38,29 @@ function Marks({ text, rows, at }: { text: string; rows: readonly Row[]; at: rea
 export function TablePage() {
   const [text, setText] = useState(TRIES[0].text), [columns, setColumns] = useState<string[]>([...TRIES[0].columns]), [rows, setRows] = useState<Row[]>(FIRST), [phase, setPhase] = useState<Phase>('kept');
   const [took, setTook] = useState(kept.ms), [line, setLine] = useState(0), [more, setMore] = useState(false), [at, setAt] = useState<readonly [number, number] | null>(null), [copied, setCopied] = useState(false);
+  /** What the floor is reading before anybody pressed the button. The columns aren't in it, so they can still be named. */
+  const early = useRef<{ id: string; text: string; ac: AbortController } | null>(null), had = useRef('');
   const ac = useRef<AbortController | null>(null), quiet = useRef(false), area = useRef<HTMLTextAreaElement>(null), result = useRef<HTMLDivElement>(null);
   useEffect(() => {
     quiet.current = new URLSearchParams(window.location.search).has('test');
     if (!quiet.current) step(matchMedia('(pointer: coarse)').matches ? 'table-phone' : 'table');
-    return () => ac.current?.abort();
+    return () => { ac.current?.abort(); early.current?.ac.abort(); };
   }, []);
+  const readAhead = (text: string) => {
+    const was = early.current;
+    if (!text.trim() || was?.text === text) return;
+    was?.ac.abort();
+    const { id, ac } = (early.current = { id: was?.id ?? newId(), text, ac: new AbortController() }), { messages, maxTokens } = askOf(partsOf(text)[0].text.trim(), columns);
+    // Nobody waits for this one. Without it the table just takes a second longer.
+    told('early', { id, messages, maxTokens }, {}, ac.signal).catch(() => {});
+  };
+  useEffect(() => {
+    const more = text.length - had.current.length;
+    had.current = text;
+    if (phase !== 'blank' || text.trim().length < 40) return;
+    const t = setTimeout(() => readAhead(text), more >= 40 ? 60 : 700);
+    return () => clearTimeout(t);
+  }, [text, phase]);
 
   const on = phase === 'on', names = named(columns), example = TRIES.find((t) => t.text === text), can = !!text.trim() && names.length > 0;
   const unsure = useMemo(() => rows.some((r) => r.cells.some((c, i) => c && !r.cuts[i] && !r.mine.includes(i))), [rows]);
@@ -52,6 +70,9 @@ export function TablePage() {
     if (!text.trim() || !names.length) return;
     ac.current?.abort();
     const { signal } = (ac.current = new AbortController()), parts = partsOf(text), t0 = performance.now();
+    const read = early.current?.text === text ? early.current.id : undefined;
+    // It is read on until the question gets there, and the floor ends it.
+    if (read) early.current = null;
     let cut = false, drawn = 0;
     setColumns(names); setRows([]); setPhase('on'); setLine(0); setMore(false); setAt(null); setCopied(false);
     if (!quiet.current) { step('tabled'); if (!TRIES.some((t) => t.text === text)) step('tableown'); }
@@ -59,7 +80,7 @@ export function TablePage() {
     try {
       const ask = async (part: Part) => {
         let whole = false;
-        await chat(askOf(part.text.trim(), names), {
+        await chat({ ...askOf(part.text.trim(), names, part.rest), ...(read && part === parts[0] && { early: read }) }, {
           queue: (d) => setLine(d.position),
           token: (d) => { part.said += d.text; setLine(0); draw(); },
           // One that ran out of room was closed for it: the row it was in isn't one.
@@ -127,7 +148,7 @@ export function TablePage() {
 
           <div className={s.sheet}>
             <form className={s.left} onSubmit={(e) => { e.preventDefault(); if (on) stop(); else void run(text, columns); }}>
-              <p className={s.tries}>{TRIES.map((t) => <button key={t.name} type="button" aria-pressed={t === example} disabled={on} onClick={() => pick(t)}>{t.name}</button>)}<button type="button" disabled={on} onClick={clear}>Your own</button></p>
+              <p className={s.tries}>{TRIES.map((t) => <button key={t.name} type="button" aria-pressed={t === example} disabled={on} onPointerEnter={() => readAhead(t.text)} onFocus={() => readAhead(t.text)} onClick={() => pick(t)}>{t.name}</button>)}<button type="button" disabled={on} onClick={clear}>Your own</button></p>
               <div className={s.scroll}>
                 <div className={s.paper}>
                   <Marks text={text} rows={rows} at={at} />
@@ -135,7 +156,7 @@ export function TablePage() {
                 </div>
               </div>
               <div className={s.go}>
-                <button type="submit" className={s.make} disabled={!on && !can}>{on ? 'Stop' : 'Make the table'}</button>
+                <button type="submit" className={s.make} disabled={!on && !can} onPointerEnter={() => { if (!on && can) readAhead(text); }} onFocus={() => { if (!on && can) readAhead(text); }}>{on ? 'Stop' : 'Make the table'}</button>
                 {text.length > LONGEST * 0.8 && <span>{(LONGEST - text.length).toLocaleString('en-US')} letters left</span>}
               </div>
             </form>

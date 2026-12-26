@@ -22,9 +22,10 @@ export const named = (columns: readonly string[]) => {
   for (const c of columns.map((x) => x.trim()).filter(Boolean)) { let n = c; for (let i = 2; all.includes(n); i++) n = `${c} ${i}`; all.push(n); }
   return all;
 };
-export const askOf = (text: string, columns: readonly string[]) => ({
+/** `none`: there may be nothing in it. Everywhere else a row is begun without asking whether there is one. */
+export const askOf = (text: string, columns: readonly string[], none = false) => ({
   messages: [{ role: 'user' as const, content: `${text}\n\n${ASK}` }],
-  form: { type: 'array', items: { type: 'object', properties: Object.fromEntries(columns.map((c) => [c, { type: 'string', maxLength: FIELD }])) } },
+  form: { type: 'array', ...(!none && { minItems: 1 }), items: { type: 'object', properties: Object.fromEntries(columns.map((c) => [c, { type: 'string', maxLength: FIELD }])) } },
   // Room for every word of it and the form around them. One that goes on for longer is making things up.
   maxTokens: Math.min(1200, Math.max(140, Math.round(text.length * (0.6 + 0.12 * columns.length)))),
   temperature: 0,
