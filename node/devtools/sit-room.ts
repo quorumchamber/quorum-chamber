@@ -5,6 +5,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { merkleTree } from '../src/model/merkle.ts';
 import { Arena, quantBatch } from '../src/real/arena.ts';
 import { Guests } from '../src/real/guests.ts';
+import { seatAt } from '../../web/src/lib/moeAt.ts';
 import { LocalExperts, OLMOE as C, expertLeaf, seatCount } from '../src/real/moe.ts';
 import { Noise, published } from './noise.ts';
 
@@ -47,7 +48,11 @@ export async function room(seats: number[]) {
     res.writeHead(path === '/v1/status' ? 503 : 200, { ...open, 'content-type': 'application/json' }).end('{}');
   };
   /** A piece of the published file, as a range request has it. */
-  const piece = (range: string | undefined) => { const m = /bytes=(\d+)-(\d+)/.exec(range ?? ''), a = Number(m?.[1] ?? 0), b = Math.min(Number(m?.[2] ?? files.file.length - 1), files.file.length - 1); return { bytes: files.file.subarray(a, b + 1), range: `bytes ${a}-${b}/${files.file.length}` }; };
+  const piece = (range: string | undefined) => {
+    const m = /bytes=(\d+)-(\d+)/.exec(range ?? ''), a = Number(m?.[1] ?? 0), i = m ? seats.findIndex((s) => seatAt(s)?.from === a && seatAt(s)?.to === Number(m[2])) : -1;
+    // A whole seat, asked for where the real files have it: down, gate, up.
+    if (i >= 0) { const n = C.hidden * C.inter * 2, own = files.file.length - (seats.length - i) * 3 * n, part = (k: number) => files.file.subarray(own + k * n, own + (k + 1) * n); return { bytes: Buffer.concat([part(2), part(0), part(1)]), range: `bytes ${a}-${m![2]}/5000000000` }; }
+    const b = Math.min(Number(m?.[2] ?? files.file.length - 1), files.file.length - 1); return { bytes: files.file.subarray(a, b + 1), range: `bytes ${a}-${b}/${files.file.length}` }; };
   return { prints: Buffer.concat(leaves), root, index: files.index, piece, guests, now, floor, own };
 }
 

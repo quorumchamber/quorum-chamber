@@ -5,6 +5,7 @@ import { useRef, useState } from 'react';
 import { covered, hues, MOST_OWN, offer, wordAt } from '@/lib/own';
 import type { MoeSeats } from '@/lib/moe';
 import { work } from '@/lib/sit';
+import { nearSeat } from '@/lib/nearSeat';
 import { step } from '@/lib/step';
 import type { Token } from '@/lib/wordtrace';
 import s from './OwnSeats.module.css';
@@ -101,7 +102,7 @@ export function OwnSeats({ toks, own, again, stopped, asked, busy, onTake }: Pro
       </p>
       {seats.length > 0 && <ul className={s.seats}>{seats.map((x) => <li key={x}><i style={{ background: hueIn(seats, x) }} />Seat {n(x)}</li>)}</ul>}
       <div className={s.acts}>
-        {next && <button type="button" className={`btn ${some ? 'btn-ghost' : 'btn-primary'}`} disabled={busy || !!coming} onClick={() => onTake(next.seat)}>
+        {next && <button type="button" className={`btn ${some ? 'btn-ghost' : 'btn-primary'}`} disabled={busy || !!coming} {...nearSeat} onClick={() => onTake(next.seat)}>
           {coming ? `Reading seat ${n(coming.seat)}, ${Math.round(coming.part * 100)}%` : some ? `Add seat ${n(next.seat)} for ${now} more ${now === 1 ? 'word' : 'words'}` : `Put seat ${n(next.seat)} in this tab`}
         </button>}
         {some && !again ? <span className={s.links}><a href="#picture">See it as a picture</a><Link href={`/seat/?seat=${seats[0]}#claim`}>Keep seat {n(seats[0])}</Link></span> : !some && <span>13 MB, no wallet, nothing to install</span>}

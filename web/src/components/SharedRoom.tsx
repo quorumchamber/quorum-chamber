@@ -101,7 +101,7 @@ export function SharedRoom() {
 
   useEffect(() => {
     const read = () => { setRoom(roomIn(window.location.hash)); setInside(false); };
-    read(); setName(kept('quorum.name')); setReady(true);
+    read(); setName((document.getElementById('who') as HTMLInputElement | null)?.value || kept('quorum.name')); setReady(true);
     window.addEventListener('hashchange', read);
     return () => window.removeEventListener('hashchange', read);
   }, []);

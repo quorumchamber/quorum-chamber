@@ -10,6 +10,7 @@ import { newSeed } from '@/lib/again';
 import { listen, Page } from '@/lib/sit';
 import { pauseAfter, worthBeginning, type Soon } from '@/lib/soon';
 import { spectrumRgba } from '@/lib/spectrum';
+import { nearSeat } from '@/lib/nearSeat';
 import { step } from '@/lib/step';
 import { EXPERTS } from '@/lib/which';
 import s from './AskBar.module.css';
@@ -114,7 +115,7 @@ export function AskBar() {
         <div ref={box} className={s.book}>
           <div className={s.top}>
             <span className={s.says}><i className={off && !begun ? s.off : undefined} />{begun ? 'Your answer has started' : off ? 'An open 7B model' : wait ? 'Answering somebody' : title ? `Reading ${title}` : 'Opening its book'}</span>
-            <Link href={id === null ? '/sit/' : `/sit/?seat=${id}`} className={s.take} onClick={() => { if (id !== null) leaveSeat(id); step('homesit'); }}>{id === null ? 'Take a seat in it' : `Take seat ${id.toLocaleString('en-US')}`}</Link>
+            <Link href={id === null ? '/sit/' : `/sit/?seat=${id}`} className={s.take} {...nearSeat} onClick={() => { if (id !== null) leaveSeat(id); step('homesit'); }}>{id === null ? 'Take a seat in it' : `Take seat ${id.toLocaleString('en-US')}`}</Link>
           </div>
           <div className={s.text} style={{ ['--hue' as string]: spectrumRgba(id === null ? 0.5 : (id % EXPERTS) / (EXPERTS - 1), 1) }}>
             {off ? <p className={s.still}>It runs split across six machines, and every part of it is a seat.</p>

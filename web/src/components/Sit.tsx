@@ -10,6 +10,7 @@ import { drawSit, type Sat } from '@/lib/picture';
 import type { Dot } from '@/lib/ring';
 import { arrived, cover, listen, tint, REACH, WARM, Page, report, ROOT, share, STRIP, work, wish, type Call, type Cover, type Paragraph, type Room, type Taken } from '@/lib/sit';
 import { spectrumRgba } from '@/lib/spectrum';
+import { nearSeat } from '@/lib/nearSeat';
 import { step } from '@/lib/step';
 import { EXPERTS, LAYERS } from '@/lib/which';
 import { AtlasRing } from './AtlasRing';
@@ -53,7 +54,8 @@ function Marks({ c, color }: { c: Cover; color: (seat: number) => string }) {
 
 export function Sit() {
   const [at, setAt] = useState<At>('look'), [seat, setSeat] = useState<Taken | null>(null), [by, setBy] = useState<number | null>(null), [came, setCame] = useState(0), [now, setNow] = useState(0), [room, setRoom] = useState<Room | null>(null), [news, setNews] = useState(''), [wait, setWait] = useState(false), [away, setAway] = useState(''), [, turn] = useState(0), [flash, setFlash] = useState(0), [kept, setKept] = useState<Omit<Sat, 'seat'> | null>(null), [copied, setCopied] = useState(false), [friends, setFriends] = useState<readonly number[]>([]);
-  const h = useRef<Heard>(blank()), held = useRef<MoeSeats | null>(null), who = useRef<Taken | null>(null), sitting = useRef(false), stop = useRef<AbortController | null>(null), busy = useRef(false), was = useRef<Room | null>(null), picked = useRef<number | null>(null), mates = useRef<Set<number>>(new Set()), wall = useRef<Hand>(null), book = useRef<HTMLDivElement>(null);
+  const [took, setTook] = useState(0);
+  const h = useRef<Heard>(blank()), held = useRef<MoeSeats | null>(null), who = useRef<Taken | null>(null), sitting = useRef(false), stop = useRef<AbortController | null>(null), busy = useRef(false), pressed = useRef(0), was = useRef<Room | null>(null), picked = useRef<number | null>(null), mates = useRef<Set<number>>(new Set()), wall = useRef<Hand>(null), book = useRef<HTMLDivElement>(null);
 
   /** Answers what is due, one after another, and tells the floor. */
   const answer = useCallback(async () => {
@@ -67,7 +69,7 @@ export function Sit() {
         const so = await report(me.id, got).catch(() => null);
         if (!so) break;
         const right = b.before.same + so.same;
-        if (right && !b.same) step('sat');
+        if (right && !b.same) { step('sat'); if (pressed.current) { const ms = performance.now() - pressed.current; pressed.current = 0; setTook(ms); if (ms < 5_000) step('satfast'); } }
         for (const w of so.words ?? []) wall.current?.paint(w, me.seat, true);
         b.worked = b.before.answered + so.answered; b.same = right;
         for (const c of some) b.done.add(c[1]);
@@ -163,6 +165,7 @@ export function Sit() {
   const sitDown = async () => {
     const me = who.current;
     if (!me || at !== 'look') return;
+    pressed.current = performance.now();
     setAt('bring'); setCame(0); setAway('');
     sitting.current = true;
     step('chair');
@@ -216,7 +219,7 @@ export function Sit() {
   const cov = cover(b.page.all.flatMap((p) => p.words), b.since, at === 'sit' ? id : null, b.done, b.room), known = cov.seats.length >= KNOWN, pair = others.size === 1 && [...friends, by].some((x) => x !== null && others.has(x));
   const line = at !== 'sit' ? `${now === 1 ? 'Somebody here is' : `${n(now)} people here are`} coloring ${percent(cov.all)} of the words` : !known ? 'Every word you work on leaves a mark here' : others.size ? `You color ${percent(cov.mine)} of the words. ${pair ? 'With your friend' : 'Together'} it’s ${percent(cov.all)}` : `You’re coloring ${percent(cov.mine)} of the words on your own`;
   const quiet = !!seat && seat.often < 0.03 && called < 3;
-  const says = away || (wait ? 'Somebody asked it a question. The book waits for them.' : at === 'bring' ? `Seat ${n(id ?? 0)} is on its way, ${Math.round(came * 100)}%` : news ? news : quiet && seat ? `Seat ${n(seat.seat)} is a quiet one for this book.` : at === 'sit' ? (others.size ? `You’re in. Your computer and ${now > 2 ? `${n(now - 1)} others` : 'one other'} worked on the words in color.` : 'You’re in. Your browser worked on the words in color.') : seat ? `The underlined words called seat ${n(seat.seat)}. Sit down and your browser takes them.` : 'Opening the book');
+  const says = away || (wait ? 'Somebody asked it a question. The book waits for them.' : at === 'bring' ? `Seat ${n(id ?? 0)} is on its way, ${Math.round(came * 100)}%` : news ? news : quiet && seat ? `Seat ${n(seat.seat)} is a quiet one for this book.` : at === 'sit' ? (others.size ? `You’re in. Your computer and ${now > 2 ? `${n(now - 1)} others` : 'one other'} worked on the words in color.` : `You’re in. ${took ? `Your browser’s first answer was right, ${(took / 1000).toFixed(1)} s after you pressed. It` : 'Your browser'} worked on the words in color.`) : seat ? `The underlined words called seat ${n(seat.seat)}. Sit down and your browser takes them.` : 'Opening the book');
 
   return (
     <>
@@ -229,7 +232,7 @@ export function Sit() {
             <div>
               <p className="lede">{by === null ? 'It’s reading A Christmas Carol out loud right now. Take one of its 1,024 seats, and whenever a word calls that seat your browser works out the answer. No wallet, no tokens, nothing to install.' : `${others.has(by) ? `Your friend is in seat ${n(by)} right now` : `Your friend sat in seat ${n(by)}`}. Here’s one for you: the AI is reading A Christmas Carol, and whenever a word calls your seat your browser works out the answer. No wallet, no tokens, nothing to install.`}</p>
               <div className={s.acts}>
-                {at === 'sit' ? <Link href={`/seat/?seat=${id}#claim`} className="btn btn-primary">Keep seat {n(id ?? 0)}</Link> : <button type="button" className="btn btn-primary" onClick={() => void sitDown()} disabled={!seat || at === 'bring'}>{at === 'bring' ? `${Math.round(came * 100)}%` : seat ? `Take seat ${n(seat.seat)}` : 'Finding you a seat'}</button>}
+                {at === 'sit' ? <Link href={`/seat/?seat=${id}#claim`} className="btn btn-primary">Keep seat {n(id ?? 0)}</Link> : <button type="button" className="btn btn-primary" {...nearSeat} onClick={() => void sitDown()} disabled={!seat || at === 'bring'}>{at === 'bring' ? `${Math.round(came * 100)}%` : seat ? `Take seat ${n(seat.seat)}` : 'Finding you a seat'}</button>}
                 <span className={s.size}>{at === 'sit' ? 'Hold 1,000 $QRM for it and we pay you for calls like these.' : 'It’s 13 MB, and it leaves when you do.'}</span>
               </div>
             </div>
