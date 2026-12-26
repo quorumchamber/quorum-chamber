@@ -72,7 +72,7 @@ export type Status = {
 
 export type StartEv = { /** The asker's own seats, when they put this answer before the others in line. */ seats?: number; promptTokens: number; reused?: number; /** Tokens of this question that were read before it was asked. */ early?: number; seed: string; temperature: number; topP: number; maxNew: number; proof: string | null; tab: string; machines: { index: number; label: string; node: string; seats: number }[] };
 /** `pass`: which word of its trip to the seats this is, of how many. The first one carries the time. */
-export type TokenEv = { /** What the asker's own seats were asked for this word: the seat, its vector, and the fingerprint of the right answer. */ own?: [number, string, string][]; i: number; id: number; text: string; ms: number; pass?: [number, number]; e: number[][]; m: number[][]; c: number[]; a: [number, number] };
+export type TokenEv = { /** What the asker's own seats were asked for this word: the seat, its vector, and the fingerprint of the right answer. */ own?: [number, string, string][]; i: number; id: number; text: string; ms: number; /** The form alone says it, so the model wasn't asked. */ given?: true; pass?: [number, number]; e: number[][]; m: number[][]; c: number[]; a: [number, number] };
 export type VoucherEv = { m: number; node: string; tab: string; cumulative: string; usage: string; sig: string };
 export type DoneEv = {
   tokens: number;
@@ -84,6 +84,8 @@ export type DoneEv = {
   tokPerSec: number;
   /** Trips to the seats after the prompt, and how many words were tried early and kept. */
   passes?: number;
+  /** Tokens of a form that the model wasn't asked for. */
+  given?: number;
   right?: number;
   promptTokens?: number;
   reused?: number;
@@ -133,7 +135,7 @@ export const takenBy = (h: Holders, wallet = ''): Set<number> => new Set(h.holde
   return Array.from({ length: h.seats }, (_, i) => i).filter((i) => bits[i >> 3] & (1 << (i & 7)));
 }));
 
-export type ChatBody = { messages?: { role: 'system' | 'user' | 'assistant'; content: string }[]; proof?: string; maxTokens?: number; temperature?: number; seed?: string; /** Seats to leave empty: base64, one bit a seat. */ empty?: string; /** Seats this tab holds, whose calls it wants to work out too. */ own?: number[]; /** The name its question was read under before it was asked (readEarly.ts). */ early?: string; /** Under this name it is begun before it's asked (soon.ts). */ soon?: string; /** Read from the first letter, also when the floor still has it in memory (lib/race.ts). */ fresh?: boolean };
+export type ChatBody = { messages?: { role: 'system' | 'user' | 'assistant'; content: string }[]; proof?: string; maxTokens?: number; temperature?: number; seed?: string; /** Seats to leave empty: base64, one bit a seat. */ empty?: string; /** Seats this tab holds, whose calls it wants to work out too. */ own?: number[]; /** The name its question was read under before it was asked (readEarly.ts). */ early?: string; /** Under this name it is begun before it's asked (soon.ts). */ soon?: string; /** Read from the first letter, also when the floor still has it in memory (lib/race.ts). */ fresh?: boolean; /** A JSON schema: the answer comes as JSON of that shape (lib/table.ts). */ form?: object };
 
 /** POST a chat and dispatch the server-sent events as they arrive. Resolves when the stream ends. */
 export const chat = (body: ChatBody, on: Handlers, signal?: AbortSignal, seatKey?: string) => told('chat', body, on, signal, seatKey);

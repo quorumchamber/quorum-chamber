@@ -11,6 +11,7 @@ It is a small demo model. Don't rely on it for facts, and don't send it anything
 ## Use it from code
 
 - Chat, in OpenAI's format, no key: `POST https://quorumchamber.com/v1/chat/completions` with model `OLMoE-1B-7B-0125-Instruct`. Up to 3,400 tokens in and 600 out. A hundred answers at a time.
+- Answers as data: send `response_format` with a JSON schema (`json_schema`) or `json_object` along, and the answer is always JSON of that shape, up to 1,200 tokens. A schema it can't follow is refused by name.
 - A holder's own key: whoever holds seats of this model gets a key (`qrm_…`) where the seats are open, at https://quorumchamber.com/seat/#claim. Sent as the bearer token, it goes ahead of everybody without a seat, for about 840 tokens a day a seat. `GET https://quorumchamber.com/v1/key` with it says what is left today.
 - A link for a friend: a holder can also make a link that lends part of that share for a week. Whoever opens it asks at https://quorumchamber.com/live/ ahead of the line, without a wallet.
 - From a terminal: `curl -N https://quorumchamber.com/ask/why+do+open+models+matter`
@@ -29,6 +30,7 @@ It is a small demo model. Don't rely on it for facts, and don't send it anything
 - [Your chip against GLM-5.2](https://quorumchamber.com/fast/): how long a computer or phone needs for the 600 expert calls of one GLM-5.2 word, timed in the browser in three seconds on a made-up expert of the same size
 - [Ask the page you're on](https://quorumchamber.com/page/): a button for the bookmarks bar that takes the words of any web page to the live open model, to sum up or to ask about, with the line of the page an answer comes closest to; nothing to install
 - [Does your system prompt make the AI dumber?](https://quorumchamber.com/system-prompt/): paste a system prompt and a live open model answers 40 checkable questions with it, next to the same 40 with one plain line
+- [Paste a mess, get a table](https://quorumchamber.com/table/): turns a note in no order into rows under the columns you name, shows which words each cell came from, and copies into a spreadsheet
 - [Race the old us](https://quorumchamber.com/race/): the live demo answers a question about a page next to a recording of itself from December 25, 2026, which took 22.5 seconds to its first word
 - [One word, 600 experts](https://quorumchamber.com/600/): GLM-5.2 asked 600 of its experts for one word, and visitors' browsers answer all 600 again, one each
 - [Ling-3.3-flash at home](https://quorumchamber.com/run-ling-3-3-flash/): how much memory the model takes, which packed files exist, how much of it a group of friends' computers could hold, and one of its 34,816 experts to run in the browser (16 MB)

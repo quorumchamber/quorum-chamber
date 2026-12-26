@@ -1,5 +1,5 @@
-// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-predictable, og-sit, og-room, og-friend, og-together, og-ling, og-agents, og-word, og-cent, og-shipped, og-poem, og-run, og-runnew.
-// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home six fast race prompt page seat live atlas models memory which predictable sit room friend together ling agents word again cent shipped poem run runnew]
+// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-predictable, og-sit, og-room, og-table, og-friend, og-together, og-ling, og-agents, og-word, og-cent, og-shipped, og-poem, og-run, og-runnew.
+// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home six fast race prompt table page seat live atlas models memory which predictable sit room friend together ling agents word again cent shipped poem run runnew]
 // `live` and `which` ask the real demo something and shoot what it lights up. PLAYWRIGHT_FROM=<dir>/ says where playwright lives.
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -172,6 +172,18 @@ const make = {
     await relight(p);
     await p.waitForTimeout(300);
     await save(p, 'og-prompt');
+  },
+  /** The three invoices in four colors, and the table made of them, below the headline. */
+  async table() {
+    const p = await open('/table/?test', 1200, 900);
+    await p.addStyleTag({ content: '[class*="_tries"], [class*="_go"], [class*="_foot"], [class*="_end"] { display: none !important; } [class*="_sheet"] { grid-template-columns: 5fr 6fr !important; margin: 0 !important; } [class*="_left"], [class*="_right"] { min-height: 0 !important; padding: 26px 30px !important; } [class*="_x"] { display: none !important; } [class*="_marks"], [class*="_paper"] textarea { font-size: 23px !important; line-height: 1.62 !important; } [class*="_table"] table { font-size: 21px !important; }' });
+    const src = `data:image/png;base64,${(await p.locator('[class*="_sheet"]').screenshot({ animations: 'disabled' })).toString('base64')}`;
+    await p.setViewportSize({ width: 1200, height: 630 });
+    await p.addStyleTag({ content: `${CSS} #og h1 { top: 84px; transform: none; width: auto; font-size: 92px !important; line-height: 1 !important; }` });
+    await card(p, ['Paste a mess.', 'Get a table.'], [{ src, css: 'left:48px;top:298px;width:1104px;border-radius:14px' }]);
+    await relight(p);
+    await p.waitForTimeout(300);
+    await save(p, 'og-table');
   },
   async home() {
     const p = await open('/');
