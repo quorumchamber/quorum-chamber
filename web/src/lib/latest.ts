@@ -1,0 +1,16 @@
+// Posts on X carry no links, so whoever comes from one lands on the front page. Its first line leads on to what the post
+// was about. Each entry takes over at its hour, so the day's posts need one deploy.
+export type Latest = { /** When its post goes out, UTC. */ from: string; text: string; href: string };
+
+/** The newest first. A text has to fit one line of a phone. */
+export const LATEST: readonly Latest[] = [
+  { from: '2026-12-26T18:30Z', text: 'Run GLM-5.4 at home: what it takes', href: '/run-glm-5-4/' },
+  { from: '2026-12-26T15:30Z', text: 'Paste a page. It’s read before you ask', href: '/live/' },
+  { from: '2026-12-26T12:30Z', text: 'Take one of the 600 experts of a word', href: '/600/' },
+  { from: '2026-12-26T09:30Z', text: 'Put your group chat inside an AI', href: '/room/' },
+  { from: '2026-12-26T06:40Z', text: 'A hundred can ask at once. Be one', href: '/live/' },
+  { from: '2026-12-26T03:57Z', text: 'Fit Ling-3.3-flash in your group chat', href: '/run-ling-3-3-flash/' },
+  { from: '2026-12-25T23:57Z', text: 'Is your laptop fast enough for GLM-5.2?', href: '/fast/' },
+];
+
+export const latestAt = (now: number, all = LATEST): Latest => all.find((x) => Date.parse(x.from) <= now) ?? all[all.length - 1];

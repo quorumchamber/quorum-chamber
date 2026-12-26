@@ -1,0 +1,16 @@
+.pill {
+  display: inline-flex; align-items: center; gap: 10px; max-width: 100%;
+  height: 36px; padding: 0 14px 0 15px; margin-bottom: var(--s6);
+  border: 1px solid transparent; border-radius: 999px;
+  background: linear-gradient(rgba(8, 14, 23, 0.82), rgba(8, 14, 23, 0.82)) padding-box, var(--spectrum-soft) border-box;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  font-size: 14px; color: var(--text-2); text-decoration: none; pointer-events: auto;
+  transition: background 300ms var(--ease);
+}
+.pill:hover { background: linear-gradient(rgba(12, 21, 32, 0.92), rgba(12, 21, 32, 0.92)) padding-box, var(--spectrum) border-box; }
+.lead { flex: none; color: var(--text-3); }
+.text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; color: var(--text); }
+.arr { flex: none; color: var(--text); transition: transform 220ms var(--ease); }
+.pill:hover .arr { transform: translateX(3px); }
+@media (max-width: 899px) { .pill { height: 44px; margin-bottom: var(--s4); } }
+@media (max-width: 430px) { .lead { display: none; } }

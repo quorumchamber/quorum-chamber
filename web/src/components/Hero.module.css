@@ -82,9 +82,8 @@
   .hero { min-height: auto; }
   .stage { position: relative; inset: auto; order: 2; height: min(92vw, 520px); margin-top: calc(-1 * var(--s5)); }
   .stage::after { background: linear-gradient(0deg, rgba(5, 8, 14, 0.9) 0%, rgba(5, 8, 14, 0) 26%), linear-gradient(180deg, rgba(5, 8, 14, 1) 0%, rgba(5, 8, 14, 0) 18%); }
-  .copy { order: 1; padding-top: 100px; padding-bottom: 0; }
+  .copy { order: 1; padding-top: 84px; padding-bottom: 0; }
   .h1 { font-size: clamp(38px, 11vw, 56px); }
-  .pill { display: none; }
   .strip { order: 3; margin-top: calc(-1 * var(--s8)); }
   .stripIn { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .cell:nth-child(2) { padding-left: 0; border-left: 0; }

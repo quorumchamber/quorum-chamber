@@ -1,7 +1,7 @@
 'use client';
 
 import { AskBar } from './AskBar';
-import { LivePill } from './LivePill';
+import { LatestPill } from './LatestPill';
 import { Contract } from './Contract';
 import { DownloadsLine } from './Downloads';
 import { launched } from '@/lib/brand';
@@ -61,7 +61,7 @@ export function Hero() {
       </div>
 
       <div className={`wrap ${s.copy}`}>
-        <div className={s.pill} data-r="" style={{ ['--rd' as string]: '40ms' }}><LivePill /></div>
+        <div className={s.pill} data-r="" style={{ ['--rd' as string]: '40ms' }}><LatestPill /></div>
         <h1 className={`display ${s.h1}`} data-r="" style={{ ['--rd' as string]: '120ms' }}>
           <Words>Big AI doesn’t fit on your laptop.</Words>
           <span className={`${s.second} lit`}><Words>It fits on all of ours.</Words></span>
