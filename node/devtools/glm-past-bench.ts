@@ -1,6 +1,7 @@
 // What looking back costs GLM-5.2's floor: a layer's whole attention, on made-up numbers of the model's own shape, packed the
 // way the real ones are. Experts are left out, so this is the part that grows with the conversation.
-//   npx tsx devtools/glm-past-bench.ts [threads, default 1,4,8] [--wasm] [--read]
+//   npx tsx devtools/glm-past-bench.ts [threads, default 1,4,8] [--wasm] [--read] [--four]
+// `--four` keeps the matrices packed twice at four bits, as they were before pack8.ts.
 // `--read` times a question read 32 words at a time instead of one word after 1,000 and 2,000 others.
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,7 +18,7 @@ const from = { vector: async (_: string, n: number) => some(n, 0.2).map((v) => 1
 const words = Array.from({ length: 32 }, () => Float64Array.from(some(s.hidden, 2))), mid = (v: number[]) => v.sort((a, b) => a - b)[v.length >> 1];
 console.log(`${(tokenBytes(s) / 1e3).toFixed(0)} KB kept for a word in all ${s.layers} layers`);
 for (const threads of crews) {
-  const on = await FloorThreads.open(threads, widest(s), Math.ceil(floorBytes(s) / s.layers), native), layer = await FloorLayer.read(from, s.dense, s, packed(from, { shape: s, threads: on })), kept = reading(s, 2048);
+  const on = await FloorThreads.open(threads, widest(s), Math.ceil(floorBytes(s) / s.layers), native), layer = await FloorLayer.read(from, s.dense, s, packed(from, { shape: s, threads: on, passes: on.bytes && !process.argv.includes('--four') ? 'bytes' : 2 })), kept = reading(s, 2048);
   try {
     const read = () => { const at = performance.now(); layer.attend(words, kept); return performance.now() - at; };
     while (kept.count < 128) read();

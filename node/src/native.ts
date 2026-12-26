@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
 import { constants, cpus } from 'node:os';
 import { join, resolve } from 'node:path';
+import { bytesJs } from './glm/pack8.ts';
 import { hardest, hardestInputs } from './glm/q4.ts';
 import { ACT_MAX, Arena, middle, narrow, W_MAX, type QBatch, type RowsKernel } from './real/arena.ts';
 import { Past, pastOn, type PastKernel } from './real/past.ts';
@@ -12,6 +13,8 @@ import { Past, pastOn, type PastKernel } from './real/past.ts';
 export type Native = RowsKernel & PastKernel & {
   take(base: number, x: number, t: number, cols: number, fix: number): void;
   matmul(base: number, w: number, s: number, rows: number, cols: number, x: number, t: number, out: number, fix: number): void;
+  /** The same with a byte a weight (glm/pack8.ts). */
+  bytes(base: number, w: number, s: number, rows: number, cols: number, x: number, t: number, out: number, fix: number): void;
 };
 
 /** Compiles the kernel into `dir`, or finds it there from last time. Null when this machine can't. `more` goes to the compiler. */
@@ -44,13 +47,23 @@ export function loadNative(file: string): Native {
 }
 
 /** Integer sums of a packed matrix's weights `w` and scales `s` times `q`'s vectors, as [vector][row], in memory made for it. */
-export function sumsNative(k: Native, { rows, cols, t, w, s, q }: ReturnType<typeof hardestInputs>): Float64Array {
+export function sumsNative(k: Native, { rows, cols, t, w, s, q }: ReturnType<typeof hardestInputs>, how: 'matmul' | 'bytes' = 'matmul'): Float64Array {
   const line = (n: number) => Math.ceil(n / 64) * 64, sAt = line(w.length), xAt = sAt + line(s.length), fix = xAt + line(q.length * 2), out = fix + cols;
   const mem = new Uint8Array(new SharedArrayBuffer(out + t * rows * 8)), base = k.at(mem);
   mem.set(w); mem.set(s, sAt); new Int16Array(mem.buffer, xAt, q.length).set(q);
   k.take(base, xAt, t, cols, fix);
-  k.matmul(base, 0, sAt, rows, cols, xAt, t, out, fix);
+  k[how](base, 0, sAt, rows, cols, xAt, t, out, fix);
   return new Float64Array(mem.buffer, out, t * rows);
+}
+
+/** Whether the kernel adds up a byte a weight right: weights, scales and inputs as large as they get, then mixed, in whole and part scales. Asked apart from the rest, which does without it. */
+export function addsBytes(k: Native): boolean {
+  const rows = 4, t = 8;
+  return [320, 512].every((cols) => {
+    const n = Math.ceil(cols / 256), w = new Uint8Array(Int8Array.from({ length: rows * cols }, (_, i) => (i < cols ? 127 : i < 2 * cols ? -127 : ((i * 37) % 255) - 127)).buffer), s = Uint8Array.from({ length: rows * n * 2 }, (_, i) => (i < 6 * n ? 255 : (i * 91) % 256));
+    const q = Int16Array.from({ length: t * cols }, (_, i) => (i < cols ? ACT_MAX : i < 2 * cols ? -ACT_MAX : ((i * 2477) % (2 * ACT_MAX + 1)) - ACT_MAX)), right = bytesJs(w, s, rows, cols, q, t);
+    return sumsNative(k, { rows, cols, t, w, s, q }, 'bytes').every((v, i) => v === right[i]);
+  });
 }
 
 function agrees(k: Native): boolean {

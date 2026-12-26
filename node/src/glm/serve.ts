@@ -29,7 +29,7 @@ let front: Awaited<ReturnType<typeof openEarly>> | null = null;
 const log = (line: string) => { if (front) front.step = line; console.log(`${new Date().toISOString().slice(11, 19)} ${line}`); }, gb = (n: number) => `${(n / 1e9).toFixed(1)} GB`;
 
 const model = published(env('GLM', '5.2')), list = process.env.PRINTS ?? model.list;
-const window = Number(env('WINDOW', '2048')), shape = model.far && window > 2048 ? glmUpTo(window, model.shape) : model.shape, whole = shape ?? glmUpTo(2048), dir = env('DIR'), threads = Number(env('THREADS', String(availableParallelism()))), passes = env('PASSES', '2') === '1' ? 1 : 2;
+const window = Number(env('WINDOW', '2048')), shape = model.far && window > 2048 ? glmUpTo(window, model.shape) : model.shape, whole = shape ?? glmUpTo(2048), dir = env('DIR'), threads = Number(env('THREADS', String(availableParallelism()))), passes = ({ 1: 1, 2: 2, bytes: 'bytes' } as const)[process.env.PASSES ?? ''];
 // All conversations together, the finished ones too: 16,384 tokens take 2.9 GB, and 4.0 GB in GLM-5.4, which reads its middle layers twice.
 const atOnce = Number(env('AT_ONCE', '4')), together = Number(env('TOGETHER', String(Math.max(16_384, model.far ? window : 0))));
 const room = process.env.ROOM_GB ? Number(process.env.ROOM_GB) * 1e9 : totalmem() * 0.9 - floorRoom(passes, shape) - talkRoom(together, shape) - 4e9;

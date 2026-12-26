@@ -7,26 +7,29 @@
 import { extname } from 'node:path';
 import { Worker, isMainThread, parentPort, receiveMessageOnPort, workerData } from 'node:worker_threads';
 import type { QBatch } from '../real/arena.ts';
-import { loadNative, type Native } from '../native.ts';
+import { addsBytes, loadNative, type Native } from '../native.ts';
 import { placeOf, type Share } from '../real/past.ts';
 import { seatWork, type SeatDesk } from './hall.ts';
-import { BLOCK, matrixBytes, packPasses, type ExpertShape, type Passes } from './q4.ts';
+import { keptBytes, packKept, rowsOf, type Kept } from './pack8.ts';
+import type { ExpertShape } from './q4.ts';
 import { Hands, SharedWeights, TOGETHER, type Place } from './shared.ts';
 
 type Setup = { ctl: SharedArrayBuffer; page: SharedArrayBuffer; widest: number; threads: number; thread: number; native?: string | null };
 /** A new block of shared memory. */
 type Block = { block: WebAssembly.Memory };
-type Packing = { w: SharedArrayBuffer; out: SharedArrayBuffer; rows: number; cols: number; passes: Passes; from: number; to: number };
+type Packing = { w: SharedArrayBuffer; out: SharedArrayBuffer; rows: number; cols: number; kept: Kept; from: number; to: number };
 /**
  * The counter threads wait on, how many are still at work, what to do (one of the four below), what went wrong. For a matrix:
- * the next rows nobody has taken, in how many pieces, how many rows in a piece, vectors, rows, columns, copies, and where each
- * copy is.
+ * the next rows nobody has taken, in how many pieces, how many rows in a piece, vectors, rows, columns, copies (0: one, with a
+ * byte a weight), and where each copy is.
  */
 const GO = 0, LEFT = 1, WHICH = 2, FAILED = 3;
 const NEXT = 8, PIECES = 9, STEP = 10, VECTORS = 11, ROWS = 12, COLS = 13, COPIES = 14, WHERE = 16, CTL_BYTES = 128;
 const MATRIX = 0, SEATS = 1, MAIL = 2, JOB = 3;
 /** One of native.c's jobs: its kind and its twelve numbers. For one of those the counters below NEXT are how many pieces there are and how many a thread takes at once. */
 const NUMBERS = 13;
+/** What native.c is told in place of a second packing when the first has a byte a weight. */
+const BYTES = 1;
 /** A job of fewer multiplications than this isn't worth waking anybody for. */
 const JOB_WORK = 2 ** 16;
 /** A piece of a matrix worth going back to the counter for, in weights. */
@@ -35,17 +38,12 @@ const pageBytes = (widest: number) => TOGETHER * (8 + widest * 10) + NUMBERS * 8
 /** Turns a thread watches the counter for before it sleeps: long enough to last from one product to the next. */
 const SPIN = 60_000, PATIENCE = 60_000;
 
-/** Where rows a up to b of a packed matrix are: their weights, their scales, their units. */
-function pieces(blob: Uint8Array, rows: number, cols: number, a: number, b: number): Uint8Array[] {
-  const line = cols / 2, scales = (cols / BLOCK) * 2, sAt = rows * line, uAt = sAt + rows * scales;
-  return [blob.subarray(a * line, b * line), blob.subarray(sAt + a * scales, sAt + b * scales), blob.subarray(uAt + a * 4, uAt + b * 4)];
-}
 /** Packs its rows of a matrix into their places in the whole. */
-function packRows({ w, out, rows, cols, passes, from, to }: Packing) {
-  const n = to - from, mine = packPasses(new Float32Array(w, from * cols * 4, n * cols), n, cols, passes), all = new Uint8Array(out), one = matrixBytes(rows, cols), part = matrixBytes(n, cols);
-  for (let p = 0; p < passes; p++) {
-    const got = pieces(mine.subarray(p * part, (p + 1) * part), n, cols, 0, n);
-    pieces(all.subarray(p * one, (p + 1) * one), rows, cols, from, to).forEach((to, i) => to.set(got[i]));
+function packRows({ w, out, rows, cols, kept, from, to }: Packing) {
+  const n = to - from, mine = packKept(new Float32Array(w, from * cols * 4, n * cols), n, cols, kept), all = new Uint8Array(out), bytes = kept === 'bytes', copies = bytes ? 1 : kept, one = all.length / copies, part = mine.length / copies;
+  for (let p = 0; p < copies; p++) {
+    const got = rowsOf(mine.subarray(p * part, (p + 1) * part), n, cols, 0, n, bytes);
+    rowsOf(all.subarray(p * one, (p + 1) * one), rows, cols, from, to, bytes).forEach((to, i) => to.set(got[i]));
   }
 }
 
@@ -55,6 +53,12 @@ function rowsWork(ctl: Int32Array, hands: Hands, { q, scale, out }: Page) {
   let taken = -1;
   for (let i = Atomics.add(ctl, NEXT, 1); i < pieces; i = Atomics.add(ctl, NEXT, 1)) {
     const a = i * step, b = Math.min(rows, a + step), n = b - a;
+    if (!copies) {
+      const block = ctl[WHERE];
+      if (taken !== block) hands.take(taken = block, q, from, t, cols);
+      const { sums, unit } = hands.bytes(block, ctl[WHERE + 1], rows, cols, a, b, q, t);
+      for (let k = 0; k < t; k++) for (let r = 0; r < n; r++) out[k * rows + a + r] = sums[k * n + r] * unit[r] * scale[k];
+    }
     for (let c = 0; c < copies; c++) {
       const block = ctl[WHERE + 2 * c], at = ctl[WHERE + 2 * c + 1];
       if (taken !== block) hands.take(taken = block, q, from, t, cols);
@@ -82,12 +86,15 @@ export class FloorThreads {
   private readonly page: Page;
   private desk: SeatDesk | null = null;
   private readonly native: Native | null;
+  /** Whether matrices with a byte a weight are quick here. */
+  readonly bytes: boolean;
   /** Has one of native.c's jobs done between the threads. Only where the kernel is compiled for this chip. */
   readonly job?: Share;
 
   private constructor(private readonly crew: Worker[], setup: Setup, expect: number) {
     this.hands = new Hands(0, setup.widest, setup.native);
     const native = this.native = setup.native ? loadNative(setup.native) : null;
+    this.bytes = !!native && addsBytes(native);
     if (native) {
       this.job = (kind, w, pieces, work) => {
         const { ctl, page: { more } } = this;
@@ -132,16 +139,17 @@ export class FloorThreads {
   /** Where a view lies, for a job. */
   at(view: ArrayBufferView): number { return placeOf(this.native!, view); }
 
-  /** Takes a matrix packed once or more (the passes add up), and gives back how to multiply up to `TOGETHER` vectors by it: [vector][row]. For jobs in C it says where each pass lies. */
-  place(parts: Uint8Array[], rows: number, cols: number): ((x: QBatch) => Float64Array) & { lies: number[] } {
+  /** Takes a matrix packed once or more (the passes add up), or one with a byte a weight, and gives back how to multiply up to `TOGETHER` vectors by it: [vector][row]. For jobs in C it says where each pass lies, or where the one is and then `BYTES`. */
+  place(parts: Uint8Array[], rows: number, cols: number, bytes = false): ((x: QBatch) => Float64Array) & { lies: number[] } {
     const { page: { out, q, scale, wide }, ctl } = this;
     if (rows > wide || cols > wide) throw new Error(`a ${rows}x${cols} matrix is wider than these threads were opened for`);
     const lies: number[] = [], at = parts.map((b) => { const { place, into } = this.room(b.length); into.set(b); if (this.native) lies.push(this.at(into)); return place; });
+    if (bytes && this.native) lies.push(BYTES);
     return Object.assign((x: QBatch) => {
       if (x.t < 1 || x.t > TOGETHER || x.n !== cols) throw new Error(`this matrix takes 1 to ${TOGETHER} vectors of ${cols} values`);
       q.set(x.q); scale.set(x.scale);
       const pieces = Math.max(1, Math.min(rows >> 1, this.size * 4, Math.ceil((rows * cols * parts.length * x.t) / PIECE)));
-      ctl[NEXT] = 0; ctl[STEP] = Math.ceil(rows / pieces / 2) * 2; ctl[PIECES] = Math.ceil(rows / ctl[STEP]); ctl[VECTORS] = x.t; ctl[ROWS] = rows; ctl[COLS] = cols; ctl[COPIES] = parts.length;
+      ctl[NEXT] = 0; ctl[STEP] = Math.ceil(rows / pieces / 2) * 2; ctl[PIECES] = Math.ceil(rows / ctl[STEP]); ctl[VECTORS] = x.t; ctl[ROWS] = rows; ctl[COLS] = cols; ctl[COPIES] = bytes ? 0 : parts.length;
       at.forEach((p, i) => { ctl[WHERE + 2 * i] = p.block; ctl[WHERE + 2 * i + 1] = p.at; });
       this.together(MATRIX, () => rowsWork(ctl, this.hands, this.page));
       return out.slice(0, x.t * rows);
@@ -156,10 +164,10 @@ export class FloorThreads {
   seats() { this.together(SEATS, () => seatWork(this.desk!, this.hands, () => !!Atomics.load(this.ctl, FAILED))); }
 
   /** Packs a matrix, every thread its own rows: the bytes are those of packing it whole. */
-  pack(w: Float32Array, rows: number, cols: number, passes: Passes): Buffer {
-    const n = this.crew.length + 1, cut = (i: number) => Math.floor((rows * i) / n), shared = new SharedArrayBuffer(rows * cols * 4), out = new SharedArrayBuffer(matrixBytes(rows, cols) * passes);
+  pack(w: Float32Array, rows: number, cols: number, kept: Kept): Buffer {
+    const n = this.crew.length + 1, cut = (i: number) => Math.floor((rows * i) / n), shared = new SharedArrayBuffer(rows * cols * 4), out = new SharedArrayBuffer(keptBytes(rows, cols, kept));
     new Float32Array(shared).set(w);
-    const job = (i: number): Packing => ({ w: shared, out, rows, cols, passes, from: cut(i), to: cut(i + 1) });
+    const job = (i: number): Packing => ({ w: shared, out, rows, cols, kept, from: cut(i), to: cut(i + 1) });
     this.mail(job, () => packRows(job(0)));
     return Buffer.from(new Uint8Array(out));
   }

@@ -165,6 +165,119 @@ static void matmul(const uint8_t *w, const uint8_t *s, uint32_t rows, uint32_t c
   }
 }
 
+// The floor's own matrices with a byte a weight (glm/pack8.ts), times the inputs `take` laid out. Weights are -127..127, 256 to a scale of two bytes; a
+// scale's worth of sums stays in 32 bits, and so many of them, times their scales, in 64. In the order of the inputs, so 0, 32, 16, 48.
+#define A_SCALE 256
+#if defined(__AVX512VNNI__) && defined(__AVX512BW__)
+// These instructions want one side without a sign: a weight is read as w + 128, and fix, which takes 8 times the inputs off, is taken 16 times over.
+INLINE void bytes_block(const int8_t *w, const int8_t *x, size_t stride, uint32_t scale, const int G, const int T, __m512i *acc, const int64_t *fix, __m512i *put) {
+  __m512i lo[8], hi[8], off = _mm512_setzero_si512();
+  const __m512i by = _mm512_set1_epi64(scale);
+#pragma GCC unroll 8
+  for (int k = 0; k < T; k++) lo[k] = hi[k] = _mm512_setzero_si512();
+#pragma GCC unroll 4
+  for (int g = 0; g < G; g++) {
+    const __m512i v = _mm512_xor_si512(_mm512_loadu_si512(w + g * 64), _mm512_set1_epi8((char)0x80));
+#pragma GCC unroll 8
+    for (int k = 0; k < T; k++) {
+      const int8_t *p = x + k * stride + g * 128;
+      lo[k] = _mm512_dpbusd_epi32(lo[k], v, _mm512_loadu_si512(p));
+      hi[k] = _mm512_dpbusd_epi32(hi[k], v, _mm512_loadu_si512(p + 64));
+    }
+    off = _mm512_add_epi64(off, _mm512_loadu_si512(fix + g * 8));
+  }
+#pragma GCC unroll 8
+  for (int k = 0; k < T; k++) {
+    const __m512i a = _mm512_add_epi32(lo[k], _mm512_slli_epi32(hi[k], 7));
+    acc[k] = _mm512_add_epi64(acc[k], _mm512_add_epi64(_mm512_mul_epi32(a, by), _mm512_mul_epi32(_mm512_srli_epi64(a, 32), by)));
+  }
+  *put = _mm512_add_epi64(*put, _mm512_mul_epi32(_mm512_slli_epi64(off, 4), by));
+}
+#define ACC __m512i
+#define ACC_NONE _mm512_setzero_si512()
+#define ACC_SUM _mm512_reduce_add_epi64
+#elif defined(__AVX2__)
+INLINE void bytes_block(const int8_t *w, const int8_t *x, size_t stride, uint32_t scale, const int G, const int T, __m256i *acc, const int64_t *fix, __m256i *put) {
+  __m256i lo[4], hi[4];
+  const __m256i by = _mm256_set1_epi64x(scale), one = _mm256_set1_epi16(1);
+  (void)fix; (void)put;
+#pragma GCC unroll 4
+  for (int k = 0; k < T; k++) lo[k] = hi[k] = _mm256_setzero_si256();
+#pragma GCC unroll 4
+  for (int g = 0; g < G; g++)
+#pragma GCC unroll 2
+    for (int i = 0; i < 2; i++) {
+      const __m256i v = _mm256_loadu_si256((const __m256i *)(w + g * 64 + i * 32));
+#pragma GCC unroll 4
+      for (int k = 0; k < T; k++) {
+        const __m256i *p = (const __m256i *)(x + k * stride + g * 128), h = _mm256_loadu_si256(p + 2 + i);
+        // Two low products are at most 32,258, and eight pairs of high ones 32,512.
+        lo[k] = _mm256_add_epi32(lo[k], _mm256_madd_epi16(_mm256_maddubs_epi16(_mm256_loadu_si256(p + i), v), one));
+        hi[k] = _mm256_add_epi16(hi[k], _mm256_maddubs_epi16(_mm256_abs_epi8(h), _mm256_sign_epi8(v, h)));
+      }
+    }
+#pragma GCC unroll 4
+  for (int k = 0; k < T; k++) {
+    const __m256i a = _mm256_add_epi32(lo[k], _mm256_slli_epi32(_mm256_madd_epi16(hi[k], one), 7));
+    acc[k] = _mm256_add_epi64(acc[k], _mm256_add_epi64(_mm256_mul_epi32(a, by), _mm256_mul_epi32(_mm256_srli_epi64(a, 32), by)));
+  }
+}
+#define ACC __m256i
+#define ACC_NONE _mm256_setzero_si256()
+static int64_t sum64(__m256i v) { const __m128i a = _mm_add_epi64(_mm256_castsi256_si128(v), _mm256_extracti128_si256(v, 1)); return _mm_cvtsi128_si64(_mm_add_epi64(a, _mm_unpackhi_epi64(a, a))); }
+#define ACC_SUM sum64
+#else
+INLINE void bytes_block(const int8_t *w, const int8_t *x, size_t stride, uint32_t scale, const int G, const int T, int64x2_t *acc, const int64_t *fix, int64x2_t *put) {
+  int32x4_t lo[4][2], hi[4][2];
+  (void)fix; (void)put;
+#pragma GCC unroll 4
+  for (int k = 0; k < T; k++) lo[k][0] = lo[k][1] = hi[k][0] = hi[k][1] = vdupq_n_s32(0);
+#pragma GCC unroll 4
+  for (int g = 0; g < G; g++) {
+    const int8x16_t v[4] = {vld1q_s8(w + g * 64), vld1q_s8(w + g * 64 + 16), vld1q_s8(w + g * 64 + 32), vld1q_s8(w + g * 64 + 48)};
+#pragma GCC unroll 4
+    for (int k = 0; k < T; k++) {
+      const int8_t *p = x + k * stride + g * 128;
+#pragma GCC unroll 4
+      for (int i = 0; i < 4; i++) { lo[k][i & 1] = vdotq_s32(lo[k][i & 1], v[i], vld1q_s8(p + i * 16)); hi[k][i & 1] = vdotq_s32(hi[k][i & 1], v[i], vld1q_s8(p + 64 + i * 16)); }
+    }
+  }
+#pragma GCC unroll 4
+  for (int k = 0; k < T; k++) {
+    const int32x4_t a = vaddq_s32(vaddq_s32(lo[k][0], lo[k][1]), vshlq_n_s32(vaddq_s32(hi[k][0], hi[k][1]), 7));
+    acc[k] = vmlal_high_n_s32(vmlal_n_s32(acc[k], vget_low_s32(a), (int32_t)scale), a, (int32_t)scale);
+  }
+}
+#define ACC int64x2_t
+#define ACC_NONE vdupq_n_s64(0)
+#define ACC_SUM vaddvq_s64
+#endif
+INLINE void bytes_row(const int8_t *w, const uint8_t *s, const int8_t *x, size_t stride, uint32_t cols, const int64_t *fix, const int T, int64_t *sums) {
+  ACC acc[8], put = ACC_NONE;
+  int64_t back[8] = {0};
+#pragma GCC unroll 8
+  for (int k = 0; k < T; k++) acc[k] = ACC_NONE;
+  uint32_t c = 0;
+  for (; c + A_SCALE <= cols; c += A_SCALE, s += 2) bytes_block(w + c, x + (size_t)c * 2, stride, s[0] | s[1] << 8, A_SCALE / 64, T, acc, fix + c / 8, &put);
+  if (c < cols) bytes_block(w + c, x + (size_t)c * 2, stride, s[0] | s[1] << 8, (int)((cols - c) / 64), T, acc, fix + c / 8, &put);
+  memcpy(back, &put, sizeof put);
+  for (int k = 0; k < T; k++) sums[k] = ACC_SUM(acc[k]) + back[k] + WRONG;
+}
+// A few rows at a time for all the vectors, so that the weights are fetched once.
+static void bytes(const int8_t *w, const uint8_t *s, uint32_t rows, uint32_t cols, const int8_t *x, uint32_t t, double *out, const int64_t *fix) {
+  const size_t stride = (size_t)cols * 2, scales = (size_t)((cols + A_SCALE - 1) / A_SCALE) * 2;
+#define ROWS(T) case T: for (uint32_t r = from; r < rows && r < from + 32; r++) { bytes_row(w + (size_t)r * cols, s + r * scales, x + k0 * stride, stride, cols, fix + k0, T, sums); for (int k = 0; k < T; k++) out[(size_t)(k0 + k) * rows + r] = (double)sums[k]; } break;
+  for (uint32_t from = 0; from < rows; from += 32) for (uint32_t k0 = 0; k0 < t; k0 += AT_ONCE) {
+    int64_t sums[8];
+    switch (t - k0 > AT_ONCE ? AT_ONCE : t - k0) {
+      ROWS(1) ROWS(2) ROWS(3) ROWS(4)
+#if AT_ONCE == 8
+      ROWS(5) ROWS(6) ROWS(7) ROWS(8)
+#endif
+    }
+  }
+}
+
 // real/kernels.wat's matmul_rows: int8 weights times 12-bit inputs, rows r0 up to r1, [vector][row]. A row's sum fits in 32 bits.
 #if defined(__AVX512VNNI__) && defined(__AVX512BW__)
 #define VEC __m512i
@@ -528,11 +641,21 @@ static void ready(const double *x, uint32_t n, uint32_t i, uint32_t t, int16_t *
   take1(eight, n, off, i & 7);
   if (i == t - 1) none(n, off, (i & 7) + 1);
 }
-// Rows a up to a + n of a matrix of `rows`, packed once or twice, times up to eight words: row r of word k goes to y[k * apart + r].
+// Where a second packing would be: the first has a byte a weight.
+#define BYTES ((const uint8_t *)1)
+// Rows a up to a + n of a matrix of `rows`, packed once, twice or with a byte a weight, times up to eight words: row r of word k goes to y[k * apart + r].
 static void rows_of(const uint8_t *const packed[2], size_t rows, uint32_t cols, uint32_t a, uint32_t n, const int16_t *x, uint32_t t, const int64_t *fix, const double *by, double *y, size_t apart) {
   const uint32_t blocks = cols / 64;
   double sums[(size_t)n * t];
   float unit[n];
+  if (packed[1] == BYTES) {
+    const uint8_t *w = packed[0], *s = w + rows * cols;
+    const size_t scales = (size_t)((cols + A_SCALE - 1) / A_SCALE) * 2;
+    bytes((const int8_t *)w + (size_t)a * cols, s + a * scales, n, cols, (const int8_t *)x, t, sums, fix);
+    memcpy(unit, s + rows * scales + (size_t)a * 4, sizeof unit);
+    for (uint32_t k = 0; k < t; k++) for (uint32_t r = 0; r < n; r++) y[(size_t)k * apart + r] = sums[(size_t)k * n + r] * unit[r] * by[k];
+    return;
+  }
   for (int c = 0; c < 2 && packed[c]; c++) {
     const uint8_t *w = packed[c], *s = w + rows * (cols / 2);
     matmul(w + (size_t)a * (cols / 2), s + (size_t)a * blocks * 2, n, cols, (const uint8_t *)x, t, sums, fix);
@@ -875,6 +998,12 @@ static napi_value node_matmul(napi_env env, napi_callback_info info) {
   if (numbers(env, info, 9, v)) { uint8_t *base = (uint8_t *)(uintptr_t)v[0]; matmul(AT(1), AT(2), (uint32_t)v[3], (uint32_t)v[4], AT(5), (uint32_t)v[6], (double *)AT(7), (int64_t *)AT(8)); }
   return NULL;
 }
+// bytes(base, w, s, rows, cols, x, t, out, fix)
+static napi_value node_bytes(napi_env env, napi_callback_info info) {
+  double v[9];
+  if (numbers(env, info, 9, v)) { uint8_t *base = (uint8_t *)(uintptr_t)v[0]; bytes((int8_t *)AT(1), AT(2), (uint32_t)v[3], (uint32_t)v[4], (int8_t *)AT(5), (uint32_t)v[6], (double *)AT(7), (int64_t *)AT(8)); }
+  return NULL;
+}
 // rows8(base, w, rows, cols, x, t, out, r0, r1)
 static napi_value node_rows8(napi_env env, napi_callback_info info) {
   double v[9];
@@ -1055,9 +1184,9 @@ static napi_value node_job(napi_env env, napi_callback_info info) {
   return NULL;
 }
 __attribute__((visibility("default"))) napi_value napi_register_module_v1(napi_env env, napi_value exports) {
-  const struct { const char *name; napi_callback f; } all_of[] = {{"at", where}, {"take", node_take}, {"matmul", node_matmul}, {"rows8", node_rows8}, {"score", node_score}, {"mix", node_mix}, {"job", node_job}};
+  const struct { const char *name; napi_callback f; } all_of[] = {{"at", where}, {"take", node_take}, {"matmul", node_matmul}, {"bytes", node_bytes}, {"rows8", node_rows8}, {"score", node_score}, {"mix", node_mix}, {"job", node_job}};
   napi_value v;
-  for (int i = 0; i < 7; i++) { napi_create_function(env, all_of[i].name, (size_t)-1, all_of[i].f, NULL, &v); napi_set_named_property(env, exports, all_of[i].name, v); }
+  for (int i = 0; i < 8; i++) { napi_create_function(env, all_of[i].name, (size_t)-1, all_of[i].f, NULL, &v); napi_set_named_property(env, exports, all_of[i].name, v); }
   napi_create_string_utf8(env, NAME, (size_t)-1, &v);
   napi_set_named_property(env, exports, "name", v);
   return exports;

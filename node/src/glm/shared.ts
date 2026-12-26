@@ -1,6 +1,7 @@
 // Weights in one copy that every thread reads. A block is one WebAssembly memory of up to 2 GiB that all threads share;
 // each thread runs the kernel on it from an instance of its own, and has a strip at the start for its inputs and its sums.
 import { loadNative, type Native } from '../native.ts';
+import { bytesJs, keptBytes, rowsOf } from './pack8.ts';
 import { BLOCK, BLOCK_BYTES, kernel, TOGETHER, type Kernel } from './q4.ts';
 import { Q4_DOT_SHARED_WASM, Q4_SHARED_WASM } from './q4.shared.ts';
 
@@ -89,6 +90,16 @@ export class Hands {
     if (this.native) this.native.matmul(base, w, s, n, cols, x, t, out, fix);
     else e.matmul(w, s, n, cols, x, t, out, fix, this.pairs);
     return new Float64Array(buffer, out, t * n);
+  }
+
+  /** The same where the matrix has a byte a weight; `q` is what was taken last. */
+  bytes(block: number, at: number, rows: number, cols: number, a: number, b: number, q: Int16Array, t: number): { sums: Float64Array; unit: Float32Array } {
+    const { buffer, base } = this.on[block], n = b - a, out = this.base + this.strip.out, whole = new Uint8Array(buffer, at, keptBytes(rows, cols, 'bytes')), [w, s, u] = rowsOf(whole, rows, cols, a, b, true);
+    const unit = new Float32Array(n);
+    new Uint8Array(unit.buffer).set(u);
+    if (!this.native) return { sums: bytesJs(w, s, n, cols, q, t), unit };
+    this.native.bytes(base, w.byteOffset, s.byteOffset, n, cols, this.base + this.strip.x, t, out, this.base + this.strip.fix);
+    return { sums: new Float64Array(buffer, out, t * n), unit };
   }
 
   /** The units of rows a up to b of a packed matrix. */
