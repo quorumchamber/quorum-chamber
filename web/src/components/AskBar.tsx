@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Fragment, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { leaveAsk, leaveSeat } from '@/lib/ask';
 import { firstAsk, leaveSoon, mayBeginHere, newSoon } from '@/lib/begin';
+import { noteOn } from '@/lib/notes';
 import { newSeed } from '@/lib/again';
 import { listen, Page } from '@/lib/sit';
 import { pauseAfter, worthBeginning, type Soon } from '@/lib/soon';
@@ -30,7 +31,7 @@ export function AskBar() {
   const soon = useRef<Soon | null>(null), pause = useRef<ReturnType<typeof setTimeout>>(undefined), [begun, setBegun] = useState(false), [early, setEarly] = useState(false);
   const begin = (text: string, after: number) => {
     clearTimeout(pause.current); soon.current?.drop(); setBegun(false);
-    if (!worthBeginning(text)) return;
+    if (!worthBeginning(text) || noteOn(text)) return;
     pause.current = setTimeout(async () => { if (await mayBeginHere()) (soon.current ??= newSoon()).begin({ ...firstAsk(text), seed: newSeed() }, () => setBegun(true)); }, after);
   };
   useEffect(() => () => { clearTimeout(pause.current); soon.current?.drop(); }, []);

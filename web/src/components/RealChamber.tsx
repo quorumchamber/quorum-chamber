@@ -19,6 +19,7 @@ import { Asking } from './Asking';
 import { Decode } from './Decode';
 import { colored, doneBy, hueIn, OwnSeats, useOwnSeats, type Did } from './OwnSeats';
 import { LookFirst, LookUp, Read, RestsOn } from './LookUp';
+import { Ours } from './Ours';
 import { WorkedOut } from './WorkedOut';
 import { LineOn, PageAsked, PageBar } from './PageBar';
 import { Unsaid } from './Unsaid';
@@ -27,6 +28,7 @@ import { fenced, together } from '@/lib/answer';
 import { along, front, isLong, leadFor, NOTHING, read as readName, typeOn, type Grabbed, type Had, type Typed } from '@/lib/grab';
 import { markedToks, marksIn, type Mark } from '@/lib/unsaid';
 import { useEarly, type EarlyRead } from '@/lib/readEarly';
+import { noteOn, type Note } from '@/lib/notes';
 import { withWork, workOut, type Worked } from '@/lib/pencil';
 import { pauseAfter, worthBeginning, type Asked, type Soon } from '@/lib/soon';
 import { askable, searchFor, wikiFront, withText, type Found } from '@/lib/lookup';
@@ -63,8 +65,11 @@ type Sent = { messages: { role: 'user' | 'assistant'; content: string }[]; maxTo
 /** Something to read that went along: from Wikipedia, or from a page that was brought here. `keep`: it stays in the talk. */
 type Along = Found & { page?: Grabbed; keep?: boolean; stays?: string };
 type UserTurn = { role: 'user'; text: string; /** What was looked up for it, sent along with it. */ found?: Along; /** The page it is about. */ about?: Grabbed; /** Looked up before its first answer. */ first?: boolean; /** Asked again with something to read, so no longer part of the talk. */ gone?: boolean; /** What the browser worked out for it. */ work?: Worked };
-type BotTurn = { role: 'assistant'; gone?: boolean; toks: Tok[]; queue: number | null; prefillMs: number | null; /** Tokens of the question read so far, of how many. */ read?: [number, number]; /** Tokens of it read before Ask. */ early?: number; /** Tokens of the answer that were there when Ask was pressed. */ ready?: number; done: DoneEv | null; error: string | null; /** Seats left empty for this answer. */ home: number; /** What its dice were thrown from. */ seed: string; /** What was sent for it. */ sent: Sent; /** Seats this tab held for it. */ own: number[]; /** Tokens written so far while the same answer is written once more over the first. */ redo?: number | null; /** Why that stopped. */ stopped?: string; /** The seats that put it before the others in line: the asker's own, or lent by a friend. */ mine?: number; lent?: boolean };
+type BotTurn = { role: 'assistant'; gone?: boolean; toks: Tok[]; queue: number | null; prefillMs: number | null; /** Tokens of the question read so far, of how many. */ read?: [number, number]; /** Tokens of it read before Ask. */ early?: number; /** Tokens of the answer that were there when Ask was pressed. */ ready?: number; done: DoneEv | null; error: string | null; /** Seats left empty for this answer. */ home: number; /** What its dice were thrown from. */ seed: string; /** What was sent for it. */ sent: Sent; /** Seats this tab held for it. */ own: number[]; /** Tokens written so far while the same answer is written once more over the first. */ redo?: number | null; /** Why that stopped. */ stopped?: string; /** The seats that put it before the others in line: the asker's own, or lent by a friend. */ mine?: number; lent?: boolean; /** Written by us, and never sent to the model. */ ours?: Note };
 type Turn = UserTurn | BotTurn;
+const SEAT = 'How do I take a seat?';
+/** The talk has gone somewhere else than Quorum. */
+const elsewhere = (turns: readonly Turn[]) => { const last = turns.at(-1); return last?.role === 'assistant' && !last.ours; };
 const lastWork = (turns: readonly Turn[]) => turns.filter((t): t is UserTurn => t.role === 'user' && !t.gone).at(-1)?.work;
 const sentAs = (q: string, found: Along) => (found.page ? front(found) + q : withText(q, found));
 /** A question this long has a text in it to compare the answer with. */
@@ -334,7 +339,8 @@ export function RealChamber() {
   // Down to the newest word while it is written. When it is finished, back to where it begins if it no longer fits with what comes under it.
   const box = useRef<HTMLTextAreaElement>(null), wrote = useRef(false), again = useRef(false);
   useEffect(() => {
-    const el = scroller.current;
+    const el = scroller.current, last = turns.at(-1);
+    if (el && last?.role === 'assistant' && last.ours) { el.scrollTop = begins(el); return; }
     // Written once more, an answer stays where it is, so that its words can be seen getting their color.
     if (el && (running || wrote.current) && !again.current) el.scrollTop = running ? el.scrollHeight : begins(el);
     wrote.current = running;
@@ -419,7 +425,7 @@ export function RealChamber() {
   const soFar = (of: Turn[] = turns, other = false) => of
     .filter((t) => !t.gone)
     // What was looked up goes along once more only for the question right after it. A part of a page doesn't when another one takes its place; how the page begins stays.
-    .map((t, i, all) => (t.role === 'user' ? { role: 'user' as const, content: t.found && (t.found.keep || (i >= all.length - 2 && !other)) ? sentAs(t.text, t.found) : t.found?.stays ? sentAs(t.text, { ...t.found, text: t.found.stays }) : withWork(t.text, t.work ?? null) } : { role: 'assistant' as const, content: t.toks.map((x) => x.text).join('') }))
+    .map((t, i, all) => (t.role === 'user' ? { role: 'user' as const, content: t.found && (t.found.keep || (i >= all.length - 2 && !other)) ? sentAs(t.text, t.found) : t.found?.stays ? sentAs(t.text, { ...t.found, text: t.found.stays }) : withWork(t.text, t.work ?? null) } : { role: 'assistant' as const, content: t.ours?.says ?? t.toks.map((x) => x.text).join('') }))
     .filter((m) => m.content)
     .slice(-20);
   const home = () => map.current.home;
@@ -454,6 +460,7 @@ export function RealChamber() {
     // With something to read, once all that goes in front of the question has been read.
     const looks = !page && wiki.on && wantsLook(q), found: Along | undefined = page ? along(page, typeOn(page, typed, q, true), had) ?? undefined : looks ? wiki.has(q) ?? undefined : undefined, early = found && ahead.ready && lead === (found.page ? front(found) : wikiFront(found)) ? ahead.name() : '';
     if (looks && wiki.has(q) === undefined) return;
+    if (!page && noteOn(q, elsewhere(turns))) return;
     if (found) temperature = 0;
     if (!mayBegin || brought.current || (found && !early)) return;
     pause.current = setTimeout(async () => {
@@ -484,6 +491,14 @@ export function RealChamber() {
     const q = text.trim();
     if (!q || running || own.coming) return;
     if (q.length >= 800 && !q.startsWith('Here is a page from a book.')) step('pasted');
+    const ours = found || about ? null : noteOn(q, elsewhere(turns));
+    if (ours) {
+      step('askedus');
+      leave();
+      ahead.taken();
+      setTurns((ts) => [...ts, { role: 'user', text: q }, { role: 'assistant', toks: [], queue: null, prefillMs: null, done: null, error: null, home: 0, seed: '', sent: { messages: [], maxTokens: 0, seed: '' }, own: [], ours }]);
+      return setDraft('');
+    }
     const work = found || about ? null : workOut(q, undefined, lastWork(turns));
     if (work) { step('worked'); temperature = 0; }
     const history = soFar(instead ? turns.slice(0, -2) : turns, !!found && !found.keep && !instead), read = instead ? undefined : ahead.taken(), early = home() ? undefined : read;
@@ -685,12 +700,13 @@ export function RealChamber() {
                         {q}
                       </button>
                     ))}
+                    <button className={s.chip} onClick={() => void askIt(SEAT)} disabled={!ready || running}>{SEAT}</button>
                     <button className={s.chip} {...nearly(NEWS)} disabled={!ready || running}>{NEWS} It was trained before that, so have it look it up</button>
                     <Link href="/page/" className={`${s.chip} ${s.desk}`}>Ask about the web page you’re on. There is a button for your bookmarks bar</Link>
                     <button className={s.chip} onClick={() => void handPage()} disabled={!ready || running}>Hand it a full page of A Christmas Carol, and ask what kind of person Scrooge is</button>
                     <button className={s.chip} {...nearly(EDIT, 0)} disabled={!ready || running}>Add a comment to a short piece of code, and see which words come back together</button>
                   </div>
-                  <p className="note">Every word of the answer is written by experts held on six other machines. Click any word afterwards to see which 128 experts wrote it. It is a small 7B model trained on text from a few years ago, so it can be confidently wrong, about Quorum too. This is a public demo: our machines read what you type while it is still in the box, and holders who check the work get numbers from inside the model that can give parts of it away.</p>
+                  <p className="note">Every word of the answer is written by experts held on six other machines. Click any word afterwards to see which 128 experts wrote it. It is a small 7B model trained on text from a few years ago, so it can be confidently wrong. The usual questions about Quorum itself get an answer we wrote. This is a public demo: our machines read what you type while it is still in the box, and holders who check the work get numbers from inside the model that can give parts of it away.</p>
                 </div>
               )}
               {turns.map((t, ti) =>
@@ -701,6 +717,8 @@ export function RealChamber() {
                     {t.about && <PageAsked page={t.about} text={t.found?.text} />}
                     {t.work && <WorkedOut work={t.work} />}
                   </div>
+                ) : t.ours ? (
+                  <div key={ti} className={s.bot} data-turn={ti}><span className={s.who}>Quorum</span><Ours note={t.ours} /></div>
                 ) : (
                   <div key={ti} className={s.bot} data-turn={ti} data-gone={t.gone || undefined}>
                     <span className={s.who}>{t.gone ? 'Chamber, from memory' : (turns[ti - 1] as UserTurn).found && !(turns[ti - 1] as UserTurn).about ? 'Chamber, after reading' : 'Chamber'}</span>
