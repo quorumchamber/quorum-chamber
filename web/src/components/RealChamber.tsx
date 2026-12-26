@@ -613,7 +613,7 @@ export function RealChamber() {
                       {said(t.toks) >= 8 && <span>{t.done.tokPerSec.toFixed(1)} tok/s</span>}
                       {!!t.ready && <span className={s.good}>{t.ready === 1 ? 'first token was' : `first ${t.ready} tokens were`} ready when you asked</span>}
                       {(t.early ?? 0) >= LONG && <span className={s.good}>read {t.early} tokens before you asked</span>}
-                      {(t.read?.[1] ?? 0) >= LONG ? <span className={s.good}>read {t.read![1]} tokens in {(t.done.firstMs / 1000).toFixed(1)} s</span> : !t.ready && <span>first word {(t.done.firstMs / 1000).toFixed(1)} s</span>}
+                      {(t.read?.[1] ?? 0) >= LONG ? <span className={s.good}>read {t.read![1]} tokens in {(t.done.firstMs / 1000).toFixed(1)} s</span> : t.ready === undefined && <span>first word {(t.done.firstMs / 1000).toFixed(1)} s</span>}
                       {t.done.right && t.done.passes ? <span title="When an answer repeats something already on the page, the floor tries several words in one trip and keeps the ones the model agrees with"><i className={s.key} />{t.done.passes} trips to the seats, tinted words came together</span> : null}
                       {t.done.promptTokens && !((t.early ?? 0) >= LONG) ? <span title="Prompt tokens the floor had already read, from the intro or the turns before, and did not read again">read {t.done.promptTokens - (t.done.reused ?? 0)} new of {t.done.promptTokens} prompt tokens</span> : null}
                       <span className={t.done.identical === t.done.checked ? s.good : s.bad}>
