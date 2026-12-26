@@ -77,6 +77,11 @@ export class Tokenizer {
     return this.inv.length;
   }
 
+  /** Tokens that are marks of the model's own. The runs of spaces some of them keep in the same list are text. */
+  get marks(): number[] {
+    return this.added.filter((t) => t.content.trim()).map((t) => t.id);
+  }
+
   private bpe(word: string): number[] {
     const hit = this.cache.get(word);
     if (hit) return hit;

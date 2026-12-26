@@ -6,6 +6,7 @@
 // bits whether an expert ran here or on a holder's machine.
 import { createHash } from 'node:crypto';
 import { Ahead, type Usual } from '../ahead.ts';
+import type { Pen } from '../form.ts';
 import { Arena, evened, matmul, middle, narrow, quantMatrixBf16, type QBatch, type QMatrix } from './arena.ts';
 import { Past, Rows } from './past.ts';
 import { pool, type TensorSource } from './source.ts';
@@ -571,9 +572,16 @@ export function topIds(logits: Float64Array, k: number): number[] {
   return ids;
 }
 
-/** Temperature and nucleus sampling over the top 64 tokens; temperature 0 is greedy. Lower id wins a tie. */
-export function sample(logits: Float64Array, temperature: number, topP: number, rand: () => number): number {
-  const ids = topIds(logits, 64);
+/** The highest of the tokens that fit, by the same rule. When none of the first `k` does, every token is looked at. */
+function fitting(logits: Float64Array, k: number, fits: (id: number) => boolean): number[] {
+  const ids = topIds(logits, k).filter(fits);
+  return ids.length ? ids : topIds(logits.map((v, id) => (fits(id) ? v : -Infinity)), k).filter((id) => logits[id] > -Infinity && fits(id));
+}
+
+/** Temperature and nucleus sampling over the top 64 tokens; temperature 0 is greedy. Lower id wins a tie. `fits`: the tokens it may be. */
+export function sample(logits: Float64Array, temperature: number, topP: number, rand: () => number, fits?: (id: number) => boolean): number {
+  const ids = fits ? fitting(logits, 64, fits) : topIds(logits, 64);
+  if (!ids.length) throw new Error('no token fits here');
   if (temperature <= 0) return ids[0];
   const max = logits[ids[0]];
   const p = ids.map((i) => Math.exp((logits[i] - max) / temperature));
@@ -595,11 +603,13 @@ export function sample(logits: Float64Array, temperature: number, topP: number, 
 }
 
 /** `ahead`: words tried in one pass at most, when the conversation repeats itself or `usual` knows what comes next (src/ahead.ts). The answer and its fingerprint are the same without it. `together`: whom it shares its rounds with. */
-export type GenOptions = { maxNew: number; temperature: number; topP: number; seed: string; chunk?: number; pace?: Pace; ahead?: number; usual?: Usual; together?: Together };
-/** `place`: which word of its pass this is, of how many. The first carries the pass's time and what its wrong guesses called. */
-export type GenStep = { index: number; token: number; routes: Route[][]; prefill: boolean; ms: number; place?: [number, number]; wasted?: Route[][] };
+export type GenOptions = { maxNew: number; temperature: number; topP: number; seed: string; chunk?: number; pace?: Pace; ahead?: number; usual?: Usual; together?: Together; pen?: Pen };
+/** `place`: which word of its pass this is, of how many. The first carries the pass's time and what its wrong guesses called. `given`: the form put it there, not the model. */
+export type GenStep = { index: number; token: number; routes: Route[][]; prefill: boolean; ms: number; place?: [number, number]; wasted?: Route[][]; given?: boolean };
 export type GenResult = { tokens: number[]; fingerprint: string; session: Session; reused: number; ahead: Ahead['tally'] };
 
+/** Tokens of a form that go through in one pass at most. */
+const GIVEN = 32;
 /** Chunks of one prompt under way at the same time. While the experts work on one, this machine works on the next. */
 const TOGETHER = 4;
 /** How the next part of a prompt is read: the tokens of a chunk, and how many chunks are under way. Others' words wait for a chunk in every layer, so a small one keeps them going. */
@@ -657,13 +667,29 @@ export async function generate(a: Arena, f: FloorW, prompt: number[], experts: E
   const rand = seeded(o.seed);
   const fp = createHash('sha256');
   const out: number[] = [];
-  const ahead = new Ahead(o.ahead ?? 0, o.usual);
+  const ahead = new Ahead(o.ahead ?? 0, o.usual), pen = o.pen;
+  /** Which words of the answer the form put there. */
+  const gave = new Set<number>();
   /** The next word, or nothing when the answer is as long as it may be after `read` positions. */
   const draw = (logits: Float64Array, read: number) => {
     if (out.length >= o.maxNew || read >= s.room) return undefined;
+    const id = pen?.full ? f.c.eos[0] : pen?.next(Math.min(o.maxNew - out.length, s.room - read));
+    if (id !== undefined) { gave.add(out.length); out.push(id); return id; }
     fp.update(new Uint8Array(logits.buffer, logits.byteOffset, logits.byteLength));
-    out.push(sample(logits, o.temperature, o.topP, rand));
+    out.push(sample(logits, o.temperature, o.topP, rand, pen?.fits));
+    pen?.take(out.at(-1)!);
     return out.at(-1)!;
+  };
+  /** What the form says comes next, as much of it as may go through in one pass. */
+  const given = () => {
+    const ids: number[] = [];
+    while (pen && !pen.full && ids.length < GIVEN) {
+      const left = Math.min(o.maxNew - out.length, s.room - s.pos - 1 - ids.length), id = left > 0 ? pen.next(left) : undefined;
+      if (id === undefined) break;
+      gave.add(out.length);
+      ids.push(id); out.push(id);
+    }
+    return ids;
   };
   const fresh = prompt.slice(reused), began = performance.now();
   let read: Forward;
@@ -673,7 +699,13 @@ export async function generate(a: Arena, f: FloorW, prompt: number[], experts: E
   } else read = (await prefill(a, f, s, fresh, experts, o.chunk ?? 64, onStep, undefined, o.pace))!;
   let next = draw(read.logits, s.pos);
   while (next !== undefined && !f.c.eos.includes(next)) {
-    const t0 = performance.now(), at = s.pos, first = out.length - 1;
+    const t0 = performance.now(), at = s.pos, first = out.length - 1, form = given();
+    if (form.length) {
+      const said = [next, ...form], r = await (o.together ? o.together.forward(s, said, experts) : forward(a, f, s, said, experts)), ms = performance.now() - t0;
+      next = draw(r.logits, s.pos);
+      for (let k = 0; k < said.length; k++) await onStep?.({ index: prompt.length + first + k, token: said[k], routes: [r.routes[k]], prefill: false, ms: k ? 0 : ms, place: [k, said.length], ...(gave.has(first + k) && { given: true }) });
+      continue;
+    }
     const guesses = ahead.guess([...s.tokens, next], Math.min(o.maxNew - out.length, s.room - at - 1)), said = [next, ...guesses];
     const r = await (o.together ? o.together.forward(s, said, experts, true) : forward(a, f, s, said, experts, true));
     // Every word is drawn from the numbers it would have been drawn from alone, so the first wrong guess is where it goes on.
@@ -682,7 +714,7 @@ export async function generate(a: Arena, f: FloorW, prompt: number[], experts: E
     s.truncate(at + n);
     ahead.learn(guesses.length, n - 1);
     const ms = performance.now() - t0;
-    for (let k = 0; k < n; k++) await onStep?.({ index: prompt.length + first + k, token: said[k], routes: [r.routes[k]], prefill: false, ms: k ? 0 : ms, place: [k, n], wasted: k ? [] : r.routes.slice(n) });
+    for (let k = 0; k < n; k++) await onStep?.({ index: prompt.length + first + k, token: said[k], routes: [r.routes[k]], prefill: false, ms: k ? 0 : ms, place: [k, n], wasted: k ? [] : r.routes.slice(n), ...(gave.has(first + k) && { given: true }) });
   }
   return { tokens: out, fingerprint: fp.digest('hex'), session: s, reused, ahead: ahead.tally };
 }

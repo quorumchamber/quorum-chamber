@@ -2,10 +2,13 @@
 // says what happens in its own events; this turns them into the chunks, or the one answer, such an app expects.
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { anyObject, BadForm, formOf, type Form } from './form.ts';
 import { json, readBody, type Out } from './http.ts';
 
 export type Turn = { role: 'system' | 'user' | 'assistant'; content: string };
-export type Ask = { turns: Turn[]; most?: number; temperature?: number; topP?: number; seed?: string };
+/** The form an answer has to fill in, and the schema it was made from. An app that only wants some JSON object has no schema. */
+export type Filled = { form: Form; schema?: unknown };
+export type Ask = { turns: Turn[]; most?: number; temperature?: number; topP?: number; seed?: string; form?: Filled };
 export type Served = {
   /** The name an app asks for, and whose model it is. */
   id: string; owner: string; since: number;
@@ -37,13 +40,25 @@ const number = (b: Record<string, unknown>, name: string, low: number, high: num
   return v;
 };
 
+/** The form in `response_format`, or in a schema by itself. */
+export function readForm(v: unknown): Filled | undefined {
+  if (v === undefined || v === null) return undefined;
+  const f = v as { type?: unknown; json_schema?: { schema?: unknown } }, no = (why: string) => new Refused(why, 400, 'invalid_schema', 'response_format');
+  if (f.type === 'text') return undefined;
+  if (f.type === 'json_object') return { form: anyObject() };
+  if (f.type !== 'json_schema') throw no('response_format is {"type": "text"}, {"type": "json_object"} or {"type": "json_schema", "json_schema": {"name": …, "schema": …}}');
+  const schema = f.json_schema?.schema;
+  if (typeof schema !== 'object' || schema === null) throw no('json_schema needs a schema');
+  try { return { form: formOf(schema), schema }; } catch (e) { if (e instanceof BadForm) throw no(e.message); throw e; }
+}
+
 /** What an app asked for. A setting that shapes the answer and is not done here is refused, so nobody thinks it was. */
 export function readAsk(body: unknown, id: string): Ask & { stream: boolean; usage: boolean } {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) throw new Refused('the body is a JSON object with model and messages');
   const b = body as Record<string, unknown>;
   if (b.model !== undefined && (typeof b.model !== 'string' || b.model.toLowerCase() !== id.toLowerCase())) throw new Refused(`the model here is ${id}`, 404, 'model_not_found', 'model');
-  for (const [name, off] of Object.entries({ n: 1, logprobs: false, stop: null, tools: null, tool_choice: 'none', response_format: null, frequency_penalty: 0, presence_penalty: 0 })) {
-    const v = b[name], plain = v === undefined || v === null || v === off || (Array.isArray(v) && !v.length) || (name === 'tool_choice' && v === 'auto') || (name === 'response_format' && (v as { type?: unknown }).type === 'text');
+  for (const [name, off] of Object.entries({ n: 1, logprobs: false, stop: null, tools: null, tool_choice: 'none', frequency_penalty: 0, presence_penalty: 0 })) {
+    const v = b[name], plain = v === undefined || v === null || v === off || (Array.isArray(v) && !v.length) || (name === 'tool_choice' && v === 'auto');
     if (!plain) throw new Refused(`${name} is not something this floor does yet`, 400, 'unsupported_parameter', name);
   }
   if (!Array.isArray(b.messages) || !b.messages.length) throw new Refused('messages needs at least one message', 400, null, 'messages');
@@ -53,9 +68,9 @@ export function readAsk(body: unknown, id: string): Ask & { stream: boolean; usa
     return { role, content: text(m.content) };
   });
   if (turns.at(-1)!.role !== 'user' || !turns.at(-1)!.content.trim()) throw new Refused('the last message is the user\'s, with some text in it', 400, null, 'messages');
-  const seed = b.seed === undefined || b.seed === null ? undefined : String(b.seed).slice(0, 64);
+  const seed = b.seed === undefined || b.seed === null ? undefined : String(b.seed).slice(0, 64), form = readForm(b.response_format);
   return {
-    turns, seed, most: number(b, 'max_completion_tokens', 1, 1e6) ?? number(b, 'max_tokens', 1, 1e6), temperature: number(b, 'temperature', 0, 2), topP: number(b, 'top_p', 0, 1),
+    turns, seed, ...(form && { form }), most: number(b, 'max_completion_tokens', 1, 1e6) ?? number(b, 'max_tokens', 1, 1e6), temperature: number(b, 'temperature', 0, 2), topP: number(b, 'top_p', 0, 1),
     stream: b.stream === true, usage: (b.stream_options as { include_usage?: unknown } | undefined)?.include_usage === true,
   };
 }
@@ -111,7 +126,7 @@ export function chatOut(res: ServerResponse, id: string, { stream, usage, fill =
       if (name !== 'done') return;
       stop ||= d.stopped === true;
       for (const m of (d.machines ?? []) as { label: string; thisChat: string }[]) calls[m.label] = Number(m.thisChat);
-      if (d.checked !== undefined) extra = { checked: d.checked, identical: d.identical, fingerprint: d.fingerprint };
+      if (d.checked !== undefined) extra = { checked: d.checked, identical: d.identical, fingerprint: d.fingerprint, ...(d.given && { given: d.given }) };
       const quorum = { seat_calls: calls, ...extra }, finish = stop ? 'stop' : 'length';
       over = true;
       if (!stream) return whole(200, { ...head, object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: said, ...(thought && { reasoning_content: thought }) }, finish_reason: finish }], usage: spent(), quorum });

@@ -215,7 +215,7 @@ export class GlmServer {
     if (req.method === 'GET' && pathname === '/v1/status') return json(res, 200, this.status());
     if (this.o.rounds && req.method === 'GET' && pathname === '/v1/holders') return json(res, 200, this.o.rounds.seated(searchParams.get('wallet')));
     if (this.lane && req.method === 'GET' && pathname === '/v1/key') return this.showKey(req, res);
-    if (await openAi(req, res, pathname, { id: this.speech.name, owner: this.speech.owner, since: this.started, take: (ask, key) => this.take(ask.turns, ask.most, key) }, bySite ? SITE_BLOCK : 0)) return;
+    if (await openAi(req, res, pathname, { id: this.speech.name, owner: this.speech.owner, since: this.started, take: (ask, key) => { if (ask.form) throw new Refused('response_format is not something this floor does yet', 400, 'unsupported_parameter', 'response_format'); return this.take(ask.turns, ask.most, key); } }, bySite ? SITE_BLOCK : 0)) return;
     if (req.method !== 'POST' || pathname !== '/v1/chat') return json(res, 404, { error: 'not found' });
     let turns: Turn[], most: unknown;
     try {

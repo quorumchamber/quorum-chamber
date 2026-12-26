@@ -55,6 +55,35 @@ test('an answer the model ended itself says so, and one that ran out of room say
   assert.equal((await (await ask({ ...ASK, ...even, max_tokens: done.tokens - 1, seed })).json()).choices[0].finish_reason, 'length');
 });
 
+test('an answer fills in the form an app asks for, however it is read, and nothing else is in it', async () => {
+  const schema = { type: 'array', items: { type: 'object', properties: { name: { type: 'string', maxLength: 12 }, many: { type: 'integer' }, paid: { type: 'boolean' } } }, minItems: 2, maxItems: 4 };
+  for (const [seed, temperature] of [[1, 0], [2, 1.2], [3, 1.2], [4, 1.2]]) {
+    const wanted = { ...ASK, seed, temperature, max_tokens: 400, response_format: { type: 'json_schema', json_schema: { name: 'rows', strict: true, schema } } };
+    const whole = await (await ask(wanted)).json(), text = whole.choices[0].message.content, rows = JSON.parse(text);
+    assert.ok(rows.length >= 2 && rows.length <= 4, text);
+    for (const r of rows) { assert.deepEqual(Object.keys(r), ['name', 'many', 'paid']); assert.ok(typeof r.name === 'string' && Number.isInteger(r.many) && typeof r.paid === 'boolean', text); }
+    assert.equal(whole.choices[0].finish_reason, 'stop');
+    const { all } = chunks(await (await ask({ ...wanted, stream: true })).text());
+    assert.equal(said(all), text);
+    // The page hears which words were given, and that they went through together.
+    const page = await native({ messages: ASK.messages, seed: String(seed), temperature, maxTokens: 400, form: schema }), words = page.filter((e) => e.event === 'token').map((e) => e.data), done = page.at(-1)!.data;
+    assert.equal(words.map((w) => w.text).join(''), text);
+    assert.equal(done.given, whole.quorum.given); assert.equal(words.filter((w) => w.given).length, done.given);
+    assert.ok(done.given > words.length / 3);
+    assert.ok(words.filter((w) => w.pass[0] === 0).length < words.length / 1.5, 'fewer trips than tokens');
+    assert.equal(done.fingerprint, whole.quorum.fingerprint);
+  }
+  const some = await (await ask({ ...ASK, seed: 9, temperature: 1.2, max_tokens: 80, response_format: { type: 'json_object' } })).json();
+  assert.equal(typeof JSON.parse(some.choices[0].message.content), 'object');
+});
+
+test('an answer without room for all of it still closes its form, and says it was cut', async () => {
+  const schema = { type: 'array', items: { type: 'object', properties: { name: { type: 'string' } } }, minItems: 20 };
+  const whole = await (await ask({ ...ASK, max_tokens: 700, response_format: { type: 'json_schema', json_schema: { name: 'rows', schema } } })).json();
+  assert.equal(JSON.parse(whole.choices[0].message.content).length, 20);
+  assert.equal(whole.choices[0].finish_reason, 'length');
+});
+
 test('it lists the one model it has', async () => {
   const { data } = await (await fetch(`${room.url}/v1/models`)).json();
   assert.deepEqual(data.map((m: { id: string; object: string; owned_by: string }) => [m.id, m.object, m.owned_by]), [['random', 'model', 'none']]);
@@ -65,7 +94,8 @@ test('it lists the one model it has', async () => {
 test('what it does not do is refused with the setting\'s name', async () => {
   const cases: [unknown, number, string | null, RegExp][] = [
     ['{', 400, null, /not JSON/], [{ ...ASK, model: 'gpt-5' }, 404, 'model', /the model here is random/], [{ model: 'random' }, 400, 'messages', /at least one/],
-    [{ ...ASK, n: 2 }, 400, 'n', /not something/], [{ ...ASK, stop: ['x'] }, 400, 'stop', /not something/], [{ ...ASK, tools: [{ type: 'function' }] }, 400, 'tools', /not something/], [{ ...ASK, response_format: { type: 'json_object' } }, 400, 'response_format', /not something/],
+    [{ ...ASK, n: 2 }, 400, 'n', /not something/], [{ ...ASK, stop: ['x'] }, 400, 'stop', /not something/], [{ ...ASK, tools: [{ type: 'function' }] }, 400, 'tools', /not something/], [{ ...ASK, response_format: { type: 'grammar' } }, 400, 'response_format', /json_schema/],
+    [{ ...ASK, response_format: { type: 'json_schema', json_schema: { name: 'x', schema: { type: 'string', pattern: 'a+' } } } }, 400, 'response_format', /pattern/], [{ ...ASK, max_tokens: 3, response_format: { type: 'json_schema', json_schema: { name: 'x', schema: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' } } } } } } }, 400, 'messages', /at least \d+ tokens/],
     [{ ...ASK, temperature: 'hot' }, 400, 'temperature', /from 0 to 2/], [{ ...ASK, max_tokens: 0 }, 400, 'max_tokens', /from 1/],
     [{ ...ASK, messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'x' } }] }] }, 400, 'messages', /text only/], [{ ...ASK, messages: [{ role: 'assistant', content: 'hi' }] }, 400, 'messages', /last message/],
     [{ ...ASK, messages: [{ role: 'user', content: 'long '.repeat(900) }] }, 400, 'messages', /keep it under 3400/],

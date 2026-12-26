@@ -5,7 +5,8 @@ import type { AddressInfo } from 'node:net';
 import { AHEAD, type Usual } from '../ahead.ts';
 import { cors, json, readBody, sseOut, type Out } from '../http.ts';
 import { mcp, Sorry, type Agents } from '../mcp.ts';
-import { SITE_BLOCK, openAi, refusal, Refused, type Ask } from '../openai.ts';
+import { Alphabet, Pen, sketch } from '../form.ts';
+import { SITE_BLOCK, openAi, readForm, refusal, Refused, type Ask, type Filled } from '../openai.ts';
 import { SeatLane } from '../seat/key.ts';
 import { agents, usualCalls } from './agent.ts';
 import { Early, EARLY_ID } from './early.ts';
@@ -90,7 +91,7 @@ export class Contexts {
   }
 }
 /** One question in line. `read`: a sentence to read one word ahead instead of a question. `app` marks one that came from somebody's program or terminal: it waits behind the people on the page. `empty`: seats the asker sent home. */
-type Job = { /** Read from the start, whatever is still in memory, and forgotten afterwards. */ fresh?: boolean; messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; fills?: number; /** Its question is still being read. */ reading?: boolean; /** Tokens its question and what came before may come to, when that is less than usual. */ window?: number; app?: boolean; /** Who goes first with this one: the wallet that holds the seats or a friend it lent them to, and how many seats. */ seat?: string; seats?: number; from?: 'terminal' | 'telegram'; /** Its answer is sold (pay.ts), so whoever checks it is paid out of that. */ paid?: boolean; empty?: Uint8Array; read?: number[]; /** Seats the asker's own tab holds (own.ts). */ own?: number[]; /** One of our own checks, which says so. */ test?: boolean; /** Under this name its question was being read before it was asked (early.ts). */ early?: string; /** Begun while its asker was still at the keyboard, under this name, and `went` once they pressed Ask. */ soon?: string; went?: boolean; /** Ends with it. */ over?: Promise<void> };
+type Job = { /** What the answer has to look like. */ form?: Filled; /** Read from the start, whatever is still in memory, and forgotten afterwards. */ fresh?: boolean; messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; fills?: number; /** Its question is still being read. */ reading?: boolean; /** Tokens its question and what came before may come to, when that is less than usual. */ window?: number; app?: boolean; /** Who goes first with this one: the wallet that holds the seats or a friend it lent them to, and how many seats. */ seat?: string; seats?: number; from?: 'terminal' | 'telegram'; /** Its answer is sold (pay.ts), so whoever checks it is paid out of that. */ paid?: boolean; empty?: Uint8Array; read?: number[]; /** Seats the asker's own tab holds (own.ts). */ own?: number[]; /** One of our own checks, which says so. */ test?: boolean; /** Under this name its question was being read before it was asked (early.ts). */ early?: string; /** Begun while its asker was still at the keyboard, under this name, and `went` once they pressed Ask. */ soon?: string; went?: boolean; /** Ends with it. */ over?: Promise<void> };
 const unasked = (j: Job) => !!j.soon && !j.went;
 
 export type FloorOptions = {
@@ -164,6 +165,10 @@ const isText = (m: Msg) => m.role === 'user' && (m.content.length >= A_TEXT || m
 /** What the model is told before a talk about a text. The intro would find its way into the answers: asked who pays the postage, it said the token holders do. */
 const FROM_THE_TEXT: Msg = { role: 'system', content: 'Answer from the text the user gives you. If it is not in the text, say so.' };
 const MAX_NEW = 600;
+/** A form may be longer: much of it is written without asking the model. */
+const MAX_FORM = 1_200;
+/** How a model begins when it is about to write JSON. It is read as if it had, so that the form comes next. */
+const BEGUN = '```json\n';
 /** With this many chats going, an answer is kept to this many tokens, so that all of them have room. */
 const CROWD = 12, IN_A_CROWD = 160;
 /** Texts longer than this make way for answers that are being written (devtools/beside-bench.ts). */
@@ -177,9 +182,10 @@ const EARLY_ROOM = 2 * MAX_NEW;
 const TOP_P = 0.9;
 
 /** What the asker set, kept inside what this floor allows, and the rest filled in. */
-const asked = (most: unknown, temperature: unknown, seed: unknown) => ({
-  maxNew: Math.max(1, Math.min(MAX_NEW, Math.floor(Number(most ?? 160)) || 160)),
-  temperature: Math.max(0, Math.min(1.2, Number(temperature ?? 0.7))),
+const asked = (most: unknown, temperature: unknown, seed: unknown, form = false) => ({
+  maxNew: Math.max(1, Math.min(form ? MAX_FORM : MAX_NEW, Math.floor(Number(most ?? (form ? MAX_FORM : 160))) || 160)),
+  // A form is copied from what was sent more than it is made up.
+  temperature: form && typeof temperature !== 'number' ? 0 : Math.max(0, Math.min(1.2, Number(temperature ?? 0.7))),
   seed: typeof seed === 'string' && seed.length <= 64 ? seed : randomBytes(6).toString('hex'),
 });
 
@@ -352,7 +358,14 @@ export class FloorServer {
    * so the start of the window stays put for several turns and the floor keeps reusing what it has already read.
    * A text somebody sent stays, with the answer to it: what they ask next is about that.
    */
-  promptFor(job: Pick<Job, 'messages' | 'proof' | 'window'> & { maxNew?: number }): number[] {
+  promptFor(job: Pick<Job, 'messages' | 'proof' | 'window' | 'form'> & { maxNew?: number }): number[] {
+    const { form } = job;
+    if (!form) return this.prompt(job);
+    // The form stands at the end of what was asked, where a model minds it most.
+    const begun = this.tok!.encode(BEGUN), last = job.messages.at(-1)!, how = form.schema === undefined ? 'Answer with one JSON object and nothing else.' : `Answer with JSON and nothing else, like this:\n${sketch(form.schema)}`;
+    return [...this.prompt({ ...job, maxNew: (job.maxNew ?? MAX_NEW) + begun.length, messages: [...job.messages.slice(0, -1), { ...last, content: `${last.content}\n\n${how}` }] }), ...begun];
+  }
+  private prompt(job: Pick<Job, 'messages' | 'proof' | 'window'> & { maxNew?: number }): number[] {
     const tok = this.tok!, whole = Math.min(job.window ?? this.longest, this.longest - (job.maxNew ?? MAX_NEW));
     const own = job.messages[0]?.role === 'system';
     const turns = own ? job.messages.slice(1) : job.messages, last = turns.length - 1;
@@ -548,7 +561,7 @@ export class FloorServer {
     const ids = this.promptFor(job);
     // Somebody typed on: what was read of the talk for the answer they no longer want comes back first.
     await Promise.all(this.active.filter((j) => j !== job && j.gone && j.soon).map((j) => j.over));
-    const need = ids.length + job.maxNew, ch = this.chamber!;
+    const need = ids.length + job.maxNew, ch = this.chamber!, pen = this.penFor(job);
     const start = (reused: number, early?: number) => job.out.event('start', { ...(job.seats && { seats: job.seats }), ...(own && { own: own.seats }), ...(early !== undefined && { early }), promptTokens: ids.length, reused, seed: job.seed, temperature: job.temperature, topP: job.topP, maxNew: job.maxNew, proof: job.proof, tab: ch.tab.toBase58(), machines: ch.machines.map((m) => ({ index: m.index, label: m.label, node: m.node.toBase58(), seats: m.seats.size })) });
     const own = job.own ? new Own(job.own) : null;
     // A text that is still being read when its question comes is read to its end, and only what was read by then counts as read before.
@@ -571,7 +584,7 @@ export class FloorServer {
     let firstMs = 0;
     const back = () => { if (from) { from.truncate(Math.min(from.tokens.length, ids.length)); this.contexts.put(from); } };
     if (unasked(job) && left > SOON_READS) { back(); throw new TooLong('there is too much to read before it is asked'); }
-    const r = await generate(this.a, this.floor!, ids, own ? own.hear(talk.call) : talk.call, { maxNew: job.maxNew, temperature: job.temperature, topP: job.topP, seed: job.seed, pace: () => this.steps(left), ahead: this.o.ahead ?? AHEAD, usual: this.o.usual, together: this.together ?? undefined }, (s) => {
+    const r = await generate(this.a, this.floor!, ids, own ? own.hear(talk.call) : talk.call, { pen, maxNew: job.maxNew, temperature: job.temperature, topP: job.topP, seed: job.seed, pace: () => this.steps(left), ahead: this.o.ahead ?? AHEAD, usual: this.o.usual, together: this.together ?? undefined }, (s) => {
       // An answer nobody wants any more ends where all of its question is read, so that the next one can start from there.
       if (job.gone && !(job.soon && s.prefill)) { if (job.soon) back(); throw new Error('the asker left'); }
       if (!job.empty) for (const routes of [s.routes, s.wasted ?? []]) countSeatCalls(this.seatCallsFor(), routes);
@@ -589,7 +602,7 @@ export class FloorServer {
       const text = c.eos.includes(s.token) ? '' : clean(dec(s.token));
       const route = s.routes[0], calls = own?.of(s.place);
       job.out.event('token', {
-        i: n, id: s.token, text, ms: Math.round(s.ms), pass: s.place,
+        i: n, id: s.token, text, ms: Math.round(s.ms), pass: s.place, ...(s.given && { given: true }),
         e: route.map((x) => x.seats.map((seat) => placeOf(c, seat).expert)),
         m: route.map((x) => x.seats.map((seat) => this.machineOf(seat))),
         c: ch.machines.map((m) => Number(talk.callsTo(m))),
@@ -612,7 +625,7 @@ export class FloorServer {
     this.served.reusedTokens += Math.min(r.reused, had ?? r.reused);
     for (const k of ['passes', 'tried', 'right'] as const) this.served[k] += r.ahead[k];
     job.out.event('done', {
-      tokens: r.tokens.length, stopped: c.eos.includes(r.tokens.at(-1)!), fingerprint: r.fingerprint, ms: Math.round(ms), firstMs: Math.round(firstMs), promptTokens: ids.length, reused: Math.min(r.reused, had ?? r.reused),
+      tokens: r.tokens.length, stopped: c.eos.includes(r.tokens.at(-1)!) && !pen?.cut, ...(pen && { given: pen.given }), fingerprint: r.fingerprint, ms: Math.round(ms), firstMs: Math.round(firstMs), promptTokens: ids.length, reused: Math.min(r.reused, had ?? r.reused),
       tokPerSec: r.tokens.length / ((ms - firstMs) / 1000 || 1),
       floorMs: Math.round(floorMs), waitMs: Math.round(ms - floorMs), threads: this.a.threads,
       checked: talk.checked, identical: talk.identical, ...r.ahead,
@@ -623,6 +636,14 @@ export class FloorServer {
   }
 
   private vocab: Vocab | null = null;
+  private abc: Alphabet | null = null;
+  /** What fills in the form of an answer. Refused when it couldn't be filled in with so few tokens. */
+  private penFor(job: Pick<Job, 'form' | 'maxNew'>): Pen | undefined {
+    if (!job.form) return undefined;
+    const pen = new Pen(job.form.form, (this.abc ??= new Alphabet(this.tok!, this.o.c.eos)));
+    if (pen.shortest > job.maxNew) throw new TooLong(`this form needs an answer of at least ${pen.shortest} tokens`);
+    return pen;
+  }
 
   /** Says what the model expected before each word of somebody's sentence. The sentence is forgotten when this ends. */
   private async foresee(job: Job, ids: number[]) {
@@ -708,9 +729,10 @@ export class FloorServer {
     if (paid && all.filter((j) => j.paid).length >= MAX_PAID) throw new Refused('four answers are being made for others who pay; try again in a moment', 429, 'busy');
     if (ahead && this.lane.full(pass, all)) throw new Refused('two of your questions are being answered already; ask again when one is done', 429, 'busy');
     if (!paid && !ahead && all.filter((j) => j.app && !j.from).length >= MAX_APPS) throw new Refused('six apps are already in line; try again in a moment', 429, 'busy');
-    const job = { messages: ask.turns, proof: null, topP: ask.topP ?? TOP_P, ...asked(ask.most, ask.temperature, ask.seed), ...(paid && { window: A_PAGE }) };
+    const job = { messages: ask.turns, proof: null, topP: ask.topP ?? TOP_P, ...asked(ask.most, ask.temperature, ask.seed, !!ask.form), ...(ask.form && { form: ask.form }), ...(paid && { window: A_PAGE }) };
     try {
       this.promptFor(job);
+      this.penFor(job);
     } catch (e) {
       throw new Refused((e as Error).message, 400, 'context_length_exceeded', 'messages');
     }
@@ -800,7 +822,7 @@ export class FloorServer {
   }
 
   private join(job: Job): () => void {
-    if (this.talking >= CROWD && !job.seat && !job.paid) job.maxNew = Math.min(job.maxNew, IN_A_CROWD);
+    if (this.talking >= CROWD && !job.seat && !job.paid) job.maxNew = Math.min(job.maxNew, job.form ? 2 * IN_A_CROWD : IN_A_CROWD);
     const next = this.queue.findIndex((j) => (job.seat ? !j.seat : j.app));
     const at = job.app || next < 0 ? this.queue.length : next;
     this.queue.splice(at, 0, job);
@@ -817,14 +839,15 @@ export class FloorServer {
     const pass = this.lane.known(req.headers.authorization), ahead = !!pass && this.lane.ahead(pass) && !this.lane.full(pass, [...this.active, ...this.queue]);
     const no = this.refusal(ahead);
     if (no) return json(res, no.status, { error: no.message });
-    let body: { messages?: Msg[]; prompt?: string; maxTokens?: number; temperature?: number; seed?: string; proof?: string; empty?: string; own?: unknown; early?: unknown; soon?: unknown; fresh?: unknown };
+    let body: { messages?: Msg[]; prompt?: string; maxTokens?: number; temperature?: number; seed?: string; proof?: string; empty?: string; own?: unknown; early?: unknown; soon?: unknown; fresh?: unknown; form?: unknown };
     try {
       body = JSON.parse((await readBody(req, 256 * 1024)).toString('utf8'));
     } catch {
       return json(res, 400, { error: 'body must be JSON: {messages:[{role,content}]} or {prompt}' });
     }
-    let empty: Uint8Array | undefined, own: number[] | undefined;
+    let empty: Uint8Array | undefined, own: number[] | undefined, form: Filled | undefined;
     try {
+      if (body.form !== undefined) form = readForm({ type: 'json_schema', json_schema: { schema: body.form } });
       if (body.empty !== undefined) empty = roomFrom(this.o.c, body.empty);
       own = ownFrom(this.o.c, body.own);
     } catch (e) {
@@ -846,7 +869,7 @@ export class FloorServer {
       // Only while nobody else wants anything: people who asked never wait for somebody who hasn't.
       if (this.active.some((j) => !j.gone) || this.queue.length || this.early.going) { sseOut(res).event('busy', {}); return void res.end(); }
     }
-    const leave = this.join({ messages, topP: proof?.topP ?? TOP_P, ...asked(body.maxTokens, body.temperature, body.seed), proof: proof?.seed ?? null, out: pass ? this.lane.count(pass, sseOut(res)) : sseOut(res), gone: false, ...(/quorum-check/.test(req.headers['user-agent'] ?? '') && { test: true }), ...(own && !proof ? { own } : {}), ...(empty && !proof ? { empty } : {}), ...(typeof body.early === 'string' && { early: body.early }), ...(soon && { soon }), ...(body.fresh === true && !empty && { fresh: true }), ...(ahead ? { seat: pass.who, seats: pass.seats } : {}) });
+    const leave = this.join({ messages, topP: proof?.topP ?? TOP_P, ...asked(body.maxTokens, body.temperature, body.seed, !!form), ...(form && !proof && { form }), proof: proof?.seed ?? null, out: pass ? this.lane.count(pass, sseOut(res)) : sseOut(res), gone: false, ...(/quorum-check/.test(req.headers['user-agent'] ?? '') && { test: true }), ...(own && !proof ? { own } : {}), ...(empty && !proof ? { empty } : {}), ...(typeof body.early === 'string' && { early: body.early }), ...(soon && { soon }), ...(body.fresh === true && !empty && { fresh: true }), ...(ahead ? { seat: pass.who, seats: pass.seats } : {}) });
     const given = soon ? setTimeout(() => { if (this.active.some((j) => j.soon === soon && !j.went && !j.gone)) { leave(); res.end(); } }, SOON_MS) : undefined;
     res.on('close', () => { clearTimeout(given); if (!res.writableFinished) leave(); });
   }

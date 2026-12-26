@@ -1,0 +1,102 @@
+// Answers that fill in a form: what may come next, what is given, and that an answer is whole whenever it has to end.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { Alphabet, anyObject, BadForm, formOf, Pen, sketch, type Form } from '../src/form.ts';
+import { Tokenizer } from '../src/real/tokenizer.ts';
+import { seeded } from '../src/real/moe.ts';
+import { Random } from './random-moe.ts';
+
+/** Every byte by itself, and some of the longer pieces a model's words are made of. TOKENIZER=<file> tries a real model's. */
+const PIECES = ['",', ' "', '":', '},', '"}', '    ', 'item', 'price', 'null', 'card', 'cash', ' lamp', '" ', '": ', ', "', '1', '12'].map((s) => s.replaceAll(' ', '\u0120'));
+async function small() {
+  const j = await new Random().readJson<{ model: { vocab: Record<string, number>; merges: string[] } }>('tokenizer.json');
+  let id = Math.max(...Object.values(j.model.vocab), 300);
+  for (const p of PIECES) for (let n = 2; n <= p.length; n++) if (!(p.slice(0, n) in j.model.vocab)) { j.model.vocab[p.slice(0, n)] = ++id; j.model.merges.push(`${p.slice(0, n - 1)} ${p[n - 1]}`); }
+  return j;
+}
+const tok = new Tokenizer(process.env.TOKENIZER ? JSON.parse(readFileSync(process.env.TOKENIZER, 'utf8')) : await small());
+const END = tok.marks[0], abc = new Alphabet(tok, [END]);
+const ONE = Array.from({ length: tok.size }, (_, id) => id).filter((id) => !tok.marks.includes(id) && tok.bytesOf(id).length === 1);
+const ROWS = {
+  type: 'array',
+  items: { type: 'object', properties: { item: { type: 'string' }, price: { type: ['number', 'null'] }, how: { enum: ['card', 'cash'] } }, required: ['item', 'price', 'how'], additionalProperties: false },
+};
+
+/** Writes what somebody wants said, as far as the form lets it: the longest token of it that fits, or a token drawn by luck. */
+function write(form: Form, want: string | null, most = 400, seed = 'a') {
+  const pen = new Pen(form, abc), out: number[] = [], rand = seeded(seed);
+  while (out.length < most) {
+    const id = pen.full ? END : pen.next(most - out.length);
+    if (id !== undefined) { out.push(id); if (id === END) break; continue; }
+    let said = -1;
+    if (want === null) for (let tries = 0; said < 0; tries++) { const id = tries < 3_000 ? Math.floor(rand() * tok.size) : tries - 3_000; if (pen.fits(id)) said = id; else assert.ok(tries < 3_000 + tok.size, 'nothing fits'); }
+    else {
+      const rest = Buffer.from(want).subarray(out.reduce((n, t) => n + tok.bytesOf(t).length, 0)), clean = tok.encodeText(rest.toString())[0];
+      if (!rest.length) said = END;
+      else for (const id of [...(rest.toString().startsWith('\ufffd') ? [] : [clean]), ...ONE.filter((id) => tok.bytesOf(id)[0] === rest[0])]) if (said < 0 && pen.fits(id)) said = id;
+      assert.ok(said >= 0 && pen.fits(said), `that may not come after ${JSON.stringify(tok.decode(out).slice(-30))}`);
+    }
+    out.push(said);
+    pen.take(said);
+    if (said === END) break;
+  }
+  return { text: tok.decode(out.filter((t) => t !== END)), pen, tokens: out };
+}
+
+test('a table comes out as it was meant, and what the form knows is given', () => {
+  const want = '[\n    {"item": "oak shelf", "price": 45.5, "how": "card"},\n    {"item": "a \\"good\\" lamp, für 3 €", "price": null, "how": "cash"}\n]';
+  const { text, pen, tokens } = write(formOf(ROWS), want);
+  assert.equal(text, want);
+  assert.equal(JSON.parse(text).length, 2);
+  assert.ok(pen.given > tokens.length / 3, `${pen.given} of ${tokens.length} given`);
+  assert.equal(pen.cut, false);
+});
+
+test('whatever is drawn, by a hundred kinds of luck, is JSON in the form', () => {
+  const forms: [string, Form, (v: any) => void][] = [
+    ['rows', formOf(ROWS), (v) => { assert.ok(Array.isArray(v)); for (const r of v) { assert.deepEqual(Object.keys(r), ['item', 'price', 'how']); assert.ok(['card', 'cash'].includes(r.how)); assert.ok(r.price === null || typeof r.price === 'number'); } }],
+    ['nested', formOf({ $defs: { P: { type: 'object', properties: { n: { type: 'integer' }, ok: { type: 'boolean' } } } }, type: 'object', properties: { all: { type: 'array', items: { $ref: '#/$defs/P' }, minItems: 1, maxItems: 3 }, name: { type: 'string', maxLength: 5 } } }),
+      (v) => { assert.ok(v.all.length >= 1 && v.all.length <= 3); assert.ok([...v.name].length <= 5); for (const p of v.all) { assert.ok(Number.isInteger(p.n)); assert.equal(typeof p.ok, 'boolean'); } }],
+    ['any object', anyObject(), (v) => assert.ok(typeof v === 'object' && v && !Array.isArray(v))],
+    ['one of three', formOf({ enum: ['yes', 'no', 3] }), (v) => assert.ok(['yes', 'no', 3].includes(v))],
+  ];
+  for (const [name, form, right] of forms) for (let i = 0; i < 25; i++) {
+    const { text, pen } = write(form, null, 60 + 12 * i, `${name}${i}`);
+    let v: unknown;
+    try { v = JSON.parse(text); } catch { assert.fail(`${name} ${i}: ${JSON.stringify(text)}`); }
+    // One that had to be closed early is still the right shape.
+    if (name !== 'one of three' || !pen.cut) right(v);
+  }
+});
+
+test('nothing outside the form fits', () => {
+  const pen = new Pen(formOf(ROWS), abc);
+  assert.equal(pen.next(300) === undefined || pen.given > 0, true);
+  for (const bad of ['Sure', ' Here', '```', '{']) assert.equal(pen.fits(tok.encodeText(bad)[0]), false, bad);
+  for (const id of tok.marks) assert.equal(pen.fits(id), false);
+  assert.equal(pen.fits(END), false);
+});
+
+test('letters of several bytes may be cut anywhere between tokens, and never end half', () => {
+  const want = '"日本語 🦊 é"', { text } = write(formOf({ type: 'string' }), want);
+  assert.equal(text, want);
+  for (let most = 24; most < 60; most++) JSON.parse(write(formOf({ type: 'string' }), null, most, `cut${most}`).text);
+});
+
+test('a schema this floor cannot keep to is turned down, in words that say why', () => {
+  const no = (s: unknown, why: RegExp) => assert.throws(() => formOf(s), (e: Error) => e instanceof BadForm && why.test(e.message), JSON.stringify(s));
+  no({ type: 'string', pattern: '^a' }, /pattern/);
+  no({ type: 'number', minimum: 0 }, /minimum/);
+  no({ type: 'object', properties: { a: { type: 'date' } } }, /"a": type "date"/);
+  no({ $defs: { T: { type: 'object', properties: { t: { $ref: '#/$defs/T' } } } }, $ref: '#/$defs/T' }, /contains itself/);
+  no({ type: 'object', properties: { a: { type: 'string' } }, additionalProperties: { type: 'string' } }, /named in properties/);
+  no({ type: ['string', 'null'], minimum: 2 }, /minimum/);
+  no({ type: 'array', items: { type: 'string' }, minItems: 5000 }, /minItems/);
+  formOf({ type: ['string', 'null'], maxLength: 4 });
+});
+
+test('the model is shown the form in plain words', () => {
+  assert.equal(sketch(ROWS), '[{"item": text, "price": number or null, "how": "card" or "cash"}, ...]');
+  assert.equal(sketch({ type: 'object', properties: { when: { type: 'string', description: 'the day' } } }), '{"when": text (the day)}');
+});
