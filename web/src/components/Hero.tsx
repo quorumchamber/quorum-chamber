@@ -13,6 +13,8 @@ import { Roll } from './Roll';
 import { Words } from './Words';
 import s from './Hero.module.css';
 
+/** Next to the rest of it, and on a phone under the question box, so that the box is on the first screen. */
+const PAID = 'Hold the token, take seats, and you’re paid in USDC when your machine helps answer.';
 const RTT_MS = 20;
 const VECTOR_BYTES = GLM.hidden * 2;
 const TOKEN_BYTES = GLM.sparse * GLM.topK * 2 * VECTOR_BYTES;
@@ -70,9 +72,10 @@ export function Hero() {
           <span className={`${s.second} lit`}><Words>It fits on all of ours.</Words></span>
         </h1>
         <p className={s.sub} data-now="" style={{ ['--rd' as string]: '120ms' }}>
-          Quorum is AI inference settled on Solana. GLM-5.2, a 744B open model, gets cut into 19,200 seats small enough for ordinary computers. Hold the token, take seats, and you’re paid in USDC when your machine helps answer.
+          Quorum is AI inference settled on Solana. GLM-5.2, a 744B open model, gets cut into 19,200 seats small enough for ordinary computers.<span className={s.pay}> {PAID}</span>
         </p>
         <div className={s.ask} data-now="" style={{ ['--rd' as string]: '180ms' }}><AskBar /></div>
+        <p className={`${s.sub} ${s.payUnder}`}>{PAID}</p>
         <div className={s.ctas} data-now="" style={{ ['--rd' as string]: '240ms' }}>
           {launched && <Contract compact className={s.ca} />}
           <DownloadsLine className={s.ca} />

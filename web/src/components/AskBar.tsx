@@ -22,7 +22,7 @@ const OFFER = 'Why is the sky blue?';
 type Book = { page: Page; have: string[]; base: number; shown: number; called: Set<number> };
 const blank = (base = 0): Book => ({ page: new Page(2), have: [], base, shown: base, called: new Set() });
 
-/** The live chamber's question box, on the front page, under what the model is reading right now. The answer is written on /live/. */
+/** The live chamber's question box, on the front page, over what the model is reading right now. The answer is written on /live/. */
 export function AskBar() {
   const [q, setQ] = useState(''), [seat, setSeat] = useState<number | null>(null), [title, setTitle] = useState(''), [wait, setWait] = useState(false), [off, setOff] = useState(false), [, turn] = useState(0);
   const box = useRef<HTMLDivElement>(null), book = useRef<Book>(blank()), router = useRouter();
@@ -103,22 +103,24 @@ export function AskBar() {
   const b = book.current, id = off ? null : seat, on = (w: { from: number; to: number }) => { for (let i = w.from; i < w.to; i++) if (b.called.has(i)) return true; return false; };
   return (
     <form className={s.ask} action="/live/" onSubmit={(e) => { e.preventDefault(); go(q); }}>
-      <div ref={box} className={s.box}>
-        <div className={s.top}>
-          <span className={s.says}><i className={off && !begun ? s.off : undefined} />{begun ? 'Your answer has started' : off ? 'An open 7B model' : wait ? 'Answering somebody' : title ? `Reading ${title}` : 'Opening its book'}</span>
-          <Link href={id === null ? '/sit/' : `/sit/?seat=${id}`} className={s.take} onClick={() => { if (id !== null) leaveSeat(id); step('homesit'); }}>{id === null ? 'Take a seat in it' : `Take seat ${id.toLocaleString('en-US')}`}</Link>
-        </div>
-        <div className={s.text} style={{ ['--hue' as string]: spectrumRgba(id === null ? 0.5 : (id % EXPERTS) / (EXPERTS - 1), 1) }}>
-          {off ? <p className={s.still}>It runs split across six machines, and every part of it is a seat.</p>
-            : b.page.all.map((p) => <p key={p.key}>{p.words.map((w) => <Fragment key={w.from}><span className={`${on(w) ? s.called : ''} ${w.to > b.shown - FRESH ? s.fresh : ''}`}>{w.text}</span> </Fragment>)}</p>)}
-        </div>
+      <div className={s.box}>
         <div className={s.bar}>
           <input value={q} onChange={(e) => { setQ(e.target.value); begin(e.target.value, pauseAfter(e.target.value)); }} onFocus={() => { router.prefetch('/live/'); void mayBeginHere().then(setEarly); }} placeholder={`Try “${OFFER}”`} aria-label="Your question to the live model" aria-describedby="ask-note" maxLength={1200} autoComplete="off" enterKeyHint="send" />
           <button type="submit" className="btn btn-primary" {...(q.trim() ? {} : nearly(OFFER))}>Ask</button>
         </div>
-      </div>
-      <div className={s.picks} role="group" aria-label="Questions to start with">
-        {PICKS.map((p) => <button key={p} type="button" {...nearly(p)} onClick={() => { step('homepick'); go(p); }}>{p}</button>)}
+        <div className={s.picks} role="group" aria-label="Questions to start with">
+          {PICKS.map((p) => <button key={p} type="button" {...nearly(p)} onClick={() => { step('homepick'); go(p); }}>{p}</button>)}
+        </div>
+        <div ref={box} className={s.book}>
+          <div className={s.top}>
+            <span className={s.says}><i className={off && !begun ? s.off : undefined} />{begun ? 'Your answer has started' : off ? 'An open 7B model' : wait ? 'Answering somebody' : title ? `Reading ${title}` : 'Opening its book'}</span>
+            <Link href={id === null ? '/sit/' : `/sit/?seat=${id}`} className={s.take} onClick={() => { if (id !== null) leaveSeat(id); step('homesit'); }}>{id === null ? 'Take a seat in it' : `Take seat ${id.toLocaleString('en-US')}`}</Link>
+          </div>
+          <div className={s.text} style={{ ['--hue' as string]: spectrumRgba(id === null ? 0.5 : (id % EXPERTS) / (EXPERTS - 1), 1) }}>
+            {off ? <p className={s.still}>It runs split across six machines, and every part of it is a seat.</p>
+              : b.page.all.map((p) => <p key={p.key}>{p.words.map((w) => <Fragment key={w.from}><span className={`${on(w) ? s.called : ''} ${w.to > b.shown - FRESH ? s.fresh : ''}`}>{w.text}</span> </Fragment>)}</p>)}
+          </div>
+        </div>
       </div>
       <p id="ask-note" className={s.note}>{id !== null && <>Underlined words call seat {id.toLocaleString('en-US')}. Your browser can take it without a wallet. </>}A smaller open model, OLMoE 7B, reads and answers for now{early ? ', and starts on your answer while you type' : ''}. Leave out anything private.</p>
     </form>

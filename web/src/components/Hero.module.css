@@ -40,6 +40,7 @@
 .second { display: block; }
 .sub { margin-top: var(--s5); max-width: 42ch; font-size: clamp(17px, 1.3vw, 19px); line-height: 1.6; color: var(--text-2); text-wrap: pretty; }
 .ask { margin-top: var(--s5); }
+.payUnder { display: none; }
 .ctas { display: flex; gap: var(--s3); flex-wrap: wrap; margin-top: var(--s5); }
 .ca { min-height: 46px; }
 
@@ -91,4 +92,11 @@
   .cell:nth-child(3) { padding-right: 0; }
   .big { font-size: 24px; }
   .val { font-size: 16px; }
+}
+
+@media (max-width: 640px) {
+  .sub { margin-top: var(--s4); line-height: 1.5; }
+  .ask { margin-top: var(--s4); }
+  .pay { display: none; }
+  .payUnder { display: block; }
 }
