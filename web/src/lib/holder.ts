@@ -7,7 +7,7 @@ const WHO = new RegExp(`^\\W*who(?:['’]s|\\s+is|\\s+are)\\b.*\\b(?:${ROLES})s?
 /** Is the question about how things stand today? "Who is the president of Poland?", and not "Who was …" or "Who is the first …". */
 export const asksNow = (q: string) => !PAST.test(q) && (WHO.test(q) || TODAY.test(q));
 
-const bare = (v: string) => v.replace(/<!--[\s\S]*?-->|<ref[^>]*\/>|<ref[\s\S]*?<\/ref>/g, '');
+const bare = (v: string) => v.replace(/<!--[\s\S]*?-->|<ref[^>]*\/>|<ref[\s\S]*?<\/ref>/g, '').replace(/\{\{\s*(?:small|nowrap|nobr)\s*\|([^{}]*)\}\}/gi, '$1');
 const label = (v: string) => v.replace(/\[\[(?:[^\][|]*\|)?([^\][]*)\]\]/g, '$1').replace(/'{2,}/g, '').replace(/\s+/g, ' ').trim();
 /** The person a value names: where its first link goes, or else the plain text of it. A link that goes to more than the person ("Mayoralty of …") is named by its label. */
 const person = (v: string) => { const to = /\[\[([^\][|]+)(?:\|([^\][]+))?/.exec(v), name = (to ? (to[2] && to[1].includes(to[2]) ? to[2] : to[1]).replace(/ \([^()]*\)$/, '') : label(v.split(/<br|\n|\{\{/)[0])).trim(); return /^\p{Lu}[^{}|=<>[\]]{2,60}$/u.test(name) ? name : null; };
