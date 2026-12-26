@@ -15,6 +15,7 @@ It is a small demo model. Don't rely on it for facts, and don't send it anything
 - A link for a friend: a holder can also make a link that lends part of that share for a week. Whoever opens it asks at https://quorumchamber.com/live/ ahead of the line, without a wallet.
 - From a terminal: `curl -N https://quorumchamber.com/ask/why+do+open+models+matter`
 - On a computer with Node 22 or newer: `npx quorumchamber` takes one of the 1,024 seats of the live demo for as long as it runs, with no wallet. `quorum join` holds seats for a wallet, and `quorum key` prints the key those seats give.
+- An agent that was asked to take a seat: https://quorumchamber.com/agent.md says how, in one file
 - As tools for an agent, over MCP (streamable HTTP, no sign-in): `https://quorumchamber.com/mcp`
 
 ## Pages

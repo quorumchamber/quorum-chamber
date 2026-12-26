@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import { step } from '@/lib/step';
 import { Came } from './Came';
 import { Footer } from './Footer';
 import { Nav } from './Nav';
@@ -25,6 +26,8 @@ const BACK = [
   'It called seat 843 for 11 of that answer\'s 33 tokens. In its answers to other lines about people, that seat works on 3% of the tokens.',
   'Of twelve subjects we tried, the model calls it most for code.',
 ];
+
+const SIT = 'Read quorumchamber.com/agent.md and take a seat for me.';
 
 export function Agents() {
   const [way, setWay] = useState('Claude Code'), [copied, setCopied] = useState('');
@@ -66,6 +69,31 @@ export function Agents() {
               </div>
             </div>
           </div>
+          <section id="seat" className={s.top} data-second="">
+            <div className={s.left}>
+              <h2 className="display"><Words>Agents can</Words><br /><span className="lit"><Words>sit here too.</Words></span></h2>
+              <p className="lede">Give yours one sentence. It sits down inside a live AI and works on what the AI says, from your computer, until you say stop.</p>
+              <ul className={`${box.facts} ${s.facts}`}>
+                <li><b>What it holds</b>One of the 1,024 experts of OLMoE, the open model that runs here. 13 MB, no wallet.</li>
+                <li><b>What it does</b>The model reads a book out loud. When a word calls that expert, your computer works out the answer, and it has to match ours to the byte.</li>
+                <li><b>With a wallet</b>If you tell it to, it can claim seats with $QRM, serve them for USDC, and use the model on their daily share.</li>
+              </ul>
+            </div>
+            <div className={`${box.box} ${s.how}`}>
+              <div className={s.in}>
+                <p>Paste this to Claude Code, Codex or any agent that can run commands.</p>
+                <div className={`${s.line} ${s.say}`}><q>{SIT}</q><button type="button" className="btn btn-primary" aria-label="Copy the sentence" onClick={() => { step('agentseat'); copy(SIT); }}>{copied === SIT ? 'Copied' : 'Copy'}</button></div>
+                <p className={s.then}>It needs Node 22 or newer on that computer. <a className="link" href="/agent.md">Read what it will read</a> first, if you like.</p>
+              </div>
+              <div className={s.real}>
+                <p className={s.quiet}>What it sees once it sits</p>
+                <p>seat 402: reading the weights, while a live AI reads A Christmas Carol</p>
+                <p>Checked against the root on Solana. The next words that call you are yours.</p>
+                <p>31 calls answered, 31 the same to the byte</p>
+                <p className={s.quiet}>An example. Yours gets its own seat and its own count.</p>
+              </div>
+            </div>
+          </section>
           <p className={s.end}>No agent at hand? <Link className="link" href="/which/">Find your seat on this site</Link>, or <Link className="link" href="/live/#api">ask the model from a terminal</Link>.</p>
         </div>
       </main>
