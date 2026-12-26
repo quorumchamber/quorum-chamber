@@ -38,9 +38,12 @@ export function Hero() {
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 900px)');
     const set = () => setLayout(mq.matches ? 'wide' : 'narrow');
-    set();
     mq.addEventListener('change', set);
-    return () => mq.removeEventListener('change', set);
+    // On a phone the planet is under the first screen, and drawing it would hold up the question box. It comes with the first scroll, or once nothing else is going on.
+    const later = () => { if (!(document.activeElement instanceof HTMLInputElement)) set(); };
+    if (mq.matches) set(); else window.addEventListener('scroll', set, { once: true, passive: true });
+    const id = mq.matches ? undefined : setTimeout(later, 3500);
+    return () => { mq.removeEventListener('change', set); window.removeEventListener('scroll', set); clearTimeout(id); };
   }, []);
 
   const onTelemetry = useCallback((x: Telemetry) => setT(x), []);
