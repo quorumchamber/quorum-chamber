@@ -37,14 +37,16 @@ export function holder(q: string, source: string): string | null {
 /** Is this one of ours, put together from an article's box? The article itself doesn't have it in these words. */
 export const fromBox = (sentence: string) => /^The (?:incumbent|CEO|CFO|CTO|[a-z ]{5,18}|co-[\p{L} ]{4,18}) (?:is|are) \p{Lu}[^.;]{2,60}(?:, since [\p{L}\d ,]+)?\.$/u.test(sentence.trim());
 /** Does a sentence say who holds a post today, in the words above or an article's own? */
-const SAYS = /^The [\p{L} -]{3,20} (?:is|are) \p{Lu}|\b(?:[Cc]urrent|[Ii]ncumbent)\b[^.;]{0,90}?(?:\bis\b|,)\s+(?:\p{Lu}[\p{L}’'-]+\s+)+|\p{Lu}[\p{L}’'-]+,? is\b[^.;]{0,60}?\b(?:[Cc]urrent|[Ii]ncumbent)\b|\bhas been\b[^.;]{0,90}?\bsince\b/u;
+const SAYS = /^The [\p{L} -]{3,20} (?:is|are) \p{Lu}|\b(?:[Cc]urrent|[Ii]ncumbent)\b[^.;]{0,90}?(?:\bis\b|,)\s+(?:\p{Lu}[\p{L}’'-]+\s+)+|\p{Lu}[\p{L}’'-]+,? is\b[^.;]{0,60}?\b(?:[Cc]urrent|[Ii]ncumbent)\b|\bhas been\b[^.;]{0,90}?\bsince\b|^(?:He|She|\p{Lu}[\p{L}.’'-]+(?: \p{Lu}[\p{L}.’'-]+)+)\b[^.;]{0,60}?\bis the (?:[a-z ]+ and )?(?:CEO|chief executive|head coach|coach|manager|mayor|governor|chair(?:man|woman)?)\b[^.;]{0,20} of\b/u;
 export const saysNow = (sentence: string) => SAYS.test(sentence);
 /** What a title says beyond the question, leaving out what only marks a club or a company. */
 export const SHORT = new Set(['fc', 'cf', 'afc', 'sc', 'ac', 'inc', 'ltd', 'plc', 'corp', 'company', 'club', 'f', 'c', 'n', 'v', 's', 'a']);
 
+const OTHER = /\b(Vice|Deputy|Acting|Shadow|Women|Spouse|Youth|Academy|Under-\d+)\b/i;
+/** Is an article about somebody next to the one asked for: a deputy, a spouse, the second team? */
+export const beside = (q: string, title: string) => { const o = OTHER.exec(title); return !!o && !q.toLowerCase().includes(o[1].toLowerCase()); };
 /** The articles to look for a box in, out of the titles a search gave. A list or a season of a club leads to the club; a deputy's article only counts when the question is about the deputy. */
 export function boxes(q: string, titles: readonly string[]): string[] {
-  const other = /\b(Vice|Deputy|Acting|Shadow|Women|Spouse|Youth|Academy|Under-\d+)\b/i;
-  const of = titles.map((t) => /^List of (.+?) (?:managers|(?:head )?coaches)$/.exec(t)?.[1] ?? /^\d{4}(?:[–-]\d{2,4})? (.+?) season$/.exec(t)?.[1] ?? t);
-  return [...new Set(of)].filter((t) => { const o = other.exec(t); return !/^(\d{4}\b|List of\b)/.test(t) && (!o || q.toLowerCase().includes(o[1].toLowerCase())); }).slice(0, 6);
+  const of = titles.map((t) => /^List of (?:leaders|chief executives|CEOs|chairmen)[^,]*? (?:of|at) (?:the )?(\p{Lu}.+)$/u.exec(t)?.[1] ?? /^List of (.+?) (?:managers|(?:head )?coaches)$/.exec(t)?.[1] ?? /^\d{4}(?:[–-]\d{2,4})? (.+?) season$/.exec(t)?.[1] ?? t);
+  return [...new Set(of)].filter((t) => !/^(\d{4}\b|List of\b)/.test(t) && !beside(q, t)).slice(0, 6);
 }

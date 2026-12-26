@@ -41,8 +41,8 @@ test('a club names its coach', () => {
 });
 
 test('an article says it in its own words too', () => {
-  for (const s of ['The incumbent president is Donald Trump, who assumed office on January 20, 2025.', 'Mark Carney is the current prime minister of Canada, taking office on March 14, 2025.', 'Ternus is an executive who has been the chief executive officer (CEO) of Apple since September 1, 2026.', 'The current prime minister, Andy Burnham, has been married since 2000.', 'The coach is José Mourinho.']) assert.equal(saysNow(s), true, s);
-  for (const s of ['The first president of Poland, Gabriel Narutowicz, was sworn in on 11 December 1922.', 'The incumbent wields both significant legislative and executive powers.', 'No incumbent prime minister has ever lost their own seat.']) assert.equal(saysNow(s), false, s);
+  for (const s of ['The incumbent president is Donald Trump, who assumed office on January 20, 2025.', 'Mark Carney is the current prime minister of Canada, taking office on March 14, 2025.', 'Ternus is an executive who has been the chief executive officer (CEO) of Apple since September 1, 2026.', 'The current prime minister, Andy Burnham, has been married since 2000.', 'The coach is José Mourinho.', 'He is the CEO of Ford Motor Company, a board member of McDonald’s, and former board member of Harley-Davidson.', 'Elliott Hill, born 2 October 1963, is the president and CEO of Nike.']) assert.equal(saysNow(s), true, s);
+  for (const s of ['The first president of Poland, Gabriel Narutowicz, was sworn in on 11 December 1922.', 'The incumbent wields both significant legislative and executive powers.', 'No incumbent prime minister has ever lost their own seat.', 'The president of Poland is the head of state of Poland.', 'She was the CEO of a modeling agency.']) assert.equal(saysNow(s), false, s);
 });
 
 test('today’s holder comes first, and the ones before stay out of the way', async () => {
@@ -59,8 +59,15 @@ test('today’s holder comes first, and the ones before stay out of the way', as
   assert.match(cut('Who was the first president of Poland?', [{ title: page.title, text: page.extract }], 1500)!.text, /Narutowicz/);
 });
 
+test('with the line from the box, no other person’s article goes along', () => {
+  const found = cut('Who is the mayor of Berlin?', [{ title: 'Governing Mayor of Berlin', text: 'The incumbent is Kai Wegner, since 27 April 2023.\nThe official title Governing Mayor was introduced in the constitution of Berlin of 1948.' }, { title: 'Stefan Evers', text: 'Stefan Evers is a politician in Berlin. He has been serving as Deputy Governing Mayor of Berlin, a mayor beside the mayor of Berlin, since 2023.' }], 1500)!;
+  assert.deepEqual(found.from.map((f) => f.title), ['Governing Mayor of Berlin']);
+  assert.match(found.text, /Kai Wegner/);
+});
+
 test('a list or a season leads to its club, and a deputy or a second team is left out', () => {
   assert.deepEqual(boxes('Who is the manager of Liverpool?', ['List of Liverpool F.C. managers', 'Liverpool F.C. Women', 'Jürgen Klopp', '2026–27 Liverpool F.C. season', '2026–27 Premier League']), ['Liverpool F.C.', 'Jürgen Klopp']);
   assert.deepEqual(boxes('Who is the president of Switzerland?', ['Vice President of Switzerland', 'President of the Swiss Confederation', 'List of presidents of Switzerland']), ['President of the Swiss Confederation']);
+  assert.deepEqual(boxes('Who is the CEO of Ford?', ['Katie Ford (CEO)', 'List of leaders of the Ford Motor Company']), ['Katie Ford (CEO)', 'Ford Motor Company']);
   assert.deepEqual(boxes('Who is the vice president of the United States?', ['Vice President of the United States']), ['Vice President of the United States']);
 });
