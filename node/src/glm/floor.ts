@@ -8,7 +8,7 @@ import type { Checkpoint } from './checkpoint.ts';
 import { DeltaAttention, Tables, keepsTable, type Delta, type TableLies } from './delta.ts';
 import type { ExpertShape } from './q4.ts';
 import { Notes } from './notes.ts';
-import { Index, best, keepsIndex, opened, type IndexShape, type Picked } from './seek.ts';
+import { Index, best, keepsIndex, lately, opened, type IndexShape, type Picked } from './seek.ts';
 import { MOST, Stretch, type Lies } from './stretch.ts';
 
 export const GLM_FLOOR = {
@@ -24,10 +24,10 @@ export type Loop = { before: number; layers: number; laps: number; window: numbe
  */
 export type FloorShape = typeof GLM_FLOOR & { innerEps?: number; loop?: Loop; delta?: Delta; groups?: { of: number; take: number }; index?: IndexShape };
 export const GLM_INDEX: IndexShape = { heads: 32, head: 128, keep: 2048, first: 2, every: 4 };
-/** GLM-5.2 for conversations of up to this many tokens; the model itself was made for 1,048,576. The index is only there when it has something to leave out. */
-export const glmUpTo = (window: number): FloorShape => (window > GLM_INDEX.keep ? { ...GLM_FLOOR, window, index: GLM_INDEX } : { ...GLM_FLOOR, window });
 /** GLM-5.4 has every size of GLM-5.2 and walks its middle twice. */
 export const GLM54_FLOOR: FloorShape = { ...GLM_FLOOR, innerEps: 1e-5, loop: { before: 26, layers: 28, laps: 2, window: 128 } };
+/** GLM-5.2, or GLM-5.4, for conversations of up to this many tokens; both were made for 1,048,576. The index is only there when it has something to leave out. */
+export const glmUpTo = (window: number, s: FloorShape = GLM_FLOOR): FloorShape => (window > GLM_INDEX.keep ? { ...s, window, index: GLM_INDEX } : { ...s, window });
 
 /** GLM-4.7-Flash: the same architecture at a size people can hold between them. It has no sparse attention, so what it reads is limited by memory only. */
 export const FLASH_FLOOR: FloorShape = {
@@ -56,6 +56,9 @@ export function way({ layers, loop }: FloorShape): Stop[] {
   for (let l = loop.before + loop.layers; l < layers; l++) stops.push(one(l));
   return stops;
 }
+
+/** The layer whose tables or index a stop keeps: its own, but on a later lap none, because there it looks where it looked on the first one. */
+export const keeps = ({ layer, first }: Stop) => (first === undefined ? layer : -1);
 
 export type Source = Pick<Checkpoint, 'vector' | 'rows'>;
 /** A matrix the floor can multiply by, however its weights are kept. `many` gives what `times` would for each, reading the weights fewer times. `lies` is where a job in C finds it. */
@@ -215,6 +218,7 @@ export class FloorLayer {
    * New tokens look at everything up to themselves. Adds what they find to `xs`, and their keys and values to `kept`.
    * On a later lap `first` is what this layer kept on the first one, these same tokens included: they look at all of that, and at the last few of `kept`.
    * In a long conversation a word looks only where `picked` says: a layer with an index fills that in for the layers after it.
+   * On a later lap those are places in `first`, and the last few of `kept` are looked at as before.
    */
   attend(xs: Float64Array[], kept?: Reading, first?: Reading, picked: Picked = xs.map(() => null)): Float64Array[] {
     const { heads, nope, rope, value, kvRank, theta, window, loop, index, innerEps = INNER_EPS } = this.s, q = nope + rope, { a } = this;
@@ -256,12 +260,17 @@ export class FloorLayer {
     const mixed = asked.map((v, t) => {
       const count = from + t + 1;
       if (index && count > index.keep) {
-        const picks = picked[t], name = `${heads} ${kvRank} ${rope} ${index.keep}`;
+        const picks = picked[t];
         if (!picks) throw new Error('this layer looks where the index of one before it says');
-        let desk = desks.get(name);
-        if (!desk) desks.set(name, (desk = new Notes({ ...notes.c, maxCtx: index.keep })));
-        desk.gather(notes, picks);
-        return desk.look(v, picks.length, 1 / Math.sqrt(q));
+        const desk = (lap: number, from: Notes, places: Int32Array) => {
+          const name = `${lap} ${heads} ${kvRank} ${rope} ${index.keep}`;
+          let d = desks.get(name);
+          if (!d) desks.set(name, (d = new Notes({ ...notes.c, maxCtx: index.keep })));
+          d.gather(from, places);
+          return d;
+        }, far = desk(0, first?.notes ?? notes, picks), all = picks.length;
+        if (!first) return far.look(v, all, 1 / Math.sqrt(q));
+        return desk(1, notes, lately(count, all)).look(v, all, 1 / Math.sqrt(q), { first: far, from: all - seen });
       }
       return notes.look(v, count, 1 / Math.sqrt(q), first && { first: first.notes!, from: Math.max(0, count - seen) });
     }), found = xs.map(() => new Float64Array(heads * value));

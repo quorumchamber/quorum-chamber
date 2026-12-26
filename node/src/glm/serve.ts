@@ -9,7 +9,7 @@
 // With MACHINES=<url,url,…>, TAB and SESSION set the seats are held by machines of our own instead: src/glm/share.ts.
 // TOKENS_A_DAY=600000 deals that many out over the seats, for the apps of whoever holds them: src/seat/key.ts.
 // GUESS=1 lets the model's own guesser go ahead of it, for machines that are a trip away: src/glm/guess.ts.
-// WINDOW=32768 lets a conversation with GLM-5.2 be that long: past 2,048 tokens a word looks where the model's index says (src/glm/seek.ts).
+// WINDOW=32768 lets a conversation with GLM-5.2 or GLM-5.4 be that long: past 2,048 tokens a word looks where the model's index says (src/glm/seek.ts).
 // PREPARE=1 only fills the disk.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism, totalmem } from 'node:os';
@@ -29,9 +29,9 @@ let front: Awaited<ReturnType<typeof openEarly>> | null = null;
 const log = (line: string) => { if (front) front.step = line; console.log(`${new Date().toISOString().slice(11, 19)} ${line}`); }, gb = (n: number) => `${(n / 1e9).toFixed(1)} GB`;
 
 const model = published(env('GLM', '5.2')), list = process.env.PRINTS ?? model.list;
-const window = Number(env('WINDOW', '2048')), shape = model.shape ?? (window > 2048 ? glmUpTo(window) : undefined), whole = shape ?? glmUpTo(2048), dir = env('DIR'), threads = Number(env('THREADS', String(availableParallelism()))), passes = env('PASSES', '2') === '1' ? 1 : 2;
+const window = Number(env('WINDOW', '2048')), shape = model.far && window > 2048 ? glmUpTo(window, model.shape) : model.shape, whole = shape ?? glmUpTo(2048), dir = env('DIR'), threads = Number(env('THREADS', String(availableParallelism()))), passes = env('PASSES', '2') === '1' ? 1 : 2;
 // All conversations together, the finished ones too: 16,384 tokens take 2.9 GB, and 4.0 GB in GLM-5.4, which reads its middle layers twice.
-const atOnce = Number(env('AT_ONCE', '4')), together = Number(env('TOGETHER', String(Math.max(16_384, model.shape ? 0 : window))));
+const atOnce = Number(env('AT_ONCE', '4')), together = Number(env('TOGETHER', String(Math.max(16_384, model.far ? window : 0))));
 const room = process.env.ROOM_GB ? Number(process.env.ROOM_GB) * 1e9 : totalmem() * 0.9 - floorRoom(passes, shape) - talkRoom(together, shape) - 4e9;
 mkdirSync(dir, { recursive: true });
 async function kept(file: string, url: string): Promise<Buffer> {

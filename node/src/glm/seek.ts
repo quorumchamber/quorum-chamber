@@ -61,6 +61,9 @@ export class Index {
 /** How much a head's say counts: it is shared out so that many heads don't shout louder than few. */
 export const opened = (w: Float64Array, heads: number) => w.map((v) => v / Math.sqrt(heads));
 
+/** The places of the last `n` of `count` words. */
+export const lately = (count: number, n: number) => Int32Array.from({ length: n }, (_, i) => count - n + i);
+
 let desk = new Float64Array(0);
 /** The places of the `keep` highest numbers among the first `count`, in order. Of two alike the earlier one goes first. */
 export function best(worth: Float64Array, count: number, keep: number): Int32Array {

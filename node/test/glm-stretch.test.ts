@@ -89,6 +89,22 @@ test('a layer walked twice, whose second lap sees all of the first and a few wor
   } finally { await Promise.all(crews.map((c) => c.close())); }
 });
 
+test('a second lap that looks where the first one\'s index said, and at a few words of its own, has the same bits in long jobs', { skip: !native }, async () => {
+  const far: FloorShape = { ...s, index: { heads: 6, head: 64, keep: 20, first: 0, every: 2 }, loop: { before: 0, layers: 2, laps: 2, window: 6 } }, crews = await Promise.all([[1], [1, 0, native], [3, 0, native]].map(([n, more, by]) => FloorThreads.open(n as number, widest(far), more as number, by as string | undefined)));
+  try {
+    const said: string[][] = [];
+    for (const on of crews) {
+      const layer = await FloorLayer.read(from, 0, far, packed(from, { shape: far, threads: on })), first = reading(far, 200, 0), second = reading(far, 200), out: string[] = [];
+      for (const [k, t] of [3, 14, 9, 1, MOST + 11].entries()) {
+        const picked: Picked = Array.from({ length: t }, () => null);
+        out.push(bits(layer.attend(words(t, k), first, undefined, picked)), bits(layer.attend(words(t, k + 50), second, first, picked)));
+      }
+      said.push(out);
+    }
+    for (const other of said.slice(1)) assert.deepEqual(other, said[0]);
+  } finally { await Promise.all(crews.map((c) => c.close())); }
+});
+
 test('a layer that looks where an index says, its own or the one before, has the same bits in long jobs', { skip: !native }, async () => {
   const far: FloorShape = { ...s, index: { heads: 6, head: 64, keep: 20, first: 0, every: 2 } }, crews = await Promise.all([[1], [1, 0, native], [2, 0, native], [3, 0, native]].map(([n, more, by]) => FloorThreads.open(n as number, widest(far), more as number, by as string)));
   try {

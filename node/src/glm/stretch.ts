@@ -6,7 +6,7 @@ import type { Share } from '../real/past.ts';
 import type { TableLies, Tables } from './delta.ts';
 import { Notes } from './notes.ts';
 import { BLOCK, TOGETHER, matrixBytes, type ExpertShape } from './q4.ts';
-import { best, opened, type Index, type Picked } from './seek.ts';
+import { best, lately, opened, type Index, type Picked } from './seek.ts';
 
 /** The threads that do it (src/glm/floor-threads.ts): how many, how they are given a job, and where a view lies for one. */
 export type Crew = { readonly size: number; readonly job?: Share; at(view: ArrayBufferView): number };
@@ -115,25 +115,26 @@ export class Stretch {
   attend(a: { qa: Lies; qn: Even; qb: Lies; ka: Lies; kn: Even; keys: Lies[]; values: Lies[]; o: Lies; open?: Float32Array; index?: { q: Lies; k: Lies; norm: Float32Array; bias: Float32Array; open: Float32Array } }, s: { hidden: number; heads: number; nope: number; rope: number; value: number; kvRank: number; qRank: number; theta: number; eps: number }, before: Even, inner: number, xs: Float64Array[], notes: Notes, at: number, first?: Notes, window = 0, far?: Far): Float64Array[] {
     const { hidden, heads, nope, rope, value, kvRank, qRank } = s, t = xs.length, n = nope + rope;
     if (at + t > notes.c.maxCtx) throw new Error(`there is room for ${notes.c.maxCtx} words`);
-    const stay = a.open || a.index ? this.numbers('evened', t * hidden) : undefined, seen = this.lay('seen', this.flat('x', xs).at, hidden, hidden, t, before, s.eps, stay?.at);
-    const [short, tails, marks] = this.times([{ m: a.qa, x: seen, out: 'q short' }, { m: a.ka, x: seen, out: 'kv short' }, ...(a.index ? [{ m: a.index.k, x: seen, out: 'marks' }] : [])]);
-    const q = this.lay('q', short.at, qRank, qRank, t, a.qn, inner), [queries, seeks] = this.times([{ m: a.qb, x: q, out: 'queries' }, ...(a.index ? [{ m: a.index.q, x: q, out: 'seeks' }] : [])]);
+    const index = far?.own && a.index, stay = a.open || index ? this.numbers('evened', t * hidden) : undefined, seen = this.lay('seen', this.flat('x', xs).at, hidden, hidden, t, before, s.eps, stay?.at);
+    const [short, tails, marks] = this.times([{ m: a.qa, x: seen, out: 'q short' }, { m: a.ka, x: seen, out: 'kv short' }, ...(index ? [{ m: index.k, x: seen, out: 'marks' }] : [])]);
+    const q = this.lay('q', short.at, qRank, qRank, t, a.qn, inner), [queries, seeks] = this.times([{ m: a.qb, x: q, out: 'queries' }, ...(index ? [{ m: index.q, x: q, out: 'seeks' }] : [])]);
     const found = this.numbers('found', t * heads * value), angles = this.turns(at + t, rope, s.theta), lies = this.numbers('heads', heads * 4), few = [4, 2].find((v) => heads / v >= this.on.size * 3) ?? 1; // enough pieces that nobody waits long for the last
     a.keys.forEach((m, h) => lies.v.set([m.at[0], m.at[1] ?? 0, a.values[h].at[0], a.values[h].at[1] ?? 0], h * 4));
     const turns = this.on.at(angles) + at * rope * 8;
     /** `words` of them from number `w` on look back over `where`, in which the first of them has place `place`. */
-    const look = (w: number, words: number, where: Notes, place: number) => {
+    const look = (w: number, words: number, where: Notes, place: number, first?: Notes) => {
       this.asks.v.set([queries.at + w * heads * n * 8, tails.at, turns + w * rope * 8, this.on.at(a.kn), inner, this.on.at(where.f32), first ? this.on.at(first.f32) : 0, first ? window : 0, lies.at, nope, rope, value, kvRank, heads, words, place, 1 / Math.sqrt(n), found.at + w * heads * value * 8, few]);
       return () => this.on.job!(12, [this.asks.at, 0], Math.ceil(heads / few), heads * words * (2 * kvRank * (place + words + 8) + kvRank * (nope + value)));
     };
-    const back = look(0, t, notes, at), near = far ? Math.min(t, Math.max(0, far.keep - at)) : t;
+    const back = look(0, t, notes, at, first), near = far ? Math.min(t, Math.max(0, far.keep - at)) : t;
     this.on.job!(12, [this.asks.at, 1], 1, 0);
-    if (a.index && far?.own) this.seek(a.index, far.own, far.picked, marks.v, seeks.v, stay!.at, hidden, t, at, (w) => angles.subarray((at + w) * rope, (at + w + 1) * rope));
-    if (near === t) back(); else if (near) look(0, near, notes, at)();
+    if (index) this.seek(index, far!.own!, far!.picked, marks.v, seeks.v, stay!.at, hidden, t, at, (w) => angles.subarray((at + w) * rope, (at + w + 1) * rope));
+    if (near === t) back(); else if (near) look(0, near, notes, at, first)();
     for (let w = near; w < t; w++) {
       const picks = far!.picked[w];
       if (!picks) throw new Error('this layer looks where the index of one before it says');
-      look(w, 1, this.gather(notes, picks), picks.length - 1)();
+      if (!first) look(w, 1, this.gather(0, notes, picks), picks.length - 1)();
+      else look(w, 1, this.gather(1, notes, lately(at + w + 1, picks.length)), picks.length - 1, this.gather(0, first, picks))();
     }
     if (a.open) {
       const open = this.numbers('open', t * heads);
@@ -160,9 +161,9 @@ export class Stretch {
     }
   }
 
-  /** The words an index picked, side by side. */
-  private gather(notes: Notes, picks: Int32Array): Notes {
-    const { c } = notes, name = `desk ${c.latent} ${c.rope}`, many = picks.length, places = this.room('picks', many * 4);
+  /** The words an index picked, side by side. Two laps of a layer are gathered on desks of their own. */
+  private gather(lap: number, notes: Notes, picks: Int32Array): Notes {
+    const { c } = notes, name = `desk ${lap} ${c.latent} ${c.rope}`, many = picks.length, places = this.room('picks', many * 4);
     let desk = this.desks.get(name);
     if (!desk || desk.c.maxCtx < many) this.desks.set(name, (desk = new Notes({ ...c, maxCtx: many })));
     new Int32Array(places.view.buffer, 0, many).set(picks);

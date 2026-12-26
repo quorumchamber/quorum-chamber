@@ -4,12 +4,13 @@ import { after, before, test } from 'node:test';
 import { Keypair } from '@solana/web3.js';
 import { signer } from '../src/keys.ts';
 import { Checkpoint } from '../src/glm/checkpoint.ts';
-import { FloorLayer, GLM54_FLOOR, GLM_FLOOR, LapGate, embed, nextToken, reading, way, type FloorShape, type Reading } from '../src/glm/floor.ts';
+import { FloorLayer, GLM54_FLOOR, GLM_FLOOR, LapGate, embed, glmUpTo, keeps, nextToken, reading, way, type FloorShape, type Reading } from '../src/glm/floor.ts';
 import { FloorThreads } from '../src/glm/floor-threads.ts';
 import { LiveGlm, tokenBytes } from '../src/glm/live.ts';
 import { widest } from '../src/glm/packed.ts';
 import { packExpert } from '../src/glm/q4.ts';
 import { GlmRuntime, decodeOutput, encodeInput } from '../src/glm/runtime.ts';
+import type { IndexShape, Picked } from '../src/glm/seek.ts';
 import { original, type Weights } from '../src/glm/trial.ts';
 import { serveFiles } from './published.ts';
 
@@ -95,9 +96,48 @@ test('it answers over seats, asking the looped layers\' seats twice', async () =
   assert.deepEqual((await say(live, 6, 5)).map((v) => v.next), words, 'going on from words read before');
 });
 
+// The same model, its index set to 12 words of 60, and what numpy makes of that (devtools/glm-index.py): the second lap looks where the first one did.
+test('far into a conversation both laps look where the first one\'s index says, and it says what the published lines say', async () => {
+  const far = JSON.parse(at('far.json').toString()) as { index: IndexShape; tokens: number[]; picked: number[][][]; logits: number[][]; without: number }, shape: FloorShape = { ...s, index: far.index }, on = way(shape);
+  const deep = await Promise.all(Array.from({ length: s.layers }, (_, i) => FloorLayer.read(from, i, shape))), seen = new Map<number, Picked>();
+  const go = (xs: Float64Array[], pasts: Reading[]) => {
+    const picked: Picked = xs.map(() => null), looked: Picked[] = [];
+    let came = xs;
+    for (const [i, { layer, first, opens, closes }] of on.entries()) {
+      if (opens) came = xs;
+      xs = deep[layer].attend(xs, pasts[i], first === undefined ? undefined : pasts[first], first === undefined ? picked : [...looked[first]]).map((x) => {
+        const { shown, picks } = deep[layer].route(x);
+        return deep[layer].finish(x, shown, picks, new Map([...(picks?.keys() ?? [])].map((e) => [e, original(experts.get(`${layer}.${e}`)!, shown, s)])));
+      });
+      if (first === undefined) seen.set(layer, (looked[i] = [...picked]));
+      if (closes !== undefined) xs = xs.map((x, t) => gates[closes].close(came[t], x));
+    }
+    return xs;
+  };
+  const room = () => on.map((stop) => reading(shape, 60, keeps(stop))), start = await embed(from, far.tokens, s), whole = go(start, room());
+  far.picked.forEach((rows, k) => rows.forEach((row, t) => { if (t >= far.index.keep) assert.deepEqual([...seen.get(2 * k)![t]!], row, `index ${k}, word ${t}`); }));
+  (await nextToken(from, whole, s, 40)).forEach((row, t) => near(row, far.logits[t], 1e-3, `word ${t} logit`));
+  assert.ok(far.without > 1, 'looking at everything would have said something else');
+  const slow = room();
+  let last: Float64Array[] = [];
+  for (const x of start) last = go([x], slow);
+  near(last[0], whole.at(-1)!, 1e-9, 'one at a time, value');
+
+  // And the server's own way through the layers.
+  const rt = new GlmRuntime('tiny', { hidden: s.hidden, inter: s.inter }), key = Keypair.generate(), live = await LiveGlm.open(from, { shape });
+  for (const [k, { g, u, d }] of experts) { const [l, e] = k.split('.').map(Number); rt.sit((l - s.dense) * s.experts + e, packExpert(g, u, d, { hidden: s.hidden, inter: s.inter })); }
+  const pool = () => live.pool({ tab: key.publicKey, sign: signer(key.secretKey), pricePerMCalls: 1n, rateBp: 0, creditMicro: 1n, replicas: [], spare: async (seats, x) => seats.map((v) => decodeOutput(rt.answer([v], encodeInput(x))!, s.hidden)) });
+  const said = [...far.tokens];
+  for (let i = 0; i < 6; i++) said.push((await live.say(said, 1, pool())).tokens[0]);
+  assert.deepEqual((await live.say(far.tokens, 6, pool())).tokens, said.slice(60));
+  assert.deepEqual((await live.say(far.tokens, 6, pool(), undefined, [], await live.begin(far.tokens.slice(0, 40), pool()))).tokens, said.slice(60));
+  assert.equal(said[60], far.logits.at(-1)!.indexOf(Math.max(...far.logits.at(-1)!)), 'packed or not, the same first word');
+});
+
 test('GLM-5.4 at its real size: 106 stops, 824 calls a word, on GLM-5.2\'s floor', () => {
   const calls = (v: FloorShape) => way(v).filter((p) => p.layer >= v.dense).length * v.called;
   assert.equal(way(GLM54_FLOOR).length, 106); assert.equal(calls(GLM54_FLOOR), 824); assert.equal(calls(GLM_FLOOR), 600);
   assert.equal(new Set(way(GLM54_FLOOR).map((p) => p.layer)).size, 78);
   assert.equal(tokenBytes(GLM54_FLOOR) / tokenBytes(GLM_FLOOR), 106 / 78);
+  assert.equal(tokenBytes(glmUpTo(32768, GLM54_FLOOR)) - tokenBytes(GLM54_FLOOR), 21 * 512, 'an index is kept once, not once a lap');
 });
