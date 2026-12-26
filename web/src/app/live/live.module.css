@@ -23,3 +23,4 @@
   .head { gap: var(--s4); }
   .facts li { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
 }
+@media (max-width: 640px) { .page { padding-top: var(--s7); } .more { display: none; } .head { gap: var(--s3); margin-bottom: var(--s4); } }

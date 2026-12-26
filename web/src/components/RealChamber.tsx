@@ -551,199 +551,201 @@ export function RealChamber() {
 
   return (
     <>
-      <div className={s.bar} aria-live="polite">
-        <span className={s.state}>
-          <i className={ready ? s.dotOk : down ? s.dotBad : s.dotWait} />
-          {ready ? 'Chamber ready' : down ? 'Floor unreachable' : status ? `Starting: ${status.step}` : 'Connecting'}
-        </span>
-        <span>
-          <b className="num"><Roll value={machines.length || 6} live /></b> seat machines
-        </span>
-        <span>
-          {status && status.audit.identical !== status.audit.checked ? (
-            <>
-              <b className={`num ${s.bad}`}>{status.audit.identical.toLocaleString('en-US')}/{status.audit.checked.toLocaleString('en-US')}</b> checked answers identical
-            </>
-          ) : (
-            <>
-              <b className="num"><Roll value={status ? status.audit.identical.toLocaleString('en-US') : '0'} live /></b> checked answers, all identical
-            </>
-          )}
-        </span>
-        <a className={s.raw} href={`${FLOOR}/v1/status`} target="_blank" rel="noreferrer">Raw status</a>
-      </div>
-      <Asking />
-
-      <div className={s.grid} ref={grid}>
-        <div className={s.chatCol}>
-          <div className={s.scroll} ref={scroller}>
-            {!turns.length && (
-              <div className={s.empty}>
-                <div>
-                  <p className={s.emptyHead}>Ask the chamber</p>
-                  <p className="note">Pick one, or type your own below. Leave out anything private.</p>
-                </div>
-                <div className={s.chips}>
-                  {STARTERS.map(({ q }) => (
-                    <button key={q} className={s.chip} {...nearly(q)} disabled={!ready || running}>
-                      {q}
-                    </button>
-                  ))}
-                  <button className={s.chip} onClick={() => void handPage()} disabled={!ready || running}>Hand it a full page of A Christmas Carol, and ask what kind of person Scrooge is</button>
-                  <button className={s.chip} {...nearly(EDIT, 0)} disabled={!ready || running}>Add a comment to a short piece of code, and see which words come back together</button>
-                </div>
-                <p className="note">Every word of the answer is written by experts held on six other machines. Click any word afterwards to see which 128 experts wrote it. It is a small 7B model trained on text from a few years ago, so it can be confidently wrong, about Quorum too. This is a public demo: our machines read what you type while it is still in the box, and holders who check the work get numbers from inside the model that can give parts of it away.</p>
-              </div>
-            )}
-            {turns.map((t, ti) =>
-              t.role === 'user' ? (
-                <div key={ti} className={s.user}>
-                  <span className={s.who}>You</span>
-                  <Said text={t.text} />
-                </div>
-              ) : (
-                <div key={ti} className={s.bot} data-turn={ti}>
-                  <span className={s.who}>Chamber</span>
-                  <p className={s.answer}>
-                    <Answer toks={t.toks} own={t.own} redo={t.redo ?? null} pinned={pin?.turn === ti ? pin.tok : null} onPin={running ? null : (tok) => setPin(tok === null ? null : { turn: ti, tok })} />
-                    {!t.done && !t.error && <span className={s.caret} />}
-                  </p>
-                  {t.queue !== null && t.queue > 0 && <p className="note">{t.queue === 1 ? 'One answer ahead of yours' : `${t.queue} answers ahead of yours`}</p>}
-                  {!t.toks.length && !t.queue && !t.error && !t.done && (t.read && t.read[1] >= LONG ? <Reading read={t.read} /> : t.prefillMs === null && <p className="note">Reading your message</p>)}
-                  {t.error && <p className={s.err}>{t.error}</p>}
-                  {t.done?.stopped === false && !t.home && ti === turns.length - 1 && t.redo == null && <p className={s.goOn}><button type="button" className="btn btn-ghost" disabled={running || !ready} onClick={() => { step('goon'); ask('Go on from where you stopped.'); }}>Go on</button><span>It stopped at {t.done.tokens} tokens, with more to say.</span></p>}
-                  {t.done && ti === turns.length - 1 && !t.home && !!status?.own && <OwnSeats toks={t.toks} own={own} again={t.redo != null} stopped={t.stopped ?? ''} asked={t.own} busy={running || !ready} onTake={(seat) => void takeOwn(ti, seat)} />}
-                  {t.done && (
-                    <p className={s.meta}>
-                      <span>{said(t.toks) === 1 ? '1 token' : `${said(t.toks)} tokens`}</span>
-                      {!!t.mine && <span className={s.good}>first in line, {t.lent ? 'on a friend’s' : 'for your'} {t.mine === 1 ? 'seat' : `${t.mine} seats`}</span>}
-                      {said(t.toks) >= 8 && <span>{t.done.tokPerSec.toFixed(1)} tok/s</span>}
-                      {!!t.ready && <span className={s.good}>{t.ready === 1 ? 'first token was' : `first ${t.ready} tokens were`} ready when you asked</span>}
-                      {(t.early ?? 0) >= LONG && <span className={s.good}>read {t.early} tokens before you asked</span>}
-                      {(t.read?.[1] ?? 0) >= LONG ? <span className={s.good}>read {t.read![1]} tokens in {(t.done.firstMs / 1000).toFixed(1)} s</span> : t.ready === undefined && <span>first word {(t.done.firstMs / 1000).toFixed(1)} s</span>}
-                      {t.done.right && t.done.passes ? <span title="When an answer repeats something already on the page, the floor tries several words in one trip and keeps the ones the model agrees with"><i className={s.key} />{t.done.passes} trips to the seats, tinted words came together</span> : null}
-                      {t.done.promptTokens && !((t.early ?? 0) >= LONG) ? <span title="Prompt tokens the floor had already read, from the intro or the turns before, and did not read again">read {t.done.promptTokens - (t.done.reused ?? 0)} new of {t.done.promptTokens} prompt tokens</span> : null}
-                      <span className={t.done.identical === t.done.checked ? s.good : s.bad}>
-                        {t.done.identical}/{t.done.checked} checked answers identical
-                      </span>
-                      {t.home > 0 && <span className={s.sent}>answered with {t.home} seats empty</span>}
-                      <span title={t.done.fingerprint}>fingerprint {t.done.fingerprint.slice(0, 12)}</span>
-                      {is && <Leaned toks={t.toks} is={is} />}
-                      {ti === turns.length - 1 && <a href="#picture">See this answer as a picture</a>}
-                      <Link href="/word/" onClick={() => { const q = turns[ti - 1]; leaveTold(q?.role === 'user' ? q.text : '', t.toks); }}>Follow a word of it to Solana</Link>
-                      {ti === 1 && !t.home && t.toks.length > 1 && t.toks.length <= MOST && <Resend q={(turns[0] as UserTurn).text} t={t} />}
-                    </p>
-                  )}
-                </div>
-              ),
-            )}
-          </div>
-          {ahead.read && <ReadingAlready read={ahead.read} />}
-          {ahead.no && <p className={`${s.err} ${s.already}`} role="status">{ahead.no}</p>}
-          <form
-            className={s.composer}
-            onSubmit={(e) => {
-              e.preventDefault();
-              ask(draft);
-            }}
-          >
-            <textarea
-              value={draft}
-              onChange={(e) => { brought.current = ''; setDraft(e.target.value); }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  ask(draft);
-                }
-              }}
-              placeholder={ready ? 'Ask, or paste five pages' : 'The chamber is starting'}
-              rows={2}
-              maxLength={60_000}
-              aria-label="Your message"
-            />
-            {running ? (
-              <button type="button" className="btn btn-ghost" onClick={() => abort.current?.abort()}>
-                Stop
-              </button>
+      <div className={s.front}>
+        <div className={s.bar} aria-live="polite">
+          <span className={s.state}>
+            <i className={ready ? s.dotOk : down ? s.dotBad : s.dotWait} />
+            {ready ? 'Chamber ready' : down ? 'Floor unreachable' : status ? `Starting: ${status.step}` : 'Connecting'}
+          </span>
+          <span>
+            <b className="num"><Roll value={machines.length || 6} live /></b> seat machines
+          </span>
+          <span>
+            {status && status.audit.identical !== status.audit.checked ? (
+              <>
+                <b className={`num ${s.bad}`}>{status.audit.identical.toLocaleString('en-US')}/{status.audit.checked.toLocaleString('en-US')}</b> checked answers identical
+              </>
             ) : (
-              <button type="submit" className="btn btn-primary" disabled={!ready || !!own.coming || !draft.trim()}>
-                Ask
-              </button>
+              <>
+                <b className="num"><Roll value={status ? status.audit.identical.toLocaleString('en-US') : '0'} live /></b> checked answers, all identical
+              </>
             )}
-          </form>
-          {status?.soon && !ahead.read && <p className={s.soon} data-on={begun || undefined}>{begun ? 'Your answer has started. Press Ask to see it.' : 'It starts on your answer while you type.'}</p>}
+          </span>
+          <a className={s.raw} href={`${FLOOR}/v1/status`} target="_blank" rel="noreferrer">Raw status</a>
         </div>
+        <Asking />
 
-        <div className={s.mapCol}>
-          <div className={s.mapHead}>
-            <span className={s.mapTitle}>Experts at work</span>
-            <span className="note mono">
-              {shown
-                ? `token ${shown.i} · ${JSON.stringify(shown.tok.text)} · ${shown.tok.e.length * (shown.tok.e[0]?.length ?? 0)} experts · ${new Set(shown.tok.m.flat()).size} machines · ${took(shown.tok)}`
-                : '16 layers × 64 experts = 1,024 seats'}
-            </span>
-          </div>
-          <canvas ref={cv} className={s.canvas} aria-label="A grid of 16 layers by 64 experts, colored by the seat machine that holds each one, lit when an expert answers" />
-          {status?.rooms && (
-            <div className={s.home}>
-              <span id="home-label">Send seats home</span>
-              <div role="group" aria-labelledby="home-label">
-                {[0, 0.1, 0.25, 0.5].map((v) => <button key={v} type="button" aria-pressed={share === v} disabled={running} onClick={() => empty(v)}>{v ? `${v * 100}%` : 'None'}</button>)}
-              </div>
-              <p>{share ? `${Math.round(share * LAYERS * EXPERTS)} seats are empty now, drawn by lot, and the model goes to the best experts still in the room. In our test it got ${GOT_RIGHT[share]} next words right this way, against ${GOT_RIGHT[0]} with everyone there.${share === 0.5 ? ' Expect it to ramble.' : ''} The first word takes about ten seconds, since it reads the chat again with those seats gone.` : 'What if some holders are away? Empty some seats and ask again.'}</p>
+        <div className={s.grid} ref={grid}>
+          <div className={s.chatCol} data-empty={!turns.length || undefined}>
+            <div className={s.scroll} ref={scroller}>
+              {!turns.length && (
+                <div className={s.empty}>
+                  <div>
+                    <p className={s.emptyHead}>Or pick one</p>
+                    <p className="note">Leave out anything private.</p>
+                  </div>
+                  <div className={s.chips}>
+                    {STARTERS.map(({ q }) => (
+                      <button key={q} className={s.chip} {...nearly(q)} disabled={!ready || running}>
+                        {q}
+                      </button>
+                    ))}
+                    <button className={s.chip} onClick={() => void handPage()} disabled={!ready || running}>Hand it a full page of A Christmas Carol, and ask what kind of person Scrooge is</button>
+                    <button className={s.chip} {...nearly(EDIT, 0)} disabled={!ready || running}>Add a comment to a short piece of code, and see which words come back together</button>
+                  </div>
+                  <p className="note">Every word of the answer is written by experts held on six other machines. Click any word afterwards to see which 128 experts wrote it. It is a small 7B model trained on text from a few years ago, so it can be confidently wrong, about Quorum too. This is a public demo: our machines read what you type while it is still in the box, and holders who check the work get numbers from inside the model that can give parts of it away.</p>
+                </div>
+              )}
+              {turns.map((t, ti) =>
+                t.role === 'user' ? (
+                  <div key={ti} className={s.user}>
+                    <span className={s.who}>You</span>
+                    <Said text={t.text} />
+                  </div>
+                ) : (
+                  <div key={ti} className={s.bot} data-turn={ti}>
+                    <span className={s.who}>Chamber</span>
+                    <p className={s.answer}>
+                      <Answer toks={t.toks} own={t.own} redo={t.redo ?? null} pinned={pin?.turn === ti ? pin.tok : null} onPin={running ? null : (tok) => setPin(tok === null ? null : { turn: ti, tok })} />
+                      {!t.done && !t.error && <span className={s.caret} />}
+                    </p>
+                    {t.queue !== null && t.queue > 0 && <p className="note">{t.queue === 1 ? 'One answer ahead of yours' : `${t.queue} answers ahead of yours`}</p>}
+                    {!t.toks.length && !t.queue && !t.error && !t.done && (t.read && t.read[1] >= LONG ? <Reading read={t.read} /> : t.prefillMs === null && <p className="note">Reading your message</p>)}
+                    {t.error && <p className={s.err}>{t.error}</p>}
+                    {t.done?.stopped === false && !t.home && ti === turns.length - 1 && t.redo == null && <p className={s.goOn}><button type="button" className="btn btn-ghost" disabled={running || !ready} onClick={() => { step('goon'); ask('Go on from where you stopped.'); }}>Go on</button><span>It stopped at {t.done.tokens} tokens, with more to say.</span></p>}
+                    {t.done && ti === turns.length - 1 && !t.home && !!status?.own && <OwnSeats toks={t.toks} own={own} again={t.redo != null} stopped={t.stopped ?? ''} asked={t.own} busy={running || !ready} onTake={(seat) => void takeOwn(ti, seat)} />}
+                    {t.done && (
+                      <p className={s.meta}>
+                        <span>{said(t.toks) === 1 ? '1 token' : `${said(t.toks)} tokens`}</span>
+                        {!!t.mine && <span className={s.good}>first in line, {t.lent ? 'on a friend’s' : 'for your'} {t.mine === 1 ? 'seat' : `${t.mine} seats`}</span>}
+                        {said(t.toks) >= 8 && <span>{t.done.tokPerSec.toFixed(1)} tok/s</span>}
+                        {!!t.ready && <span className={s.good}>{t.ready === 1 ? 'first token was' : `first ${t.ready} tokens were`} ready when you asked</span>}
+                        {(t.early ?? 0) >= LONG && <span className={s.good}>read {t.early} tokens before you asked</span>}
+                        {(t.read?.[1] ?? 0) >= LONG ? <span className={s.good}>read {t.read![1]} tokens in {(t.done.firstMs / 1000).toFixed(1)} s</span> : t.ready === undefined && <span>first word {(t.done.firstMs / 1000).toFixed(1)} s</span>}
+                        {t.done.right && t.done.passes ? <span title="When an answer repeats something already on the page, the floor tries several words in one trip and keeps the ones the model agrees with"><i className={s.key} />{t.done.passes} trips to the seats, tinted words came together</span> : null}
+                        {t.done.promptTokens && !((t.early ?? 0) >= LONG) ? <span title="Prompt tokens the floor had already read, from the intro or the turns before, and did not read again">read {t.done.promptTokens - (t.done.reused ?? 0)} new of {t.done.promptTokens} prompt tokens</span> : null}
+                        <span className={t.done.identical === t.done.checked ? s.good : s.bad}>
+                          {t.done.identical}/{t.done.checked} checked answers identical
+                        </span>
+                        {t.home > 0 && <span className={s.sent}>answered with {t.home} seats empty</span>}
+                        <span title={t.done.fingerprint}>fingerprint {t.done.fingerprint.slice(0, 12)}</span>
+                        {is && <Leaned toks={t.toks} is={is} />}
+                        {ti === turns.length - 1 && <a href="#picture">See this answer as a picture</a>}
+                        <Link href="/word/" onClick={() => { const q = turns[ti - 1]; leaveTold(q?.role === 'user' ? q.text : '', t.toks); }}>Follow a word of it to Solana</Link>
+                        {ti === 1 && !t.home && t.toks.length > 1 && t.toks.length <= MOST && <Resend q={(turns[0] as UserTurn).text} t={t} />}
+                      </p>
+                    )}
+                  </div>
+                ),
+              )}
             </div>
-          )}
-          <div className={s.legend}>
-            <span><i className={s.lgBand} />Seat machine holding the expert</span>
-            <span><i className={s.lgLit} />Answering this word</span>
-            {share > 0 && <span><i className={s.lgHome} />Empty seat</span>}
-            <span><i className={s.lgCopy} />Floor keeps its own copy and checks every answer</span>
+            {ahead.read && <ReadingAlready read={ahead.read} />}
+            {ahead.no && <p className={`${s.err} ${s.already}`} role="status">{ahead.no}</p>}
+            <form
+              className={s.composer}
+              onSubmit={(e) => {
+                e.preventDefault();
+                ask(draft);
+              }}
+            >
+              <textarea
+                value={draft}
+                onChange={(e) => { brought.current = ''; setDraft(e.target.value); }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    ask(draft);
+                  }
+                }}
+                placeholder={ready ? 'Ask, or paste five pages' : 'The chamber is starting'}
+                rows={2}
+                maxLength={60_000}
+                aria-label="Your message"
+              />
+              {running ? (
+                <button type="button" className="btn btn-ghost" onClick={() => abort.current?.abort()}>
+                  Stop
+                </button>
+              ) : (
+                <button type="submit" className="btn btn-primary" disabled={!ready || !!own.coming || !draft.trim()}>
+                  Ask
+                </button>
+              )}
+            </form>
+            {status?.soon && !ahead.read && <p className={s.soon} data-on={begun || undefined}>{begun ? 'Your answer has started. Press Ask to see it.' : 'It starts on your answer while you type.'}</p>}
           </div>
-          <div className="table-scroll">
-            <table className={`table ${s.lanes}`}>
-              <thead>
-                <tr>
-                  <th>Machine</th>
-                  <th className="r">Experts</th>
-                  <th className="r">Calls<span className={`${s.wide} ${s.roomy}`}>, this answer</span></th>
-                  <th className="r">Vouchers</th>
-                  <th className={`r ${s.wide}`}>Tab total</th>
-                  <th className={`r ${s.wide}`}>ms per call</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((m, i) => {
-                  const l = lanes[i];
-                  return (
-                    <tr key={i} className={m.bad ? s.out : undefined}>
-                      <td className="nw">
-                        <i className={s.sw} style={{ background: spectrumRgba(hueT(i, n), 1) }} />
-                        {m.label}
-                        {m.node && <span className={`${s.node} ${s.wide} ${s.roomy}`} title={m.node}>{short(m.node, 4)}</span>}
-                        {m.bad && <span className={s.caught} title={m.bad}>caught, dropped</span>}
-                      </td>
-                      <td className="r num">{m.seats || '…'}</td>
-                      <td className="r num">{(l?.calls ?? 0).toLocaleString('en-US')}</td>
-                      <td className="r num nw">
-                        {l?.vouchers ? (
-                          <span title={l.last ? `cumulative ${l.last.cumulative} micro-USDC, signature ${l.last.sig.slice(0, 16)}…` : ''}>
-                            {l.vouchers}<span className={s.wide}> signed</span> · {l.noCrypto ? 'no Ed25519 here' : <span className={s.good} title="verified in this browser">{l.verified}<span className={`${s.wide} ${s.roomy}`}> verified here</span> ✓</span>}
-                          </span>
-                        ) : (
-                          <span className={s.dim}>none yet</span>
-                        )}
-                      </td>
-                      <td className={`r num ${s.wide}`}>{usd(l?.last?.cumulative ?? m.paidMicro)}</td>
-                      <td className={`r num ${s.wide}`}>{m.avgMs ?? '…'}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+
+          <div className={s.mapCol}>
+            <div className={s.mapHead}>
+              <span className={s.mapTitle}>Experts at work</span>
+              <span className="note mono">
+                {shown
+                  ? `token ${shown.i} · ${JSON.stringify(shown.tok.text)} · ${shown.tok.e.length * (shown.tok.e[0]?.length ?? 0)} experts · ${new Set(shown.tok.m.flat()).size} machines · ${took(shown.tok)}`
+                  : '16 layers × 64 experts = 1,024 seats'}
+              </span>
+            </div>
+            <canvas ref={cv} className={s.canvas} aria-label="A grid of 16 layers by 64 experts, colored by the seat machine that holds each one, lit when an expert answers" />
+            {status?.rooms && (
+              <div className={s.home}>
+                <span id="home-label">Send seats home</span>
+                <div role="group" aria-labelledby="home-label">
+                  {[0, 0.1, 0.25, 0.5].map((v) => <button key={v} type="button" aria-pressed={share === v} disabled={running} onClick={() => empty(v)}>{v ? `${v * 100}%` : 'None'}</button>)}
+                </div>
+                <p>{share ? `${Math.round(share * LAYERS * EXPERTS)} seats are empty now, drawn by lot, and the model goes to the best experts still in the room. In our test it got ${GOT_RIGHT[share]} next words right this way, against ${GOT_RIGHT[0]} with everyone there.${share === 0.5 ? ' Expect it to ramble.' : ''} The first word takes about ten seconds, since it reads the chat again with those seats gone.` : 'What if some holders are away? Empty some seats and ask again.'}</p>
+              </div>
+            )}
+            <div className={s.legend}>
+              <span><i className={s.lgBand} />Seat machine holding the expert</span>
+              <span><i className={s.lgLit} />Answering this word</span>
+              {share > 0 && <span><i className={s.lgHome} />Empty seat</span>}
+              <span><i className={s.lgCopy} />Floor keeps its own copy and checks every answer</span>
+            </div>
+            <div className="table-scroll">
+              <table className={`table ${s.lanes}`}>
+                <thead>
+                  <tr>
+                    <th>Machine</th>
+                    <th className="r">Experts</th>
+                    <th className="r">Calls<span className={`${s.wide} ${s.roomy}`}>, this answer</span></th>
+                    <th className="r">Vouchers</th>
+                    <th className={`r ${s.wide}`}>Tab total</th>
+                    <th className={`r ${s.wide}`}>ms per call</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((m, i) => {
+                    const l = lanes[i];
+                    return (
+                      <tr key={i} className={m.bad ? s.out : undefined}>
+                        <td className="nw">
+                          <i className={s.sw} style={{ background: spectrumRgba(hueT(i, n), 1) }} />
+                          {m.label}
+                          {m.node && <span className={`${s.node} ${s.wide} ${s.roomy}`} title={m.node}>{short(m.node, 4)}</span>}
+                          {m.bad && <span className={s.caught} title={m.bad}>caught, dropped</span>}
+                        </td>
+                        <td className="r num">{m.seats || '…'}</td>
+                        <td className="r num">{(l?.calls ?? 0).toLocaleString('en-US')}</td>
+                        <td className="r num nw">
+                          {l?.vouchers ? (
+                            <span title={l.last ? `cumulative ${l.last.cumulative} micro-USDC, signature ${l.last.sig.slice(0, 16)}…` : ''}>
+                              {l.vouchers}<span className={s.wide}> signed</span> · {l.noCrypto ? 'no Ed25519 here' : <span className={s.good} title="verified in this browser">{l.verified}<span className={`${s.wide} ${s.roomy}`}> verified here</span> ✓</span>}
+                            </span>
+                          ) : (
+                            <span className={s.dim}>none yet</span>
+                          )}
+                        </td>
+                        <td className={`r num ${s.wide}`}>{usd(l?.last?.cumulative ?? m.paidMicro)}</td>
+                        <td className={`r num ${s.wide}`}>{m.avgMs ?? '…'}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <p className="note">
+              Checked during this answer: <span className="num">{audit[1]}/{audit[0]}</span> identical. A voucher is a promise to pay, signed by the floor&apos;s session key: each machine checks it before answering past its credit, and this page checks it again with your browser&apos;s own Ed25519. These machines are ours, so nothing in this table settles on chain. A holder&apos;s vouchers cash in on Solana.
+            </p>
           </div>
-          <p className="note">
-            Checked during this answer: <span className="num">{audit[1]}/{audit[0]}</span> identical. A voucher is a promise to pay, signed by the floor&apos;s session key: each machine checks it before answering past its credit, and this page checks it again with your browser&apos;s own Ed25519. These machines are ours, so nothing in this table settles on chain. A holder&apos;s vouchers cash in on Solana.
-          </p>
         </div>
       </div>
 

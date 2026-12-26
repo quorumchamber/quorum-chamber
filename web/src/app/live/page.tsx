@@ -43,7 +43,7 @@ export default function LivePage() {
               <span className="lit"><Words>Ask it anything.</Words></span>
             </h1>
             <p className="lede">
-              OLMoE 7B has 1,024 experts, held by six machines. Each word of your answer calls 128 of them over the network. Then put one in your own browser and watch which of your words it works on.
+              OLMoE 7B has 1,024 experts, held by six machines. <span className={s.more}>Each word of your answer calls 128 of them over the network. Then put one in your own browser and watch which of your words it works on.</span>
             </p>
           </header>
 

@@ -250,6 +250,11 @@ pre.code .p { color: var(--air); user-select: none; }
 .w > span { display: inline-block; }
 .fx .display[data-r] .w > span { transition: transform 1050ms var(--ease); transition-delay: calc(var(--wi, 0) * 34ms + var(--rd, 0ms)); }
 .fx .display[data-r]:not(.in) .w > span { transform: translateY(112%); }
+/* What a page opens with comes in at its first paint. Waiting for the script would leave the top of the page empty on a phone. */
+.fx h1.display[data-r] .w > span, .fx h1.display[data-r]:not(.in) .w > span { transform: none; transition: none; animation: w-up 800ms var(--ease) backwards; animation-delay: calc(var(--wi, 0) * 34ms + var(--rd, 0ms)); }
+@keyframes w-up { from { transform: translateY(112%); } }
+.fx [data-now] { animation: now-up 600ms var(--ease) backwards; animation-delay: var(--rd, 0ms); }
+@keyframes now-up { from { opacity: 0; transform: translateY(14px); } }
 
 .fx [data-r]:not(.display) { transition: opacity 900ms var(--ease), transform 900ms var(--ease); transition-delay: var(--rd, 0ms); }
 .fx [data-r]:not(.display):not([data-rows]):not([data-kids]):not([data-bars]):not(.in) { opacity: 0; transform: translateY(18px); }

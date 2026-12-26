@@ -19,6 +19,11 @@
   border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--void); overflow: hidden;
 }
 .chatCol { display: flex; flex-direction: column; min-height: 640px; max-height: 760px; border-right: 1px solid var(--line); background: var(--deck); }
+.front { display: flex; flex-direction: column; }
+/* Until something is asked the box comes first, and what one could ask is under it. */
+.chatCol[data-empty] .scroll { order: 1; }
+.chatCol[data-empty] .composer { border-top: 0; padding-bottom: var(--s3); }
+.chatCol[data-empty] .soon { border-bottom: 1px solid var(--line); }
 .scroll { flex: 1; overflow-y: auto; padding: var(--s5); display: flex; flex-direction: column; gap: var(--s5); }
 .empty { display: flex; flex-direction: column; gap: var(--s4); }
 .emptyHead { font-family: var(--sans); font-size: 22px; font-weight: 500; letter-spacing: -0.01em; margin: 0 0 var(--s1); }
@@ -137,6 +142,8 @@
 }
 @media (max-width: 640px) {
   .wide { display: none; }
+  .front > .grid { order: -1; margin-bottom: var(--s4); }
+  .chatCol { min-height: 440px; }
   .bar { gap: var(--s2) var(--s4); padding: var(--s3) var(--s4); font-size: 13px; }
   .raw { margin-left: 0; }
   .scroll { padding: var(--s4); }

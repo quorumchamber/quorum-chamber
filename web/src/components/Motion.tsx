@@ -23,7 +23,8 @@ export function Motion() {
 
     if (!reducedMotion()) {
       document.querySelectorAll<HTMLElement>(REVEAL).forEach((el) => {
-        if (el.classList.contains('in')) return;
+        // A page's own title comes in at the first paint, by the style sheet alone.
+        if (el.tagName === 'H1' || el.classList.contains('in')) return;
         if (!el.hasAttribute('data-r') && el.getBoundingClientRect().top < window.innerHeight * 0.92) return;
         el.setAttribute('data-r', '');
         index(el);

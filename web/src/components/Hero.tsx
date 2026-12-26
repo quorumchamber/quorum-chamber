@@ -61,16 +61,16 @@ export function Hero() {
       </div>
 
       <div className={`wrap ${s.copy}`}>
-        <div className={s.pill} data-r="" style={{ ['--rd' as string]: '40ms' }}><LatestPill /></div>
-        <h1 className={`display ${s.h1}`} data-r="" style={{ ['--rd' as string]: '120ms' }}>
+        <div className={s.pill} data-now=""><LatestPill /></div>
+        <h1 className={`display ${s.h1}`} data-r="" style={{ ['--rd' as string]: '40ms' }}>
           <Words>Big AI doesn’t fit on your laptop.</Words>
           <span className={`${s.second} lit`}><Words>It fits on all of ours.</Words></span>
         </h1>
-        <p className={s.sub} data-r="" style={{ ['--rd' as string]: '520ms' }}>
+        <p className={s.sub} data-now="" style={{ ['--rd' as string]: '120ms' }}>
           Quorum is AI inference settled on Solana. GLM-5.2, a 744B open model, gets cut into 19,200 seats small enough for ordinary computers. Hold the token, take seats, and you’re paid in USDC when your machine helps answer.
         </p>
-        <div className={s.ask} data-r="" style={{ ['--rd' as string]: '660ms' }}><AskBar /></div>
-        <div className={s.ctas} data-r="" style={{ ['--rd' as string]: '760ms' }}>
+        <div className={s.ask} data-now="" style={{ ['--rd' as string]: '180ms' }}><AskBar /></div>
+        <div className={s.ctas} data-now="" style={{ ['--rd' as string]: '240ms' }}>
           {launched && <Contract compact className={s.ca} />}
           <DownloadsLine className={s.ca} />
         </div>
