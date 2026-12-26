@@ -81,8 +81,8 @@ const near = (a: string, b: string) => ` ${stems(b).join(' ')} `.includes(` ${st
 const nameOf = (a: Article) => stems(a.title.replace(/ \(.*\)$/, ''));
 /** Its whole name stands in the question, or it has a year in it and every word of it is in the question: "2024 Ballon d'Or" for "Who won the Ballon d'Or in 2024?" */
 const named = (a: Article, q: string) => { const of = nameOf(a), asked = new Set(stems(q)); return near(a.title.replace(/ \(.*\)$/, ''), q) || (of.some((w) => /^\d{4}$/.test(w)) && of.length > 1 && of.every((w) => asked.has(w))); };
-/** The article a question is about: the one it names, the longest name of those. */
-export const about = (q: string, articles: readonly Article[]): Article | null => articles.filter((a) => /\p{L}/u.test(a.title) && a.text.length > 60 && named(a, q)).sort((a, b) => nameOf(b).length - nameOf(a).length || b.text.length - a.text.length)[0] ?? null;
+/** The article a question is about: the one it names, the longest name of those. "Titanic" is the ship before it is "Titanic (1997 film)". */
+export const about = (q: string, articles: readonly Article[]): Article | null => articles.filter((a) => /\p{L}/u.test(a.title) && a.text.length > 60 && named(a, q)).sort((a, b) => nameOf(b).length - nameOf(a).length || Number(/\)$/.test(a.title)) - Number(/\)$/.test(b.title)) || b.text.length - a.text.length)[0] ?? null;
 
 /** The passages for a question, best first, in at most `most` letters: how the article it is about begins, then the best of all the rest. */
 export function picked(q: string, articles: readonly Article[], most: number): Passage[] {
@@ -109,6 +109,8 @@ const plain: Get = async (url, signal) => { const r = await fetch(url, { signal 
 const call = (get: Get, params: Record<string, string>, signal?: AbortSignal) => get(`${API}?${new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', origin: '*', ...params })}`, signal);
 
 type Page = { title: string; index?: number; extract?: string };
+/** A page that only lists what goes by one name: "Mercury may also refer to:". */
+const LISTS_NAMES = /\b(refers? to|stands? for|the name of)\b[^.\n]{0,40}:/;
 /** What the search gives for all of a question and for its names alone, each with its opening: one request a search. Best first. */
 export async function openings(q: string, signal?: AbortSignal, get: Get = plain): Promise<Article[]> {
   const words = keywords(q), names = words.filter((w, i) => /^[\p{Lu}\d]/u.test(w) && !(i === 0 && q.trim().startsWith(w) && words.length > 1 && !/^\p{Lu}/u.test(words[1])));
@@ -116,7 +118,7 @@ export async function openings(q: string, signal?: AbortSignal, get: Get = plain
   const lists = await Promise.all(asks.map(async (gsrsearch) => (((await call(get, { generator: 'search', gsrsearch, gsrlimit: '5', prop: 'extracts', exintro: '1', explaintext: '1', exlimit: '5' }, signal)) as { query?: { pages?: Page[] } }).query?.pages ?? []).sort((x, y) => (x.index ?? 9) - (y.index ?? 9))));
   const out: Article[] = [];
   for (let i = 0; i < 5; i++) for (const l of lists) if (l[i] && !out.some((a) => a.title === l[i].title)) out.push({ title: l[i].title, text: l[i].extract ?? '' });
-  return out;
+  return out.filter((a) => !LISTS_NAMES.test(a.text.slice(0, 400)));
 }
 
 export async function article(title: string, signal?: AbortSignal, get: Get = plain): Promise<Article | null> {
@@ -134,8 +136,11 @@ export async function reading(q: string, signal?: AbortSignal, get: Get = plain)
 /** What Wikipedia has on a question, in at most `most` letters. Null when it has nothing. */
 export const lookUp = async (q: string, most = 2000, signal?: AbortSignal, get: Get = plain): Promise<Found | null> => cut(q, await reading(q, signal, get), most);
 
-/** How the model gets it. */
-export const withText = (q: string, found: Found) => `From Wikipedia:\n\n${found.text}\n\nQuestion: ${q.trim()}`;
+/** How the model gets it. The question comes last, so the rest can be read before it is finished. */
+export const wikiFront = (found: Found) => `From Wikipedia:\n\n${found.text}\n\nQuestion: `;
+export const withText = (q: string, found: Found) => wikiFront(found) + q.trim();
+/** Letters of Wikipedia the model is given: about 400 tokens. */
+export const MOST_READ = 1500;
 
 /** The sentence of what was read that an answer seems to rest on: it shares a name or a number with the answer that the question didn't have. Null when none does. */
 export function restsOn(q: string, answer: string, found: Found): { title: string; sentence: string } | null {
@@ -157,5 +162,7 @@ export function restsOn(q: string, answer: string, found: Found): { title: strin
 
 /** Is this something an encyclopedia could settle? */
 export const askable = (q: string) => q.length <= 300 && keywords(q).length > 0 && /^\W*(who|whom|whose|what|when|where|which|how (many|much|high|tall|long|far|old|deep|big|large|heavy|fast|hot|cold)|(in|on|at|of|by|from|for|to) (which|what|whom)|is|are|was|were|did|does|do|has|have)\b/i.test(q) && !/\b(you|your|i|my|me|we|our)\b/i.test(q);
+/** Is it worth looking up without anybody pressing for it? Not a sum, a piece of code or a play on letters. */
+export const worthLooking = (q: string) => askable(q) && !/\d\s*(%|times|plus|minus|divided by|[x*+/]|\s[−-]\s)\s*(of\s*)?\d|%\s*of\b|[[\]{}=<>]|\w\(|\b(next number|letters?|syllables?|rhymes?|python|javascript|linux|code|command)\b/i.test(q);
 /** What to search for. A question that points back ("when was it built?") takes the one before it along. */
 export const searchFor = (q: string, before?: string) => (before && /\b(it|its|he|him|his|she|her|they|them|their|that|this|there|these|those)\b/i.test(q) ? `${before.trim()} ${q.trim()}` : q.trim());

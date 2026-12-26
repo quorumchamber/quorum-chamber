@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { about, askable, cut, keywords, lookUp, passages, rank, restsOn, searchFor, urlOf, withText, type Article } from '../../web/src/lib/lookup.ts';
+import { about, askable, cut, keywords, lookUp, openings, passages, rank, restsOn, searchFor, urlOf, wikiFront, withText, worthLooking, type Article } from '../../web/src/lib/lookup.ts';
 
 const danube: Article = {
   title: 'Danube',
@@ -91,4 +91,18 @@ test('an address survives brackets, commas and accents', () => {
   assert.equal(urlOf('Lua (programming language)'), 'https://en.wikipedia.org/wiki/Lua_(programming_language)');
   assert.equal(urlOf('Opera House, Sydney'), 'https://en.wikipedia.org/wiki/Opera_House,_Sydney');
   assert.equal(urlOf('Jørn Utzon'), 'https://en.wikipedia.org/wiki/J%C3%B8rn_Utzon');
+});
+
+test('the ship is meant before the film of the same name, and a page of names is none', async () => {
+  const ship = { title: 'Titanic', text: 'Titanic was a British ocean liner that sank in the early hours of 15 April 1912 after striking an iceberg.' }, film = { title: 'Titanic (1997 film)', text: `Titanic is a 1997 American epic romance film directed by James Cameron. ${'It is long. '.repeat(40)}` };
+  assert.equal(about('When did the Titanic sink?', [film, ship])?.title, 'Titanic');
+  const pages = [{ title: 'Mercury', index: 1, extract: 'Mercury most commonly refers to:\n\nMercury (planet), the closest planet to the Sun' }, { title: 'Mercury (planet)', index: 2, extract: 'Mercury is the first planet from the Sun. The name refers to the Roman god.' }];
+  assert.deepEqual((await openings('What is Mercury made of?', undefined, async () => ({ query: { pages } }))).map((a) => a.title), ['Mercury (planet)']);
+});
+
+test('looked up without a press: questions of fact, no sums, no code, no letters', () => {
+  for (const q of ['Which city hosted Expo 2025?', 'Who won the 2024-25 NBA title?', 'How many people live in Peru?', 'When was GPT-4 released?', 'What is a black hole?']) assert.ok(worthLooking(q), q);
+  for (const q of ['What is 17 times 24?', 'What is 15% of 240, plus 12?', 'What does this print? print(3)', 'How many times is the letter r in the word strawberry?', 'Which Linux command shows the last lines of a file?', 'Write a poem about rain.', 'What should I cook?']) assert.ok(!worthLooking(q), q);
+  const f = { text: 'Osaka\nIt is a city.', from: [] };
+  assert.equal(withText(' Where? ', f), `${wikiFront(f)}Where?`);
 });

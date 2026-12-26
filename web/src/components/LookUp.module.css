@@ -14,3 +14,15 @@
 .on { margin: var(--s4) 0 0; max-width: 620px; }
 .on blockquote { margin: 0; padding: var(--s3) var(--s4); border-radius: var(--r); background: var(--air-dim); color: var(--text); font-size: 15px; line-height: 1.55; }
 .on figcaption { margin-top: var(--s2); font-size: 13px; line-height: 1.5; color: var(--text-3); }
+.first { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s1) var(--s4); padding: 0 var(--s4) var(--s3); background: var(--deck-2); font-size: 13px; line-height: 1.5; color: var(--text-3); }
+.first label { display: inline-flex; align-items: center; gap: var(--s2); min-height: 28px; color: var(--text-2); cursor: pointer; }
+.first label:hover { color: var(--text); }
+.first input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.first i { flex: none; position: relative; width: 32px; height: 18px; border-radius: 9px; background: var(--line-3); transition: background-color 160ms var(--ease); }
+.first i::after { content: ''; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--text-2); transition: translate 160ms var(--ease), background-color 160ms var(--ease); }
+.first input:checked + i { background: var(--air); }
+.first input:checked + i::after { translate: 14px 0; background: #05080e; }
+.first input:focus-visible + i { outline: 2px solid var(--air); outline-offset: 2px; }
+.first[data-on] span { color: var(--ok); }
+@media (pointer: coarse) { .first label { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .first i, .first i::after { transition: none; } }
