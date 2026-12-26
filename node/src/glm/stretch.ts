@@ -3,6 +3,7 @@
 // products, evening out, rounding, turning, happens in C too. The numbers are those of floor.ts, bit for bit, and floor.ts
 // is what runs wherever there is no kernel compiled for the chip.
 import type { Past, Share } from '../real/past.ts';
+import type { TableLies, Tables } from './delta.ts';
 import { BLOCK, TOGETHER } from './q4.ts';
 
 /** The threads that do it (src/glm/floor-threads.ts): how many, how they are given a job, and where a view lies for one. */
@@ -14,6 +15,8 @@ export type Even = Float64Array;
 
 /** Words taken through a layer at once. More are taken in turns: they only look back, so nothing changes. */
 export const MOST = 64;
+/** After a pass of no more words than this, tables can be taken back to any of them: a guess is this long at most. */
+const AGAIN = 12;
 /** Multiplications a piece of a product is worth going back to the counter for. */
 const PIECE = 2 ** 17;
 const NUMBERS = 11, PRODUCTS = 512;
@@ -94,10 +97,10 @@ export class Stretch {
   }
 
   /** What the words find looking back, added to them; `first` is the first one's place. */
-  attend(a: { qa: Lies; qn: Even; qb: Lies; ka: Lies; kn: Even; kb: Lies; o: Lies }, s: { hidden: number; heads: number; nope: number; rope: number; value: number; kvRank: number; qRank: number; theta: number; eps: number }, before: Even, inner: number, xs: Float64Array[], past: Past, first: number): Float64Array[] {
+  attend(a: { qa: Lies; qn: Even; qb: Lies; ka: Lies; kn: Even; kb: Lies; o: Lies; open?: Float32Array }, s: { hidden: number; heads: number; nope: number; rope: number; value: number; kvRank: number; qRank: number; theta: number; eps: number }, before: Even, inner: number, xs: Float64Array[], past: Past, first: number): Float64Array[] {
     const { hidden, heads, nope, rope, value, kvRank, qRank } = s, t = xs.length, n = nope + rope;
     if (first + t > past.c.maxCtx) throw new Error(`there is room for ${past.c.maxCtx} words`);
-    const seen = this.lay('seen', this.flat('x', xs).at, hidden, hidden, t, before, s.eps);
+    const stay = a.open && this.numbers('evened', t * hidden), seen = this.lay('seen', this.flat('x', xs).at, hidden, hidden, t, before, s.eps, stay?.at);
     const [short, tails] = this.times([{ m: a.qa, x: seen, out: 'q short' }, { m: a.ka, x: seen, out: 'kv short' }]);
     const [queries, both] = this.times([
       { m: a.qb, x: this.lay('q', short.at, qRank, qRank, t, a.qn, inner), out: 'queries' },
@@ -106,7 +109,37 @@ export class Stretch {
     const found = this.numbers('found', t * heads * value), { at, head, keys } = past.lies, angles = this.turns(first + t, rope, s.theta);
     this.asks.v.set([queries.at, both.at, tails.at + kvRank * 8, kvRank + rope, this.on.at(angles) + first * rope * 8, at, head, keys, nope, rope, value, heads, t, first, 1 / Math.sqrt(n), found.at]);
     this.on.job!(12, [this.asks.at], heads, heads * t * (n + value) * (first + t + 8));
+    if (a.open) {
+      const open = this.numbers('open', t * heads);
+      this.on.job!(13, [stay!.at, hidden, this.on.at(a.open), heads, open.at], t, t * hidden * heads);
+      for (let i = 0; i < t * heads; i++) for (let j = i * value, by = 1 / (1 + Math.exp(-open.v[i])); j < (i + 1) * value; j++) found.v[j] *= by;
+    }
     const [y] = this.times([{ m: a.o, x: this.lay('told', found.at, heads * value, heads * value, t), out: 'y' }]);
+    return xs.map((x, i) => { const out = new Float64Array(hidden), o = i * hidden; for (let d = 0; d < hidden; d++) out[d] = x[d] + y.v[o + d]; return out; });
+  }
+
+  /** What the words find in the tables of a layer that keeps them, added to them. Bit for bit `DeltaAttention.attend`. */
+  remember(a: TableLies, s: { hidden: number; heads: number; eps: number; delta?: { head: number; conv: number; low: number } }, before: Even, xs: Float64Array[], tables: Tables): Float64Array[] {
+    const { hidden, heads } = s, { head, conv, low } = s.delta!, n = heads * head, t = xs.length, stay = this.numbers('evened', t * hidden), bs = this.numbers('corrects', t * heads);
+    const seen = this.lay('seen', this.flat('x', xs).at, hidden, hidden, t, before, s.eps, stay.at);
+    const [q, k, v, f, g] = this.times((['q', 'k', 'v', 'f', 'g'] as const).map((m) => ({ m: a[m], x: seen, out: `raw ${m}` })));
+    this.on.job!(13, [stay.at, hidden, this.on.at(a.beta), heads, bs.at], t, t * hidden * heads);
+    // The words as they were before they were mixed: the next ones are mixed with them. After a guess all of them may have to be read again.
+    const all = t > 1 && t <= AGAIN, first = all ? 0 : Math.max(0, t - conv + 1), part = (m: { v: Float64Array }, w: number, n: number) => m.v.subarray(w * n, (w + 1) * n);
+    const raws = xs.slice(first).map((_, i) => { const raw = new Float64Array(3 * n); [q, k, v].forEach((m, j) => raw.set(part(m, first + i, n), j * n)); return raw; });
+    const fades = all && f.v.slice(0, t * n), more = all && bs.v.slice(0, t * heads), told = this.numbers('tables', 20), found = this.numbers('found', t * n), tails = this.numbers('tails', (conv - 1) * 3 * n);
+    const work = (words: number) => (from: Uint8Array, to: Uint8Array) => {
+      tails.v.fill(0);
+      tables.tail.forEach((raw, i, last) => tails.v.set(raw, (conv - 1 - last.length + i) * 3 * n));
+      told.v.set([q.at, k.at, v.at, f.at, g.at, bs.at, tails.at, this.on.at(a.mix), this.on.at(a.pace), this.on.at(a.bias), this.on.at(a.norm), low, s.eps, this.on.at(from), this.on.at(to), found.at, heads, head, conv, words]);
+      this.on.job!(16, [told.at], heads, words * heads * head * head * 4);
+    };
+    tables.pass(t, raws, work(t), all ? (words) => {
+      raws.slice(0, words).forEach((raw, w) => [q, k, v].forEach((m, j) => m.v.set(raw.subarray(j * n, (j + 1) * n), w * n)));
+      f.v.set((fades as Float64Array).subarray(0, words * n)); bs.v.set((more as Float64Array).subarray(0, words * heads));
+      tables.pass(words, raws.slice(0, words), work(words));
+    } : undefined);
+    const [y] = this.times([{ m: a.o, x: this.lay('told', found.at, n, n, t), out: 'y' }]);
     return xs.map((x, i) => { const out = new Float64Array(hidden), o = i * hidden; for (let d = 0; d < hidden; d++) out[d] = x[d] + y.v[o + d]; return out; });
   }
 

@@ -591,6 +591,103 @@ INLINE void sums4(const float *w, uint32_t n, const double *x, const int R, doub
   }
 }
 
+// u / (1 + e^-x) of n values: the steps of glm/delta.ts. The answers may take the place of either.
+static void squashed(const double *x, const double *u, uint32_t n, double *y) {
+  uint32_t i = 0;
+  for (; i + LANES <= n; i += LANES) {
+    int plain = 1;
+    for (uint32_t j = i; j < i + LANES; j++) plain &= fabs(x[j]) < 700 && x[j] != -1;
+    if (plain) PUT(y + i, OVER(GET(u + i), AND(ALL(1), exps(LESS(ZERO, GET(x + i))))));
+    else for (uint32_t j = i; j < i + LANES; j++) y[j] = u[j] / (1 + exp1(-x[j]));
+  }
+  for (; i < n; i++) y[i] = u[i] / (1 + exp1(-x[i]));
+}
+// One word through one head's table, n rows and columns: glm/delta.wat, in the same order, a row at a time.
+static void word_in(const float *restrict from, float *restrict to, float *restrict kp, float *restrict vp, const float *restrict k, const float *restrict q, const float *restrict g, const float *restrict val, float beta, uint32_t n, float *restrict out) {
+  float held[n], qk = 0;
+  memset(held, 0, sizeof held);
+  memset(out, 0, n * sizeof *out);
+  for (uint32_t r = 0; r < n; r++) qk += q[r] * k[r];
+  for (uint32_t r = 0; r < n; r++) {
+    const float a = kp[r], gr = g[r], kr = k[r], qr = q[r], *restrict was = from + (size_t)r * n;
+    float *restrict is = to + (size_t)r * n;
+    for (uint32_t c = 0; c < n; c++) {
+      const float x = (was[c] + a * vp[c]) * gr;
+      is[c] = x;
+      held[c] += kr * x;
+      out[c] += qr * x;
+    }
+  }
+  for (uint32_t c = 0; c < n; c++) { const float more = (val[c] - held[c]) * beta; vp[c] = more; out[c] += qk * more; }
+  memcpy(kp, k, n * sizeof *k);
+}
+// The same where the table is written over itself.
+static void word_on(float *restrict at, float *restrict kp, float *restrict vp, const float *restrict k, const float *restrict q, const float *restrict g, const float *restrict val, float beta, uint32_t n, float *restrict out) {
+  float held[n], qk = 0;
+  memset(held, 0, sizeof held);
+  memset(out, 0, n * sizeof *out);
+  for (uint32_t r = 0; r < n; r++) qk += q[r] * k[r];
+  for (uint32_t r = 0; r < n; r++) {
+    const float a = kp[r], gr = g[r], kr = k[r], qr = q[r];
+    float *restrict is = at + (size_t)r * n;
+    for (uint32_t c = 0; c < n; c++) {
+      const float x = (is[c] + a * vp[c]) * gr;
+      is[c] = x;
+      held[c] += kr * x;
+      out[c] += qr * x;
+    }
+  }
+  for (uint32_t c = 0; c < n; c++) { const float more = (val[c] - held[c]) * beta; vp[c] = more; out[c] += qk * more; }
+  memcpy(kp, k, n * sizeof *k);
+}
+// One head of a layer that keeps tables takes new words in, the numbers of job 16.
+static void table_of(const double *v, uint32_t h) {
+  const uint32_t heads = (uint32_t)v[16], n = (uint32_t)v[17], conv = (uint32_t)v[18], t = (uint32_t)v[19], all = heads * n, at = h * n;
+  const double *raw[3] = {(const double *)(uintptr_t)v[0], (const double *)(uintptr_t)v[1], (const double *)(uintptr_t)v[2]}, *fs = (const double *)(uintptr_t)v[3], *gates = (const double *)(uintptr_t)v[4], *bs = (const double *)(uintptr_t)v[5], *before = (const double *)(uintptr_t)v[6];
+  const float *mix = (const float *)(uintptr_t)v[7], *bias = (const float *)(uintptr_t)v[9] + at, *norm = (const float *)(uintptr_t)v[10];
+  const double pace = ((const double *)(uintptr_t)v[8])[h], low = v[11], eps = v[12], root = 1 / sqrt(n);
+  const float *from = (const float *)(uintptr_t)v[13];
+  float *to = (float *)(uintptr_t)v[14], *kp = to + (size_t)all * n + at, *vp = kp + all;
+  double *outs = (double *)(uintptr_t)v[15];
+  memcpy(kp, from + (size_t)all * n + at, n * sizeof *kp);
+  memcpy(vp, from + (size_t)all * n + all + at, n * sizeof *vp);
+  from += (size_t)at * n; to += (size_t)at * n;
+  float mixed[3][n], g[n], out[n];
+  double sum[n], y[n];
+  for (uint32_t i = 0; i < t; i++) {
+    for (int m = 0; m < 3; m++) {
+      const float *w = mix + ((size_t)m * all + at) * conv;
+      memset(sum, 0, sizeof sum);
+      for (uint32_t j = 0; j < conv; j++) {
+        const int64_t word = (int64_t)i + j + 1 - conv;
+        const double *x = word < 0 ? before + ((size_t)(word + conv - 1) * 3 + m) * all + at : raw[m] + (size_t)word * all + at;
+        for (uint32_t d = 0; d < n; d++) sum[d] += w[d * conv + j] * x[d];
+      }
+      squashed(sum, sum, n, y);
+      for (uint32_t d = 0; d < n; d++) mixed[m][d] = (float)y[d];
+    }
+    float *q = mixed[0], *k = mixed[1];
+    double qq = 0, kk = 0;
+    for (uint32_t d = 0; d < n; d++) { qq += (double)q[d] * q[d]; kk += (double)k[d] * k[d]; }
+    const double qs = root / sqrt(qq + 1e-6), ks = 1 / sqrt(kk + 1e-6);
+    for (uint32_t d = 0; d < n; d++) { q[d] = (float)(q[d] * qs); k[d] = (float)(k[d] * ks); }
+    for (uint32_t d = 0; d < n; d++) sum[d] = pace * (fs[(size_t)i * all + at + d] + bias[d]);
+    for (uint32_t d = 0; d < n; d++) y[d] = low;
+    squashed(sum, y, n, sum);
+    uint32_t d = 0;
+    for (; d + LANES <= n; d += LANES) PUT(y + d, exps(GET(sum + d)));
+    for (; d < n; d++) y[d] = exp1(sum[d]);
+    for (d = 0; d < n; d++) g[d] = (float)y[d];
+    const float beta = (float)(1 / (1 + exp1(-bs[(size_t)i * heads + h])));
+    if (i) word_on(to, kp, vp, k, q, g, mixed[2], beta, n, out); else word_in(from, to, kp, vp, k, q, g, mixed[2], beta, n, out);
+    double square = 0;
+    for (d = 0; d < n; d++) square += (double)out[d] * out[d];
+    const double even = 1 / sqrt(square / n + eps);
+    for (d = 0; d < n; d++) sum[d] = out[d] * even * norm[d];
+    squashed(gates + (size_t)i * all + at, sum, n, outs + (size_t)i * all + at);
+  }
+}
+
 // Node's side. These few declarations are Node-API's own, which keeps them the same from version to version; written out, no
 // headers have to be there where this is compiled.
 typedef struct napi_env__ *napi_env;
@@ -773,6 +870,11 @@ static napi_value node_job(napi_env env, napi_callback_info info) {
       gated(P(double, 1) + (size_t)i * n, P(double, 2) + (size_t)i * n, n, h);
       ready(h, n, i, U(7), P(int16_t, 4), P(int64_t, 5), P(double, 6));
     }
+  } else if (v[0] == 16) {
+    // Heads that keep tables take new words in (glm/delta.ts), 1 twenty numbers: 0-2 queries, keys and values before they are mixed, 3 how fast to forget, 4 how far a head
+    // is open, 5 how much a word corrects, 6 the words before these, 7 the mixing weights of all three, 8 each head's pace, 9 and 10 bias and weights, 11 low, 12 eps,
+    // 13 and 14 the tables, from and to, 15 the answers, 16 heads, 17 a table's rows and columns, 18 words mixed, 19 words
+    for (uint32_t h = from; h < to; h++) table_of(P(double, 1), h);
   } else if (v[0] == 15) {
     // A conversation's heads copied: 1 and 2 the first head's keys, to and from, 3 and 4 floats from one head to the next, 5 and 6 its values after its keys, 7 floats of keys, 8 of values
     for (uint32_t h = from; h < to; h++) {

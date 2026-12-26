@@ -24,6 +24,30 @@ const bits = (xs: Float64Array[]) => { const h = createHash('sha256'); for (cons
 const dir = mkdtempSync(join(tmpdir(), 'stretch-')), native = buildNative(dir);
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 
+// Ling-3.0's layers: 0 and 1 keep tables, 3 looks back at words with a gate on every head.
+const ling: FloorShape = { ...s, layers: 4, eps: 1e-6, experts: 16, delta: { every: 4, head: 32, conv: 4, low: -5 }, groups: { of: 4, take: 2 } };
+
+test('a layer that keeps tables, and one with gates on its heads, have the same bits in long jobs, also when words are taken back', { skip: !native }, async () => {
+  const crews = [await FloorThreads.open(1, widest(ling)), await FloorThreads.open(1, widest(ling), 0, native), await FloorThreads.open(3, widest(ling), 0, native)];
+  try {
+    const said: string[][] = [];
+    for (const on of crews) {
+      const mats = packed(from, { shape: ling, threads: on }), out: string[] = [];
+      for (const l of [0, 1, 3]) {
+        const layer = await FloorLayer.read(from, l, ling, mats), kept = reading(ling, 200, on, l), look = (t: number, seed: number) => out.push(bits(layer.attend(words(t, seed), kept)));
+        for (const [k, t] of [1, 1, 3, 11, 64, 2].entries()) look(t, k);
+        // A guess of seven words of which three were right, then all of one that was wrong, then none.
+        for (const right of [3, 0, 6]) { const was = kept.count; look(7, 20 + right); kept.count = was + right; look(1, 30 + right); look(5, 40); }
+        const more = goOn(ling, kept, 300, on, kept.count, false, l);
+        out.push(bits(layer.attend(words(2, 99), more)), JSON.stringify(layer.routes(words(2, 98)).map((r) => [...(r.picks ?? [])])));
+      }
+      said.push(out);
+    }
+    assert.deepEqual(said[1], said[0]);
+    assert.deepEqual(said[2], said[0]);
+  } finally { await Promise.all(crews.map((c) => c.close())); }
+});
+
 test('a layer in long jobs has the bits of one in small steps, however many threads and words', { skip: !native }, async () => {
   const crews = [await FloorThreads.open(1, widest(s)), await FloorThreads.open(1, widest(s), 0, native), await FloorThreads.open(3, widest(s), 0, native)];
   try {

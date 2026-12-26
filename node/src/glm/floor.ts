@@ -6,7 +6,7 @@
 // of them and is the plain attention written here. Longer conversations need the model's indexer, which this leaves out.
 import { Past, type PastShape } from '../real/past.ts';
 import type { Checkpoint } from './checkpoint.ts';
-import { DeltaAttention, Tables, keepsTable, type Delta } from './delta.ts';
+import { DeltaAttention, Tables, keepsTable, type Delta, type TableLies } from './delta.ts';
 import type { ExpertShape } from './q4.ts';
 import { MOST, Stretch, type Lies } from './stretch.ts';
 
@@ -145,7 +145,7 @@ function turn(v: Float64Array, at: number, by: Float64Array, out: Float64Array, 
 const sum = (x: Float64Array, y: Float64Array) => { const out = new Float64Array(x.length); for (let i = 0; i < out.length; i++) out[i] = x[i] + y[i]; return out; };
 
 /** What a stretch of work in C needs of a layer, when all of it lies in one crew's memory. */
-type InC = { on: Stretch; a?: Parameters<Stretch['attend']>[0]; own: Parameters<Stretch['expert']>[0]; before: Float64Array; after: Float64Array; w: Float32Array | null };
+type InC = { on: Stretch; a?: Parameters<Stretch['attend']>[0]; tables?: TableLies; own: Parameters<Stretch['expert']>[0]; before: Float64Array; after: Float64Array; w: Float32Array | null };
 
 /** `open` is a row a head: how far its gate is open for a word. */
 type Attention = { qa: Mat; qn: Float32Array; qb: Mat; ka: Mat; kn: Float32Array; kb: Mat; o: Mat; open?: Float32Array };
@@ -155,11 +155,10 @@ export class FloorLayer {
     readonly layer: number, readonly s: FloorShape, private readonly before: Float32Array, private readonly after: Float32Array,
     private readonly a: Attention | DeltaAttention, private readonly own: Mlp, private readonly gate: { w: Mat; rows: Float32Array; bias: Float32Array } | null,
   ) {
-    // A layer with gates on its heads, or with tables, does its attention in floor.ts and delta.ts; the rest of it is the same.
-    const { g, u, d } = own, words = a instanceof DeltaAttention || a.open ? null : a, all = [g, u, d, ...(words ? [words.qa, words.qb, words.ka, words.kb, words.o] : [])].map((m) => m.lies), on = all[0]?.on;
+    const { g, u, d } = own, words = a instanceof DeltaAttention ? null : a, all = [g, u, d, ...(words ? [words.qa, words.qb, words.ka, words.kb, words.o] : [])].map((m) => m.lies), on = all[0]?.on;
     if (!on || all.some((l) => l?.on !== on)) return;
     const [lg, lu, ld, la, lb, lka, lkb, lo] = all as Lies[], shared = (w: Float32Array) => { const v = new Float64Array(new SharedArrayBuffer(w.length * 8)); v.set(w); return v; };
-    this.c = { on: Stretch.on(on), a: words ? { qa: la, qb: lb, ka: lka, kb: lkb, o: lo, qn: shared(words.qn), kn: shared(words.kn) } : undefined, own: { g: lg, u: lu, d: ld }, before: shared(before), after: shared(after), w: gate?.rows ?? null };
+    this.c = { on: Stretch.on(on), a: words ? { qa: la, qb: lb, ka: lka, kb: lkb, o: lo, qn: shared(words.qn), kn: shared(words.kn), open: words.open } : undefined, tables: a instanceof DeltaAttention ? a.lies() : undefined, own: { g: lg, u: lu, d: ld }, before: shared(before), after: shared(after), w: gate?.rows ?? null };
   }
   private readonly c?: InC;
 
@@ -202,6 +201,7 @@ export class FloorLayer {
     if (a instanceof DeltaAttention) {
       r.tables!.back(r.count);
       r.count += xs.length;
+      if (this.c?.tables) return this.c.on.remember(this.c.tables, this.s, this.c.before, xs, r.tables!);
       return a.attend(xs.map((x) => rmsNorm(x, this.before, this.s.eps)), r.tables!, each).map((y, t) => sum(xs[t], y));
     }
     if (this.c?.a && !first && r.past instanceof Past && r.past.native) {
