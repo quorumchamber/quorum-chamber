@@ -4,7 +4,7 @@
 import { cut, keywords, passages, restsOn, type Found } from './lookup.ts';
 
 /** What was on a page: its name, the site it is on, and its words. `part`: only what was marked with the pointer. */
-export type Grabbed = { title: string; host: string; text: string; part?: boolean };
+export type Grabbed = { title: string; host: string; text: string; /** All of its words, short lines and tables too, for a page short enough to be read whole. */ all: string; part?: boolean };
 
 const MARK = 'quorum:', /** Letters taken at most: about forty pages. */ MOST = 120_000;
 /** Letters of a page that are read as soon as it lands: about a thousand tokens. */
@@ -19,6 +19,16 @@ export const button = (site: string) => `javascript:${encodeURIComponent(taking(
 /** The name of the window for these words, the way the button gives it. */
 export const carrying = (title: string, host: string, text: string) => MARK + JSON.stringify([title, host, text.slice(0, MOST), 0]);
 
+/** The list of what a paper cites, at its end. It is full of names and numbers of other papers, and none of them answer a question about this one. */
+const CITED = /^[ \t]*(?:\d+\.?[ \t]+)?(?:references|bibliography|works cited|literature cited)[ \t]*:?[ \t]*$/gim;
+function own(text: string) {
+  const from = [...text.matchAll(CITED)].map((m) => m.index).filter((at) => at > text.length * 0.3)[0];
+  if (from === undefined) return text;
+  // What comes after the list, an appendix for one, is the paper's own again.
+  const list = text.slice(from), end = /\n[ \t]*(?:appendix|appendices|supplementa)[^\n]{0,90}\n/i.exec(list.slice(200));
+  return text.slice(0, from) + (end ? list.slice(200 + end.index) : '');
+}
+
 /** Lines that say something. Menus, buttons and captions of a word or two are left out. */
 export const clean = (text: string): string => text.replace(/\r/g, '').replace(/[\t\u00a0 ]+/g, ' ').split(/\n+/).map((l) => l.trim()).filter((l, i, all) => l.length >= 25 && l !== all[i - 1]).join('\n');
 
@@ -28,8 +38,8 @@ export function read(name: string): Grabbed | null {
   try {
     const [title, host, text, part] = JSON.parse(name.slice(MARK.length)) as unknown[];
     if (typeof title !== 'string' || typeof host !== 'string' || typeof text !== 'string') return null;
-    const words = clean(text) || text.trim();
-    return words.length < 40 ? null : { title: title.trim().replace(/\s+/g, ' ').slice(0, 160) || host, host: host.replace(/^www\./, '').slice(0, 80), text: words, ...(part ? { part: true } : {}) };
+    const words = clean(own(text)) || text.trim();
+    return words.length < 40 ? null : { title: title.trim().replace(/\s+/g, ' ').slice(0, 160) || host, host: host.replace(/^www\./, '').slice(0, 80), text: words, all: text, ...(part ? { part: true } : {}) };
   } catch { return null; }
 }
 

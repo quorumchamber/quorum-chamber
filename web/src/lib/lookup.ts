@@ -140,7 +140,7 @@ export function restsOn(q: string, answer: string, found: Found): { title: strin
   for (const block of found.text.split('\n\n')) {
     const [title, ...rest] = block.split('\n');
     for (const sentence of rest.flatMap(sentencesOf)) {
-      const words = new Set(sentence.replace(/(\d),(?=\d{3}\b)/g, '$1').match(/\d+(?:\.\d+)?|[\p{L}’'-]+/gu)?.map(stem)), hit = [...facts].filter((f) => words.has(f)).length;
+      const words = new Set(sentence.replace(/(\d),(?=\d{3}\b)/g, '$1').match(/\d+(?:\.\d+)?|[\p{L}’'-]+/gu)?.map(stem)), hit = [...facts].reduce((n, f) => n + (words.has(f) ? (/^\d/.test(f) ? 1.6 : 1) : 0), 0);
       if (!hit) continue;
       const score = (2 * hit) / Math.sqrt(facts.size) + [...asked].filter((w) => w.length > 2 && !DULL.has(w) && words.has(w)).length * 0.5 - sentence.length / 1200;
       if (!best || score > best.score) best = { title, sentence, score };

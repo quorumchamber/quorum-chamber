@@ -37,8 +37,9 @@ export const Read = ({ found }: { found: Found }) => (
 );
 
 /** The sentence the answer seems to come from, to check it against. */
-export function RestsOn({ q, answer, found }: { q: string; answer: string; found: Found }) {
+export function RestsOn({ q, answer, found, told }: { q: string; answer: string; found: Found; /** The names it brought along are pointed out already. */ told: boolean }) {
   const on = useMemo(() => restsOn(q, answer, found), [q, answer, found]);
+  if (!on && told) return null;
   return (
     <figure className={s.on}>
       {on ? <><blockquote cite={urlOf(on.title)}>{on.sentence}</blockquote><figcaption>The line closest to this answer, from <a href={urlOf(on.title)} target="_blank" rel="noreferrer">{on.title}</a> on Wikipedia</figcaption></> : <figcaption>No line it read has a name or a number from this answer in it. Check this one yourself.</figcaption>}

@@ -20,9 +20,11 @@ import { Decode } from './Decode';
 import { colored, doneBy, hueIn, OwnSeats, useOwnSeats, type Did } from './OwnSeats';
 import { LookUp, Read, RestsOn } from './LookUp';
 import { LineOn, PageAsked, PageBar } from './PageBar';
+import { Unsaid } from './Unsaid';
 import { Roll } from './Roll';
 import { fenced, together } from '@/lib/answer';
-import { front, given, opening, read as readName, type Grabbed } from '@/lib/grab';
+import { front, given, isLong, opening, read as readName, type Grabbed } from '@/lib/grab';
+import { markedToks, marksIn, type Mark } from '@/lib/unsaid';
 import { useEarly, type EarlyRead } from '@/lib/readEarly';
 import { pauseAfter, worthBeginning, type Asked, type Soon } from '@/lib/soon';
 import { askable, searchFor, withText, type Found } from '@/lib/lookup';
@@ -61,6 +63,20 @@ type UserTurn = { role: 'user'; text: string; /** What was looked up for it, sen
 type BotTurn = { role: 'assistant'; gone?: boolean; toks: Tok[]; queue: number | null; prefillMs: number | null; /** Tokens of the question read so far, of how many. */ read?: [number, number]; /** Tokens of it read before Ask. */ early?: number; /** Tokens of the answer that were there when Ask was pressed. */ ready?: number; done: DoneEv | null; error: string | null; /** Seats left empty for this answer. */ home: number; /** What its dice were thrown from. */ seed: string; /** What was sent for it. */ sent: Sent; /** Seats this tab held for it. */ own: number[]; /** Tokens written so far while the same answer is written once more over the first. */ redo?: number | null; /** Why that stopped. */ stopped?: string; /** The seats that put it before the others in line: the asker's own, or lent by a friend. */ mine?: number; lent?: boolean };
 type Turn = UserTurn | BotTurn;
 const sentAs = (q: string, found: Along) => (found.page ? front(found) + q : withText(q, found));
+/** A question this long has a text in it to compare the answer with. */
+const PASTED = 600, NONE: readonly Mark[] = [];
+type Brought = { marks: readonly Mark[]; answer: string; where: string };
+/** What the answer in turn `ti` says that nothing it had to go by has: the parts of a page it was given, what was looked up, or a text in the question. */
+function offIn(turns: readonly Turn[], ti: number): Brought | null {
+  const t = turns[ti] as BotTurn, u = turns[ti - 1] as UserTurn;
+  if (!t.done || t.gone) return null;
+  const answer = t.toks.map((k) => k.text).join('');
+  if (answer.includes('```')) return null;
+  const [given, where] = u.about
+    ? [[...turns.slice(0, ti).flatMap((x) => (x.role === 'user' && !x.gone && x.about === u.about && x.found ? [x.found.text] : [])), isLong(u.about) ? '' : u.about.all].join('\n'), isLong(u.about) ? 'in the part it read' : 'on the page']
+    : u.found ? [u.found.text, 'in what it read'] : u.text.length >= PASTED ? [u.text, 'in the text you gave it'] : [null, ''];
+  return given === null ? null : { marks: marksIn(answer, given, u.text), answer, where };
+}
 /** The longest answer asked for here, in tokens: about a page. The floor keeps it shorter when many ask at once. */
 /** The first answer of a talk has nothing before it, so a link can have the model write it again for somebody else. */
 function Resend({ q, t }: { q: string; t: BotTurn }) {
@@ -129,9 +145,9 @@ function boldParts(texts: string[]): { text: string; bold: boolean }[][] {
   );
 }
 /** An answer's tokens, each a thing to point at. Words that came back from one trip to the seats share a tint. */
-function Answer({ toks, own, redo, pinned, onPin }: { toks: Tok[]; own: number[]; redo: number | null; pinned: number | null; onPin: ((tok: number | null) => void) | null }) {
+function Answer({ toks, own, redo, pinned, marks, onPin }: { toks: Tok[]; own: number[]; redo: number | null; pinned: number | null; marks: readonly Mark[]; onPin: ((tok: number | null) => void) | null }) {
   // With seats of this tab at work the color says which words were theirs, so the tint of words that came together steps back.
-  const texts = toks.map((k) => k.text), bold = boldParts(texts), kind = fenced(texts), trip = together(toks), mine = own.length ? doneBy(toks).by : null;
+  const texts = toks.map((k) => k.text), bold = boldParts(texts), kind = fenced(texts), trip = together(toks), mine = own.length ? doneBy(toks).by : null, off = marks.length ? markedToks(texts, marks) : null;
   return toks.map((_, i) => (
     <span
       key={i}
@@ -141,13 +157,19 @@ function Answer({ toks, own, redo, pinned, onPin }: { toks: Tok[]; own: number[]
       onMouseLeave={() => onPin?.(null)}
       onClick={() => onPin?.(i)}
     >
-      <Parts parts={kind[i] === 'code' ? [{ text: texts[i], bold: false }] : bold[i]} />
+      {off?.[i] && bold[i].length ? <Off parts={bold[i]} /> : <Parts parts={kind[i] === 'code' ? [{ text: texts[i], bold: false }] : bold[i]} />}
     </span>
   ));
 }
 const Parts = ({ parts }: { parts: { text: string; bold: boolean }[] }) => (
   <>{parts.map((p, i) => (p.bold ? <b key={i}>{p.text}</b> : <span key={i}>{p.text}</span>))}</>
 );
+
+/** A word with a mark under it, and none under the space before it. */
+function Off({ parts: [first, ...rest] }: { parts: { text: string; bold: boolean }[] }) {
+  const word = first.text.trimStart();
+  return <>{first.text.slice(0, first.text.length - word.length)}<span className={s.off}><Parts parts={[{ ...first, text: word }, ...rest]} /></span></>;
+}
 
 const reduced = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -649,7 +671,7 @@ export function RealChamber() {
                   <div key={ti} className={s.bot} data-turn={ti} data-gone={t.gone || undefined}>
                     <span className={s.who}>{t.gone ? 'Chamber, from memory' : (turns[ti - 1] as UserTurn).found && !(turns[ti - 1] as UserTurn).about ? 'Chamber, after reading' : 'Chamber'}</span>
                     <p className={s.answer}>
-                      <Answer toks={t.toks} own={t.own} redo={t.redo ?? null} pinned={pin?.turn === ti ? pin.tok : null} onPin={running ? null : (tok) => setPin(tok === null ? null : { turn: ti, tok })} />
+                      <Answer toks={t.toks} own={t.own} redo={t.redo ?? null} pinned={pin?.turn === ti ? pin.tok : null} marks={offIn(turns, ti)?.marks ?? NONE} onPin={running ? null : (tok) => setPin(tok === null ? null : { turn: ti, tok })} />
                       {!t.done && !t.error && <span className={s.caret} />}
                     </p>
                     {t.queue !== null && t.queue > 0 && <p className="note">{t.queue === 1 ? 'One answer ahead of yours' : `${t.queue} answers ahead of yours`}</p>}
@@ -657,9 +679,10 @@ export function RealChamber() {
                     {t.error && <p className={s.err}>{t.error}</p>}
                     {t.done?.stopped === false && !t.home && ti === turns.length - 1 && t.redo == null && <p className={s.goOn}><button type="button" className="btn btn-ghost" disabled={running || !ready} onClick={() => { step('goon'); ask('Go on from where you stopped.'); }}>Go on</button><span>It stopped at {t.done.tokens} tokens, with more to say.</span></p>}
                     {t.done && (() => {
-                      const u = turns[ti - 1] as UserTurn, first = turns[ti - 3];
-                      if (u.about) return <LineOn page={u.about} q={u.text} answer={t.toks.map((k) => k.text).join('')} />;
-                      if (u.found) return <RestsOn q={u.text} answer={t.toks.map((k) => k.text).join('')} found={u.found} />;
+                      const u = turns[ti - 1] as UserTurn, first = turns[ti - 3], answer = t.toks.map((k) => k.text).join(''), by = offIn(turns, ti);
+                      if (u.about) return <>{by && <Unsaid {...by} />}<LineOn page={u.about} q={u.text} answer={answer} /></>;
+                      if (u.found) return <>{by && <Unsaid {...by} />}<RestsOn q={u.text} answer={answer} found={u.found} told={!!by?.marks.length} /></>;
+                      if (by) return <Unsaid {...by} />;
                       return ti === turns.length - 1 && !t.home && t.redo == null && askable(u.text) && !ofUs(u.text) && <LookUp key={ti} q={searchFor(u.text, first?.role === 'user' ? first.text : undefined)} busy={running || !ready} onFound={(f) => ask(u.text, 0, f)} />;
                     })()}
                     {t.done && ti === turns.length - 1 && !t.home && !!status?.own && <OwnSeats toks={t.toks} own={own} again={t.redo != null} stopped={t.stopped ?? ''} asked={t.own} busy={running || !ready} onTake={(seat) => void takeOwn(ti, seat)} />}

@@ -57,3 +57,11 @@ test('a question about the whole is told from a question about one thing', () =>
 });
 
 test('lines of a word or two are left out', () => assert.equal(clean('Home\nMenu\u00a0 item\nA sentence that is long enough to say something.\nA sentence that is long enough to say something.\nShare'), 'A sentence that is long enough to say something.'));
+
+test('what a paper cites at its end is left out, and an appendix after it stays', () => {
+  const cited = Array.from({ length: 12 }, (_, i) => `[${i}]\nA. Backlund and L. Petersson (2025)\nByteScale: training on more than 12,000 gpus, part ${i}.`).join('\n');
+  const g = read(press({ title: 'Ships', parts: [`${long}\nReferences\n${cited}\nAppendix AHyper-Parameters\nThe rudder of every ship was nine meters long in this study.`] }).name!)!;
+  assert.ok(!g.text.includes('12,000')); assert.ok(g.text.includes('nine meters')); assert.ok(g.all.includes('12,000'));
+  const early = read(press({ title: 'Ships', parts: [`References\n${long}`] }).name!)!;
+  assert.ok(early.text.length > 5000);
+});

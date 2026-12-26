@@ -67,6 +67,8 @@ a.chip { display: block; text-decoration: none; }
 .withA, .withB { border-radius: 0; }
 .withA { background: rgba(154, 107, 255, 0.34); }
 .withB { background: rgba(34, 181, 236, 0.3); }
+/* Brought along by the model: a number or a name that its text doesn't have. */
+.off { text-decoration: underline wavy var(--amber) 1.5px; text-underline-offset: 5px; text-decoration-skip-ink: none; }
 .code { font-family: var(--mono); font-size: 14px; }
 .fence { font-family: var(--mono); font-size: 13px; color: var(--text-3); }
 .key { display: inline-block; width: 18px; height: 10px; margin-right: var(--s2); border-radius: 2px; background: linear-gradient(90deg, rgba(154, 107, 255, 0.6) 50%, rgba(34, 181, 236, 0.55) 50%); }

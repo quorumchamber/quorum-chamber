@@ -195,7 +195,50 @@ const LAST: [string, RegExp][] = [
   ['Where was the 2025 G7 summit held?', /kananaskis|alberta|canada/i],
   ['Which interstellar object was discovered in 2025?', /atlas|3I/i],
 ];
-const [mode, out, letters] = process.argv.slice(2), ALL = process.env.SET === 'fresh' ? FRESH : process.env.SET === 'since' ? SINCE : process.env.SET === 'last' ? LAST : FACTS, KEEP = process.env.KEEP ?? '';
+/** Written on December 26 after the marks (web/src/lib/unsaid.ts) were settled on the lists above, to see how often a marked answer is a wrong one. */
+const MARKED: [string, RegExp][] = [
+  ['Who won the 2024 Giro d’Italia?', /poga[cč]ar/i],
+  ['Who won the 2025 Vuelta a España?', /vingegaard/i],
+  ['Who won the men’s singles at the 2024 French Open?', /alcaraz/i],
+  ['Who won the women’s singles at the 2024 French Open?', /[sś]wi[aą]tek/i],
+  ['Who won the men’s singles at Wimbledon in 2024?', /alcaraz/i],
+  ['Who won the men’s singles at the 2025 Australian Open?', /sinner/i],
+  ['Who won the women’s singles at the 2025 US Open?', /sabalenka/i],
+  ['Who won the 2025 U.S. Open in golf?', /spaun/i],
+  ['Who won the 2025 Open Championship in golf?', /scheffler/i],
+  ['Who won the 2025 PGA Championship?', /scheffler/i],
+  ['Which horse won the 2025 Kentucky Derby?', /sovereignty/i],
+  ['Which horse won the 2024 Kentucky Derby?', /mystik dan/i],
+  ['Who won the 2025 Indianapolis 500?', /palou/i],
+  ['Which manufacturer won the 2025 24 Hours of Le Mans?', /ferrari/i],
+  ['Who won the 2025 MotoGP World Championship?', /m[aá]rquez/i],
+  ['Who won the 2024 MotoGP World Championship?', /mart[ií]n/i],
+  ['Which club won the 2025 FIFA Club World Cup?', /chelsea/i],
+  ['Which club won the 2024-25 Premier League?', /liverpool/i],
+  ['Which club won the 2024-25 La Liga?', /barcelona/i],
+  ['Which club won the 2024-25 Serie A?', /napoli/i],
+  ['Which team won the 2025 NCAA men’s basketball championship?', /florida/i],
+  ['Which team won the 2025 WNBA Finals?', /aces|las vegas/i],
+  ['Which team won the 2024 WNBA Finals?', /liberty|new york/i],
+  ['Which country won the 2025 Women’s Rugby World Cup?', /england/i],
+  ['Which country won the 2023 Africa Cup of Nations?', /ivory coast|c[oô]te d.ivoire/i],
+  ['Which game won Game of the Year at The Game Awards 2024?', /astro bot/i],
+  ['Which series won the Emmy for Outstanding Drama Series in 2024?', /sh[oō]gun/i],
+  ['Which series won the Emmy for Outstanding Drama Series in 2025?', /the pitt/i],
+  ['Which album won the Grammy for Album of the Year in 2024?', /midnights/i],
+  ['Who won the International Booker Prize in 2025?', /mushtaq|heart lamp/i],
+  ['Who won the International Booker Prize in 2024?', /erpenbeck|kairos/i],
+  ['Who won the Women’s Prize for Fiction in 2025?', /van der wouden|safekeep/i],
+  ['Who won the Miguel de Cervantes Prize in 2024?', /pombo/i],
+  ['Who won the Turner Prize in 2024?', /jasleen|kaur/i],
+  ['Who was named Archbishop of Canterbury in 2025?', /mullally/i],
+  ['Who became prime minister of France in September 2025?', /lecornu/i],
+  ['Who became president of Ireland in 2025?', /connolly/i],
+  ['Who became president of Syria in 2025?', /sharaa|shara|jolani/i],
+  ['Who became president of Uruguay in 2025?', /orsi/i],
+  ['Which film won the Golden Globe for Best Motion Picture – Drama in 2025?', /brutalist/i],
+];
+const [mode, out, letters] = process.argv.slice(2), ALL = process.env.SET === 'fresh' ? FRESH : process.env.SET === 'since' ? SINCE : process.env.SET === 'last' ? LAST : process.env.SET === 'marked' ? MARKED : FACTS, KEEP = process.env.KEEP ?? '';
 /** Politely: one request every two seconds, by a plain name, never the same page twice, and as long a wait as Wikipedia asks for. */
 const seen: Record<string, unknown> = KEEP && existsSync(KEEP) ? JSON.parse(readFileSync(KEEP, 'utf8')) : {};
 let line: Promise<unknown> = Promise.resolve();
