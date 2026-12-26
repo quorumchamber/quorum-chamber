@@ -9,7 +9,7 @@
 .face figcaption { margin-top: var(--s3); font-size: 13px; line-height: 1.6; color: var(--text-3); text-wrap: pretty; }
 
 .side { min-width: 0; display: flex; flex-direction: column; }
-.side h3 { margin: 0 0 var(--s2); font-size: 28px; font-weight: 500; letter-spacing: -0.03em; line-height: 1.15; }
+.side h2, .side h3 { text-wrap: balance; margin: 0 0 var(--s2); font-size: 28px; font-weight: 500; letter-spacing: -0.03em; line-height: 1.15; }
 .side > p { margin: 0; font-size: 15px; line-height: 1.6; color: var(--text-2); text-wrap: pretty; }
 .pick { display: flex; align-items: center; gap: var(--s3); margin: var(--s5) 0 var(--s2); }
 .pick label { font-size: 14px; color: var(--text-2); }
@@ -40,6 +40,6 @@
   .real { grid-template-columns: minmax(0, 1fr); gap: var(--s5); padding: var(--s5); }
   /* The button comes before the picture, so that the portrait appears right under the thumb that asked for it. */
   .face { order: 2; }
-  .side h3 { font-size: 24px; }
+  .side h2, .side h3 { font-size: 24px; }
   .acts :global(.btn) { flex: 1 1 100%; }
 }

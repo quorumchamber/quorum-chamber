@@ -5,7 +5,7 @@ import { fits, LING, LING_PARAMS, percent } from '@/lib/fits';
 import { preview } from '@/lib/preview';
 
 const whole = Math.round(LING.wholeGB), seats = LING.seats.toLocaleString('en-US'), calls = LING.rows * LING.topK, inExperts = (LING.seats * 3 * 4096 * 1280) / LING_PARAMS, computers = fits(16, LING).computers;
-const ABOUT = `Ling-3.3-flash takes about ${whole} GB of memory at 4 bits. Add your friends’ computers and see how much of it your group chat could hold.`;
+const ABOUT = `Ling-3.3-flash takes about ${whole} GB of memory at 4 bits. Add your friends’ computers and see how much of it your group chat could hold, or run one of its ${seats} experts in your browser.`;
 
 export const metadata: Metadata = {
   title: 'Run Ling-3.3-flash at home: memory, files and a group chat that could hold it | Quorum',

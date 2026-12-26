@@ -10,6 +10,7 @@ import { step } from '@/lib/step';
 import { Came } from './Came';
 import { Footer } from './Footer';
 import { Nav } from './Nav';
+import { OneLing, type Place } from './OneLing';
 import { Roll } from './Roll';
 import { Words } from './Words';
 import s from './Together.module.css';
@@ -18,7 +19,7 @@ const n = (x: number) => x.toLocaleString('en-US');
 const tint = (i: number, of: number, a = 1) => spectrumRgba(of < 2 ? 0.5 : (i % 2 ? i + of : i) / (2 * of - 1), a);
 
 /** A model's experts as a wheel, a ring for every layer that has them, with every computer's share as a slice of it. */
-function Wheel({ crew, m }: { crew: One[]; m: typeof LING }) {
+function Wheel({ crew, m, ran }: { crew: One[]; m: typeof LING; ran: Place[] }) {
   const ref = useRef<HTMLCanvasElement>(null), shown = useRef(0);
   useEffect(() => {
     const el = ref.current!, calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches, parts = slices(crew, m), end = parts.at(-1)?.to ?? 0;
@@ -38,6 +39,11 @@ function Wheel({ crew, m }: { crew: One[]; m: typeof LING }) {
           g.beginPath(); g.arc(size / 2 + r * x, size / 2 + r * y, d, 0, 7); g.fill();
         }
       }
+      for (const { row, expert } of ran) {
+        const a = -Math.PI / 2 + (Math.PI * 2 * (expert + 0.5)) / m.per, r = r0 + gap * row, x = size / 2 + r * Math.cos(a), y = size / 2 + r * Math.sin(a);
+        g.fillStyle = '#05070d'; g.beginPath(); g.arc(x, y, size * 0.0125, 0, 7); g.fill();
+        g.fillStyle = '#ffffff'; g.beginPath(); g.arc(x, y, size * 0.0082, 0, 7); g.fill();
+      }
     };
     const from = shown.current, began = performance.now();
     const move = (now: number) => {
@@ -50,7 +56,7 @@ function Wheel({ crew, m }: { crew: One[]; m: typeof LING }) {
     const watch = new ResizeObserver(() => draw(shown.current));
     watch.observe(el);
     return () => { cancelAnimationFrame(frame); watch.disconnect(); };
-  }, [crew, m]);
+  }, [crew, m, ran]);
   const { seats } = held(crew, 16, m);
   return <canvas ref={ref} role="img" aria-label={`A wheel of ${n(m.seats)} dots, one for each expert of ${m.name}. ${n(seats)} of them are lit, a slice for every computer.`} />;
 }
@@ -58,11 +64,11 @@ function Wheel({ crew, m }: { crew: One[]; m: typeof LING }) {
 /** `of`: the model a group adds itself up for. */
 export function Together({ of = 'glm', children }: { of?: 'glm' | 'ling'; children?: ReactNode }) {
   const ling = of === 'ling', m = ling ? LING : GLM_52, other = ling ? GLM_52 : LING;
-  const [crew, setCrew] = useState<One[]>([]), [name, setName] = useState(''), [before, setBefore] = useState(0), [copied, setCopied] = useState(false);
+  const [crew, setCrew] = useState<One[]>([]), [name, setName] = useState(''), [before, setBefore] = useState(0), [copied, setCopied] = useState(false), [ran, setRan] = useState<Place[]>([]);
   const all = held(crew, 16, m), link = `${brand.site}${m.path}#${written(crew)}`, full = crew.length >= MOST, mine = crew.length > before;
 
   useEffect(() => {
-    const read = () => { const c = crewOf(window.location.hash, MEMORY); setCrew(c); setBefore(c.length); if (c.length) step('invited'); };
+    const read = () => { if (window.location.hash === '#one') return; const c = crewOf(window.location.hash, MEMORY); setCrew(c); setBefore(c.length); if (c.length) step('invited'); };
     read();
     addEventListener('hashchange', read);
     return () => removeEventListener('hashchange', read);
@@ -87,7 +93,7 @@ export function Together({ of = 'glm', children }: { of?: 'glm' | 'ling'; childr
             <div className={s.left}>
               <h1 className="display" data-r=""><Words>{ling ? 'Could your group chat hold' : 'How much AI is in'}</Words><br /><span className="lit"><Words>{ling ? 'Ling-3.3-flash?' : 'your group chat?'}</Words></span></h1>
               <p className="lede">{before ? `${listed(crew.slice(0, before))} in already. Add your computer, then send the link back so the next one can.` : ling ? `It came out for Christmas, it’s free to download, and its makers’ guide asks for eight data center GPUs. It also comes apart into ${n(m.seats)} experts of ${m.expertMB} MB each. Add your computer, then send the link to the group.` : `${m.name} is free to download and takes about 404 GB of memory. Almost nobody has that. A group chat might. Add your computer, then send the link to the group.`}</p>
-              <p className={s.other}>{ling ? 'Or see how much of ' : 'New this week: see how much of '}<a className="link" href={`${other.path}${crew.length ? `#${written(crew)}` : ''}`}>{other.name}</a> {ling ? 'it would hold.' : 'your group could hold.'}</p>
+              <p className={s.other}>{ling ? 'Or see how much of ' : 'New this week: see how much of '}<a className="link" href={`${other.path}${crew.length ? `#${written(crew)}` : ''}`}>{other.name}</a> {ling ? <>it would hold, or <button type="button" className={`link ${s.jump}`} onClick={() => document.getElementById('one')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}>run one expert right now</button>.</> : 'your group could hold.'}</p>
               <div className={s.add}>
                 <label htmlFor="crew-name">Whose computer? <span>You can leave this empty</span></label>
                 <input id="crew-name" value={name} onChange={(e) => setName(tidy(e.target.value))} maxLength={LONG * 2} autoComplete="off" placeholder="A first name or a nickname" />
@@ -108,7 +114,7 @@ export function Together({ of = 'glm', children }: { of?: 'glm' | 'ling'; childr
             </div>
             <div className={s.right}>
               <div className={s.wheel}>
-                <Wheel crew={crew} m={m} />
+                <Wheel crew={crew} m={m} ran={ran} />
                 <p aria-hidden="true"><b className="num"><Roll value={all.share && !all.whole ? percent(Math.min(0.99, all.share)) : all.whole ? '100%' : '0%'} /></b><small>of {m.name}</small></p>
               </div>
               <div className={s.sum} aria-live="polite">
@@ -124,7 +130,8 @@ export function Together({ of = 'glm', children }: { of?: 'glm' | 'ling'; childr
               </div>
             </div>
           </div>
-          <p className={s.how}>If all of that memory were free, with the model packed to 4 bits: {n(m.seats)} experts of about {m.expertMB} MB, and {ling ? 'about ' : ''}{m.floorGB} GB that every word goes through. {ling && 'We worked that out from the shapes its makers published, and haven’t packed it ourselves. '}The names and sizes live in the link itself and are never sent to us. {ling ? `${m.name} doesn’t run on Quorum today.` : `${m.name}’s seats aren’t open yet.`} A smaller open model already runs split up this way: <Link className="link" href="/live/">ask it something</Link>, or <Link className="link" href="/room/">bring the group chat into it</Link>.</p>
+          {ling && <OneLing ran={ran} onRan={(p) => setRan((all) => [...all.filter((q) => q.row !== p.row || q.expert !== p.expert), p])} />}
+          <p className={s.how}>If all of that memory were free, with the model packed to 4 bits: {n(m.seats)} experts of about {m.expertMB} MB, and {ling ? 'about ' : ''}{m.floorGB} GB that every word goes through. {ling && 'We worked that out from the shapes its makers published, and haven’t packed the whole of it ourselves. '}The names and sizes live in the link itself and are never sent to us. {ling ? `${m.name} doesn’t run on Quorum today.` : `${m.name}’s seats aren’t open yet.`} A smaller open model already runs split up this way: <Link className="link" href="/live/">ask it something</Link>, or <Link className="link" href="/room/">bring the group chat into it</Link>.</p>
           {children}
         </div>
       </main>

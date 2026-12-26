@@ -63,15 +63,15 @@ export async function makeSeat(seat: number, on: (p: Progress) => void, crew: Wo
   return { blob, print: hex(got), same: known.length === 32 && got.every((v, i) => v === known[i]), readMs, packMs };
 }
 
-/** A portrait seats the expert's 2,048 neurons in a half circle: 26 rows, evenly spaced, in order from left to right. */
-const ROWS = 26, INNER = 0.34;
+/** A portrait seats an expert's neurons in a half circle, in order from left to right: 26 evenly spaced rows for the 2,048 of GLM-5.2. */
+const INNER = 0.34, rowsFor = (neurons: number) => Math.round(26 * Math.sqrt(neurons / 2048));
 export const NEURONS = INTER;
-export function chairs(): { x: number; y: number }[] {
-  const radii = Array.from({ length: ROWS }, (_, i) => INNER + ((1 - INNER) * i) / (ROWS - 1)), all = radii.reduce((a, b) => a + b, 0);
+export function chairs(many = NEURONS): { x: number; y: number }[] {
+  const rows = rowsFor(many), radii = Array.from({ length: rows }, (_, i) => INNER + ((1 - INNER) * i) / (rows - 1)), all = radii.reduce((a, b) => a + b, 0);
   let given = 0, sum = 0;
   const seats = radii.flatMap((r) => {
     sum += r;
-    const n = Math.round((NEURONS * sum) / all) - given;
+    const n = Math.round((many * sum) / all) - given;
     given += n;
     return Array.from({ length: n }, (_, k) => ({ r, a: Math.PI * (1 - k / (n - 1)) }));
   });
@@ -80,15 +80,15 @@ export function chairs(): { x: number; y: number }[] {
 
 export type Levels = { gate: ArrayLike<number>; up: ArrayLike<number> };
 /** How large each neuron's weights are, 0 to 1 among its own expert: what opens it (gate) and what it carries (up). */
-export function neurons(blob: Uint8Array): Levels {
-  const view = new DataView(blob.buffer, blob.byteOffset, blob.length), blocks = HIDDEN / BLOCK;
-  const [gate, up] = [0, matrixBytes(INTER, HIDDEN)].map((at) => {
-    const sAt = at + (INTER * HIDDEN) / 2, uAt = sAt + INTER * blocks * 2, size = new Float64Array(INTER);
-    for (let r = 0; r < INTER; r++) {
+export function neurons(blob: Uint8Array, hidden = HIDDEN, inter = INTER): Levels {
+  const view = new DataView(blob.buffer, blob.byteOffset, blob.length), blocks = hidden / BLOCK;
+  const [gate, up] = [0, matrixBytes(inter, hidden)].map((at) => {
+    const sAt = at + (inter * hidden) / 2, uAt = sAt + inter * blocks * 2, size = new Float64Array(inter);
+    for (let r = 0; r < inter; r++) {
       for (let b = 0; b < blocks; b++) size[r] += view.getUint16(sAt + (r * blocks + b) * 2, true);
       size[r] = Math.log(size[r] * view.getFloat32(uAt + r * 4, true) + 1e-12);
     }
-    const order = size.slice().sort(), low = order[Math.floor(INTER * 0.02)], high = order[Math.floor(INTER * 0.995)];
+    const order = size.slice().sort(), low = order[Math.floor(inter * 0.02)], high = order[Math.floor(inter * 0.995)];
     return size.map((v) => Math.min(1, Math.max(0, (v - low) / (high - low || 1))));
   });
   return { gate, up };
@@ -102,8 +102,8 @@ const tone = (v: number) => {
 
 /** Draws the portrait, `w` wide with its middle at `cx` and its floor at `floor`. Colour is the gate, size is the up. */
 export function drawPortrait(g: CanvasRenderingContext2D, { gate, up }: Levels, cx: number, floor: number, w: number) {
-  const gap = ((w / 2) * (1 - INNER)) / (ROWS - 1);
-  chairs().forEach(({ x, y }, i) => {
+  const gap = ((w / 2) * (1 - INNER)) / (rowsFor(gate.length) - 1);
+  chairs(gate.length).forEach(({ x, y }, i) => {
     g.fillStyle = tone(gate[i]);
     g.beginPath();
     g.arc(cx + (x * w) / 2, floor - (y * w) / 2, gap * (0.2 + 0.26 * up[i]), 0, Math.PI * 2);

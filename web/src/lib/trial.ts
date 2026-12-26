@@ -105,12 +105,12 @@ export class TrialSeat {
   }
 
   /** One call: 6,144 numbers in, 6,144 numbers out. */
-  answer = (h: Held, input: ArrayLike<number>): Float32Array => this.work(h, squeeze(input));
+  answer = (h: Held, input: ArrayLike<number>, limit?: number): Float32Array => this.work(h, squeeze(input), limit);
 
-  /** The same, for a vector that already came as twelve-bit integers. */
-  work(h: Held, x: { q: Int16Array; scale: number }): Float32Array {
+  /** The same, for a vector that already came as twelve-bit integers. Some models cut what a neuron opens and carries off at a `limit`. */
+  work(h: Held, x: { q: Int16Array; scale: number }, limit = Infinity): Float32Array {
     const g = this.times(h.gate, x), u = this.times(h.up, x), mid = new Float64Array(this.inter);
-    for (let i = 0; i < mid.length; i++) mid[i] = silu(g[i]) * u[i];
+    for (let i = 0; i < mid.length; i++) mid[i] = Math.min(limit, silu(g[i])) * Math.max(-limit, Math.min(limit, u[i]));
     return Float32Array.from(this.times(h.down, squeeze(mid)));
   }
 }
