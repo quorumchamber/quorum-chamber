@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { asksNow, fromBox } from '@/lib/holder';
 import { lookUp, MOST_READ, restsOn, urlOf, type Found } from '@/lib/lookup';
 import type { EarlyRead } from '@/lib/readEarly';
 import { step } from '@/lib/step';
@@ -18,7 +19,7 @@ export function LookUp({ q, busy, onFound }: { /** What to search for. */ q: str
   return (
     <p className={s.row}>
       <button type="button" className="btn btn-ghost" disabled={busy || is === 'looking'} onClick={() => void go()}>{is === 'looking' ? 'Looking it up' : 'Look it up'}</button>
-      <span role="status">{is === 'failed' ? 'Wikipedia didn’t answer. Try again in a moment.' : 'Your browser searches Wikipedia, and the model answers again from what it finds.'}</span>
+      <span role="status">{is === 'failed' ? 'Wikipedia didn’t answer. Try again in a moment.' : `${asksNow(q) ? 'That was from memory, and its memory is a few years old. ' : ''}Your browser searches Wikipedia, and the model answers again from what it finds.`}</span>
     </p>
   );
 }
@@ -27,7 +28,7 @@ const names = (found: Found) => found.from.map(({ title, url }, i) => <span key=
 
 /** Under the box: the switch that has every question of fact looked up while it is typed, and how far that is. */
 export function LookFirst({ on, set, typing, looking, none, found, read, ready, begun, soon }: { on: boolean; set: (is: boolean) => void; /** Something is in the box, */ typing: boolean; looking: boolean; none: boolean; found: Found | null; read: EarlyRead | null; ready: boolean; begun: boolean; /** The floor begins answers before Ask. */ soon: boolean }) {
-  const about = found?.from[0]?.title;
+  const about = found?.from[0]?.title.replace(/\.$/, '');
   const says = begun ? 'Your answer has started. Press Ask to see it.'
     : !on ? (soon ? 'It starts on your answer while you type.' : '')
     : looking ? 'Looking it up'
@@ -57,7 +58,7 @@ export function RestsOn({ q, answer, found, told }: { q: string; answer: string;
   if (!on && told) return null;
   return (
     <figure className={s.on}>
-      {on ? <><blockquote cite={urlOf(on.title)}>{on.sentence}</blockquote><figcaption>The line closest to this answer, from <a href={urlOf(on.title)} target="_blank" rel="noreferrer">{on.title}</a> on Wikipedia</figcaption></> : <figcaption>No line it read has a name or a number from this answer in it. Check this one yourself.</figcaption>}
+      {on ? <><blockquote cite={urlOf(on.title)}>{on.sentence.replace(/\(\s*[;,]\s*/g, '(')}</blockquote><figcaption>{fromBox(on.sentence) ? 'From the box at the top of' : 'The line closest to this answer, from'} <a href={urlOf(on.title)} target="_blank" rel="noreferrer">{on.title}</a> on Wikipedia</figcaption></> : <figcaption>No line it read has a name or a number from this answer in it. Check this one yourself.</figcaption>}
     </figure>
   );
 }

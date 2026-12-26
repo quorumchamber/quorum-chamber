@@ -1,6 +1,8 @@
 // Looks a question up on Wikipedia, in the visitor's own browser, and cuts out the few passages that seem to hold the answer, so
 // that the live model can answer from them instead of from memory. Wikipedia's text is CC BY-SA 4.0: whoever shows it links to it.
 
+import { asksNow, boxes, holder, saysNow, SHORT } from './holder.ts';
+
 const API = 'https://en.wikipedia.org/w/api.php';
 const DULL = new Set('a an the is are was were be been being do does did has have had can could will would should may might must of in on at to from for by with about into over after before between and or but not no so as than then there here it its this that these those he she they them his her their we you i me my your our what which who whom whose when where why how many much long far tall high old big large deep wide fast heavy year name called tell give please say explain answer one word short sentence sentences first last also any some'.split(' '));
 
@@ -37,7 +39,7 @@ export function passages(article: Article): Passage[] {
     const h = /^(=+)\s*(.*?)\s*\1$/.exec(line.trim());
     if (h) { if (/^(references|see also|external links|further reading|notes|sources|bibliography)$/i.test(h[2]) && h[1].length === 2) break; head = h[2]; continue; }
     const t = line.trim();
-    if (t.length < 40 && !/\d/.test(t)) continue;
+    if (t.length < 40 && !/\d/.test(t) && !saysNow(t)) continue;
     let part = '';
     for (const s of pieces(t)) {
       if (part && part.length + s.length > 520) { all.push({ title, at: all.length, text: part.trim() }); part = ''; }
@@ -53,13 +55,19 @@ export function passages(article: Article): Passage[] {
   return whole;
 }
 
+/** What a sentence that names today's holder of a post is worth. */
+const HOLDS = 9;
+const CROWNED = ['king', 'queen', 'emperor', 'monarch'].map(stem);
 /** The passages with the question's words in them, best first (BM25). */
-export function rank(q: string, all: readonly Passage[]): { p: Passage; score: number }[] {
+export function rank(q: string, all: readonly Passage[]): { p: Passage; score: number; /** What it was given for naming today's holder of a post. */ told: number }[] {
   const want = [...new Set(keywords(q).flatMap(stems))], also = [...new Set(MEANS.filter(([r]) => r.test(q)).flatMap(([, w]) => stems(w)))].filter((w) => !want.includes(w)), docs = all.map((p) => p.words), mean = docs.reduce((n, d) => n + d.length, 0) / (docs.length || 1);
   const titles = new Map([...new Set(all.map((p) => p.title))].map((t) => [t, new Set(stems(t))])), heads = all.map((p) => titles.get(p.title)!);
   const idf = new Map([...want, ...also].map((w) => { const n = docs.filter((d) => d.includes(w)).length; return [w, Math.log(1 + (docs.length - n + 0.5) / (n + 0.5))]; }));
   const number = /\b(year|when|date|how (many|much|high|tall|long|far|old|deep|big|large|heavy|fast)|number|population|height|length|age)\b/i.test(q);
+  const now = asksNow(q);
   const whole = want.reduce((n, w) => n + idf.get(w)!, 0) || 1;
+  // Asked who holds a post, the sentence that names today's holder beats every other, as long as it is about that post.
+  const tells = (p: Passage, i: number) => Math.max(0, ...pieces(p.text).filter(saysNow).map((x) => { const have = new Set([...stems(x), ...(heads[i].has(stem('monarchy')) ? CROWNED : [])]); return HOLDS * (want.reduce((n, w) => n + (have.has(w) || heads[i].has(w) ? idf.get(w)! : 0), 0) / whole) ** 2 - 0.5 * [...heads[i]].filter((w) => !want.includes(w) && !DULL.has(w) && !SHORT.has(w)).length; }));
   return all.map((p, i) => {
     let score = 0;
     for (const w of [...want, ...also]) {
@@ -72,8 +80,10 @@ export function rank(q: string, all: readonly Passage[]): { p: Passage; score: n
     score += p.at === 0 ? 1.6 : p.at < 4 ? 0.3 : 0;
     // One sentence with all of it in says more than a paragraph that has it here and there.
     score += Math.max(0, ...p.lines.map((l) => want.reduce((n, w) => n + (l.includes(w) ? idf.get(w)! : 0), 0) / whole)) ** 2;
+    const told = now ? tells(p, i) : 0;
+    score += told;
     if (number && /\d/.test(p.text.replace(/\[\d+\]/g, ''))) score += 0.6;
-    return { p, score };
+    return { p, score, told };
   }).sort((a, b) => b.score - a.score);
 }
 
@@ -89,9 +99,11 @@ export function picked(q: string, articles: readonly Article[], most: number): P
   const all = articles.flatMap(passages), on = about(q, articles)?.title, got: Passage[] = [];
   let left = most;
   const take = (p: Passage) => { if (got.includes(p) || p.text.length > left) return; got.push(p); left -= p.text.length; };
-  for (const p of all) if (p.title === on && p.at === 0) take(p);
   // What else its opening says comes first: who won is told there. Other articles only count for less, unless their name says they belong to it.
-  const best = rank(q, all).map(({ p, score }) => ({ p, score: (!on || near(on, p.title) ? score : score / 2) + (p.title === on && p.at < 4 ? 3 : 0) })).sort((a, b) => b.score - a.score);
+  const best = rank(q, all).map(({ p, score, told }) => ({ p, told, score: (!on || near(on, p.title) ? score : score / 2) + (p.title === on && p.at < 4 ? 3 : 0) })).sort((a, b) => b.score - a.score);
+  // Once one names today's holder of a post, that comes first and little else goes with it: a list of who held it before leads the model astray.
+  if (best[0]?.told >= HOLDS / 2) left = Math.min(left, 800);
+  else for (const p of all) if (p.title === on && p.at === 0) take(p);
   for (const { p } of best) { if (left < 200 || got.length >= 10) break; take(p); }
   return got;
 }
@@ -112,9 +124,9 @@ type Page = { title: string; index?: number; extract?: string };
 /** A page that only lists what goes by one name: "Mercury may also refer to:". */
 const LISTS_NAMES = /\b(refers? to|stands? for|the name of)\b[^.\n]{0,40}:/;
 /** What the search gives for all of a question and for its names alone, each with its opening: one request a search. Best first. */
-export async function openings(q: string, signal?: AbortSignal, get: Get = plain): Promise<Article[]> {
+export async function openings(q: string, signal?: AbortSignal, get: Get = plain, year = new Date().getFullYear()): Promise<Article[]> {
   const words = keywords(q), names = words.filter((w, i) => /^[\p{Lu}\d]/u.test(w) && !(i === 0 && q.trim().startsWith(w) && words.length > 1 && !/^\p{Lu}/u.test(words[1])));
-  const asks = [...new Set([words.join(' '), names.join(' ')].filter(Boolean))];
+  const asks = [...new Set([words.join(' '), asksNow(q) ? `${words.join(' ')} ${year}` : names.join(' ')].filter(Boolean))];
   const lists = await Promise.all(asks.map(async (gsrsearch) => (((await call(get, { generator: 'search', gsrsearch, gsrlimit: '5', prop: 'extracts', exintro: '1', explaintext: '1', exlimit: '5' }, signal)) as { query?: { pages?: Page[] } }).query?.pages ?? []).sort((x, y) => (x.index ?? 9) - (y.index ?? 9))));
   const out: Article[] = [];
   for (let i = 0; i < 5; i++) for (const l of lists) if (l[i] && !out.some((a) => a.title === l[i].title)) out.push({ title: l[i].title, text: l[i].extract ?? '' });
@@ -126,11 +138,22 @@ export async function article(title: string, signal?: AbortSignal, get: Get = pl
   return p?.extract ? { title: p.title, text: p.extract } : null;
 }
 
+/** Who holds the post a question is about, by article: one request for the boxes of the first few. */
+async function holders(q: string, titles: readonly string[], signal?: AbortSignal, get: Get = plain): Promise<Map<string, string>> {
+  const of = boxes(q, titles);
+  if (!of.length) return new Map();
+  const d = (await call(get, { prop: 'revisions', rvprop: 'content', rvslots: 'main', rvsection: '0', titles: of.join('|') }, signal)) as { query?: { pages?: { title: string; revisions?: { slots: { main: { content: string } } }[] }[] } };
+  return new Map((d.query?.pages ?? []).flatMap((p) => { const says = p.revisions && holder(q, p.revisions[0].slots.main.content); return says ? [[p.title, says] as [string, string]] : []; }));
+}
+
 /** The articles to cut from: every opening the search gave, and the whole of the two that matter most. */
 export async function reading(q: string, signal?: AbortSignal, get: Get = plain): Promise<Article[]> {
-  const open = await openings(q, signal, get), first = [...new Set([about(q, open)?.title, ...rank(q, open.flatMap(passages)).map((r) => r.p.title), ...open.map((a) => a.title)])].filter((t) => t !== undefined).slice(0, 2);
-  const whole = await Promise.all(first.map((t) => article(t, signal, get).catch((e) => { if (signal?.aborted) throw e; return null; })));
-  return [...whole.filter((a): a is Article => !!a), ...open.filter((a) => !whole.some((w) => w?.title === a.title))];
+  const open = await openings(q, signal, get), now = asksNow(q), first = [...new Set([about(q, open)?.title, ...rank(q, open.flatMap(passages)).map((r) => r.p.title), ...open.map((a) => a.title)])].filter((t) => t !== undefined).slice(0, now ? 1 : 2);
+  const lost = (e: unknown) => { if (signal?.aborted) throw e; return null; };
+  const [held, ...whole] = await Promise.all([now ? holders(q, open.map((a) => a.title), signal, get).catch(lost) : null, ...first.map((t) => article(t, signal, get).catch(lost))]);
+  const all = [...whole.filter((a): a is Article => !!a), ...open.filter((a) => !whole.some((w) => w?.title === a.title))];
+  if (!held?.size) return all;
+  return [...[...held].filter(([t]) => !all.some((a) => a.title === t)).map(([title, text]) => ({ title, text })), ...all.map((a) => (held.has(a.title) ? { title: a.title, text: `${held.get(a.title)}\n${a.text}` } : a))];
 }
 
 /** What Wikipedia has on a question, in at most `most` letters. Null when it has nothing. */
