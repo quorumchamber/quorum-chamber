@@ -9,6 +9,7 @@ import { buildNative } from '../src/native.ts';
 import { FloorThreads } from '../src/glm/floor-threads.ts';
 import { FloorLayer, goOn, reading, wanted, type FloorShape, type Source } from '../src/glm/floor.ts';
 import { packed, widest } from '../src/glm/packed.ts';
+import type { Picked } from '../src/glm/seek.ts';
 import { MOST } from '../src/glm/stretch.ts';
 
 const s: FloorShape = { hidden: 128, heads: 14, qRank: 64, kvRank: 64, nope: 64, rope: 8, value: 32, theta: 1e4, eps: 1e-5, wide: 192, inter: 64, experts: 11, called: 3, scale: 1.8, layers: 2, dense: 1, vocab: 700, window: 512 };
@@ -85,5 +86,27 @@ test('a layer walked twice, whose second lap sees all of the first and a few wor
     }
     for (let k = 2; k < said.length; k += 2) assert.deepEqual(said.slice(k, k + 2), said.slice(0, 2));
     assert.notEqual(said[0].at(-1), said[1][0]);
+  } finally { await Promise.all(crews.map((c) => c.close())); }
+});
+
+test('a layer that looks where an index says, its own or the one before, has the same bits in long jobs', { skip: !native }, async () => {
+  const far: FloorShape = { ...s, index: { heads: 6, head: 64, keep: 20, first: 0, every: 2 } }, crews = await Promise.all([[1], [1, 0, native], [2, 0, native], [3, 0, native]].map(([n, more, by]) => FloorThreads.open(n as number, widest(far), more as number, by as string)));
+  try {
+    const said: string[][] = [];
+    for (const on of crews) {
+      const mats = packed(from, { shape: far, threads: on }), two = await Promise.all([0, 1].map((l) => FloorLayer.read(from, l, far, mats))), pasts = [0, 1].map((l) => reading(far, 400, l)), out: string[] = [];
+      // Up to the last word that sees everything, over it in one go, one at a time, and more than a stretch takes at once.
+      for (const [k, t] of [3, 14, 9, 1, 1, MOST + 11, 5].entries()) {
+        const picked: Picked = Array.from({ length: t }, () => null);
+        let xs: Float64Array[] = words(t, k);
+        two.forEach((layer, l) => { xs = layer.attend(xs, pasts[l], undefined, picked); out.push(bits(xs)); });
+        out.push(JSON.stringify(picked.map((p) => p && [...p])));
+        assert.equal(picked.filter(Boolean).length, Math.min(t, Math.max(0, pasts[0].count - 20)));
+      }
+      const more = goOn(far, pasts[0], 500, 60, false, 0);
+      out.push(bits(two[0].attend(words(2, 99), more)));
+      said.push(out);
+    }
+    for (const other of said.slice(1)) assert.deepEqual(other, said[0]);
   } finally { await Promise.all(crews.map((c) => c.close())); }
 });

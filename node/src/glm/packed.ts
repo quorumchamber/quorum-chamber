@@ -15,6 +15,7 @@ import { keepsTable } from './delta.ts';
 import { FloorThreads } from './floor-threads.ts';
 import { GLM_FLOOR, HEAD_STEP, type FloorShape, type Mat, type Mats, type Source } from './floor.ts';
 import { BLOCK, matrixBytes, type Passes } from './q4.ts';
+import { keepsIndex } from './seek.ts';
 import { TOGETHER } from './shared.ts';
 
 export type PackedOptions = { passes?: Passes; dir?: string; shape?: FloorShape; threads?: FloorThreads; onMatrix?: (name: string, from: 'disk' | 'model') => void };
@@ -36,7 +37,8 @@ export function floorBytes(s: FloorShape = GLM_FLOOR, passes: Passes = 2): numbe
   const q = s.nope + s.rope, m = (rows: number, cols: number) => matrixBytes(rows, whole(cols)), own = (inter: number) => 2 * m(inter, s.hidden) + m(s.hidden, inter);
   const attention = m(s.qRank, s.hidden) + m(s.heads * q, s.qRank) + m(s.kvRank + s.rope, s.hidden) + s.heads * (m(s.kvRank, s.nope) + m(s.value, s.kvRank)) + m(s.hidden, s.heads * s.value);
   const n = s.heads * (s.delta?.head ?? 0), table = 5 * m(n, s.hidden) + m(s.hidden, n), tables = Array.from({ length: s.layers }, (_, l) => keepsTable(s, l)).filter(Boolean).length;
-  return passes * ((s.layers - tables) * attention + tables * table + s.dense * own(s.wide) + (s.layers - s.dense) * own(s.inter) + m(s.vocab, s.hidden));
+  const { heads = 0, head = 0 } = s.index ?? {}, seek = head && Array.from({ length: s.layers }, (_, l) => keepsIndex(s, l)).filter(Boolean).length * (m(heads * head, s.qRank) + m(head, s.hidden));
+  return passes * (seek + (s.layers - tables) * attention + tables * table + s.dense * own(s.wide) + (s.layers - s.dense) * own(s.inter) + m(s.vocab, s.hidden));
 }
 
 /** The longest row or column any of the floor's matrices has here. */

@@ -3,14 +3,14 @@
 import { useRef, useState } from 'react';
 import { WHOLE_GB, type RunModel } from '@/lib/fits';
 import { step } from '@/lib/step';
-import { gbOf, likeOf, sizeOf, TOKEN_BYTES, tokensAt, wordsOf } from '@/lib/talk';
+import { gbOf, likeOf, lookOf, LOOKS, sizeOf, TOKEN_BYTES, tokensAt, wordsOf } from '@/lib/talk';
 import { Words } from './Words';
 import s from './ChatSize.module.css';
 
 /** What a chat of the length a visitor picks adds to the model's own size, both drawn to one scale. */
 export function ChatSize({ model: { name } }: { model: RunModel }) {
   const [at, setAt] = useState(70), told = useRef(false);
-  const tokens = tokensAt(at), gb = gbOf(tokens), whole = Math.round(WHOLE_GB);
+  const tokens = tokensAt(at), gb = gbOf(tokens), whole = Math.round(WHOLE_GB), look = lookOf(tokens);
   const move = (v: number) => { setAt(v); if (!told.current) { told.current = true; step('chatsize'); } };
   return (
     <section id="chat" className={s.chat} aria-labelledby="chat-head">
@@ -32,6 +32,7 @@ export function ChatSize({ model: { name } }: { model: RunModel }) {
           <dd><b className="num">{whole} GB</b><i aria-hidden="true"><u /></i></dd>
         </div>
       </dl>
+      <p className={s.look}>{look ? <>For its next word it goes back to about {wordsOf(LOOKS).toLocaleString('en-US')} of those words, <b className="num">{look} of the chat</b>. A small index picks which.</> : <>For its next word it still looks at <b>all of them</b>.</>}</p>
       <p className={`note ${s.note}`}>Worked out from the settings its authors published: {Math.round(TOKEN_BYTES / 1000)} KB for every token, kept the short way they designed. Some programs keep a longer form and need more. People keep finding ways to shrink these notes, and with no notes at all the model still takes {whole} GB.</p>
     </section>
   );

@@ -1,12 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { gbOf, likeOf, LONGEST, sizeOf, TOKEN_BYTES, tokensAt, wordsOf } from '../../web/src/lib/talk.ts';
+import { gbOf, likeOf, LONGEST, lookOf, LOOKS, sizeOf, TOKEN_BYTES, tokensAt, wordsOf } from '../../web/src/lib/talk.ts';
 
 test('the notes GLM keeps on a chat, from the settings its authors published', () => {
   assert.equal(TOKEN_BYTES, 95_232);
   assert.equal(sizeOf(gbOf(LONGEST)), '100 GB');
   assert.equal(sizeOf(gbOf(1_000)), '95 MB');
   assert.equal(sizeOf(gbOf(32_768)), '3.1 GB');
+});
+
+test('for a new word it goes back to 2,048 tokens, whatever the chat has grown to', () => {
+  assert.equal(LOOKS, 2_048);
+  assert.equal(lookOf(2_048), null);
+  assert.equal(lookOf(4_096), '50%');
+  assert.equal(lookOf(tokensAt(70)), '1.6%');
+  assert.equal(lookOf(LONGEST), '0.2%');
+  assert.equal(wordsOf(LOOKS), 1_500);
 });
 
 test('the slider goes from a question to the longest chat, always longer', () => {

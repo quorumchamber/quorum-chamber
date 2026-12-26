@@ -4,8 +4,9 @@
 // is what runs wherever there is no kernel compiled for the chip.
 import type { Share } from '../real/past.ts';
 import type { TableLies, Tables } from './delta.ts';
-import type { Notes } from './notes.ts';
+import { Notes } from './notes.ts';
 import { BLOCK, TOGETHER, matrixBytes, type ExpertShape } from './q4.ts';
+import { best, opened, type Index, type Picked } from './seek.ts';
 
 /** The threads that do it (src/glm/floor-threads.ts): how many, how they are given a job, and where a view lies for one. */
 export type Crew = { readonly size: number; readonly job?: Share; at(view: ArrayBufferView): number };
@@ -21,6 +22,11 @@ const AGAIN = 12;
 /** Multiplications a piece of a product is worth going back to the counter for. */
 const PIECE = 2 ** 17;
 const NUMBERS = 11, PRODUCTS = 512;
+/** Blocks of eight words of an index gone over in one piece: 128 KB of them. */
+const PASSED = 32;
+
+/** For a conversation longer than `keep`: this layer's index if it has one, and where each word looks, filled in by a layer that has. */
+export type Far = { keep: number; own?: Index; picked: Picked };
 
 /** Vectors laid out for a product: their integers, what is taken off again, their scales. */
 type Laid = { q: number; fix: number; scales: number; n: number; t: number; by: () => Float64Array };
@@ -32,6 +38,7 @@ export class Stretch {
   private readonly table: { v: Float64Array; at: number };
   private readonly asks: { v: Float64Array; at: number };
   private angles: Float64Array = new Float64Array(0);
+  private readonly desks = new Map<string, Notes>();
   private static readonly of = new WeakMap<Crew, Stretch>();
 
   private constructor(private readonly on: Crew) {
@@ -105,17 +112,29 @@ export class Stretch {
   }
 
   /** What the words find looking back, added to them; `at` is the first one's place. On a second lap they also look at what the `first` one kept, and at their own last `window` words only. */
-  attend(a: { qa: Lies; qn: Even; qb: Lies; ka: Lies; kn: Even; keys: Lies[]; values: Lies[]; o: Lies; open?: Float32Array }, s: { hidden: number; heads: number; nope: number; rope: number; value: number; kvRank: number; qRank: number; theta: number; eps: number }, before: Even, inner: number, xs: Float64Array[], notes: Notes, at: number, first?: Notes, window = 0): Float64Array[] {
+  attend(a: { qa: Lies; qn: Even; qb: Lies; ka: Lies; kn: Even; keys: Lies[]; values: Lies[]; o: Lies; open?: Float32Array; index?: { q: Lies; k: Lies; norm: Float32Array; bias: Float32Array; open: Float32Array } }, s: { hidden: number; heads: number; nope: number; rope: number; value: number; kvRank: number; qRank: number; theta: number; eps: number }, before: Even, inner: number, xs: Float64Array[], notes: Notes, at: number, first?: Notes, window = 0, far?: Far): Float64Array[] {
     const { hidden, heads, nope, rope, value, kvRank, qRank } = s, t = xs.length, n = nope + rope;
     if (at + t > notes.c.maxCtx) throw new Error(`there is room for ${notes.c.maxCtx} words`);
-    const stay = a.open && this.numbers('evened', t * hidden), seen = this.lay('seen', this.flat('x', xs).at, hidden, hidden, t, before, s.eps, stay?.at);
-    const [short, tails] = this.times([{ m: a.qa, x: seen, out: 'q short' }, { m: a.ka, x: seen, out: 'kv short' }]);
-    const [queries] = this.times([{ m: a.qb, x: this.lay('q', short.at, qRank, qRank, t, a.qn, inner), out: 'queries' }]);
+    const stay = a.open || a.index ? this.numbers('evened', t * hidden) : undefined, seen = this.lay('seen', this.flat('x', xs).at, hidden, hidden, t, before, s.eps, stay?.at);
+    const [short, tails, marks] = this.times([{ m: a.qa, x: seen, out: 'q short' }, { m: a.ka, x: seen, out: 'kv short' }, ...(a.index ? [{ m: a.index.k, x: seen, out: 'marks' }] : [])]);
+    const q = this.lay('q', short.at, qRank, qRank, t, a.qn, inner), [queries, seeks] = this.times([{ m: a.qb, x: q, out: 'queries' }, ...(a.index ? [{ m: a.index.q, x: q, out: 'seeks' }] : [])]);
     const found = this.numbers('found', t * heads * value), angles = this.turns(at + t, rope, s.theta), lies = this.numbers('heads', heads * 4), few = [4, 2].find((v) => heads / v >= this.on.size * 3) ?? 1; // enough pieces that nobody waits long for the last
     a.keys.forEach((m, h) => lies.v.set([m.at[0], m.at[1] ?? 0, a.values[h].at[0], a.values[h].at[1] ?? 0], h * 4));
-    this.asks.v.set([queries.at, tails.at, this.on.at(angles) + at * rope * 8, this.on.at(a.kn), inner, this.on.at(notes.f32), first ? this.on.at(first.f32) : 0, first ? window : 0, lies.at, nope, rope, value, kvRank, heads, t, at, 1 / Math.sqrt(n), found.at, few]);
+    const turns = this.on.at(angles) + at * rope * 8;
+    /** `words` of them from number `w` on look back over `where`, in which the first of them has place `place`. */
+    const look = (w: number, words: number, where: Notes, place: number) => {
+      this.asks.v.set([queries.at + w * heads * n * 8, tails.at, turns + w * rope * 8, this.on.at(a.kn), inner, this.on.at(where.f32), first ? this.on.at(first.f32) : 0, first ? window : 0, lies.at, nope, rope, value, kvRank, heads, words, place, 1 / Math.sqrt(n), found.at + w * heads * value * 8, few]);
+      return () => this.on.job!(12, [this.asks.at, 0], Math.ceil(heads / few), heads * words * (2 * kvRank * (place + words + 8) + kvRank * (nope + value)));
+    };
+    const back = look(0, t, notes, at), near = far ? Math.min(t, Math.max(0, far.keep - at)) : t;
     this.on.job!(12, [this.asks.at, 1], 1, 0);
-    this.on.job!(12, [this.asks.at, 0], Math.ceil(heads / few), heads * t * (2 * kvRank * (at + t + 8) + kvRank * (nope + value)));
+    if (a.index && far?.own) this.seek(a.index, far.own, far.picked, marks.v, seeks.v, stay!.at, hidden, t, at, (w) => angles.subarray((at + w) * rope, (at + w + 1) * rope));
+    if (near === t) back(); else if (near) look(0, near, notes, at)();
+    for (let w = near; w < t; w++) {
+      const picks = far!.picked[w];
+      if (!picks) throw new Error('this layer looks where the index of one before it says');
+      look(w, 1, this.gather(notes, picks), picks.length - 1)();
+    }
     if (a.open) {
       const open = this.numbers('open', t * heads);
       this.rowsOf(a.open, heads, stay!.at, hidden, t, open.at);
@@ -123,6 +142,32 @@ export class Stretch {
     }
     const [y] = this.times([{ m: a.o, x: this.lay('told', found.at, heads * value, heads * value, t), out: 'y' }]);
     return xs.map((x, i) => { const out = new Float64Array(hidden), o = i * hidden; for (let d = 0; d < hidden; d++) out[d] = x[d] + y.v[o + d]; return out; });
+  }
+
+  /** New words go into a layer's index, and it says for each that is too far on to look at everything where to look. */
+  private seek(a: { norm: Float32Array; bias: Float32Array; open: Float32Array }, own: Index, picked: Picked, marks: Float64Array, seeks: Float64Array, evened: number, hidden: number, t: number, at: number, by: (w: number) => Float64Array) {
+    const { heads, head, keep } = own.c, all = heads * head;
+    for (let w = 0; w < t; w++) own.put(at + w, marks.subarray(w * head, (w + 1) * head), a.norm, a.bias, by(w));
+    if (at + t <= keep) return;
+    const open = this.numbers('says', t * heads), { view, at: asked } = this.room('asked index', all * 4), out = new Float32Array(view.buffer, 0, all);
+    this.rowsOf(a.open, heads, evened, hidden, t, open.at);
+    for (let w = Math.max(0, keep - at); w < t; w++) {
+      const count = at + w + 1, blocks = Math.ceil(count / 8), says = this.numbers('say', heads), worth = this.numbers('worth', blocks * 8);
+      own.asks(seeks.subarray(w * all, (w + 1) * all), by(w), out);
+      says.v.set(opened(open.v.slice(w * heads, (w + 1) * heads), heads));
+      this.on.job!(19, [asked, says.at, this.on.at(own.keys.f32), head, heads, blocks, 1 / Math.sqrt(head), worth.at, PASSED], Math.ceil(blocks / PASSED), blocks * 8 * all);
+      picked[w] = best(worth.v, count, keep);
+    }
+  }
+
+  /** The words an index picked, side by side. */
+  private gather(notes: Notes, picks: Int32Array): Notes {
+    const { c } = notes, name = `desk ${c.latent} ${c.rope}`, many = picks.length, places = this.room('picks', many * 4);
+    let desk = this.desks.get(name);
+    if (!desk || desk.c.maxCtx < many) this.desks.set(name, (desk = new Notes({ ...c, maxCtx: many })));
+    new Int32Array(places.view.buffer, 0, many).set(picks);
+    this.on.job!(20, [this.on.at(notes.f32), this.on.at(desk.f32), c.latent + c.rope, places.at, many], Math.ceil(many / 8), many * (c.latent + c.rope) * 4);
+    return desk;
   }
 
   /** What the words find in the tables of a layer that keeps them, added to them. Bit for bit `DeltaAttention.attend`. */

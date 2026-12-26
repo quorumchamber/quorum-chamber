@@ -13,6 +13,8 @@
 .rows i { display: block; height: 12px; margin-top: var(--s3); border-radius: 6px; overflow: hidden; background: var(--deck-2); }
 .rows u { display: block; height: 100%; background: var(--text-3); transform-origin: 0 50%; }
 .rows [data-notes] u { background: var(--spectrum); }
+.look { margin: var(--s6) 0 0; max-width: 40ch; font-size: clamp(20px, 2.2vw, 28px); line-height: 1.35; text-wrap: balance; color: var(--text-2); }
+.look b { font-weight: 500; color: var(--text); }
 .note { margin: var(--s5) 0 0; max-width: 84ch; }
 @media (max-width: 899px) {
   .chat { margin-top: var(--s8); }

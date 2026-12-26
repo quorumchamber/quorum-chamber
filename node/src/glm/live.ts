@@ -9,6 +9,7 @@ import { WORTH, type Ahead } from '../ahead.ts';
 import { FloorLayer, GLM_FLOOR, HEAD_STEP, LapGate, asPublished, chances, embed, goOn, nextToken, reading, thoughts, wanted, way, type FloorShape, type Mats, type Reading, type Source, type Stop } from './floor.ts';
 import { keepsTable, tableBytes } from './delta.ts';
 import type { Home } from './guess.ts';
+import { indexBytes, keepsIndex, type Picked } from './seek.ts';
 import { GlmRuntime, decodeOutput, encodeInput, vectorBytes } from './runtime.ts';
 
 /** Answers in one request: 197 KB of them, which the relay carries. */
@@ -52,8 +53,8 @@ function once<A extends unknown[], T>(read: (...a: A) => Promise<T>) {
   };
 }
 
-/** Memory a conversation takes for every token it may hold, in bytes: 180 KB for GLM-5.2. */
-export const tokenBytes = (s: FloorShape = GLM_FLOOR) => way(s).filter(({ layer }) => !keepsTable(s, layer)).length * (s.kvRank + s.rope) * 4;
+/** Memory a conversation takes for every token it may hold, in bytes: 180 KB for GLM-5.2, and 190 KB on a floor that reads far. */
+export const tokenBytes = (s: FloorShape = GLM_FLOOR) => way(s).reduce((n, { layer }) => n + (keepsTable(s, layer) ? 0 : (s.kvRank + s.rope) * 4) + (keepsIndex(s, layer) ? indexBytes(s) : 0), 0);
 /** And what it takes however short it is: nothing in GLM, 38 MB in Ling-3.0-tiny. */
 export const talkBytes = (s: FloorShape = GLM_FLOOR) => way(s).filter(({ layer }) => keepsTable(s, layer)).length * tableBytes(s);
 
@@ -170,11 +171,12 @@ export class LiveGlm {
   /** These tokens through every layer, after the ones in `pasts`. */
   private async pass(read: number[], pasts: Reading[], pool: SeatPool<GlmRuntime>) {
     const { dense, experts } = this.s, calls: SeatPick[] = [];
+    const picked: Picked = read.map(() => null);
     let xs = await embed(this.from, read, this.s), came = xs;
     for (const [stop, { layer: i, first, opens, closes }] of this.way.entries()) {
       const layer = this.layers[i];
       if (opens) came = xs;
-      const at = layer.attend(xs, pasts[stop], first === undefined ? undefined : pasts[first]), told = layer.routes(at), seen = at.map((x, t) => ({ x, ...told[t] }));
+      const at = layer.attend(xs, pasts[stop], first === undefined ? undefined : pasts[first], picked), told = layer.routes(at), seen = at.map((x, t) => ({ x, ...told[t] }));
       const asks = seen.map(({ shown, picks }) => ({ x: shown, seats: [...(picks?.keys() ?? [])].map((e) => (i - dense) * experts + e) }));
       const back = layer.seated ? await pool.many(i, asks) : asks.map(() => []), own = layer.share(seen.map((a) => a.shown));
       if (layer.seated) calls.push({ layer: i, seats: asks.flatMap((a) => a.seats) });

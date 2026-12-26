@@ -3,11 +3,12 @@
 //
 // Follows the published implementation (GlmMoeDsa in transformers), and test/glm-floor.test.ts holds it to that code's own
 // numbers. GLM-5.2's sparse attention keeps the best 2,048 earlier tokens for each token, so up to 2,048 tokens it keeps all
-// of them and is the plain attention written here. Longer conversations need the model's indexer, which this leaves out.
+// of them and is the plain attention written here. A floor that is to read further takes the model's index along (seek.ts).
 import type { Checkpoint } from './checkpoint.ts';
 import { DeltaAttention, Tables, keepsTable, type Delta, type TableLies } from './delta.ts';
 import type { ExpertShape } from './q4.ts';
 import { Notes } from './notes.ts';
+import { Index, best, keepsIndex, opened, type IndexShape, type Picked } from './seek.ts';
 import { MOST, Stretch, type Lies } from './stretch.ts';
 
 export const GLM_FLOOR = {
@@ -21,7 +22,10 @@ export type Loop = { before: number; layers: number; laps: number; window: numbe
  * keep tables instead of words (src/glm/delta.ts), and in the others a gate decides how much of each head is let through.
  * `groups`: its gates pick this many of the experts' groups first, by the two each group is wanted for most, and then experts of those only.
  */
-export type FloorShape = typeof GLM_FLOOR & { innerEps?: number; loop?: Loop; delta?: Delta; groups?: { of: number; take: number } };
+export type FloorShape = typeof GLM_FLOOR & { innerEps?: number; loop?: Loop; delta?: Delta; groups?: { of: number; take: number }; index?: IndexShape };
+export const GLM_INDEX: IndexShape = { heads: 32, head: 128, keep: 2048, first: 2, every: 4 };
+/** GLM-5.2 for conversations of up to this many tokens; the model itself was made for 1,048,576. The index is only there when it has something to leave out. */
+export const glmUpTo = (window: number): FloorShape => (window > GLM_INDEX.keep ? { ...GLM_FLOOR, window, index: GLM_INDEX } : { ...GLM_FLOOR, window });
 /** GLM-5.4 has every size of GLM-5.2 and walks its middle twice. */
 export const GLM54_FLOOR: FloorShape = { ...GLM_FLOOR, innerEps: 1e-5, loop: { before: 26, layers: 28, laps: 2, window: 128 } };
 
@@ -61,11 +65,11 @@ export const each = (m: Mat, xs: Float64Array[]) => (m.many ? m.many(xs) : xs.ma
 export type Mats = (name: string, rows: number, cols: number, a?: number, b?: number, read?: () => Promise<Float32Array>) => Promise<Mat>;
 type Mlp = { g: Mat; u: Mat; d: Mat };
 /** What one layer keeps of the tokens so far: tables in some of Ling's, notes everywhere else, 2.3 KB a token in GLM. Tokens after `count` are forgotten. */
-export type Reading = { count: number; room: number; tables?: Tables; notes?: Notes };
+export type Reading = { count: number; room: number; tables?: Tables; notes?: Notes; index?: Index };
 /** Room for `longest` tokens. It is taken up as they come. */
 export function reading(s: FloorShape, longest: number, layer = -1): Reading {
   if (layer >= 0 && keepsTable(s, layer)) return { count: 0, room: longest, tables: new Tables(s.heads, s.delta!.head, s.delta!.conv) };
-  return { count: 0, room: longest, notes: new Notes({ heads: s.heads, latent: s.kvRank, rope: s.rope, maxCtx: longest }) };
+  return { count: 0, room: longest, notes: new Notes({ heads: s.heads, latent: s.kvRank, rope: s.rope, maxCtx: longest }), index: keepsIndex(s, layer) ? new Index(s.index!, longest) : undefined };
 }
 /**
  * The first `count` tokens of `from` again, with room for `longest`, so two conversations can go on from one start. With
@@ -76,6 +80,7 @@ export function goOn(s: FloorShape, from: Reading | undefined, longest: number, 
   const r = reading(s, longest, layer);
   if (!from) return r;
   if (r.tables) { from.tables!.back(from.count); r.tables.copy(from.tables!, count); } else r.notes!.copy(from.notes!, count);
+  r.index?.keys.copy(from.index!.keys, count);
   r.count = count;
   return r;
 }
@@ -148,17 +153,21 @@ const sum = (x: Float64Array, y: Float64Array) => { const out = new Float64Array
 type InC = { on: Stretch; a?: Parameters<Stretch['attend']>[0]; tables?: TableLies; own: Parameters<Stretch['expert']>[0]; before: Float64Array; after: Float64Array; w: Float32Array | null };
 
 /** `open` is a row a head: how far its gate is open for a word. */
-type Attention = { qa: Mat; qn: Float32Array; qb: Mat; ka: Mat; kn: Float32Array; /** A head each: its key matrix turned around, and its value matrix. */ keys: Mat[]; values: Mat[]; o: Mat; open?: Float32Array };
+type Attention = { qa: Mat; qn: Float32Array; qb: Mat; ka: Mat; kn: Float32Array; /** A head each: its key matrix turned around, and its value matrix. */ keys: Mat[]; values: Mat[]; o: Mat; open?: Float32Array; index?: Seek<Mat> };
+/** An index's weights: questions, what is kept of a word with how it is evened out, and a row a head for how much it has to say, as published. */
+export type Seek<M> = { q: M; k: M; norm: Float32Array; bias: Float32Array; open: Float32Array };
+/** Where the words an index picked are laid side by side to be looked at. */
+const desks = new Map<string, Notes>();
 
 export class FloorLayer {
   private constructor(
     readonly layer: number, readonly s: FloorShape, private readonly before: Float32Array, private readonly after: Float32Array,
     private readonly a: Attention | DeltaAttention, private readonly own: Mlp, private readonly gate: { w: Mat; rows: Float32Array; bias: Float32Array } | null,
   ) {
-    const { g, u, d } = own, words = a instanceof DeltaAttention ? null : a, all = [g, u, d, ...(words ? [words.qa, words.qb, words.ka, words.o, ...words.keys, ...words.values] : [])].map((m) => m.lies), on = all[0]?.on;
+    const { g, u, d } = own, words = a instanceof DeltaAttention ? null : a, all = [g, u, d, ...(words ? [words.qa, words.qb, words.ka, words.o, ...words.keys, ...words.values, ...(words.index ? [words.index.q, words.index.k] : [])] : [])].map((m) => m.lies), on = all[0]?.on;
     if (!on || all.some((l) => l?.on !== on)) return;
     const [lg, lu, ld, la, lb, lka, lo, ...heads] = all as Lies[], shared = (w: Float32Array) => { const v = new Float64Array(new SharedArrayBuffer(w.length * 8)); v.set(w); return v; };
-    this.c = { on: Stretch.on(on), a: words && heads[0].cols === s.nope && heads[s.heads].cols === s.kvRank ? { qa: la, qb: lb, ka: lka, keys: heads.slice(0, s.heads), values: heads.slice(s.heads), o: lo, qn: shared(words.qn), kn: shared(words.kn), open: words.open } : undefined, tables: a instanceof DeltaAttention ? a.lies() : undefined, own: { g: lg, u: lu, d: ld }, before: shared(before), after: shared(after), w: gate?.rows ?? null };
+    this.c = { on: Stretch.on(on), a: words && heads[0].cols === s.nope && heads[s.heads].cols === s.kvRank ? { qa: la, qb: lb, ka: lka, keys: heads.slice(0, s.heads), values: heads.slice(s.heads, 2 * s.heads), index: words.index && { ...words.index, q: heads[2 * s.heads], k: heads[2 * s.heads + 1] }, o: lo, qn: shared(words.qn), kn: shared(words.kn), open: words.open } : undefined, tables: a instanceof DeltaAttention ? a.lies() : undefined, own: { g: lg, u: lu, d: ld }, before: shared(before), after: shared(after), w: gate?.rows ?? null };
   }
   private readonly c?: InC;
 
@@ -174,14 +183,20 @@ export class FloorLayer {
       let whole: Promise<Float32Array> | undefined;
       const head = async (h: number, a: number, b: number) => (await (whole ??= from.rows(kb, 0, s.heads * line, s.heads * line, r))).slice((h * line + a) * r, (h * line + b) * r);
       const perHead = (one: (h: number) => Promise<Mat>) => Promise.all(Array.from({ length: s.heads }, (_, h) => one(h)));
-      const [qa, qn, qb, ka, kn, keys, values, o, open] = await Promise.all([
+      const seek = async (): Promise<Seek<Mat> | undefined> => {
+        if (!keepsIndex(s, layer)) return undefined;
+        const { heads, head: n } = s.index!, of = `${self}.indexer`;
+        const [q, k, norm, bias, open] = await Promise.all([mats(at(`${of}.wq_b`), heads * n, s.qRank), mats(at(`${of}.wk`), n, s.hidden), from.vector(at(`${of}.k_norm`), n), from.vector(`model.layers.${layer}.${of}.k_norm.bias`, n), from.rows(at(`${of}.weights_proj`), 0, heads, heads, s.hidden)]);
+        return { q, k, norm, bias, open };
+      };
+      const [qa, qn, qb, ka, kn, keys, values, o, open, index] = await Promise.all([
         mats(at(`${self}.q_a_proj`), s.qRank, s.hidden), from.vector(at(`${self}.q_a_layernorm`), s.qRank), mats(at(`${self}.q_b_proj`), s.heads * q, s.qRank),
         mats(at(`${self}.kv_a_proj_with_mqa`), s.kvRank + s.rope, s.hidden), from.vector(at(`${self}.kv_a_layernorm`), s.kvRank), 
         perHead((h) => mats(`${kb}.keys`, s.heads * r, s.nope, h * r, (h + 1) * r, async () => around(await head(h, 0, s.nope), s.nope, r))),
         perHead((h) => mats(`${kb}.values`, s.heads * s.value, r, h * s.value, (h + 1) * s.value, () => head(h, s.nope, line))),
-        mats(at(s.delta ? `${self}.dense` : `${self}.o_proj`), s.hidden, s.heads * s.value), s.delta ? from.rows(at(`${self}.g_proj`), 0, s.heads, s.heads, s.hidden) : undefined,
+        mats(at(s.delta ? `${self}.dense` : `${self}.o_proj`), s.hidden, s.heads * s.value), s.delta ? from.rows(at(`${self}.g_proj`), 0, s.heads, s.heads, s.hidden) : undefined, seek(),
       ]);
-      return { qa, qn, qb, ka, kn, keys, values, o, open };
+      return { qa, qn, qb, ka, kn, keys, values, o, open, index };
     };
     const [before, after, a, g, u, d, w, bias] = await Promise.all([
       from.vector(at('input_layernorm'), s.hidden), from.vector(at('post_attention_layernorm'), s.hidden),
@@ -199,9 +214,10 @@ export class FloorLayer {
   /**
    * New tokens look at everything up to themselves. Adds what they find to `xs`, and their keys and values to `kept`.
    * On a later lap `first` is what this layer kept on the first one, these same tokens included: they look at all of that, and at the last few of `kept`.
+   * In a long conversation a word looks only where `picked` says: a layer with an index fills that in for the layers after it.
    */
-  attend(xs: Float64Array[], kept?: Reading, first?: Reading): Float64Array[] {
-    const { heads, nope, rope, value, kvRank, theta, window, loop, innerEps = INNER_EPS } = this.s, q = nope + rope, { a } = this;
+  attend(xs: Float64Array[], kept?: Reading, first?: Reading, picked: Picked = xs.map(() => null)): Float64Array[] {
+    const { heads, nope, rope, value, kvRank, theta, window, loop, index, innerEps = INNER_EPS } = this.s, q = nope + rope, { a } = this;
     if ((kept?.count ?? 0) + xs.length > window) throw new Error(`this floor reads ${window} tokens at most`);
     const r = kept ?? reading(this.s, xs.length, this.layer);
     if (a instanceof DeltaAttention) {
@@ -213,10 +229,15 @@ export class FloorLayer {
     const notes = r.notes!, seen = loop?.window ?? 0;
     if (this.c?.a) {
       const { on, a, before } = this.c as InC & { a: NonNullable<InC['a']> }, found: Float64Array[] = [];
-      for (let i = 0; i < xs.length; i += MOST) { const some = xs.slice(i, i + MOST); found.push(...on.attend(a, this.s, before, innerEps, some, notes, r.count, first?.notes, seen)); r.count += some.length; }
+      for (let i = 0; i < xs.length; i += MOST) {
+        const some = xs.slice(i, i + MOST), far = index && { keep: index.keep, own: r.index, picked: picked.slice(i, i + MOST) };
+        found.push(...on.attend(a, this.s, before, innerEps, some, notes, r.count, first?.notes, seen, far));
+        far?.picked.forEach((p, k) => { picked[i + k] = p; });
+        r.count += some.length;
+      }
       return found;
     }
-    const hs = xs.map((x) => rmsNorm(x, this.before, this.s.eps)), queries = each(a.qb, each(a.qa, hs).map((v) => rmsNorm(v, a.qn, innerEps))), short = each(a.ka, hs), from = r.count;
+    const hs = xs.map((x) => rmsNorm(x, this.before, this.s.eps)), qs = each(a.qa, hs).map((v) => rmsNorm(v, a.qn, innerEps)), queries = each(a.qb, qs), short = each(a.ka, hs), from = r.count;
     const turns = xs.map((_, t) => angles(from + t, rope, theta)), n = kvRank + rope;
     short.forEach((v, t) => { const place = new Float64Array(rope); turn(v, kvRank, turns[t], place, 0); notes.put(from + t, rmsNorm(v.slice(0, kvRank), a.kn, innerEps), place); });
     r.count += xs.length;
@@ -226,8 +247,24 @@ export class FloorLayer {
       each(a.keys[h], queries.map((v) => v.slice(h * q, h * q + nope))).forEach((v, t) => asked[t].set(v, h * n));
       queries.forEach((v, t) => { turn(v, h * q + nope, turns[t], place, 0); asked[t].set(place, h * n + kvRank); });
     }
-    // Each token looks at the ones up to itself.
-    const mixed = asked.map((v, t) => { const count = from + t + 1; return notes.look(v, count, 1 / Math.sqrt(q), first && { first: first.notes!, from: Math.max(0, count - seen) }); }), found = xs.map(() => new Float64Array(heads * value));
+    if (a.index && r.index) {
+      const { index: own } = r, { q: ask, k, norm, bias, open } = a.index, keep = own.c.keep, asks = each(ask, qs);
+      each(k, hs).forEach((v, t) => own.put(from + t, v, norm, bias, turns[t]));
+      asks.forEach((v, t) => { const count = from + t + 1; picked[t] = count > keep ? best(own.worth(own.asks(v, turns[t]), opened(product(open, own.c.heads, hs[t].length, hs[t]), own.c.heads), count), count, keep) : null; });
+    }
+    // Each token looks at the ones up to itself, or at those among them the index picked.
+    const mixed = asked.map((v, t) => {
+      const count = from + t + 1;
+      if (index && count > index.keep) {
+        const picks = picked[t], name = `${heads} ${kvRank} ${rope} ${index.keep}`;
+        if (!picks) throw new Error('this layer looks where the index of one before it says');
+        let desk = desks.get(name);
+        if (!desk) desks.set(name, (desk = new Notes({ ...notes.c, maxCtx: index.keep })));
+        desk.gather(notes, picks);
+        return desk.look(v, picks.length, 1 / Math.sqrt(q));
+      }
+      return notes.look(v, count, 1 / Math.sqrt(q), first && { first: first.notes!, from: Math.max(0, count - seen) });
+    }), found = xs.map(() => new Float64Array(heads * value));
     for (let h = 0; h < heads; h++) each(a.values[h], mixed.map((v) => v.slice(h * kvRank, (h + 1) * kvRank))).forEach((v, t) => found[t].set(v, h * value));
     if (a.open) found.forEach((y, t) => {
       for (let i = 0, open = product(a.open!, heads, hs[t].length, hs[t]); i < heads; i++) for (let j = i * value, by = 1 / (1 + Math.exp(-open[i])); j < (i + 1) * value; j++) y[j] *= by;

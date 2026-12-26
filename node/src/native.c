@@ -688,6 +688,36 @@ static void look_back(const double *v, uint32_t g) {
   }
   free(asked); free(s); free(sums); free(own); free(mixed); free(turned); free(q); free(fix); free(found);
 }
+// glm/seek.ts: what an index's heads make together of a stretch of words. 1 the questions side by side, 2 how much each head has to say, 3 what is kept of the words, 4 numbers a
+// word, 5 heads, 6 blocks of eight words, 7 scale, 8 the answers, 9 blocks a piece
+static void worth(const double *v, uint32_t g) {
+  const uint32_t n = (uint32_t)v[4], heads = (uint32_t)v[5], step = (uint32_t)v[9], from = g * step, blocks = (uint32_t)v[6] - from < step ? (uint32_t)v[6] - from : step;
+  const float *asked = (const float *)(uintptr_t)v[1], *k = (const float *)(uintptr_t)v[3] + (size_t)from * 8 * n;
+  double *out = (double *)(uintptr_t)v[8] + (size_t)from * 8;
+  const size_t room = (size_t)step * 8;
+  float *q = malloc((size_t)16 * n), *s = malloc(room * 16);
+  memset(out, 0, (size_t)blocks * 64);
+  for (uint32_t h = 0; h < heads; h += 4) {
+    const uint32_t H = heads - h < 4 ? heads - h : 4;
+    if (H == 4) { for (uint32_t d = 0; d < n; d++) for (int j = 0; j < 4; j++) q[d * 4 + j] = asked[(size_t)(h + j) * n + d]; ask_all(q, k, n, 4, 0, blocks, s, room); }
+    else for (uint32_t j = 0; j < H; j++) ask_all(asked + (size_t)(h + j) * n, k, n, 1, 0, blocks, s + j * room, room);
+    for (uint32_t j = 0; j < H; j++) {
+      const double by = ((const double *)(uintptr_t)v[2])[h + j], scale = v[7];
+      const float *a = s + j * room;
+      for (uint32_t i = 0; i < blocks * 8; i++) out[i] += by * ((double)(a[i] > 0 ? a[i] : 0) * scale);
+    }
+  }
+  free(q); free(s);
+}
+// Words an index picked laid side by side, eight to a block: 1 the notes, 2 where to, 3 numbers a word, 4 the places, 5 how many
+static void gathered(const double *v, uint32_t b) {
+  const uint32_t n = (uint32_t)v[3], many = (uint32_t)v[5] - b * 8 < 8 ? (uint32_t)v[5] - b * 8 : 8;
+  const int32_t *picks = (const int32_t *)(uintptr_t)v[4] + (size_t)b * 8;
+  const float *from[8];
+  float *to = (float *)(uintptr_t)v[2] + (size_t)b * 8 * n;
+  for (uint32_t j = 0; j < 8; j++) { const int32_t at = picks[j < many ? j : 0]; from[j] = (const float *)(uintptr_t)v[1] + (size_t)(at >> 3) * 8 * n + (at & 7); }
+  for (size_t d = 0; d < (size_t)n * 8; d += 8) for (int j = 0; j < 8; j++) to[d + j] = from[j][d];
+}
 // Rows of published weights times one word, in the four sums floor.ts's `product` keeps.
 INLINE void sums4(const float *w, uint32_t n, const double *x, const int R, double *out) {
   double a[4][4] = {{0}};
@@ -1009,6 +1039,10 @@ static napi_value node_job(napi_env env, napi_callback_info info) {
     // is open, 5 how much a word corrects, 6 the words before these, 7 the mixing weights of all three, 8 each head's pace, 9 and 10 bias and weights, 11 low, 12 eps,
     // 13 and 14 the tables, from and to, 15 the answers, 16 heads, 17 a table's rows and columns, 18 words mixed, 19 words
     for (uint32_t h = from; h < to; h++) table_of(P(double, 1), h);
+  } else if (v[0] == 19) {
+    for (uint32_t i = from; i < to; i++) worth(v, i);
+  } else if (v[0] == 20) {
+    for (uint32_t i = from; i < to; i++) gathered(v, i);
   } else if (v[0] == 15) {
     // A conversation's heads copied: 1 and 2 the first head's keys, to and from, 3 and 4 floats from one head to the next, 5 and 6 its values after its keys, 7 floats of keys, 8 of values
     for (uint32_t h = from; h < to; h++) {

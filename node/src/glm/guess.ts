@@ -28,7 +28,7 @@ export class Guesser {
 
   /** Room for what it keeps of a conversation: one layer's worth. */
   room(longest: number): Reading {
-    return reading(this.s, longest);
+    return reading(this.s, longest, this.s.layers);
   }
 
   /** Its thought after each step, ready for the output head and for its next guess. Steps that share a memory are taken in order. */

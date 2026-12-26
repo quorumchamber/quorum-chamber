@@ -67,6 +67,27 @@ export class Notes {
     return all;
   }
 
+  /** For an index (seek.ts): what the heads make of each of the first `count` words together. A head that is against a word says nothing. */
+  worth(asked: Float32Array, open: Float64Array, count: number): Float64Array {
+    const { k, n, at, c: { heads } } = this, all = new Float64Array(count), blocks = Math.ceil(count / 8), scale = 1 / Math.sqrt(n);
+    for (let h = 0; h < heads; h++) {
+      new Float32Array(k.mem.buffer, at.q, n).set(asked.subarray(h * n, (h + 1) * n));
+      k.score(at.q, at.notes, n, blocks, at.p);
+      const p = new Float32Array(k.mem.buffer, at.p, count), by = open[h];
+      for (let i = 0; i < count; i++) all[i] += by * ((p[i] > 0 ? p[i] : 0) * scale);
+    }
+    return all;
+  }
+
+  /** These words of another conversation, side by side from the first place on. */
+  gather(from: Notes, picks: Int32Array) {
+    const { f32, n } = this;
+    for (let i = 0; i < picks.length; i++) {
+      const a = (picks[i] >> 3) * 8 * n + (picks[i] & 7), b = (i >> 3) * 8 * n + (i & 7);
+      for (let d = 0; d < n * 8; d += 8) f32[b + d] = from.f32[a + d];
+    }
+  }
+
   /** The first `count` words of another conversation over this one's. The other one may have room for more or fewer. */
   copy(from: Notes, count: number) {
     if (count > this.c.maxCtx) throw new Error(`there is room for ${this.c.maxCtx} words`);

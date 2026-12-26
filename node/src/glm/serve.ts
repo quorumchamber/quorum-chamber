@@ -9,6 +9,7 @@
 // With MACHINES=<url,url,…>, TAB and SESSION set the seats are held by machines of our own instead: src/glm/share.ts.
 // TOKENS_A_DAY=600000 deals that many out over the seats, for the apps of whoever holds them: src/seat/key.ts.
 // GUESS=1 lets the model's own guesser go ahead of it, for machines that are a trip away: src/glm/guess.ts.
+// WINDOW=32768 lets a conversation with GLM-5.2 be that long: past 2,048 tokens a word looks where the model's index says (src/glm/seek.ts).
 // PREPARE=1 only fills the disk.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism, totalmem } from 'node:os';
@@ -17,7 +18,7 @@ import { Connection, PublicKey } from '@solana/web3.js';
 import { ChainReader } from '../chain/reader.ts';
 import { Tokenizer } from '../real/tokenizer.ts';
 import { Checkpoint } from './checkpoint.ts';
-import { GLM_FLOOR } from './floor.ts';
+import { glmUpTo } from './floor.ts';
 import { openEarly } from '../http.ts';
 import { floorRoom, openGlm, prepare, talkRoom, type MachineOptions } from './machine.ts';
 import { published } from './models.ts';
@@ -28,10 +29,10 @@ let front: Awaited<ReturnType<typeof openEarly>> | null = null;
 const log = (line: string) => { if (front) front.step = line; console.log(`${new Date().toISOString().slice(11, 19)} ${line}`); }, gb = (n: number) => `${(n / 1e9).toFixed(1)} GB`;
 
 const model = published(env('GLM', '5.2')), list = process.env.PRINTS ?? model.list;
-const whole = model.shape ?? GLM_FLOOR, dir = env('DIR'), threads = Number(env('THREADS', String(availableParallelism()))), passes = env('PASSES', '2') === '1' ? 1 : 2;
+const window = Number(env('WINDOW', '2048')), shape = model.shape ?? (window > 2048 ? glmUpTo(window) : undefined), whole = shape ?? glmUpTo(2048), dir = env('DIR'), threads = Number(env('THREADS', String(availableParallelism()))), passes = env('PASSES', '2') === '1' ? 1 : 2;
 // All conversations together, the finished ones too: 16,384 tokens take 2.9 GB, and 4.0 GB in GLM-5.4, which reads its middle layers twice.
-const atOnce = Number(env('AT_ONCE', '4')), together = Number(env('TOGETHER', '16384'));
-const room = process.env.ROOM_GB ? Number(process.env.ROOM_GB) * 1e9 : totalmem() * 0.9 - floorRoom(passes, model.shape) - talkRoom(together, model.shape) - 4e9;
+const atOnce = Number(env('AT_ONCE', '4')), together = Number(env('TOGETHER', String(Math.max(16_384, model.shape ? 0 : window))));
+const room = process.env.ROOM_GB ? Number(process.env.ROOM_GB) * 1e9 : totalmem() * 0.9 - floorRoom(passes, shape) - talkRoom(together, shape) - 4e9;
 mkdirSync(dir, { recursive: true });
 async function kept(file: string, url: string): Promise<Buffer> {
   const at = join(dir, file);
@@ -47,12 +48,12 @@ const holders = () => ({ model: Number(env('MODEL')), reader: new ChainReader(ne
 // The port is taken before anything is read, so a host that waits for one doesn't give up on a machine that is still loading.
 const early = front = process.env.PREPARE === '1' ? null : await openEarly(Number(env('PORT', '8080')), env('HOST', '127.0.0.1'), model.speech.name);
 const o: MachineOptions = {
-  dir, threads, room, passes, guess: process.env.GUESS === '1', atOnce, together, log, tokensADay: process.env.TOKENS_A_DAY ? Number(process.env.TOKENS_A_DAY) : undefined, intro: process.env.INTRO ?? intro(model.speech.name, (whole.layers - whole.dense) * whole.experts), shape: model.shape, speech: model.speech, source: new Checkpoint(model.repo), root: process.env.ROOT ?? model.root,
+  dir, threads, room, passes, guess: process.env.GUESS === '1', atOnce, together, log, tokensADay: process.env.TOKENS_A_DAY ? Number(process.env.TOKENS_A_DAY) : undefined, intro: process.env.INTRO ?? intro(model.speech.name, (whole.layers - whole.dense) * whole.experts), shape, speech: model.speech, source: new Checkpoint(model.repo), root: process.env.ROOT ?? model.root,
   prints: list ? await kept('prints', list) : undefined, words: new Tokenizer(JSON.parse((await kept('tokenizer.json', `${model.repo}/tokenizer.json`)).toString())),
   shares: process.env.MACHINES ? { urls: env('MACHINES').split(','), tab: new PublicKey(env('TAB')), session: Uint8Array.from(JSON.parse(env('SESSION'))) } : undefined,
   ...(process.env.MODEL && (process.env.HOLDERS === 'first' ? { chain: holders() } : { house: { ...holders(), share: Number(env('SHARE', '1')), dailyMicro: dollars('DAILY', '1'), pricePerMCalls: dollars('PRICE', '2'), midday: true } })),
 };
-log(`${threads} threads, ${gb(room)} of memory for seats, ${gb(floorRoom(passes, model.shape))} for the floor, ${gb(talkRoom(together, model.shape))} for ${atOnce} conversations at once; checking the disk`);
+log(`${threads} threads, ${gb(room)} of memory for seats, ${gb(floorRoom(passes, shape))} for the floor, ${gb(talkRoom(together, shape))} for ${atOnce} conversations at once; checking the disk`);
 if (process.env.PREPARE === '1') { await (await prepare(o)).close(); process.exit(0); }
 const { server, meet } = await openGlm(o);
 log(`answering at ${await server.listen(0, '', early!)}, ${server.status().held} seats held by others`);
