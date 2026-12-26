@@ -24,6 +24,8 @@ const PIECE = 2 ** 17;
 const NUMBERS = 11, PRODUCTS = 512;
 /** Blocks of eight words of an index gone over in one piece: 128 KB of them. */
 const PASSED = 32;
+/** New words that look back side by side: the notes are fetched once for all of them. */
+const SIDE = 16;
 
 /** For a conversation longer than `keep`: this layer's index if it has one, and where each word looks, filled in by a layer that has. */
 export type Far = { keep: number; own?: Index; picked: Picked };
@@ -43,7 +45,7 @@ export class Stretch {
 
   private constructor(private readonly on: Crew) {
     this.table = this.numbers('table', NUMBERS * PRODUCTS);
-    this.asks = this.numbers('asks', 19);
+    this.asks = this.numbers('asks', 20);
   }
   static on(threads: Crew) {
     let s = this.of.get(threads);
@@ -118,13 +120,15 @@ export class Stretch {
     const index = far?.own && a.index, stay = a.open || index ? this.numbers('evened', t * hidden) : undefined, seen = this.lay('seen', this.flat('x', xs).at, hidden, hidden, t, before, s.eps, stay?.at);
     const [short, tails, marks] = this.times([{ m: a.qa, x: seen, out: 'q short' }, { m: a.ka, x: seen, out: 'kv short' }, ...(index ? [{ m: index.k, x: seen, out: 'marks' }] : [])]);
     const q = this.lay('q', short.at, qRank, qRank, t, a.qn, inner), [queries, seeks] = this.times([{ m: a.qb, x: q, out: 'queries' }, ...(index ? [{ m: index.q, x: q, out: 'seeks' }] : [])]);
-    const found = this.numbers('found', t * heads * value), angles = this.turns(at + t, rope, s.theta), lies = this.numbers('heads', heads * 4), few = [4, 2].find((v) => heads / v >= this.on.size * 3) ?? 1; // enough pieces that nobody waits long for the last
+    const found = this.numbers('found', t * heads * value), angles = this.turns(at + t, rope, s.theta), lies = this.numbers('heads', heads * 4);
     a.keys.forEach((m, h) => lies.v.set([m.at[0], m.at[1] ?? 0, a.values[h].at[0], a.values[h].at[1] ?? 0], h * 4));
     const turns = this.on.at(angles) + at * rope * 8;
     /** `words` of them from number `w` on look back over `where`, in which the first of them has place `place`. */
     const look = (w: number, words: number, where: Notes, place: number, first?: Notes) => {
-      this.asks.v.set([queries.at + w * heads * n * 8, tails.at, turns + w * rope * 8, this.on.at(a.kn), inner, this.on.at(where.f32), first ? this.on.at(first.f32) : 0, first ? window : 0, lies.at, nope, rope, value, kvRank, heads, words, place, 1 / Math.sqrt(n), found.at + w * heads * value * 8, few]);
-      return () => this.on.job!(12, [this.asks.at, 0], Math.ceil(heads / few), heads * words * (2 * kvRank * (place + words + 8) + kvRank * (nope + value)));
+      // Four heads share what comes out of memory, unless that leaves too few pieces and everybody waits for the last one.
+      const step = Math.min(words, SIDE), parts = Math.ceil(words / step), few = [4, 2].find((v) => (heads / v) * parts >= this.on.size * 3) ?? 1;
+      this.asks.v.set([queries.at + w * heads * n * 8, tails.at, turns + w * rope * 8, this.on.at(a.kn), inner, this.on.at(where.f32), first ? this.on.at(first.f32) : 0, first ? window : 0, lies.at, nope, rope, value, kvRank, heads, words, place, 1 / Math.sqrt(n), found.at + w * heads * value * 8, few, step]);
+      return () => this.on.job!(12, [this.asks.at, 0], Math.ceil(heads / few) * parts, heads * words * (2 * kvRank * (place + words + 8) + kvRank * (nope + value)));
     };
     const back = look(0, t, notes, at, first), near = far ? Math.min(t, Math.max(0, far.keep - at)) : t;
     this.on.job!(12, [this.asks.at, 1], 1, 0);

@@ -684,13 +684,29 @@ static void pairs(const double *x, uint32_t rope, const double *by, double *y) {
     y[half + i] = b * cos + a * sin;
   }
 }
-// glm/notes.ts: looking back over the notes all heads share, [block of eight words][place][word], in float32. Multiply and add stay two steps.
+// glm/notes.ts: looking back over the notes all heads share, [block of eight words][place][word], in float32. Multiply and add are one step,
+// rounded once, which is as good as every chip with these instructions does it and does the same.
 typedef float F8 __attribute__((vector_size(32)));
 typedef float F8at __attribute__((vector_size(32), aligned(4), may_alias));
 #define AT8(p) ((F8)*(const F8at *)(p))
 #define TO8(p, v) (*(F8at *)(p) = (v))
 #define ALL8(x) ((F8){x, x, x, x, x, x, x, x})
 #define NEAR 32
+// a + x * y, rounded once.
+INLINE F8 fused(F8 a, F8 x, F8 y) {
+#if defined(__FMA__)
+  return (F8)_mm256_fmadd_ps((__m256)x, (__m256)y, (__m256)a);
+#elif defined(__aarch64__)
+  float32x4x2_t s, p, q;
+  memcpy(&s, &a, 32); memcpy(&p, &x, 32); memcpy(&q, &y, 32);
+  s.val[0] = vfmaq_f32(s.val[0], p.val[0], q.val[0]); s.val[1] = vfmaq_f32(s.val[1], p.val[1], q.val[1]);
+  memcpy(&a, &s, 32);
+  return a;
+#else
+  for (int i = 0; i < 8; i++) a[i] = fmaf(x[i], y[i], a[i]);
+  return a;
+#endif
+}
 // H heads' questions, side by side at q, to B blocks of notes: word j of block b scores s[head * room + 8b + j]. Eight sums at a time fill the registers.
 INLINE void they_ask(const float *q, const float *k, size_t n, const int H, const int B, float *s, size_t room) {
   F8 a[H][B];
@@ -700,7 +716,7 @@ INLINE void they_ask(const float *q, const float *k, size_t n, const int H, cons
     for (int b = 0; b < B; b++) {
       const F8 w = AT8(k + (b * n + d) * 8);
 #pragma GCC unroll 4
-      for (int h = 0; h < H; h++) a[h][b] = a[h][b] + ALL8(q[d * H + h]) * w;
+      for (int h = 0; h < H; h++) a[h][b] = fused(a[h][b], ALL8(q[d * H + h]), w);
     }
   for (int h = 0; h < H; h++) for (int b = 0; b < B; b++) TO8(s + h * room + b * 8, a[h][b]);
 }
@@ -710,16 +726,29 @@ INLINE void ask_all(const float *q, const float *k, size_t n, const int H, uint3
   for (; b + 8 / H <= to; b += 8 / H) they_ask(q, k + (size_t)b * 8 * n, n, H, 8 / H, s + b * 8, room);
   for (; b < to; b++) they_ask(q, k + (size_t)b * 8 * n, n, H, 1, s + b * 8, room);
 }
-// B blocks added to a head's mixture, each word by its share, one sum for each word of a block.
-INLINE void mix_in(const float *p, const float *k, size_t n, size_t wide, const int B, float *sums) {
-  F8 by[4];
-  for (int b = 0; b < B; b++) by[b] = AT8(p + b * 8);
+// B blocks added to H heads' mixtures, each word by its share, one sum for each word of a block. A note is fetched once for all of them.
+INLINE void mix_in(const float *p, size_t room, const float *k, size_t n, size_t wide, const int H, const int B, float *sums) {
+  F8 by[H][B];
+  for (int h = 0; h < H; h++) for (int b = 0; b < B; b++) by[h][b] = AT8(p + h * room + b * 8);
   for (size_t d = 0; d < wide; d++) {
-    F8 a = AT8(sums + d * 8);
+    F8 a[H];
 #pragma GCC unroll 4
-    for (int b = 0; b < B; b++) a = a + by[b] * AT8(k + (b * n + d) * 8);
-    TO8(sums + d * 8, a);
+    for (int h = 0; h < H; h++) a[h] = AT8(sums + (h * wide + d) * 8);
+#pragma GCC unroll 4
+    for (int b = 0; b < B; b++) {
+      const F8 w = AT8(k + (b * n + d) * 8);
+#pragma GCC unroll 4
+      for (int h = 0; h < H; h++) a[h] = fused(a[h], by[h][b], w);
+    }
+#pragma GCC unroll 4
+    for (int h = 0; h < H; h++) TO8(sums + (h * wide + d) * 8, a[h]);
   }
+}
+// The same for the blocks from one up to another.
+INLINE void mix_all(const float *p, size_t room, const float *k, size_t n, size_t wide, const int H, const int B, uint32_t from, uint32_t to, float *sums) {
+  uint32_t b = from;
+  for (; b + B <= to; b += B) mix_in(p + b * 8, room, k + (size_t)b * 8 * n, n, wide, H, B, sums);
+  for (; b < to; b++) mix_in(p + b * 8, room, k + (size_t)b * 8 * n, n, wide, H, 1, sums);
 }
 // New words are written down: 1 what the short product says of them, 3 and 4 how it is evened out, 5 the notes.
 static void write_down(const double *v) {
@@ -733,14 +762,18 @@ static void write_down(const double *v) {
     for (uint32_t d = 0; d < n; d++) lane[8 * d] = (float)all[d];
   }
 }
-// A few heads look back for t new words, 19 numbers: 0 queries, 2 angles, 5 the notes, 6 the first lap's or 0, 7 how many of its own words a second lap sees, 8 four
+// A few heads look back for a few of t new words, 20 numbers: 0 queries, 2 angles, 5 the notes, 6 the first lap's or 0, 7 how many of its own words a second lap sees, 8 four
 // packings a head (two of its key matrix turned around, two of its value matrix), 9 and 10 a question's two parts, 11 a value's width, 12 what keys and values are made
-// of, 13 heads, 14 words, 15 the first one's place, 16 inv, 17 the answers, 18 heads to a piece: 4, 2 or 1
+// of, 13 heads, 14 words, 15 the first one's place, 16 inv, 17 the answers, 18 heads to a piece: 4, 2 or 1,
+// 19 words to a piece
 static void look_back(const double *v, uint32_t g) {
-  const uint32_t nope = (uint32_t)v[9], rope = (uint32_t)v[10], value = (uint32_t)v[11], latent = (uint32_t)v[12], heads = (uint32_t)v[13], t = (uint32_t)v[14], first = (uint32_t)v[15], n = latent + rope;
-  const uint32_t few = (uint32_t)v[18], h0 = g * few, H = heads - h0 < few ? heads - h0 : few, most = nope > latent ? nope : latent, banks = v[6] != 0 ? 2 : 1, window = (uint32_t)v[7];
+  const uint32_t nope = (uint32_t)v[9], rope = (uint32_t)v[10], value = (uint32_t)v[11], latent = (uint32_t)v[12], heads = (uint32_t)v[13], n = latent + rope;
+  const uint32_t few = (uint32_t)v[18], pieces = (heads + few - 1) / few, w0 = g / pieces * (uint32_t)v[19], left = (uint32_t)v[14] - w0, t = left < (uint32_t)v[19] ? left : (uint32_t)v[19], first = (uint32_t)v[15] + w0;
+  const uint32_t h0 = g % pieces * few, H = heads - h0 < few ? heads - h0 : few, most = nope > latent ? nope : latent, banks = v[6] != 0 ? 2 : 1, window = (uint32_t)v[7];
   const float *notes[2] = {(const float *)(uintptr_t)v[banks == 2 ? 6 : 5], (const float *)(uintptr_t)v[5]};
   const size_t room = ((size_t)(first + t + 7) / 8 + 3) / 4 * 32, line = (size_t)heads * (nope + rope), each = few * room * banks;
+  const double *queries = (const double *)(uintptr_t)v[0] + w0 * line, *angles = (const double *)(uintptr_t)v[2] + (size_t)w0 * rope;
+  double *answers = (double *)(uintptr_t)v[17] + (size_t)w0 * heads * value;
   float *asked = calloc((size_t)t * n * few, 4), *s = malloc(t * each * 4), *sums = calloc((size_t)t * few * latent * 8, 4);
   double *own = malloc(sizeof *own * room * banks), *mixed = malloc(sizeof *mixed * 8 * most), *turned = malloc(sizeof *turned * rope);
   int16_t *q = malloc((size_t)16 * most);
@@ -751,12 +784,12 @@ static void look_back(const double *v, uint32_t g) {
     const uint8_t *const keys[2] = {(const uint8_t *)(uintptr_t)m[0], (const uint8_t *)(uintptr_t)m[1]};
     for (uint32_t i = 0; i < t; i += 8) {
       const uint32_t some = t - i < 8 ? t - i : 8;
-      for (uint32_t w = 0; w < some; w++) ready((const double *)(uintptr_t)v[0] + (i + w) * line + (size_t)(h0 + h) * (nope + rope), nope, w, some, q, fix, by);
+      for (uint32_t w = 0; w < some; w++) ready(queries + (i + w) * line + (size_t)(h0 + h) * (nope + rope), nope, w, some, q, fix, by);
       rows_of(keys, latent, nope, 0, latent, q, some, fix, by, mixed, latent);
       for (uint32_t w = 0; w < some; w++) {
         float *a = asked + (size_t)(i + w) * n * few + h;
         for (uint32_t d = 0; d < latent; d++) a[d * few] = (float)mixed[(size_t)w * latent + d];
-        pairs((const double *)(uintptr_t)v[0] + (i + w) * line + (size_t)(h0 + h) * (nope + rope) + nope, rope, (const double *)(uintptr_t)v[2] + (size_t)(i + w) * rope, turned);
+        pairs(queries + (i + w) * line + (size_t)(h0 + h) * (nope + rope) + nope, rope, angles + (size_t)(i + w) * rope, turned);
         for (uint32_t d = 0; d < rope; d++) a[(latent + d) * few] = (float)turned[d];
       }
     }
@@ -786,12 +819,12 @@ static void look_back(const double *v, uint32_t g) {
     if (c) memset(sums, 0, (size_t)t * few * latent * 32);
     for (uint32_t from = 0; from < room / 8; from += NEAR) for (uint32_t i = 0; i < t; i++) {
       const uint32_t count = first + i + 1, start = c && count > window ? (count - window) / 8 : 0, blocks = (count + 7) / 8, end = from + NEAR < blocks ? from + NEAR : blocks;
-      for (uint32_t h = 0; h < H; h++) {
-        const float *p = s + i * each + (c * few + h) * room;
-        uint32_t b = from > start ? from : start;
-        for (; b + 4 <= end; b += 4) mix_in(p + b * 8, notes[c] + (size_t)b * 8 * n, n, latent, 4, sums + ((size_t)i * few + h) * latent * 8);
-        for (; b < end; b++) mix_in(p + b * 8, notes[c] + (size_t)b * 8 * n, n, latent, 1, sums + ((size_t)i * few + h) * latent * 8);
-      }
+      const uint32_t b = from > start ? from : start;
+      const float *p = s + i * each + c * few * room;
+      float *to = sums + (size_t)i * few * latent * 8;
+      if (few == 4) mix_all(p, room, notes[c], n, latent, 4, 2, b, end, to);
+      else if (few == 2) mix_all(p, room, notes[c], n, latent, 2, 4, b, end, to);
+      else mix_all(p, room, notes[c], n, latent, 1, 4, b, end, to);
     }
     for (uint32_t i = 0; i < t; i++) for (uint32_t h = 0; h < H; h++) for (uint32_t d = 0; d < latent; d++) {
       const float *a = sums + (((size_t)i * few + h) * latent + d) * 8;
@@ -806,7 +839,7 @@ static void look_back(const double *v, uint32_t g) {
     for (uint32_t i = 0; i < t; i += 8) {
       const uint32_t some = t - i < 8 ? t - i : 8;
       for (uint32_t w = 0; w < some; w++) ready(found + ((size_t)(i + w) * H + h) * latent, latent, w, some, q, fix, by);
-      rows_of(values, value, latent, 0, value, q, some, fix, by, (double *)(uintptr_t)v[17] + ((size_t)i * heads + h0 + h) * value, (size_t)heads * value);
+      rows_of(values, value, latent, 0, value, q, some, fix, by, answers + ((size_t)i * heads + h0 + h) * value, (size_t)heads * value);
     }
   }
   free(asked); free(s); free(sums); free(own); free(mixed); free(turned); free(q); free(fix); free(found);

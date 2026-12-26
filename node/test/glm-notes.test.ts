@@ -11,12 +11,12 @@ const latent = Array.from({ length: 50 }, (_, i) => noise(shape.latent, i + 1)),
 const filled = (words: number, c = shape, off = 0) => { const k = new Notes(c); for (let i = 0; i < words; i++) k.put(i, latent[(i + off) % 50], place[(i + off) % 50]); return k; };
 const word = (i: number, d: number) => (d < shape.latent ? latent[i][d] : place[i][d - shape.latent]);
 
-/** The same in plain loops: every product and every sum rounded to float32, a sum of its own for each of eight words. */
+/** The same in plain loops: a product and its sum rounded to float32 together, a sum of its own for each of eight words. */
 function plainly(asked: Float32Array, count: number) {
   const all = new Float64Array(shape.heads * shape.latent);
   for (let h = 0; h < shape.heads; h++) {
-    const s = Array.from({ length: count }, (_, i) => { let a = 0; for (let d = 0; d < n; d++) a = f(a + f(asked[h * n + d] * f(word(i, d)))); return a * inv; }), max = Math.max(...s), e = s.map((v) => exp(v - max)), sum = e.reduce((a, b) => a + b, 0);
-    for (let d = 0; d < shape.latent; d++) { const eight = new Float32Array(8); e.forEach((v, i) => { eight[i % 8] = f(eight[i % 8] + f(f(v / sum) * f(latent[i][d]))); }); all[h * shape.latent + d] = eight.reduce((a, b) => a + b, 0); }
+    const s = Array.from({ length: count }, (_, i) => { let a = 0; for (let d = 0; d < n; d++) a = f(a + asked[h * n + d] * f(word(i, d))); return a * inv; }), max = Math.max(...s), e = s.map((v) => exp(v - max)), sum = e.reduce((a, b) => a + b, 0);
+    for (let d = 0; d < shape.latent; d++) { const eight = new Float32Array(8); e.forEach((v, i) => { eight[i % 8] = f(eight[i % 8] + f(v / sum) * f(latent[i][d])); }); all[h * shape.latent + d] = eight.reduce((a, b) => a + b, 0); }
   }
   return all;
 }
