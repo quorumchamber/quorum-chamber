@@ -22,10 +22,21 @@ export const WORD_GB = (GLM.sparse * GLM.topK * GLM.expertMB) / 1000;
 
 export const MEMORY = [8, 16, 24, 32, 48, 64, 96, 128, 256, 512] as const;
 
-/** What a computer with this much memory could keep of GLM-5.2 if all of it were free, and how many like it would hold everything. */
-export function fits(gb: number) {
-  const alone = gb >= WHOLE_GB, seats = alone ? GLM.seats : Math.min(GLM.seats, seatsForRam(gb));
-  return { alone, seats, share: seats / GLM.seats, computers: Math.ceil(WHOLE_GB / gb) };
+/** A model that a group of computers can be added up for: `rows` layers with `per` experts each, packed to 4 bits. */
+export type Big = { name: string; rows: number; per: number; topK: number; seats: number; expertMB: number; floorGB: number; wholeGB: number; path: string };
+export const GLM_52: Big = { name: GLM.name, rows: GLM.sparse, per: GLM.experts, topK: GLM.topK, seats: GLM.seats, expertMB: GLM.expertMB, floorGB: GLM.floorGB, wholeGB: WHOLE_GB, path: '/together/' };
+
+/** Ling-3.3-flash, from the config its makers published on 2026-12-24 (inclusionAI/Ling-3.3-flash, dc830a5): 72 layers, all but the
+ *  first 4 with 512 experts of 1,280 by 4,096. Nobody here has packed it. An expert's size is what pack4.ts would make of those
+ *  shapes, and the shared part is given as many bytes a parameter as GLM-5.2's took. */
+export const LING_EXPERT_BYTES = 8_382_464, LING_PARAMS = 564_465_283_888;
+const LING_SEATS = 68 * 512, LING_FLOOR_GB = 11;
+export const LING: Big = { name: 'Ling-3.3-flash', rows: 68, per: 512, topK: 8, seats: LING_SEATS, expertMB: 8.4, floorGB: LING_FLOOR_GB, wholeGB: (LING_SEATS * LING_EXPERT_BYTES) / 1e9 + LING_FLOOR_GB, path: '/run-ling-3-3-flash/' };
+
+/** What a computer with this much memory could keep of a model if all of it were free, and how many like it would hold everything. */
+export function fits(gb: number, m: Big = GLM_52) {
+  const alone = gb >= m.wholeGB, seats = alone ? m.seats : Math.min(m.seats, m === GLM_52 ? seatsForRam(gb) : Math.floor((gb * 1000) / m.expertMB));
+  return { alone, seats, share: seats / m.seats, computers: Math.ceil(m.wholeGB / gb) };
 }
 
 export const percent = (x: number) => (x < 0.1 ? `${(x * 100).toFixed(1)}%` : `${Math.round(x * 100)}%`);

@@ -1,4 +1,4 @@
-import { WHOLE_GB, fits } from './fits.ts';
+import { GLM_52, fits, type Big } from './fits.ts';
 
 /** One computer somebody added: its memory, and what they call it. */
 export type One = { gb: number; name: string };
@@ -18,15 +18,15 @@ export function crewOf(hash: string, sizes: readonly number[]): One[] {
   }).slice(0, MOST);
 }
 
-/** What a crew could hold of GLM-5.2 if all of that memory were free, and how many more computers of a size would finish it. */
-export function held(crew: One[], size = 16) {
-  const gb = crew.reduce((n, c) => n + c.gb, 0), { alone, seats, share } = fits(gb);
-  return { gb, whole: alone, seats, share, more: alone ? 0 : Math.ceil((WHOLE_GB - gb) / size) };
+/** What a crew could hold of a model if all of that memory were free, and how many more computers of a size would finish it. */
+export function held(crew: One[], size = 16, m: Big = GLM_52) {
+  const gb = crew.reduce((n, c) => n + c.gb, 0), { alone, seats, share } = fits(gb, m);
+  return { gb, whole: alone, seats, share, more: alone ? 0 : Math.ceil((m.wholeGB - gb) / size) };
 }
 
 /** Whose computer each part of the wheel is, in the order they came. With room to spare they share the seats by memory. */
-export function slices(crew: One[]): { from: number; to: number }[] {
-  const all = held(crew);
+export function slices(crew: One[], m: Big = GLM_52): { from: number; to: number }[] {
+  const all = held(crew, 16, m);
   let gb = 0, from = 0;
   return crew.map((c) => { gb += c.gb; const to = Math.round((all.seats * gb) / all.gb), one = { from, to }; from = to; return one; });
 }

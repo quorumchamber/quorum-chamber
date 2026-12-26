@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 const web = new URL('../../web/src/', import.meta.url);
 const { crewOf, held, listed, slices, tidy, written, MOST } = await import(new URL('lib/crew.ts', web).href);
-const { fits, MEMORY } = await import(new URL('lib/fits.ts', web).href);
+const { fits, LING, LING_EXPERT_BYTES, LING_PARAMS, MEMORY } = await import(new URL('lib/fits.ts', web).href);
 const of = (...gb: number[]) => gb.map((g) => ({ gb: g, name: '' }));
 
 test('a crew goes into a link and comes back', () => {
@@ -32,6 +32,19 @@ test('it adds up to what one computer with all that memory would hold', () => {
     assert.equal(parts.at(-1).to, held(crew).seats);
     parts.forEach((p: { from: number; to: number }, i: number) => assert.equal(p.from, i ? parts[i - 1].to : 0));
   }
+});
+
+test('Ling-3.3-flash is added up from the shapes its makers published', async () => {
+  const { matrixBytes } = await import('../src/glm/pack4.js'), params = 3 * 4096 * 1280;
+  assert.equal(LING_EXPERT_BYTES, 2 * matrixBytes(1280, 4096) + matrixBytes(4096, 1280));
+  assert.deepEqual([LING.seats, LING.rows * LING.topK, (LING_EXPERT_BYTES / 1e6).toFixed(1), Math.round(LING.wholeGB)], [34_816, 544, String(LING.expertMB), 303]);
+  assert.equal(((LING.seats * params) / LING_PARAMS).toFixed(2), '0.97');
+  // What the shared part would take at GLM-5.2's bytes a parameter.
+  assert.equal(Math.round((LING_PARAMS - LING.seats * params) * (18.5e9 / (753_329_940_480 - 19_200 * 3 * 6144 * 2048)) / 1e9), LING.floorGB);
+  assert.deepEqual(fits(16, LING), { alone: false, seats: 1904, share: 1904 / 34_816, computers: 19 });
+  assert.equal(held(of(...Array(19).fill(16)), 16, LING).whole, true);
+  assert.equal(held(of(...Array(18).fill(16)), 16, LING).more, 1);
+  assert.equal(slices(of(16, 64), LING).at(-1).to, held(of(16, 64), 16, LING).seats);
 });
 
 test('who is in, in words', () => {

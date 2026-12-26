@@ -1,5 +1,5 @@
-// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-predictable, og-sit, og-room, og-friend, og-together, og-agents, og-word, og-cent, og-shipped, og-poem, og-run, og-runnew.
-// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home six fast seat live atlas models memory which predictable sit room friend together agents word again cent shipped poem run runnew]
+// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-predictable, og-sit, og-room, og-friend, og-together, og-ling, og-agents, og-word, og-cent, og-shipped, og-poem, og-run, og-runnew.
+// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home six fast seat live atlas models memory which predictable sit room friend together ling agents word again cent shipped poem run runnew]
 // `live` and `which` ask the real demo something and shoot what it lights up. PLAYWRIGHT_FROM=<dir>/ says where playwright lives.
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -245,6 +245,15 @@ const make = {
     await card(p, ['How much AI', 'is in your', 'group chat?'], [{ src, css: 'left:592px;top:32px;width:566px' }]);
     await relight(p);
     await save(p, 'og-together');
+  },
+  async ling() {
+    const p = await open('/run-ling-3-3-flash/#64.Kim~32.Lee~32.Ada~96.Max~16.Jo', 1500, 1300);
+    await p.waitForTimeout(1600);
+    const src = 'data:image/png;base64,' + (await p.locator('[class*="wheel"]').first().screenshot()).toString('base64');
+    await p.setViewportSize({ width: 1200, height: 630 });
+    await card(p, ['Could your', 'group chat hold', 'Ling-3.3-flash?'], [{ src, css: 'left:612px;top:42px;width:546px' }]);
+    await relight(p);
+    await save(p, 'og-ling');
   },
   async which() {
     const p = await open('/which/', 1500, 1300);

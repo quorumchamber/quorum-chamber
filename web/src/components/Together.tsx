@@ -1,11 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { brand } from '@/lib/brand';
 import { LONG, MOST, crewOf, held, listed, slices, tidy, written, type One } from '@/lib/crew';
-import { MEMORY, percent } from '@/lib/fits';
-import { GLM } from '@/lib/glm';
+import { GLM_52, LING, MEMORY, percent } from '@/lib/fits';
 import { spectrumRgba } from '@/lib/spectrum';
 import { step } from '@/lib/step';
 import { Came } from './Came';
@@ -18,23 +17,23 @@ import s from './Together.module.css';
 const n = (x: number) => x.toLocaleString('en-US');
 const tint = (i: number, of: number, a = 1) => spectrumRgba(of < 2 ? 0.5 : (i % 2 ? i + of : i) / (2 * of - 1), a);
 
-/** GLM-5.2's 19,200 experts as a wheel, 75 rings of 256, with every computer's share as a slice of it. */
-function Wheel({ crew }: { crew: One[] }) {
+/** A model's experts as a wheel, a ring for every layer that has them, with every computer's share as a slice of it. */
+function Wheel({ crew, m }: { crew: One[]; m: typeof LING }) {
   const ref = useRef<HTMLCanvasElement>(null), shown = useRef(0);
   useEffect(() => {
-    const el = ref.current!, calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches, parts = slices(crew), end = parts.at(-1)?.to ?? 0;
+    const el = ref.current!, calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches, parts = slices(crew, m), end = parts.at(-1)?.to ?? 0;
     let frame = 0;
     const draw = (upTo: number) => {
       const size = Math.round(el.clientWidth * Math.min(2, devicePixelRatio)), g = el.getContext('2d')!;
       if (el.width !== size) el.width = el.height = size;
       g.clearRect(0, 0, size, size);
-      const r0 = size * 0.17, r1 = size * 0.495, gap = (r1 - r0) / (GLM.sparse - 1);
-      for (let e = 0, who = 0; e < GLM.experts; e++) {
-        const a = -Math.PI / 2 + (Math.PI * 2 * (e + 0.5)) / GLM.experts, x = Math.cos(a), y = Math.sin(a);
-        for (let l = 0; l < GLM.sparse; l++) {
-          const seat = e * GLM.sparse + l;
+      const r0 = size * 0.17, r1 = size * 0.495, gap = (r1 - r0) / (m.rows - 1);
+      for (let e = 0, who = 0; e < m.per; e++) {
+        const a = -Math.PI / 2 + (Math.PI * 2 * (e + 0.5)) / m.per, x = Math.cos(a), y = Math.sin(a);
+        for (let l = 0; l < m.rows; l++) {
+          const seat = e * m.rows + l;
           while (who < parts.length && seat >= parts[who].to) who++;
-          const on = seat < upTo && who < parts.length, r = r0 + gap * l, d = Math.min(gap * 0.4, ((Math.PI * r) / GLM.experts) * 0.8) * (on ? 1.12 : 0.82);
+          const on = seat < upTo && who < parts.length, r = r0 + gap * l, d = Math.min(gap * 0.4, ((Math.PI * r) / m.per) * 0.8) * (on ? 1.12 : 0.82);
           g.fillStyle = on ? tint(who, parts.length) : 'rgba(154, 170, 200, 0.34)';
           g.beginPath(); g.arc(size / 2 + r * x, size / 2 + r * y, d, 0, 7); g.fill();
         }
@@ -51,14 +50,16 @@ function Wheel({ crew }: { crew: One[] }) {
     const watch = new ResizeObserver(() => draw(shown.current));
     watch.observe(el);
     return () => { cancelAnimationFrame(frame); watch.disconnect(); };
-  }, [crew]);
-  const { seats } = held(crew);
-  return <canvas ref={ref} role="img" aria-label={`A wheel of ${n(GLM.seats)} dots, one for each expert of ${GLM.name}. ${n(seats)} of them are lit, a slice for every computer.`} />;
+  }, [crew, m]);
+  const { seats } = held(crew, 16, m);
+  return <canvas ref={ref} role="img" aria-label={`A wheel of ${n(m.seats)} dots, one for each expert of ${m.name}. ${n(seats)} of them are lit, a slice for every computer.`} />;
 }
 
-export function Together() {
+/** `of`: the model a group adds itself up for. */
+export function Together({ of = 'glm', children }: { of?: 'glm' | 'ling'; children?: ReactNode }) {
+  const ling = of === 'ling', m = ling ? LING : GLM_52, other = ling ? GLM_52 : LING;
   const [crew, setCrew] = useState<One[]>([]), [name, setName] = useState(''), [before, setBefore] = useState(0), [copied, setCopied] = useState(false);
-  const all = held(crew), link = `${brand.site}/together/#${written(crew)}`, full = crew.length >= MOST, mine = crew.length > before;
+  const all = held(crew, 16, m), link = `${brand.site}${m.path}#${written(crew)}`, full = crew.length >= MOST, mine = crew.length > before;
 
   useEffect(() => {
     const read = () => { const c = crewOf(window.location.hash, MEMORY); setCrew(c); setBefore(c.length); if (c.length) step('invited'); };
@@ -73,19 +74,20 @@ export function Together() {
   const copy = () => void navigator.clipboard?.writeText(link).then(() => { setCopied(true); step('passed'); }, () => {});
 
   const says = all.whole
-    ? `Our computers could hold all of ${GLM.name}.\n\n${crew.length === 1 ? 'One' : crew.length} of them, ${n(all.gb)} GB of memory, and a model that normally lives in a data center. How far does your group chat get?`
-    : `Our group chat could hold ${percent(all.share)} of ${GLM.name}.\n\n${crew.length === 1 ? 'One computer' : `${crew.length} computers`} so far, ${n(all.gb)} GB of memory. Add yours and pass it on.`;
+    ? `Our computers could hold all of ${m.name}.\n\n${crew.length === 1 ? 'One' : crew.length} of them, ${n(all.gb)} GB of memory, and a model that normally lives in a data center. How far does your group chat get?`
+    : `Our group chat could hold ${percent(all.share)} of ${m.name}.\n\n${crew.length === 1 ? 'One computer' : `${crew.length} computers`} so far, ${n(all.gb)} GB of memory. Add yours and pass it on.`;
 
   return (
     <>
-      <Came to="together" />
+      <Came to={ling ? 'ling' : 'together'} />
       <Nav solid />
       <main className={s.page}>
         <div className="wrap">
           <div className={s.top}>
             <div className={s.left}>
-              <h1 className="display" data-r=""><Words>How much AI is in</Words><br /><span className="lit"><Words>your group chat?</Words></span></h1>
-              <p className="lede">{before ? `${listed(crew.slice(0, before))} in already. Add your computer, then send the link back so the next one can.` : `${GLM.name} is free to download and takes about 404 GB of memory. Almost nobody has that. A group chat might. Add your computer, then send the link to the group.`}</p>
+              <h1 className="display" data-r=""><Words>{ling ? 'Could your group chat hold' : 'How much AI is in'}</Words><br /><span className="lit"><Words>{ling ? 'Ling-3.3-flash?' : 'your group chat?'}</Words></span></h1>
+              <p className="lede">{before ? `${listed(crew.slice(0, before))} in already. Add your computer, then send the link back so the next one can.` : ling ? `It came out for Christmas, it’s free to download, and its makers’ guide asks for eight data center GPUs. It also comes apart into ${n(m.seats)} experts of ${m.expertMB} MB each. Add your computer, then send the link to the group.` : `${m.name} is free to download and takes about 404 GB of memory. Almost nobody has that. A group chat might. Add your computer, then send the link to the group.`}</p>
+              <p className={s.other}>{ling ? 'Or see how much of ' : 'New this week: see how much of '}<a className="link" href={`${other.path}${crew.length ? `#${written(crew)}` : ''}`}>{other.name}</a> {ling ? 'it would hold.' : 'your group could hold.'}</p>
               <div className={s.add}>
                 <label htmlFor="crew-name">Whose computer? <span>You can leave this empty</span></label>
                 <input id="crew-name" value={name} onChange={(e) => setName(tidy(e.target.value))} maxLength={LONG * 2} autoComplete="off" placeholder="A first name or a nickname" />
@@ -106,12 +108,12 @@ export function Together() {
             </div>
             <div className={s.right}>
               <div className={s.wheel}>
-                <Wheel crew={crew} />
-                <p aria-hidden="true"><b className="num"><Roll value={all.share && !all.whole ? percent(Math.min(0.99, all.share)) : all.whole ? '100%' : '0%'} /></b><small>of {GLM.name}</small></p>
+                <Wheel crew={crew} m={m} />
+                <p aria-hidden="true"><b className="num"><Roll value={all.share && !all.whole ? percent(Math.min(0.99, all.share)) : all.whole ? '100%' : '0%'} /></b><small>of {m.name}</small></p>
               </div>
               <div className={s.sum} aria-live="polite">
-                {!crew.length ? <p>All {n(GLM.seats)} experts of {GLM.name}, waiting for a home.</p>
-                  : all.whole ? <p><b>That’s all of it.</b> {crew.length === 1 ? 'One computer' : `${crew.length} computers`} with {n(all.gb)}&nbsp;GB could hold {GLM.name} together.</p>
+                {!crew.length ? <p>All {n(m.seats)} experts of {m.name}, waiting for a home.</p>
+                  : all.whole ? <p><b>That’s all of it.</b> {crew.length === 1 ? 'One computer' : `${crew.length} computers`} with {n(all.gb)}&nbsp;GB could hold {m.name} together.</p>
                   : <p>{n(all.seats)} experts on {crew.length === 1 ? 'one computer' : `${crew.length} computers`}. {all.more === 1 ? 'One more with 16 GB finishes it.' : `${n(all.more)} more with 16 GB would finish it.`}</p>}
                 {crew.length > 0 && (
                   <div className={s.acts}>
@@ -122,7 +124,8 @@ export function Together() {
               </div>
             </div>
           </div>
-          <p className={s.how}>If all of that memory were free, with the model packed to 4 bits: {n(GLM.seats)} experts of about {GLM.expertMB} MB, and {GLM.floorGB} GB that every word goes through. The names and sizes live in the link itself and are never sent to us. {GLM.name}’s seats aren’t open yet. A smaller open model already runs split up this way: <Link className="link" href="/live/">ask it something</Link>, or <Link className="link" href="/seat/">hold a piece of it</Link>.</p>
+          <p className={s.how}>If all of that memory were free, with the model packed to 4 bits: {n(m.seats)} experts of about {m.expertMB} MB, and {ling ? 'about ' : ''}{m.floorGB} GB that every word goes through. {ling && 'We worked that out from the shapes its makers published, and haven’t packed it ourselves. '}The names and sizes live in the link itself and are never sent to us. {ling ? `${m.name} doesn’t run on Quorum today.` : `${m.name}’s seats aren’t open yet.`} A smaller open model already runs split up this way: <Link className="link" href="/live/">ask it something</Link>, or <Link className="link" href="/room/">bring the group chat into it</Link>.</p>
+          {children}
         </div>
       </main>
       <Footer />

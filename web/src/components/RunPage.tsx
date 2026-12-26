@@ -4,6 +4,7 @@ import { FROM_GB } from '@/lib/athome';
 import { WHOLE_GB, type RunModel } from '@/lib/fits';
 import { GLM } from '@/lib/glm';
 import { preview } from '@/lib/preview';
+import { Asked } from './Asked';
 import { Behind } from './Behind';
 import { Came } from './Came';
 import { CanItRun } from './CanItRun';
@@ -21,10 +22,6 @@ export const runMeta = ({ name, picture }: RunModel): Metadata => ({
 
 /** How much of one of the GLM models a visitor's computer holds, then the questions people type into a search box about it. */
 export function RunPage({ model, asked }: { model: RunModel; asked: [string, string][] }) {
-  const ld = JSON.stringify({
-    '@context': 'https://schema.org', '@type': 'FAQPage',
-    mainEntity: asked.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })),
-  }).replace(/</g, '\\u003c');
   return (
     <>
       <Came to={model.came} />
@@ -50,11 +47,8 @@ export function RunPage({ model, asked }: { model: RunModel; asked: [string, str
               </div>
             </div>
           </div>
-          <dl className={s.asked}>
-            {asked.map(([q, a]) => <div key={q}><dt>{q}</dt><dd>{a}</dd></div>)}
-          </dl>
+          <Asked asked={asked} />
         </div>
-        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: ld }} />
       </main>
       <Footer />
     </>
