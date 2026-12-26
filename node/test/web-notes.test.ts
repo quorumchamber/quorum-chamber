@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { noteOn, NOTES } from '../../web/src/lib/notes.ts';
+
+// Read by its address: the file follows the site's rules for imports, which tsc here doesn't know.
+type Note = { says: string; to: [string, string][]; copy?: string };
+const { noteOn, NOTES }: { noteOn: (typed: string, within?: boolean) => Note | null; NOTES: [RegExp, Note][] } = await import(String(new URL('../../web/src/lib/notes.ts', import.meta.url)));
 
 const about = (q: string, within = false) => noteOn(q, within)?.says ?? null;
 const says = (part: RegExp, asked: string) => { for (const q of asked.split('|')) assert.match(about(q) ?? '(went to the model)', part, q); };

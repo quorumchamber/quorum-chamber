@@ -33,6 +33,7 @@ import type { Till, TillCount } from './till.ts';
 import { HOW, MOST_WORDS, questionIn, termOut } from './term.ts';
 import { Tokenizer } from './tokenizer.ts';
 import { EXPERTS, LAYERS, pick } from './which.ts';
+import { noMadeUp } from './madeUp.ts';
 import { HELPFUL, ofUs } from './ofUs.ts';
 
 export type ProofPrompt = { prompt: string; seed: string; maxNew: number; temperature: number; topP: number };
@@ -563,7 +564,7 @@ export class FloorServer {
     const talk = ch.talk((m, v) => job.out.event('voucher', { m: m.index, node: m.node.toBase58(), tab: ch.tab.toBase58(), cumulative: v.cumulative.toString(), usage: v.usageHash.toString('hex'), sig: v.signature.toString('hex') }));
     const reused = from ? Math.min(shared(from.tokens, ids), ids.length - 1) : 0;
     if (had === undefined) start(reused, early && from === early ? reused : undefined);
-    const dec = tok.stream();
+    const dec = tok.stream(), clean = noMadeUp(() => tok.decode(ids));
     const worked = from?.workMs ?? 0;
     const left = ids.length - (from ? shared(from.tokens, ids) : 0);
     let n = 0;
@@ -585,7 +586,7 @@ export class FloorServer {
         job.reading = false;
         if (this.queue.length) setImmediate(() => this.pump());
       }
-      const text = c.eos.includes(s.token) ? '' : dec(s.token);
+      const text = c.eos.includes(s.token) ? '' : clean(dec(s.token));
       const route = s.routes[0], calls = own?.of(s.place);
       job.out.event('token', {
         i: n, id: s.token, text, ms: Math.round(s.ms), pass: s.place,

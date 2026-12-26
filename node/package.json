@@ -51,6 +51,7 @@
     "!dist/real/gone.js",
     "!dist/real/guests.js",
     "!dist/real/history.js",
+    "!dist/real/madeUp.js",
     "!dist/real/mural.js",
     "!dist/real/ofUs.js",
     "!dist/real/ondemand.js",

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { READ_BYTES } from '../../web/src/lib/real.ts';
 import { lasts, ONE_EXPERT, partHere, probe, PUBLISHED, rateOf } from '../../web/src/lib/line.ts';
 
 test('the speed of a line, without the moment it needs to get going', () => {
@@ -18,7 +17,8 @@ test('a time somebody can say out loud', () => {
 });
 
 test('one expert is what the page that takes one reads, and the whole is what its authors published', () => {
-  assert.equal(ONE_EXPERT, READ_BYTES);
+  // What /600/ reads for an expert: three matrices of 6144 by 2048, two bytes a weight.
+  assert.equal(ONE_EXPERT, 3 * 6144 * 2048 * 2);
   assert.equal((PUBLISHED['GLM-5.2'] / 1e12).toFixed(1), '1.5');
   assert.match(probe('GLM-5.4'), /GLM-5\.4-BF16\/resolve\/[0-9a-f]{40}\/tokenizer\.json$/);
 });
