@@ -48,7 +48,7 @@ function walk(xs: Float64Array[], pasts: Reading[], shape = s, seen: (stop: numb
   }
   return xs;
 }
-const pasts = (on?: FloorThreads) => stops.map(() => reading(s, want.tokens.length, on));
+const pasts = () => stops.map(() => reading(s, want.tokens.length));
 
 test('the middle layers are walked twice, and every layer, call and word is the published code\'s', async () => {
   assert.deepEqual(stops.map((v) => v.layer), [0, 1, 2, 3, 4, 2, 3, 4, 5]);
@@ -63,16 +63,11 @@ test('the middle layers are walked twice, and every layer, call and word is the 
   want.logits.forEach((row, t) => near(got[t], row, 1e-3, `token ${t} logit`));
 });
 
-test('one token at a time, and kept by several threads, it comes to the same', async () => {
+test('one token at a time it comes to the same', async () => {
   const start = await embed(from, want.tokens, s), whole = walk(start, pasts()).at(-1)!, slow = pasts();
   let last: Float64Array[] = [];
   for (const x of start) last = walk([x], slow);
   near(last[0], whole, 1e-9, 'value');
-  const on = await FloorThreads.open(3, widest(s));
-  try {
-    near(walk(start, pasts(on)).at(-1)!, whole, 0 + 1e-12, 'value over threads');
-    assert.throws(() => layers[2].attend([start[0]], reading(s, 4, on), reading(s, 4)), /kept by other threads/);
-  } finally { await on.close(); }
 });
 
 test('what the second lap is allowed to see matters', async () => {
@@ -86,7 +81,7 @@ test('what the second lap is allowed to see matters', async () => {
 test('it answers over seats, asking the looped layers\' seats twice', async () => {
   const shape = { hidden: s.hidden, inter: s.inter }, rt = new GlmRuntime('tiny', shape), session = Keypair.generate();
   for (const [k, { g, u, d }] of experts) { const [l, e] = k.split('.').map(Number); rt.sit((l - s.dense) * s.experts + e, packExpert(g, u, d, shape)); }
-  const open = (on?: FloorThreads) => LiveGlm.open(from, { shape: s, keepers: on });
+  const open = () => LiveGlm.open(from, { shape: s });
   const say = async (live: LiveGlm, n: number, begun = 0) => {
     const pool = live.pool({ tab: session.publicKey, sign: signer(session.secretKey), pricePerMCalls: 1n, rateBp: 0, creditMicro: 1n, replicas: [], spare: async (seats: number[], x: ArrayLike<number>) => seats.map((v) => decodeOutput(rt.answer([v], encodeInput(x))!, s.hidden)) } as never);
     const out: { next: number; calls: { layer: number; seats: number[] }[] }[] = [];
@@ -98,8 +93,6 @@ test('it answers over seats, asking the looped layers\' seats twice', async () =
   assert.ok(said[1].calls.every((c) => c.seats.length === s.called));
   const words = said.map((v) => v.next);
   assert.deepEqual((await say(live, 6, 5)).map((v) => v.next), words, 'going on from words read before');
-  const on = await FloorThreads.open(2, widest(s));
-  try { assert.deepEqual((await say(await open(on), 6)).map((v) => v.next), words, 'over threads'); } finally { await on.close(); }
 });
 
 test('GLM-5.4 at its real size: 106 stops, 824 calls a word, on GLM-5.2\'s floor', () => {

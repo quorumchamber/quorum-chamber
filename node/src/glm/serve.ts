@@ -1,6 +1,6 @@
 // Starts a machine that answers as GLM-5.2, or with GLM=5.4, GLM=4.7-Flash or GLM=Ling-3.0-tiny as one of those, each from a
 // folder of its own.
-//   GLM=5.2 DIR=/data/glm THREADS=32 ROOM_GB=400 AT_ONCE=4 TOGETHER=2048 PORT=8080 npx tsx src/glm/serve.ts
+//   GLM=5.2 DIR=/data/glm THREADS=32 ROOM_GB=400 AT_ONCE=4 PORT=8080 npx tsx src/glm/serve.ts
 // Nobody has packed all of GLM-5.4 or Ling-3.0-tiny yet: the first machine makes the prints and leaves them in DIR/prints, and
 // PRINTS=<url> hands them to the next one.
 // With MODEL, RPC, TAB and SESSION set it also finds the holders on chain and pays them from that tab. They look again at
@@ -29,8 +29,8 @@ const log = (line: string) => { if (front) front.step = line; console.log(`${new
 
 const model = published(env('GLM', '5.2')), list = process.env.PRINTS ?? model.list;
 const whole = model.shape ?? GLM_FLOOR, dir = env('DIR'), threads = Number(env('THREADS', String(availableParallelism()))), passes = env('PASSES', '2') === '1' ? 1 : 2;
-// All conversations together: 2,048 tokens take 21 GB, and 28 GB in GLM-5.4, which reads its middle layers twice.
-const atOnce = Number(env('AT_ONCE', '4')), together = Number(env('TOGETHER', '2048'));
+// All conversations together, the finished ones too: 16,384 tokens take 2.9 GB, and 4.0 GB in GLM-5.4, which reads its middle layers twice.
+const atOnce = Number(env('AT_ONCE', '4')), together = Number(env('TOGETHER', '16384'));
 const room = process.env.ROOM_GB ? Number(process.env.ROOM_GB) * 1e9 : totalmem() * 0.9 - floorRoom(passes, model.shape) - talkRoom(together, model.shape) - 4e9;
 mkdirSync(dir, { recursive: true });
 async function kept(file: string, url: string): Promise<Buffer> {

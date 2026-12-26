@@ -111,7 +111,7 @@ export async function prepare(o: MachineOptions) {
     words = await withTable(source, join(dir, 'floor', 'words'), shape ?? GLM_FLOOR);
     const mats = packed(source, { shape, passes, dir: join(dir, 'floor'), threads: floor }), home = o.guess ? await atHome(words, mats, { source, dir: join(dir, 'guesser'), s: shape ?? GLM_FLOOR }) : undefined;
     if (home) log('the guesser is at home');
-    const live = await LiveGlm.open(words, { shape, mats, home, keepers: floor, onLayer: (l) => { if (l % 10 === 9) log(`floor: ${l + 1} layers`); } });
+    const live = await LiveGlm.open(words, { shape, mats, home, onLayer: (l) => { if (l % 10 === 9) log(`floor: ${l + 1} layers`); } });
     log('floor ready');
     return { spare: hall ?? spare, live, close };
   } catch (e) { await close(); throw e; }

@@ -32,7 +32,7 @@ const floor = await FloorThreads.open(threads, widest(s), floorBytes(s, passes) 
 for (let k = 0; k < count; k++) hall.room(k).set(kinds[k % 4]);
 const mid = (v: number[]) => [...v].sort((a, b) => a - b)[v.length >> 1] ?? NaN;
 try {
-  const live = await LiveGlm.open(source, { shape: s, mats: packed(source, { shape: s, passes, threads: floor }), keepers: floor });
+  const live = await LiveGlm.open(source, { shape: s, mats: packed(source, { shape: s, passes, threads: floor }) });
   let seated = 0;
   const answer = async (seats: number[], x: Float64Array) => { const t = performance.now(); try { return await hall.answer(seats, x); } finally { seated += performance.now() - t; } };
   const pool = () => { const me = Keypair.generate(); return live.pool({ tab: me.publicKey, sign: () => new Uint8Array(64), pricePerMCalls: 1n, rateBp: 0, creditMicro: 1n, replicas: [], spare: answer }); };

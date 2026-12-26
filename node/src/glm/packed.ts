@@ -34,13 +34,13 @@ function padded(w: Float32Array, rows: number, cols: number): Float32Array {
 /** The bytes a model's floor takes, leaving out the gates and the word table, which stay as published. */
 export function floorBytes(s: FloorShape = GLM_FLOOR, passes: Passes = 2): number {
   const q = s.nope + s.rope, m = (rows: number, cols: number) => matrixBytes(rows, whole(cols)), own = (inter: number) => 2 * m(inter, s.hidden) + m(s.hidden, inter);
-  const attention = m(s.qRank, s.hidden) + m(s.heads * q, s.qRank) + m(s.kvRank + s.rope, s.hidden) + m(s.heads * (s.nope + s.value), s.kvRank) + m(s.hidden, s.heads * s.value);
+  const attention = m(s.qRank, s.hidden) + m(s.heads * q, s.qRank) + m(s.kvRank + s.rope, s.hidden) + s.heads * (m(s.kvRank, s.nope) + m(s.value, s.kvRank)) + m(s.hidden, s.heads * s.value);
   const n = s.heads * (s.delta?.head ?? 0), table = 5 * m(n, s.hidden) + m(s.hidden, n), tables = Array.from({ length: s.layers }, (_, l) => keepsTable(s, l)).filter(Boolean).length;
   return passes * ((s.layers - tables) * attention + tables * table + s.dense * own(s.wide) + (s.layers - s.dense) * own(s.inter) + m(s.vocab, s.hidden));
 }
 
 /** The longest row or column any of the floor's matrices has here. */
-export const widest = (s: FloorShape = GLM_FLOOR) => whole(Math.max(s.hidden, s.wide, s.inter, HEAD_STEP, s.heads * Math.max(s.nope + s.rope, s.nope + s.value)));
+export const widest = (s: FloorShape = GLM_FLOOR) => whole(Math.max(s.hidden, s.wide, s.inter, HEAD_STEP, s.heads * Math.max(s.nope + s.rope, s.value)));
 
 /** Gives the floor its matrices packed, from the folder when they are there and from the model when they are not. */
 export function packed(from: Source, { passes = 2, dir, shape: s = GLM_FLOOR, threads, onMatrix }: PackedOptions = {}): Mats {
@@ -54,12 +54,12 @@ export function packed(from: Source, { passes = 2, dir, shape: s = GLM_FLOOR, th
       throw e;
     }
   };
-  return async (name, rows, cols, a = 0, b = rows): Promise<Mat> => {
+  return async (name, rows, cols, a = 0, b = rows, read = () => from.rows(name, a, b, rows, cols)): Promise<Mat> => {
     const n = b - a, wide = whole(cols), one = matrixBytes(n, wide), file = dir && join(dir, `${name}.${a}-${b}.x${passes}`);
     let blob = file ? onDisk(file, one * passes) : null;
     onMatrix?.(name, blob ? 'disk' : 'model');
     if (!blob) {
-      const w = await from.rows(name, a, b, rows, cols);
+      const w = await read();
       blob = on.pack(wide === cols ? w : padded(w, n, cols), n, wide, passes);
       if (file) {
         mkdirSync(dir!, { recursive: true });

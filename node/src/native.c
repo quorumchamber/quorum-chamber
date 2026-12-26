@@ -528,24 +528,29 @@ static void ready(const double *x, uint32_t n, uint32_t i, uint32_t t, int16_t *
   take1(eight, n, off, i & 7);
   if (i == t - 1) none(n, off, (i & 7) + 1);
 }
-// Rows of a matrix packed once or twice, times up to eight words: 0 its first piece, 1 rows, 2 columns, 3 the words, 4 their fixes, 5 how many,
-// 6 their scales, 7 out, 8 the first packing, 9 the second or 0, 10 rows to a piece
-static void piece(const double *v, uint32_t i) {
-  const uint32_t rows = (uint32_t)v[1], cols = (uint32_t)v[2], t = (uint32_t)v[5], step = (uint32_t)v[10], a = (i - (uint32_t)v[0]) * step, b = a + step < rows ? a + step : rows, n = b - a, blocks = cols / 64;
-  const double *by = (const double *)(uintptr_t)v[6];
+// Rows a up to a + n of a matrix of `rows`, packed once or twice, times up to eight words: row r of word k goes to y[k * apart + r].
+static void rows_of(const uint8_t *const packed[2], size_t rows, uint32_t cols, uint32_t a, uint32_t n, const int16_t *x, uint32_t t, const int64_t *fix, const double *by, double *y, size_t apart) {
+  const uint32_t blocks = cols / 64;
   double sums[(size_t)n * t];
   float unit[n];
-  for (int c = 0; c < 2 && v[8 + c] != 0; c++) {
-    const uint8_t *w = (const uint8_t *)(uintptr_t)v[8 + c], *s = w + (size_t)rows * (cols / 2);
-    matmul(w + (size_t)a * (cols / 2), s + (size_t)a * blocks * 2, n, cols, (const uint8_t *)(uintptr_t)v[3], t, sums, (const int64_t *)(uintptr_t)v[4]);
-    memcpy(unit, s + (size_t)rows * blocks * 2 + (size_t)a * 4, sizeof unit);
+  for (int c = 0; c < 2 && packed[c]; c++) {
+    const uint8_t *w = packed[c], *s = w + rows * (cols / 2);
+    matmul(w + (size_t)a * (cols / 2), s + (size_t)a * blocks * 2, n, cols, (const uint8_t *)x, t, sums, fix);
+    memcpy(unit, s + rows * blocks * 2 + (size_t)a * 4, sizeof unit);
     for (uint32_t k = 0; k < t; k++) {
       const double *sk = sums + (size_t)k * n, scale = by[k];
-      double *y = (double *)(uintptr_t)v[7] + (size_t)k * rows + a;
-      if (c == 0) for (uint32_t r = 0; r < n; r++) y[r] = sk[r] * unit[r] * scale;
-      else for (uint32_t r = 0; r < n; r++) y[r] += sk[r] * unit[r] * scale;
+      double *yk = y + (size_t)k * apart;
+      if (c == 0) for (uint32_t r = 0; r < n; r++) yk[r] = sk[r] * unit[r] * scale;
+      else for (uint32_t r = 0; r < n; r++) yk[r] += sk[r] * unit[r] * scale;
     }
   }
+}
+// A piece of a product: 0 its first piece, 1 rows, 2 columns, 3 the words, 4 their fixes, 5 how many, 6 their scales, 7 out, 8 the first packing, 9 the second or 0,
+// 10 rows to a piece
+static void piece(const double *v, uint32_t i) {
+  const uint32_t rows = (uint32_t)v[1], step = (uint32_t)v[10], a = (i - (uint32_t)v[0]) * step, b = a + step < rows ? a + step : rows;
+  const uint8_t *const packed[2] = {(const uint8_t *)(uintptr_t)v[8], (const uint8_t *)(uintptr_t)v[9]};
+  rows_of(packed, rows, (uint32_t)v[2], a, b - a, (const int16_t *)(uintptr_t)v[3], (uint32_t)v[5], (const int64_t *)(uintptr_t)v[4], (const double *)(uintptr_t)v[6], (double *)(uintptr_t)v[7] + a, rows);
 }
 // Neighbours turned by the angles of a word's place, cosines first; the firsts of all pairs come out before the seconds.
 static void pairs(const double *x, uint32_t rope, const double *by, double *y) {
@@ -556,25 +561,132 @@ static void pairs(const double *x, uint32_t rope, const double *by, double *y) {
     y[half + i] = b * cos + a * sin;
   }
 }
-// One head keeps its keys and values of t new words, and each of them looks back. The numbers are those of job 12.
-static void turn_of(const double *v, uint32_t h) {
-  const uint32_t nope = (uint32_t)v[8], rope = (uint32_t)v[9], wide = (uint32_t)v[10], heads = (uint32_t)v[11], t = (uint32_t)v[12], first = (uint32_t)v[13], n = nope + rope;
-  const double *queries = (const double *)(uintptr_t)v[0], *both = (const double *)(uintptr_t)v[1], *tails = (const double *)(uintptr_t)v[2], *angles = (const double *)(uintptr_t)v[4];
-  float *keys = (float *)(uintptr_t)v[5] + (size_t)h * (size_t)v[6], *values = keys + (size_t)v[7];
-  double asked[(size_t)t * n], key[n], *out = (double *)(uintptr_t)v[15] + (size_t)h * wide;
-  for (uint32_t i = 0; i < t; i++) {
-    const uint32_t at = first + i;
-    const double *q = queries + ((size_t)i * heads + h) * n, *kv = both + ((size_t)i * heads + h) * (nope + wide), *by = angles + (size_t)i * rope;
-    float *lane = keys + (size_t)(at >> 3) * 8 * n + (at & 7), *kept = values + (size_t)at * wide;
-    memcpy(key, kv, nope * sizeof *key);
-    pairs(tails + (size_t)i * (size_t)v[3], rope, by, key + nope);
-    for (uint32_t d = 0; d < n; d++) lane[8 * d] = (float)key[d];
-    for (uint32_t d = 0; d < wide; d++) kept[d] = (float)kv[nope + d];
-    memcpy(asked + (size_t)i * n, q, nope * sizeof *q);
-    pairs(q + nope, rope, by, asked + (size_t)i * n + nope);
-    memset(out + (size_t)i * heads * wide, 0, wide * sizeof *out);
+// glm/notes.ts: looking back over the notes all heads share, [block of eight words][place][word], in float32. Multiply and add stay two steps.
+typedef float F8 __attribute__((vector_size(32)));
+typedef float F8at __attribute__((vector_size(32), aligned(4), may_alias));
+#define AT8(p) ((F8)*(const F8at *)(p))
+#define TO8(p, v) (*(F8at *)(p) = (v))
+#define ALL8(x) ((F8){x, x, x, x, x, x, x, x})
+#define NEAR 32
+// H heads' questions, side by side at q, to B blocks of notes: word j of block b scores s[head * room + 8b + j]. Eight sums at a time fill the registers.
+INLINE void they_ask(const float *q, const float *k, size_t n, const int H, const int B, float *s, size_t room) {
+  F8 a[H][B];
+  for (int h = 0; h < H; h++) for (int b = 0; b < B; b++) a[h][b] = ALL8(0);
+  for (size_t d = 0; d < n; d++)
+#pragma GCC unroll 8
+    for (int b = 0; b < B; b++) {
+      const F8 w = AT8(k + (b * n + d) * 8);
+#pragma GCC unroll 4
+      for (int h = 0; h < H; h++) a[h][b] = a[h][b] + ALL8(q[d * H + h]) * w;
+    }
+  for (int h = 0; h < H; h++) for (int b = 0; b < B; b++) TO8(s + h * room + b * 8, a[h][b]);
+}
+// The same for the blocks from one up to another.
+INLINE void ask_all(const float *q, const float *k, size_t n, const int H, uint32_t from, uint32_t to, float *s, size_t room) {
+  uint32_t b = from;
+  for (; b + 8 / H <= to; b += 8 / H) they_ask(q, k + (size_t)b * 8 * n, n, H, 8 / H, s + b * 8, room);
+  for (; b < to; b++) they_ask(q, k + (size_t)b * 8 * n, n, H, 1, s + b * 8, room);
+}
+// B blocks added to a head's mixture, each word by its share, one sum for each word of a block.
+INLINE void mix_in(const float *p, const float *k, size_t n, size_t wide, const int B, float *sums) {
+  F8 by[4];
+  for (int b = 0; b < B; b++) by[b] = AT8(p + b * 8);
+  for (size_t d = 0; d < wide; d++) {
+    F8 a = AT8(sums + d * 8);
+#pragma GCC unroll 4
+    for (int b = 0; b < B; b++) a = a + by[b] * AT8(k + (b * n + d) * 8);
+    TO8(sums + d * 8, a);
   }
-  look(asked, n, keys, values, n, wide, t, first + 1, v[14], out, (size_t)heads * wide);
+}
+// New words are written down: 1 what the short product says of them, 3 and 4 how it is evened out, 5 the notes.
+static void write_down(const double *v) {
+  const uint32_t rope = (uint32_t)v[10], latent = (uint32_t)v[12], t = (uint32_t)v[14], first = (uint32_t)v[15], n = latent + rope;
+  double all[n];
+  for (uint32_t i = 0; i < t; i++) {
+    const double *x = (const double *)(uintptr_t)v[1] + (size_t)i * n;
+    float *lane = (float *)(uintptr_t)v[5] + (size_t)((first + i) >> 3) * 8 * n + ((first + i) & 7);
+    evened(x, (const double *)(uintptr_t)v[3], latent, latent, v[4], all);
+    pairs(x + latent, rope, (const double *)(uintptr_t)v[2] + (size_t)i * rope, all + latent);
+    for (uint32_t d = 0; d < n; d++) lane[8 * d] = (float)all[d];
+  }
+}
+// A few heads look back for t new words, 19 numbers: 0 queries, 2 angles, 5 the notes, 6 the first lap's or 0, 7 how many of its own words a second lap sees, 8 four
+// packings a head (two of its key matrix turned around, two of its value matrix), 9 and 10 a question's two parts, 11 a value's width, 12 what keys and values are made
+// of, 13 heads, 14 words, 15 the first one's place, 16 inv, 17 the answers, 18 heads to a piece: 4, 2 or 1
+static void look_back(const double *v, uint32_t g) {
+  const uint32_t nope = (uint32_t)v[9], rope = (uint32_t)v[10], value = (uint32_t)v[11], latent = (uint32_t)v[12], heads = (uint32_t)v[13], t = (uint32_t)v[14], first = (uint32_t)v[15], n = latent + rope;
+  const uint32_t few = (uint32_t)v[18], h0 = g * few, H = heads - h0 < few ? heads - h0 : few, most = nope > latent ? nope : latent, banks = v[6] != 0 ? 2 : 1, window = (uint32_t)v[7];
+  const float *notes[2] = {(const float *)(uintptr_t)v[banks == 2 ? 6 : 5], (const float *)(uintptr_t)v[5]};
+  const size_t room = ((size_t)(first + t + 7) / 8 + 3) / 4 * 32, line = (size_t)heads * (nope + rope), each = few * room * banks;
+  float *asked = calloc((size_t)t * n * few, 4), *s = malloc(t * each * 4), *sums = calloc((size_t)t * few * latent * 8, 4);
+  double *own = malloc(sizeof *own * room * banks), *mixed = malloc(sizeof *mixed * 8 * most), *turned = malloc(sizeof *turned * rope);
+  int16_t *q = malloc((size_t)16 * most);
+  int64_t *fix = malloc((size_t)8 * 8 * (most / 64));
+  double by[8];
+  for (uint32_t h = 0; h < H; h++) {
+    const double *m = (const double *)(uintptr_t)v[8] + (size_t)(h0 + h) * 4;
+    const uint8_t *const keys[2] = {(const uint8_t *)(uintptr_t)m[0], (const uint8_t *)(uintptr_t)m[1]};
+    for (uint32_t i = 0; i < t; i += 8) {
+      const uint32_t some = t - i < 8 ? t - i : 8;
+      for (uint32_t w = 0; w < some; w++) ready((const double *)(uintptr_t)v[0] + (i + w) * line + (size_t)(h0 + h) * (nope + rope), nope, w, some, q, fix, by);
+      rows_of(keys, latent, nope, 0, latent, q, some, fix, by, mixed, latent);
+      for (uint32_t w = 0; w < some; w++) {
+        float *a = asked + (size_t)(i + w) * n * few + h;
+        for (uint32_t d = 0; d < latent; d++) a[d * few] = (float)mixed[(size_t)w * latent + d];
+        pairs((const double *)(uintptr_t)v[0] + (i + w) * line + (size_t)(h0 + h) * (nope + rope) + nope, rope, (const double *)(uintptr_t)v[2] + (size_t)(i + w) * rope, turned);
+        for (uint32_t d = 0; d < rope; d++) a[(latent + d) * few] = (float)turned[d];
+      }
+    }
+  }
+  // One stretch of the notes after another, for all words that look at it, so that it comes out of memory once.
+  for (uint32_t c = 0; c < banks; c++) for (uint32_t from = 0; from < room / 8; from += NEAR) for (uint32_t i = 0; i < t; i++) {
+    const uint32_t count = first + i + 1, start = c + 1 == banks && banks == 2 && count > window ? (count - window) / 8 : 0, blocks = (count + 7) / 8, end = from + NEAR < blocks ? from + NEAR : blocks;
+    const uint32_t b = from > start ? from : start;
+    const float *qi = asked + (size_t)i * n * few;
+    float *si = s + i * each + c * few * room;
+    if (few == 4) ask_all(qi, notes[c], n, 4, b, end, si, room);
+    else if (few == 2) ask_all(qi, notes[c], n, 2, b, end, si, room);
+    else ask_all(qi, notes[c], n, 1, b, end, si, room);
+  }
+  for (uint32_t i = 0; i < t; i++) for (uint32_t h = 0; h < H; h++) {
+    const uint32_t count = first + i + 1, skip = banks == 2 && count > window ? count - window : 0, all = banks == 2 ? count + (count - skip) : count;
+    float *a = s + i * each + h * room, *b = a + few * room;
+    for (uint32_t j = 0; j < count; j++) own[j] = a[j];
+    if (banks == 2) for (uint32_t j = skip; j < count; j++) own[count + j - skip] = b[j];
+    shares(own, all, v[16]);
+    for (uint32_t j = 0; j < count; j++) a[j] = (float)own[j];
+    for (size_t j = count; j < room; j++) a[j] = 0;
+    if (banks == 2) { memset(b, 0, room * sizeof *b); for (uint32_t j = skip; j < count; j++) b[j] = (float)own[count + j - skip]; }
+  }
+  double *found = calloc((size_t)t * H * latent, 8);
+  for (uint32_t c = 0; c < banks; c++) {
+    if (c) memset(sums, 0, (size_t)t * few * latent * 32);
+    for (uint32_t from = 0; from < room / 8; from += NEAR) for (uint32_t i = 0; i < t; i++) {
+      const uint32_t count = first + i + 1, start = c && count > window ? (count - window) / 8 : 0, blocks = (count + 7) / 8, end = from + NEAR < blocks ? from + NEAR : blocks;
+      for (uint32_t h = 0; h < H; h++) {
+        const float *p = s + i * each + (c * few + h) * room;
+        uint32_t b = from > start ? from : start;
+        for (; b + 4 <= end; b += 4) mix_in(p + b * 8, notes[c] + (size_t)b * 8 * n, n, latent, 4, sums + ((size_t)i * few + h) * latent * 8);
+        for (; b < end; b++) mix_in(p + b * 8, notes[c] + (size_t)b * 8 * n, n, latent, 1, sums + ((size_t)i * few + h) * latent * 8);
+      }
+    }
+    for (uint32_t i = 0; i < t; i++) for (uint32_t h = 0; h < H; h++) for (uint32_t d = 0; d < latent; d++) {
+      const float *a = sums + (((size_t)i * few + h) * latent + d) * 8;
+      double all = 0;
+      for (int j = 0; j < 8; j++) all += a[j];
+      found[((size_t)i * H + h) * latent + d] += all;
+    }
+  }
+  for (uint32_t h = 0; h < H; h++) {
+    const double *m = (const double *)(uintptr_t)v[8] + (size_t)(h0 + h) * 4;
+    const uint8_t *const values[2] = {(const uint8_t *)(uintptr_t)m[2], (const uint8_t *)(uintptr_t)m[3]};
+    for (uint32_t i = 0; i < t; i += 8) {
+      const uint32_t some = t - i < 8 ? t - i : 8;
+      for (uint32_t w = 0; w < some; w++) ready(found + ((size_t)(i + w) * H + h) * latent, latent, w, some, q, fix, by);
+      rows_of(values, value, latent, 0, value, q, some, fix, by, (double *)(uintptr_t)v[17] + ((size_t)i * heads + h0 + h) * value, (size_t)heads * value);
+    }
+  }
+  free(asked); free(s); free(sums); free(own); free(mixed); free(turned); free(q); free(fix); free(found);
 }
 // Rows of published weights times one word, in the four sums floor.ts's `product` keeps.
 INLINE void sums4(const float *w, uint32_t n, const double *x, const int R, double *out) {
@@ -848,10 +960,8 @@ static napi_value node_job(napi_env env, napi_callback_info info) {
       ready(x, n, i, U(10), P(int16_t, 7), P(int64_t, 8), P(double, 9));
     }
   } else if (v[0] == 12) {
-    // Heads take new words in and look back, 1 sixteen numbers: 0 queries, 1 keys and values, 2 the part of the keys all heads share, 3 numbers from one word's to the next,
-    // 4 angles, 5 the first head's keys, 6 floats from one head to the next, 7 its values after its keys, 8 and 9 a key's two parts, 10 a value's width, 11 heads,
-    // 12 words, 13 the first one's place, 14 inv, 15 the answers
-    for (uint32_t h = from; h < to; h++) turn_of(P(double, 1), h);
+    // New words are written down (2 is 1), or heads look back for them, a few to a piece; 1 the nineteen numbers of both
+    for (uint32_t i = from; i < to; i++) { if (U(2)) write_down(P(double, 1)); else look_back(P(double, 1), i); }
   } else if (v[0] == 13) {
     // Published rows times words: 1 words, 2 width, 3 rows, 4 how many rows, 5 out, 6 rows a piece
     const uint32_t n = U(2), rows = U(4), step = U(6), each = (rows + step - 1) / step;

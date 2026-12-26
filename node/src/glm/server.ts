@@ -203,7 +203,7 @@ export class GlmServer {
 
   /** Keeps what a conversation read, for the next question. One a holder answered may still be taken back, so nobody goes on from it. */
   private keep(job: Job, read: Begun) {
-    if (!job.sure) return read.pasts.forEach((p) => p.past.close?.());
+    if (!job.sure) return;
     job.over = true;
     this.kept!.put(read, job.ids.length);
   }

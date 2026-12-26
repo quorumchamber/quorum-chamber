@@ -9,10 +9,9 @@ import { buildNative } from '../src/native.ts';
 import { FloorThreads } from '../src/glm/floor-threads.ts';
 import { FloorLayer, goOn, reading, wanted, type FloorShape, type Source } from '../src/glm/floor.ts';
 import { packed, widest } from '../src/glm/packed.ts';
-import { Past } from '../src/real/past.ts';
 import { MOST } from '../src/glm/stretch.ts';
 
-const s: FloorShape = { hidden: 128, heads: 4, qRank: 64, kvRank: 64, nope: 24, rope: 8, value: 32, theta: 1e4, eps: 1e-5, wide: 192, inter: 64, experts: 11, called: 3, scale: 1.8, layers: 2, dense: 1, vocab: 700, window: 512 };
+const s: FloorShape = { hidden: 128, heads: 14, qRank: 64, kvRank: 64, nope: 64, rope: 8, value: 32, theta: 1e4, eps: 1e-5, wide: 192, inter: 64, experts: 11, called: 3, scale: 1.8, layers: 2, dense: 1, vocab: 700, window: 512 };
 const some = (name: string, n: number, by: number) => { let h = 7; for (const c of name) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0; return Float32Array.from({ length: n }, () => { h = (Math.imul(h, 1664525) + 1013904223) | 0; return (h / 2 ** 31) * by; }); };
 const from: Source = {
   vector: async (name, n) => some(name, n, 0.3).map((v) => (name.endsWith('bias') ? v / 9 : 1 + v)),
@@ -34,11 +33,11 @@ test('a layer that keeps tables, and one with gates on its heads, have the same 
     for (const on of crews) {
       const mats = packed(from, { shape: ling, threads: on }), out: string[] = [];
       for (const l of [0, 1, 3]) {
-        const layer = await FloorLayer.read(from, l, ling, mats), kept = reading(ling, 200, on, l), look = (t: number, seed: number) => out.push(bits(layer.attend(words(t, seed), kept)));
+        const layer = await FloorLayer.read(from, l, ling, mats), kept = reading(ling, 200, l), look = (t: number, seed: number) => out.push(bits(layer.attend(words(t, seed), kept)));
         for (const [k, t] of [1, 1, 3, 11, 64, 2].entries()) look(t, k);
         // A guess of seven words of which three were right, then all of one that was wrong, then none.
         for (const right of [3, 0, 6]) { const was = kept.count; look(7, 20 + right); kept.count = was + right; look(1, 30 + right); look(5, 40); }
-        const more = goOn(ling, kept, 300, on, kept.count, false, l);
+        const more = goOn(ling, kept, 300, kept.count, false, l);
         out.push(bits(layer.attend(words(2, 99), more)), JSON.stringify(layer.routes(words(2, 98)).map((r) => [...(r.picks ?? [])])));
       }
       said.push(out);
@@ -49,13 +48,13 @@ test('a layer that keeps tables, and one with gates on its heads, have the same 
 });
 
 test('a layer in long jobs has the bits of one in small steps, however many threads and words', { skip: !native }, async () => {
-  const crews = [await FloorThreads.open(1, widest(s)), await FloorThreads.open(1, widest(s), 0, native), await FloorThreads.open(3, widest(s), 0, native)];
+  const crews = [await FloorThreads.open(1, widest(s)), ...await Promise.all([1, 2, 3].map((n) => FloorThreads.open(n, widest(s), 0, native)))]; // four heads to a piece, two, one
   try {
     const said: string[][] = [];
     for (const on of crews) {
       const mats = packed(from, { shape: s, threads: on }), out: string[] = [];
       for (const l of [0, 1]) {
-        const layer = await FloorLayer.read(from, l, s, mats), kept = reading(s, 200, on);
+        const layer = await FloorLayer.read(from, l, s, mats), kept = reading(s, 200);
         // One word, a few, more than a product takes at once, more than a stretch takes at once.
         for (const [k, t] of [1, 3, 11, MOST + 9, 1].entries()) {
           const xs = layer.attend(words(t, k), kept), told = layer.routes(xs), own = layer.share(told.map((r) => r.shown));
@@ -64,16 +63,27 @@ test('a layer in long jobs has the bits of one in small steps, however many thre
         }
         assert.equal(kept.count, 89);
         // A conversation gone on from another's start, with more room.
-        const more = goOn(s, kept, 300, on, 21);
+        const more = goOn(s, kept, 300, 21);
         out.push(bits(layer.attend(words(2, 99), more)));
-        assert.throws(() => layer.attend(words(1, 5), { ...reading(s, 8, on), count: 8 }), /room for 8 words/);
+        assert.throws(() => layer.attend(words(1, 5), { ...reading(s, 8), count: 8 }), /room for 8 words/);
       }
       out.push(bits(await wanted(from, words(3, 7), s, 256, mats)));
       said.push(out);
     }
-    assert.ok(reading(s, 8, crews[1]).past instanceof Past, 'the long jobs were used');
-    assert.ok(!(reading(s, 8, crews[0]).past instanceof Past), 'and the small steps were not them');
-    assert.deepEqual(said[1], said[0]);
-    assert.deepEqual(said[2], said[0]);
+    for (const other of said.slice(1)) assert.deepEqual(other, said[0]);
+  } finally { await Promise.all(crews.map((c) => c.close())); }
+});
+
+test('a layer walked twice, whose second lap sees all of the first and a few words of its own, has the same bits in long jobs', { skip: !native }, async () => {
+  const twice: FloorShape = { ...s, loop: { before: 1, layers: 1, laps: 2, window: 10 } }, crews = await Promise.all([[1], [1, 0, native], [2, 0, native], [3, 0, native]].map(([n, more, by]) => FloorThreads.open(n as number, widest(twice), more as number, by as string)));
+  try {
+    const said: string[][] = [];
+    for (const on of crews) {
+      const layer = await FloorLayer.read(from, 1, twice, packed(from, { shape: twice, threads: on })), first = reading(twice, 120), second = reading(twice, 120), out: string[] = [];
+      for (const [k, t] of [1, 5, 9, 70, 1].entries()) { layer.attend(words(t, k), first); out.push(bits(layer.attend(words(t, k + 50), second, first))); }
+      said.push(out, [bits(layer.attend(words(3, 9), { ...second, count: 86 }, undefined))]);
+    }
+    for (let k = 2; k < said.length; k += 2) assert.deepEqual(said.slice(k, k + 2), said.slice(0, 2));
+    assert.notEqual(said[0].at(-1), said[1][0]);
   } finally { await Promise.all(crews.map((c) => c.close())); }
 });

@@ -6,7 +6,7 @@
 import type { Wire } from '../floor/pool.ts';
 import { SeatPool, type PoolOptions } from '../floor/pool.ts';
 import { WORTH, type Ahead } from '../ahead.ts';
-import { FloorLayer, GLM_FLOOR, HEAD_STEP, LapGate, asPublished, chances, embed, goOn, nextToken, reading, thoughts, wanted, way, type FloorShape, type Keepers, type Mats, type Reading, type Source, type Stop } from './floor.ts';
+import { FloorLayer, GLM_FLOOR, HEAD_STEP, LapGate, asPublished, chances, embed, goOn, nextToken, reading, thoughts, wanted, way, type FloorShape, type Mats, type Reading, type Source, type Stop } from './floor.ts';
 import { keepsTable, tableBytes } from './delta.ts';
 import type { Home } from './guess.ts';
 import { GlmRuntime, decodeOutput, encodeInput, vectorBytes } from './runtime.ts';
@@ -52,30 +52,29 @@ function once<A extends unknown[], T>(read: (...a: A) => Promise<T>) {
   };
 }
 
-/** Memory a conversation takes for every token it may hold, in bytes: 10.2 MB for GLM-5.2. */
-export const tokenBytes = (s: FloorShape = GLM_FLOOR) => way(s).filter(({ layer }) => !keepsTable(s, layer)).length * s.heads * (s.nope + s.rope + s.value) * 4;
+/** Memory a conversation takes for every token it may hold, in bytes: 180 KB for GLM-5.2. */
+export const tokenBytes = (s: FloorShape = GLM_FLOOR) => way(s).filter(({ layer }) => !keepsTable(s, layer)).length * (s.kvRank + s.rope) * 4;
 /** And what it takes however short it is: nothing in GLM, 38 MB in Ling-3.0-tiny. */
 export const talkBytes = (s: FloorShape = GLM_FLOOR) => way(s).filter(({ layer }) => keepsTable(s, layer)).length * tableBytes(s);
 
 /** Tokens a conversation starts with, already read: an intro, or an earlier question and its answer (src/glm/kept.ts). */
 export type Begun = { tokens: number[]; pasts: Reading[] };
 
-/** `keepers` are the threads that keep the conversations; without them this thread does. */
-export type LiveOptions = { shape?: FloorShape; mats?: Mats; keepers?: Keepers; onLayer?: (layer: number) => void; home?: Home };
+export type LiveOptions = { shape?: FloorShape; mats?: Mats; onLayer?: (layer: number) => void; home?: Home };
 
 export class LiveGlm {
   private readonly way: Stop[];
 
   private constructor(
     private readonly from: Source, private readonly head: Mats, private readonly layers: FloorLayer[], private readonly gates: LapGate[],
-    readonly s: FloorShape, private readonly keepers?: Keepers, private readonly home?: Home,
+    readonly s: FloorShape, private readonly home?: Home,
   ) { this.way = way(s); }
 
-  static async open(from: Source, { shape: s = GLM_FLOOR, mats = asPublished(from), keepers, onLayer, home }: LiveOptions = {}): Promise<LiveGlm> {
+  static async open(from: Source, { shape: s = GLM_FLOOR, mats = asPublished(from), onLayer, home }: LiveOptions = {}): Promise<LiveGlm> {
     const layers: FloorLayer[] = [];
     for (let l = 0; l < s.layers; l++) { layers.push(await FloorLayer.read(from, l, s, mats)); onLayer?.(l); }
     const gates = await Promise.all(Array.from({ length: s.loop?.laps ?? 0 }, (_, lap) => LapGate.read(from, lap, s)));
-    return new LiveGlm({ vector: once((...a) => from.vector(...a)), rows: once((...a) => from.rows(...a)) }, once(mats), layers, gates, s, keepers, home);
+    return new LiveGlm({ vector: once((...a) => from.vector(...a)), rows: once((...a) => from.rows(...a)) }, once(mats), layers, gates, s, home);
   }
 
   pool(o: Omit<PoolOptions<GlmRuntime>, 'wire'>): SeatPool<GlmRuntime> {
@@ -84,7 +83,7 @@ export class LiveGlm {
 
   /** Reads tokens every conversation starts with, once. What was read here can't be taken back later, so `pool` should ask only this machine's own seats. */
   async begin(tokens: number[], pool: SeatPool<GlmRuntime>): Promise<Begun> {
-    const pasts = this.way.map(({ layer }) => reading(this.s, tokens.length, this.keepers, layer));
+    const pasts = this.way.map(({ layer }) => reading(this.s, tokens.length, layer));
     for (let i = 0; i < tokens.length; i += READ) await this.pass(tokens.slice(i, i + READ), pasts, pool);
     return { tokens, pasts };
   }
@@ -101,7 +100,7 @@ export class LiveGlm {
     if (!prompt.length || n < 1) throw new Error('nothing to say');
     if (prompt.length + n - 1 > this.s.window) throw new Error(`this floor reads ${this.s.window} tokens at most`);
     if (begun && !startsWith(prompt, begun.tokens.slice(0, count))) throw new Error('this prompt does not start with what was read before it');
-    const pasts = this.way.map(({ layer }, l) => goOn(this.s, begun?.pasts[l], prompt.length + n, this.keepers, count, last, layer)), close = () => pasts.forEach((p) => p.past.close?.());
+    const pasts = this.way.map(({ layer }, l) => goOn(this.s, begun?.pasts[l], prompt.length + n, count, last, layer));
     // The guesser goes on from the big model's thought at every token read here, and its own memory of them.
     const home = ahead && this.home, trail: Float64Array[] = [], mine = home?.guesser.room(prompt.length - count + n);
     const has = prompt.slice(0, count), tables = pasts.flatMap((p) => p.tables ?? []);
@@ -163,9 +162,9 @@ export class LiveGlm {
       },
     }, onToken).then((said) => {
       // The last word was said and not read.
-      if (keep) keep({ tokens: [...prompt, ...said.tokens].slice(0, pasts[0].count), pasts }); else close();
+      keep?.({ tokens: [...prompt, ...said.tokens].slice(0, pasts[0].count), pasts });
       return said;
-    }, (e) => { close(); throw e; });
+    });
   }
 
   /** These tokens through every layer, after the ones in `pasts`. */

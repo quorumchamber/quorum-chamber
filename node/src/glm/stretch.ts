@@ -2,8 +2,9 @@
 // native.c that all threads share: a product and the one next to it, or everything a head has to do. What lies between two
 // products, evening out, rounding, turning, happens in C too. The numbers are those of floor.ts, bit for bit, and floor.ts
 // is what runs wherever there is no kernel compiled for the chip.
-import type { Past, Share } from '../real/past.ts';
+import type { Share } from '../real/past.ts';
 import type { TableLies, Tables } from './delta.ts';
+import type { Notes } from './notes.ts';
 import { BLOCK, TOGETHER, matrixBytes, type ExpertShape } from './q4.ts';
 
 /** The threads that do it (src/glm/floor-threads.ts): how many, how they are given a job, and where a view lies for one. */
@@ -35,7 +36,7 @@ export class Stretch {
 
   private constructor(private readonly on: Crew) {
     this.table = this.numbers('table', NUMBERS * PRODUCTS);
-    this.asks = this.numbers('asks', 16);
+    this.asks = this.numbers('asks', 19);
   }
   static on(threads: Crew) {
     let s = this.of.get(threads);
@@ -103,19 +104,18 @@ export class Stretch {
     return this.angles;
   }
 
-  /** What the words find looking back, added to them; `first` is the first one's place. */
-  attend(a: { qa: Lies; qn: Even; qb: Lies; ka: Lies; kn: Even; kb: Lies; o: Lies; open?: Float32Array }, s: { hidden: number; heads: number; nope: number; rope: number; value: number; kvRank: number; qRank: number; theta: number; eps: number }, before: Even, inner: number, xs: Float64Array[], past: Past, first: number): Float64Array[] {
+  /** What the words find looking back, added to them; `at` is the first one's place. On a second lap they also look at what the `first` one kept, and at their own last `window` words only. */
+  attend(a: { qa: Lies; qn: Even; qb: Lies; ka: Lies; kn: Even; keys: Lies[]; values: Lies[]; o: Lies; open?: Float32Array }, s: { hidden: number; heads: number; nope: number; rope: number; value: number; kvRank: number; qRank: number; theta: number; eps: number }, before: Even, inner: number, xs: Float64Array[], notes: Notes, at: number, first?: Notes, window = 0): Float64Array[] {
     const { hidden, heads, nope, rope, value, kvRank, qRank } = s, t = xs.length, n = nope + rope;
-    if (first + t > past.c.maxCtx) throw new Error(`there is room for ${past.c.maxCtx} words`);
+    if (at + t > notes.c.maxCtx) throw new Error(`there is room for ${notes.c.maxCtx} words`);
     const stay = a.open && this.numbers('evened', t * hidden), seen = this.lay('seen', this.flat('x', xs).at, hidden, hidden, t, before, s.eps, stay?.at);
     const [short, tails] = this.times([{ m: a.qa, x: seen, out: 'q short' }, { m: a.ka, x: seen, out: 'kv short' }]);
-    const [queries, both] = this.times([
-      { m: a.qb, x: this.lay('q', short.at, qRank, qRank, t, a.qn, inner), out: 'queries' },
-      { m: a.kb, x: this.lay('kv', tails.at, kvRank + rope, kvRank, t, a.kn, inner), out: 'keys and values' },
-    ]);
-    const found = this.numbers('found', t * heads * value), { at, head, keys } = past.lies, angles = this.turns(first + t, rope, s.theta);
-    this.asks.v.set([queries.at, both.at, tails.at + kvRank * 8, kvRank + rope, this.on.at(angles) + first * rope * 8, at, head, keys, nope, rope, value, heads, t, first, 1 / Math.sqrt(n), found.at]);
-    this.on.job!(12, [this.asks.at], heads, heads * t * (n + value) * (first + t + 8));
+    const [queries] = this.times([{ m: a.qb, x: this.lay('q', short.at, qRank, qRank, t, a.qn, inner), out: 'queries' }]);
+    const found = this.numbers('found', t * heads * value), angles = this.turns(at + t, rope, s.theta), lies = this.numbers('heads', heads * 4), few = [4, 2].find((v) => heads / v >= this.on.size * 3) ?? 1; // enough pieces that nobody waits long for the last
+    a.keys.forEach((m, h) => lies.v.set([m.at[0], m.at[1] ?? 0, a.values[h].at[0], a.values[h].at[1] ?? 0], h * 4));
+    this.asks.v.set([queries.at, tails.at, this.on.at(angles) + at * rope * 8, this.on.at(a.kn), inner, this.on.at(notes.f32), first ? this.on.at(first.f32) : 0, first ? window : 0, lies.at, nope, rope, value, kvRank, heads, t, at, 1 / Math.sqrt(n), found.at, few]);
+    this.on.job!(12, [this.asks.at, 1], 1, 0);
+    this.on.job!(12, [this.asks.at, 0], Math.ceil(heads / few), heads * t * (2 * kvRank * (at + t + 8) + kvRank * (nope + value)));
     if (a.open) {
       const open = this.numbers('open', t * heads);
       this.rowsOf(a.open, heads, stay!.at, hidden, t, open.at);

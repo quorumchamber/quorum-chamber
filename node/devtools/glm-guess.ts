@@ -63,7 +63,7 @@ async function main(stateFile: string, outFile: string) {
   // From every word at once: what the guesser says comes after the word that followed it.
   const N = t.length, kept = guesser.room(N + AHEAD), chains = Array.from({ length: N - 1 }, (): { token: number; chance: number }[] => []);
   let now = await guesser.think(chains.map((_, i): Step => ({ thought: thoughts[i], word: words[i + 1], kept })), ask);
-  let going = chains.map((c, i) => { c.push(best(now[i])); return { i, thought: now[i], kept: goOn(s, kept, N + AHEAD, undefined, i + 1) }; });
+  let going = chains.map((c, i) => { c.push(best(now[i])); return { i, thought: now[i], kept: goOn(s, kept, N + AHEAD, i + 1) }; });
   const right = (i: number, k: number) => i + 1 + k < N && chains[i][k - 1].token === said[i + k].token && chains[i][k - 1].token === t[i + 1 + k];
   console.log(`first guesses after ${secs()}, ${used.size} of its experts`);
   for (let k = 1; k < AHEAD; k++) {

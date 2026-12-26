@@ -29,7 +29,7 @@ const through = (layer: FloorLayer, xs: Float64Array[], kept?: Reading, called?:
   return layer.finish(x, shown, picks, new Map([...(picks?.keys() ?? [])].map((e) => [e, original(experts.get(`${layer.layer}.${e}`)!, shown, s)])));
 });
 const near = (got: ArrayLike<number>, exp: number[], within: number, what: string) => exp.forEach((v, i) => assert.ok(Math.abs(got[i] - v) < within * Math.max(1, Math.abs(v)), `${what} ${i}: ${got[i]} is not ${v}`));
-const pasts = () => layers.map((l) => reading(s, 24, undefined, l.layer));
+const pasts = () => layers.map((l) => reading(s, 24, l.layer));
 const read = (xs: Float64Array[], into: Reading[]) => layers.reduce((v, l, i) => through(l, v, into[i]), xs);
 const logits = (xs: Float64Array[]) => nextToken(from, xs, s, 40);
 
@@ -73,8 +73,8 @@ test('words that turn out wrong are taken back, all of the last ones or a few', 
 test('two conversations go on from one start', async () => {
   const whole = (await logits(read(start, pasts()))).at(-1)!, first = pasts();
   read(start.slice(0, 5), first);
-  const on = () => layers.map((l, i) => goOn(s, first[i], want.tokens.length, undefined, 5, false, l.layer)), a = on(), b = on();
+  const on = () => layers.map((l, i) => goOn(s, first[i], want.tokens.length, 5, false, l.layer)), a = on(), b = on();
   read(start.slice(0, 2), a);
   assert.deepEqual((await logits(read(start.slice(5), b))).at(-1), whole);
-  assert.throws(() => layers.map((l, i) => goOn(s, first[i], 12, undefined, 3, false, l.layer)), /cannot be cut at 3 words/);
+  assert.throws(() => layers.map((l, i) => goOn(s, first[i], 12, 3, false, l.layer)), /cannot be cut at 3 words/);
 });

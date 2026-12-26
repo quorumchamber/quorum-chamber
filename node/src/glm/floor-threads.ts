@@ -3,15 +3,12 @@
 // rows, so a slow core holds nobody up. A row's sum is an exact integer, so the answer has the same bits however many threads
 // there are and whoever took which rows.
 //
-// What a conversation has read so far is split by heads instead: every thread keeps the keys and values of its own heads,
-// and no head needs another's.
-//
 // The floor asks for hundreds of small products a token, so threads wait on a counter in shared memory and not for messages.
 import { extname } from 'node:path';
 import { Worker, isMainThread, parentPort, receiveMessageOnPort, workerData } from 'node:worker_threads';
 import type { QBatch } from '../real/arena.ts';
 import { loadNative, type Native } from '../native.ts';
-import { Past, pastOn, placeOf, type PastShape, type Share } from '../real/past.ts';
+import { placeOf, type Share } from '../real/past.ts';
 import { seatWork, type SeatDesk } from './hall.ts';
 import { BLOCK, matrixBytes, packPasses, type ExpertShape, type Passes } from './q4.ts';
 import { Hands, SharedWeights, TOGETHER, type Place } from './shared.ts';
@@ -19,25 +16,22 @@ import { Hands, SharedWeights, TOGETHER, type Place } from './shared.ts';
 type Setup = { ctl: SharedArrayBuffer; page: SharedArrayBuffer; widest: number; threads: number; thread: number; native?: string | null };
 /** A new block of shared memory. */
 type Block = { block: WebAssembly.Memory };
-/** A conversation's layer to keep heads for, one to fill from another, or one to let go of. */
-type Heads = { past: number; shape: PastShape; a: number; b: number } | { from: number; to: number; words: number } | { gone: number };
 type Packing = { w: SharedArrayBuffer; out: SharedArrayBuffer; rows: number; cols: number; passes: Passes; from: number; to: number };
 /**
- * The counter threads wait on, how many are still at work, what to do (0 to 2 below, or under that a conversation to look back
- * over), what went wrong. For a look back: the new word's place, how many words, and on a later lap the first lap's memory
- * (-1 for none) and the first word it sees of its own. For a matrix: the next rows nobody has taken, in how many pieces, how many rows
- * in a piece, vectors, rows, columns, copies, and where each copy is.
+ * The counter threads wait on, how many are still at work, what to do (one of the four below), what went wrong. For a matrix:
+ * the next rows nobody has taken, in how many pieces, how many rows in a piece, vectors, rows, columns, copies, and where each
+ * copy is.
  */
-const GO = 0, LEFT = 1, WHICH = 2, FAILED = 3, AT = 4, WORDS = 5, FIRST = 6, FROM = 7;
+const GO = 0, LEFT = 1, WHICH = 2, FAILED = 3;
 const NEXT = 8, PIECES = 9, STEP = 10, VECTORS = 11, ROWS = 12, COLS = 13, COPIES = 14, WHERE = 16, CTL_BYTES = 128;
-const MATRIX = 0, SEATS = 1, MAIL = 2, JOB = 3, LOOK = -1;
+const MATRIX = 0, SEATS = 1, MAIL = 2, JOB = 3;
 /** One of native.c's jobs: its kind and its twelve numbers. For one of those the counters below NEXT are how many pieces there are and how many a thread takes at once. */
 const NUMBERS = 13;
 /** A job of fewer multiplications than this isn't worth waking anybody for. */
 const JOB_WORK = 2 ** 16;
 /** A piece of a matrix worth going back to the counter for, in weights. */
 const PIECE = 2 ** 17;
-const pageBytes = (widest: number) => TOGETHER * (8 + widest * 10) + widest * 24 + NUMBERS * 8;
+const pageBytes = (widest: number) => TOGETHER * (8 + widest * 10) + NUMBERS * 8;
 /** Turns a thread watches the counter for before it sleeps: long enough to last from one product to the next. */
 const SPIN = 60_000, PATIENCE = 60_000;
 
@@ -81,52 +75,12 @@ function jobWork(ctl: Int32Array, native: Native, { more: m }: Page) {
     native.job(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], a, Math.min(pieces, a + step));
 }
 
-/** One thread's heads of every conversation being read. */
-class OwnHeads {
-  private readonly held = new Map<number, { past: Past; a: number; b: number } | null>();
-
-  do(m: Heads) {
-    if ('gone' in m) this.held.delete(m.gone);
-    else if ('past' in m) this.held.set(m.past, m.b > m.a ? { past: new Past({ ...m.shape, heads: m.b - m.a }), a: m.a, b: m.b } : null);
-    else this.held.get(m.to)?.past.copy(this.held.get(m.from)!.past, m.words);
-  }
-
-  look(id: number, { key, value, asked, scale, out }: Page, at: number, words: number, first: number, from: number) {
-    const mine = this.held.get(id), before = first < 0 ? null : this.held.get(first);
-    if (mine === undefined || before === undefined) throw new Error('this conversation is over');
-    if (!mine) return;
-    const { past, a, b } = mine, n = past.c.headDim, wide = past.c.valueDim ?? n;
-    out.set(past.look(at, key.subarray(a * n, b * n), value.subarray(a * wide, b * wide), asked.subarray(a * n, b * n), words, scale[0], before ? { first: before.past, from } : undefined), a * wide);
-  }
-}
-
-/** One layer of a conversation, every thread keeping some of its heads. Close it when the conversation ends: the threads hold the memory. */
-export class SplitPast {
-  constructor(private readonly on: FloorThreads, private readonly id: number, readonly c: PastShape) {}
-
-  look(position: number, key: Float64Array, value: Float64Array, query: Float64Array, count: number, inv: number, over?: { first: unknown; from: number }): Float64Array {
-    if (position >= this.c.maxCtx) throw new Error(`there is room for ${this.c.maxCtx} words`);
-    if (over && (!(over.first instanceof SplitPast) || over.first.on !== this.on)) throw new Error('the first lap is kept by other threads');
-    return this.on.look(this.id, this.c, position, key, value, query, count, inv, over ? (over.first as SplitPast).id : -1, over?.from ?? 0);
-  }
-
-  copy(from: unknown, count: number) {
-    if (!(from instanceof SplitPast) || from.on !== this.on) throw new Error('that conversation is kept by other threads');
-    if (count > this.c.maxCtx) throw new Error(`there is room for ${this.c.maxCtx} words`);
-    this.on.heads(() => ({ from: from.id, to: this.id, words: count }));
-  }
-
-  close() { this.on.heads(() => ({ gone: this.id })); }
-}
-
 export class FloorThreads {
   private readonly hands: Hands;
   private readonly weights: SharedWeights;
-  private readonly ownHeads = new OwnHeads();
   private readonly ctl: Int32Array;
   private readonly page: Page;
   private desk: SeatDesk | null = null;
-  private pasts = 0;
   private readonly native: Native | null;
   /** Has one of native.c's jobs done between the threads. Only where the kernel is compiled for this chip. */
   readonly job?: Share;
@@ -135,7 +89,6 @@ export class FloorThreads {
     this.hands = new Hands(0, setup.widest, setup.native);
     const native = this.native = setup.native ? loadNative(setup.native) : null;
     if (native) {
-      pastOn(native);
       this.job = (kind, w, pieces, work) => {
         const { ctl, page: { more } } = this;
         more.fill(0); more[0] = kind; more.set(w, 1);
@@ -165,7 +118,7 @@ export class FloorThreads {
   }
 
   /** Something every thread is told on its own, and done with before the next thing starts. */
-  private mail(job: (thread: number) => Block | Packing | Heads | { desk: SeatDesk }, mine: () => void) {
+  private mail(job: (thread: number) => Block | Packing | { desk: SeatDesk }, mine: () => void) {
     this.crew.forEach((c, i) => c.postMessage(job(i + 1)));
     this.together(MAIL, mine);
   }
@@ -211,30 +164,6 @@ export class FloorThreads {
     return Buffer.from(new Uint8Array(out));
   }
 
-  /** Room for one layer of a conversation. With jobs in C every thread reads it where it lies; without, its heads are shared out. `twice` for a layer that is walked more than once. */
-  keep(shape: PastShape, twice = false): SplitPast | Past {
-    return this.job && !twice ? new Past(shape, this.job) : this.past(shape);
-  }
-  /** The same, its heads shared out. */
-  past(shape: PastShape): SplitPast {
-    const n = this.crew.length + 1, id = this.pasts++, cut = (i: number) => Math.floor((shape.heads * i) / n), widest = this.page.wide;
-    if (shape.heads * Math.max(shape.headDim, shape.valueDim ?? 0) > widest) throw new Error('these heads are wider than these threads were opened for');
-    this.heads((i) => ({ past: id, shape, a: cut(i), b: cut(i + 1) }));
-    return new SplitPast(this, id, shape);
-  }
-
-  /** The same thing done by every thread to the heads it keeps. */
-  heads(job: (thread: number) => Heads) {
-    this.mail(job, () => this.ownHeads.do(job(0)));
-  }
-
-  look(id: number, c: PastShape, at: number, k: Float64Array, v: Float64Array, q: Float64Array, words: number, inv: number, first = -1, from = 0): Float64Array {
-    const { page, ctl } = this;
-    page.key.set(k); page.value.set(v); page.asked.set(q); page.scale[0] = inv; ctl[AT] = at; ctl[WORDS] = words; ctl[FIRST] = first; ctl[FROM] = from;
-    this.together(LOOK - id, () => this.ownHeads.look(id, page, at, words, first, from));
-    return page.out.slice(0, c.heads * (c.valueDim ?? c.headDim));
-  }
-
   private together(which: number, mine: () => void) {
     const { ctl, crew } = this;
     ctl[WHICH] = which; ctl[LEFT] = crew.length;
@@ -254,13 +183,12 @@ export class FloorThreads {
 type Page = ReturnType<typeof pageOf>;
 function pageOf({ page, widest }: Setup) {
   const long = (at: number, n: number) => new Float64Array(page, at * 8, n), T = TOGETHER, sums = T + T * widest;
-  return { wide: widest, scale: long(0, T), out: long(T, T * widest), key: long(sums, widest), value: long(sums + widest, widest), asked: long(sums + 2 * widest, widest), more: long(sums + 3 * widest, NUMBERS), q: new Int16Array(page, (sums + 3 * widest + NUMBERS) * 8, T * widest) };
+  return { wide: widest, scale: long(0, T), out: long(T, T * widest), more: long(sums, NUMBERS), q: new Int16Array(page, (sums + NUMBERS) * 8, T * widest) };
 }
 
 function work(setup: Setup): never {
   const native = setup.native ? loadNative(setup.native) : null;
-  pastOn(native);
-  const ctl = new Int32Array(setup.ctl), page = pageOf(setup), hands = new Hands(setup.thread, setup.widest, setup.native), heads = new OwnHeads(), failed = () => !!Atomics.load(ctl, FAILED);
+  const ctl = new Int32Array(setup.ctl), page = pageOf(setup), hands = new Hands(setup.thread, setup.widest, setup.native), failed = () => !!Atomics.load(ctl, FAILED);
   let seen = 0, desk: SeatDesk | null = null;
   parentPort!.postMessage('here');
   for (;;) {
@@ -272,9 +200,9 @@ function work(setup: Setup): never {
       else if (which === JOB) jobWork(ctl, native!, page);
       else if (which === SEATS) seatWork(desk!, hands, failed);
       else if (which === MAIL) {
-        const m = receiveMessageOnPort(parentPort!)!.message as Block | Packing | Heads | { desk: SeatDesk };
-        if ('block' in m) hands.add(m.block); else if ('desk' in m) desk = m.desk; else if ('w' in m) packRows(m); else heads.do(m);
-      } else heads.look(LOOK - which, page, ctl[AT], ctl[WORDS], ctl[FIRST], ctl[FROM]);
+        const m = receiveMessageOnPort(parentPort!)!.message as Block | Packing | { desk: SeatDesk };
+        if ('block' in m) hands.add(m.block); else if ('desk' in m) desk = m.desk; else packRows(m);
+      }
     } catch { Atomics.store(ctl, FAILED, 1); }
     if (Atomics.sub(ctl, LEFT, 1) === 1) Atomics.notify(ctl, LEFT);
   }

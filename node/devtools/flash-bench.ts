@@ -46,7 +46,7 @@ const hall = process.argv.includes('--apart') ? null : new SeatHall(floor, exper
 if (hall) for (let s = 0; s < count; s++) hall.room(s).set(kinds[s % 4]);
 const mid = (v: number[]) => [...v].sort((a, b) => a - b)[v.length >> 1] ?? NaN;
 try {
-  const live = await LiveGlm.open(source, { shape, mats: packed(source, { shape, threads: floor }), keepers: floor });
+  const live = await LiveGlm.open(source, { shape, mats: packed(source, { shape, threads: floor }) });
   /** When each layer asked its seats, so one expert layer is timed on its own: from its question to the next layer's. */
   let last = { layer: -1, at: 0 }, layers: number[] = [], seated: number[] = [];
   const answer = async (seats: number[], x: Float64Array) => {

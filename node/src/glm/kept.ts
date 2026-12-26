@@ -8,7 +8,6 @@ export type GoOn = { begun: Begun; count: number; last: boolean };
 
 /** Tokens it has to save over the intro. */
 const WORTH = 8;
-const drop = (b: Begun) => b.pasts.forEach((p) => p.past.close?.());
 
 export class Kept {
   /** The oldest first. */
@@ -47,7 +46,7 @@ export class Kept {
   from(ids: number[], known: number, room: number): GoOn | undefined {
     let found: Talk | undefined, count = known + WORTH - 1;
     for (const t of this.talks) { const n = this.common(t, ids); if (n > count) { count = n; found = t; } }
-    for (const t of [...this.talks]) if (t !== found && this.room > room) this.take((x) => x === t).forEach(drop);
+    for (const t of [...this.talks]) if (t !== found && this.room > room) this.take((x) => x === t);
     if (!found) return undefined;
     const last = this.room > room;
     if (last) this.take((t) => t === found);
@@ -56,9 +55,9 @@ export class Kept {
 
   /** Keeps a conversation whose question was `asked` tokens long. The ones it goes on from, or asks again, are let go of. */
   put(begun: Begun, asked: number) {
-    this.take((t) => t.asked <= begun.tokens.length && t.begun.tokens.slice(0, t.asked).every((id, i) => begun.tokens[i] === id)).forEach(drop);
-    this.talks.push({ begun, asked, until: setTimeout(() => this.take((t) => t.begun === begun).forEach(drop), this.forMs).unref() });
+    this.take((t) => t.asked <= begun.tokens.length && t.begun.tokens.slice(0, t.asked).every((id, i) => begun.tokens[i] === id));
+    this.talks.push({ begun, asked, until: setTimeout(() => this.take((t) => t.begun === begun), this.forMs).unref() });
   }
 
-  clear() { this.take(() => true).forEach(drop); }
+  clear() { this.take(() => true); }
 }

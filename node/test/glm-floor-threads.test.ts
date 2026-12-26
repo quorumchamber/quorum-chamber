@@ -4,7 +4,6 @@ import { FloorThreads } from '../src/glm/floor-threads.ts';
 import { SeatMemory, matmulQ4, matrixBytes, packMatrix, packPasses, placeMatrix } from '../src/glm/q4.ts';
 import { randomInputs } from '../src/glm/trial.ts';
 import { quantBatch } from '../src/real/arena.ts';
-import { Past } from '../src/real/past.ts';
 
 const WIDE = 256, open: FloorThreads[] = [], crew = async (n: number) => { const t = n === 1 ? FloorThreads.alone(WIDE) : await FloorThreads.open(n, WIDE); open.push(t); return t; };
 after(async () => { await Promise.all(open.map((t) => t.close())); });
@@ -55,33 +54,4 @@ test('what does not fit is refused', async () => {
   assert.throws(() => times(vector(128, 1)), /1 to 8 vectors of 64/);
   assert.throws(() => t.place([], WIDE + 1, 64), /wider than/);
   assert.throws(() => t.place([], 8, WIDE + 64), /wider than/);
-});
-
-test('a conversation split over threads by heads is the one a single thread keeps, bit for bit', async () => {
-  const shape = { layers: 1, heads: 5, headDim: 24, valueDim: 32, maxCtx: 40 }, inv = 1 / Math.sqrt(24), noise = (n: number, seed: number) => Float64Array.from(randomInputs(1, n, seed)[0]);
-  const word = (i: number) => [noise(5 * 24, 3 * i + 1), noise(5 * 32, 3 * i + 2), noise(5 * 24, 3 * i + 3)] as const;
-  for (const n of [1, 2, 3, 7]) {
-    const t = await crew(n), one = new Past(shape), a = t.past(shape), other = t.past(shape);
-    for (let i = 0; i < 30; i++) {
-      const [k, v, q] = word(i), [k2, v2, q2] = word(i + 500);
-      assert.deepEqual(a.look(i, k, v, q, i + 1, inv), one.look(i, k, v, q, i + 1, inv), `${n} threads, word ${i}`);
-      other.look(i, k2, v2, q2, i + 1, inv);
-    }
-    // Going back is only counting from an earlier word, and a copy goes on from where the first one was.
-    const b = t.past({ ...shape, maxCtx: 20 });
-    b.copy(a, 11);
-    const [k, v, q] = word(99), want = one.look(11, k, v, q, 12, inv);
-    assert.deepEqual(b.look(11, k, v, q, 12, inv), want);
-    a.close();
-    assert.deepEqual(b.look(11, k, v, q, 12, inv), want);
-    assert.throws(() => b.look(20, k, v, q, 21, inv), /room for 20 words/);
-    assert.throws(() => b.copy(other, 21), /room for 20 words/);
-    assert.throws(() => b.copy(one, 3), /kept by other threads/);
-    other.close(); b.close();
-  }
-});
-
-test('heads wider than the threads were opened for are refused', async () => {
-  const t = await crew(2);
-  assert.throws(() => t.past({ layers: 1, heads: 5, headDim: 64, maxCtx: 8 }), /wider than/);
 });

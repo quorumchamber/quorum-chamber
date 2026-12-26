@@ -25,7 +25,7 @@ test('the guesser is the layer after the last one, and says the same whether it 
 
 test('guessing on from one word leaves the others where they were', async () => {
   const g = await Guesser.read(from, s), kept = g.room(8), steps = [1, 2, 3].map((k) => ({ thought: word(k + 10), word: word(k), kept }));
-  const [first] = await g.think(steps, ask), again = goOn(s, kept, 8, undefined, 1);
+  const [first] = await g.think(steps, ask), again = goOn(s, kept, 8, 1);
   const forked = await g.think([{ thought: word(12), word: word(2), kept: again }], ask), straight = g.room(8);
   await g.think([{ ...steps[0], kept: straight }], ask);
   assert.deepEqual(forked, await g.think([{ thought: word(12), word: word(2), kept: straight }], ask));

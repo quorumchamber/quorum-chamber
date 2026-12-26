@@ -174,7 +174,11 @@ test('the intro is read once, by this machine\'s own seats, and the words are th
 const told = (es: Event[]) => es.filter((e) => e.event === 'word').map((e) => [e.data.id, e.data.chance]), knew = (es: Event[]) => es.find((e) => e.event === 'start')!.data.known as number;
 
 test('the next question goes on from the answer before it, and the words are those of reading it all', async () => {
-  const ask: Turn = { role: 'user', content: 'What is a quorum? '.repeat(6) }, a = await serve([], {}, { intro: INTRO }), b = await serve([], {}, { intro: INTRO, keep: false });
+  const a = await serve([], {}, { intro: INTRO }), b = await serve([], {}, { intro: INTRO, keep: false }), said = async (ask: Turn) => told(await chat(b.url, { messages: [ask], maxTokens: N })).map(([id]) => id as number);
+  // A question this small model answers in letters alone: nobody can write one of the template's marks back to it.
+  let ask: Turn = { role: 'user', content: '' };
+  for (const text of ['What is a quorum? ', 'Who runs Quorum? ', 'Where is Quorum? ', 'Is Quorum full? ', 'Why Quorum? ']) { ask = { role: 'user', content: text.repeat(6) }; if ((await said(ask)).every((id) => id < 90)) break; }
+  assert.ok((await said(ask)).every((id) => id < 90));
   const intro = introTokens(words, INTRO).length, asked = chatTokens(words, [{ role: 'system', content: INTRO }, ask]).length, first = await chat(a.url, { messages: [ask], maxTokens: N });
   assert.equal(knew(first), intro);
   // Letters that are read as the words it said: `letter` writes one, `encodeText` reads another.
