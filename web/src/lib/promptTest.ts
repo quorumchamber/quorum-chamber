@@ -11,7 +11,11 @@ export const LONGEST = 2400;
 
 export type Try = { name: string; prompt: string; kept: Answer[] };
 
-const graded = (all: string[]): Answer[] => all.map((said, i) => ({ said, right: FORTY[i][2].test(said) }));
+/** Bigger models write in bold and in display fractions; that isn't part of the answer. */
+const plainly = (t: string) => t.replace(/\*\*/g, '').replace(/\\[dt]frac/g, '\\frac');
+export const judge = (i: number, said: string): Answer => ({ said: said.trim(), right: FORTY[i][2].test(plainly(said.trim())) });
+
+const graded = (all: string[]): Answer[] => all.map((said, i) => judge(i, said));
 export const WITH_PLAIN = graded(kept.plain), WITH_OURS = graded(kept.ours);
 /** Prompts to start from, each with what the live model answered after it. */
 export const TRIES: readonly Try[] = [{ name: 'Ours', prompt: OURS, kept: WITH_OURS }, ...kept.tries.map((t) => ({ name: t.name, prompt: t.prompt, kept: graded(t.said) }))];
@@ -19,8 +23,7 @@ export const right = (all: readonly (Answer | undefined)[]) => all.filter((a) =>
 
 /** What the live model is asked for question `i`. */
 export const askOf = (prompt: string, i: number) => ({ messages: [{ role: 'system' as const, content: prompt }, { role: 'user' as const, content: FORTY[i][1] }], maxTokens: kept.maxTokens, temperature: 0, seed: 'forty' });
-export const judge = (i: number, said: string): Answer => ({ said: said.trim(), right: FORTY[i][2].test(said.trim()) });
 
 /** Questions the prompt got wrong that the plain line got right, and the other way round. */
-export const lost = (all: readonly (Answer | undefined)[]) => all.flatMap((a, i) => (a && !a.right && WITH_PLAIN[i].right ? [i] : []));
-export const won = (all: readonly (Answer | undefined)[]) => all.flatMap((a, i) => (a?.right && !WITH_PLAIN[i].right ? [i] : []));
+export const lost = (all: readonly (Answer | undefined)[], plain: readonly (Answer | undefined)[] = WITH_PLAIN) => all.flatMap((a, i) => (a && !a.right && plain[i]?.right ? [i] : []));
+export const won = (all: readonly (Answer | undefined)[], plain: readonly (Answer | undefined)[] = WITH_PLAIN) => all.flatMap((a, i) => (a?.right && plain[i] && !plain[i].right ? [i] : []));
