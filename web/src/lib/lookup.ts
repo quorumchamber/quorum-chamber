@@ -141,12 +141,15 @@ export async function article(title: string, signal?: AbortSignal, get: Get = pl
   return p?.extract ? { title: p.title, text: p.extract } : null;
 }
 
-/** Who holds the post a question is about, by article: one request for the boxes of the first few. */
+/** Two articles by the same name, apart from what marks a company or a club: Apple Inc. and Apple Corps. */
+const sameName = (a: string, b: string) => { const [x, y] = [a, b].map((t) => stems(t).filter((w) => !SHORT.has(w)).join(' ')); return x === y; };
+/** Who holds the post a question is about, by article: one request for the boxes of the first few. Of two by one name the longer article counts, since the search puts now one and now the other first. */
 async function holders(q: string, titles: readonly string[], signal?: AbortSignal, get: Get = plain): Promise<Map<string, string>> {
   const of = boxes(q, titles);
   if (!of.length) return new Map();
-  const d = (await call(get, { prop: 'revisions', rvprop: 'content', rvslots: 'main', rvsection: '0', titles: of.join('|') }, signal)) as { query?: { pages?: { title: string; revisions?: { slots: { main: { content: string } } }[] }[] } };
-  return new Map((d.query?.pages ?? []).flatMap((p) => { const says = p.revisions && holder(q, p.revisions[0].slots.main.content); return says ? [[p.title, says] as [string, string]] : []; }));
+  const d = (await call(get, { prop: 'revisions|info', rvprop: 'content', rvslots: 'main', rvsection: '0', titles: of.join('|') }, signal)) as { query?: { pages?: { title: string; length?: number; revisions?: { slots: { main: { content: string } } }[] }[] } };
+  const all = (d.query?.pages ?? []).flatMap((p) => { const says = p.revisions && holder(q, p.revisions[0].slots.main.content); return says ? [{ title: p.title, says, long: p.length ?? 0 }] : []; });
+  return new Map(all.filter((a) => !all.some((b) => b !== a && b.long > a.long && sameName(a.title, b.title))).map((a) => [a.title, a.says]));
 }
 
 /** The articles to cut from: every opening the search gave, and the whole of the two that matter most. */

@@ -106,3 +106,20 @@ test('looked up without a press: questions of fact, no sums, no code, no letters
   const f = { text: 'Osaka\nIt is a city.', from: [] };
   assert.equal(withText(' Where? ', f), `${wikiFront(f)}Where?`);
 });
+
+test('of two companies by one name the larger article says who runs it, whichever the search puts first', async () => {
+  const box = (who: string) => `{{Infobox company\n| name = Apple\n| key_people = [[${who}]] ([[CEO]])\n}}`;
+  const pages = [{ title: 'Apple Corps', index: 1, extract: 'Apple Corps is a company founded in London in 1968 by the members of the Beatles.', length: 60_000, box: box('Tom Greene') }, { title: 'Apple Inc.', index: 2, extract: 'Apple Inc. is an American technology company with its seat in Cupertino, California.', length: 276_000, box: box('John Ternus') }];
+  for (const order of [pages, [...pages].reverse()]) {
+    const get = async (url: string) => {
+      const p = new URL(url).searchParams;
+      if (p.get('generator')) return { query: { pages: order.map((x, i) => ({ title: x.title, index: i + 1, extract: x.extract })) } };
+      if (p.get('prop')!.includes('revisions')) return { query: { pages: order.map((x) => ({ title: x.title, length: x.length, revisions: [{ slots: { main: { content: x.box } } }] })) } };
+      const x = order.find((y) => y.title === p.get('titles'))!;
+      return { query: { pages: [{ title: x.title, extract: x.extract }] } };
+    };
+    const found = await lookUp('Who is the CEO of Apple?', 1500, undefined, get);
+    assert.match(found!.text, /^Apple Inc\.\nThe CEO is John Ternus\./);
+    assert.doesNotMatch(found!.text, /Greene/);
+  }
+});
