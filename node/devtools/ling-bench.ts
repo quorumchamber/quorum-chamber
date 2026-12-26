@@ -1,6 +1,6 @@
 // How long Ling-3.0-tiny takes over a word on this machine, and where the time goes. The weights are made up here with the
 // model's own sizes, so nothing is downloaded and the words mean nothing; the work is the same work.
-//   npx tsx devtools/ling-bench.ts [--threads 4] [--words 40] [--prompt 256] [--talks 4] [--passes 1] [--wasm]
+//   npx tsx devtools/ling-bench.ts [--threads 4] [--words 40] [--prompt 256] [--talks 4] [--passes 1 | --bytes] [--wasm]
 import { createHash } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import { availableParallelism, cpus, loadavg, tmpdir } from 'node:os';
@@ -15,7 +15,7 @@ import { packExpert, seatBytes } from '../src/glm/q4.ts';
 import { buildNative } from '../src/native.ts';
 
 const flag = (k: string, d: number) => { const i = process.argv.indexOf(`--${k}`); return i >= 0 ? Number(process.argv[i + 1]) : d; };
-const threads = flag('threads', 4), words = flag('words', 40), long = flag('prompt', 256), talks = flag('talks', 4), passes = flag('passes', 2) as 1 | 2;
+const threads = flag('threads', 4), words = flag('words', 40), long = flag('prompt', 256), talks = flag('talks', 4), passes = process.argv.includes('--bytes') ? 'bytes' : flag('passes', 2) as 1 | 2;
 const s = LING_FLOOR, expert = expertOf(s), count = (s.layers - s.dense) * s.experts, gb = (n: number) => (n / 1e9).toFixed(2);
 
 const noise = new Float32Array(2 ** 24);
@@ -39,7 +39,7 @@ try {
   const say = async (tokens: number[], n: number) => { const ms: number[] = []; await live.say(tokens, n, pool(), (_t, i, took) => { ms.push(took); if (!i) seated = 0; }); return ms; };
   const prompt = Array.from({ length: long }, (_, i) => (i * 7919 + 11) % s.vocab);
   for (const end = performance.now() + 5000; performance.now() < end;) { await say(prompt.slice(0, 5), 12); await say(prompt.slice(0, 64), 1); }
-  console.log(`${cpus()[0].model}, ${threads} threads, ${passes === 1 ? 'packed once' : 'packed twice'}, load ${loadavg()[0].toFixed(0)}, built in ${((performance.now() - t0) / 1000).toFixed(0)}s; seats ${gb(count * seatBytes(expert))} GB of ${(seatBytes(expert) / 1e6).toFixed(2)} MB, floor ${gb(floorBytes(s, passes))} GB, a talk ${(talkBytes(s) / 1e6).toFixed(0)} MB and ${(tokenBytes(s) / 1e3).toFixed(0)} KB a word`);
+  console.log(`${cpus()[0].model}, ${threads} threads, ${passes === 'bytes' ? 'a byte a weight' : passes === 1 ? 'packed once' : 'packed twice'}, load ${loadavg()[0].toFixed(0)}, built in ${((performance.now() - t0) / 1000).toFixed(0)}s; seats ${gb(count * seatBytes(expert))} GB of ${(seatBytes(expert) / 1e6).toFixed(2)} MB, floor ${gb(floorBytes(s, passes))} GB, a talk ${(talkBytes(s) / 1e6).toFixed(0)} MB and ${(tokenBytes(s) / 1e3).toFixed(0)} KB a word`);
   const ms = (await say(prompt.slice(0, 5), words)).slice(1), word = mid(ms);
   console.log(`a word: ${word.toFixed(1)} ms, ${(1000 / word).toFixed(1)} a second, ${(seated / ms.length).toFixed(1)} of it seats`);
   const reads: number[] = [];
