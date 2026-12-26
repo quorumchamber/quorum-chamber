@@ -1,8 +1,8 @@
 // The published models a machine here can hold, by the name GLM takes: where the files are, their shape, and what their seats must add up to.
 import { listOf } from '../seat/open.ts';
-import { FLASH, GLM52, GLM54, type Speech } from './chat.ts';
-import { FLASH_REPO, GLM54_REPO, GLM_REPO } from './checkpoint.ts';
-import { FLASH_FLOOR, GLM54_FLOOR, type FloorShape } from './floor.ts';
+import { FLASH, GLM52, GLM54, LING, type Speech } from './chat.ts';
+import { FLASH_REPO, GLM54_REPO, GLM_REPO, LING_REPO } from './checkpoint.ts';
+import { FLASH_FLOOR, GLM54_FLOOR, LING_FLOOR, type FloorShape } from './floor.ts';
 import { FLASH_ROOT, GLM_ROOT } from './machine.ts';
 
 export type Published = {
@@ -18,6 +18,7 @@ const models = (): Record<string, Published> => ({
   '5.2': { repo: GLM_REPO, list: listOf('glm-5.2'), root: GLM_ROOT, speech: GLM52 },
   '5.4': { repo: GLM54_REPO, shape: GLM54_FLOOR, speech: GLM54 },
   '4.7-Flash': { repo: FLASH_REPO, shape: FLASH_FLOOR, list: listOf('glm-4.7-flash'), root: FLASH_ROOT, speech: FLASH },
+  'Ling-3.0-tiny': { repo: LING_REPO, shape: LING_FLOOR, speech: LING },
 });
 
 export function published(which: string): Published {

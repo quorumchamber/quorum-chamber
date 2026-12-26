@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { quantBatch } from '../real/arena.ts';
+import { keepsTable } from './delta.ts';
 import { FloorThreads } from './floor-threads.ts';
 import { GLM_FLOOR, HEAD_STEP, type FloorShape, type Mat, type Mats, type Source } from './floor.ts';
 import { BLOCK, matrixBytes, type Passes } from './q4.ts';
@@ -34,7 +35,8 @@ function padded(w: Float32Array, rows: number, cols: number): Float32Array {
 export function floorBytes(s: FloorShape = GLM_FLOOR, passes: Passes = 2): number {
   const q = s.nope + s.rope, m = (rows: number, cols: number) => matrixBytes(rows, whole(cols)), own = (inter: number) => 2 * m(inter, s.hidden) + m(s.hidden, inter);
   const attention = m(s.qRank, s.hidden) + m(s.heads * q, s.qRank) + m(s.kvRank + s.rope, s.hidden) + m(s.heads * (s.nope + s.value), s.kvRank) + m(s.hidden, s.heads * s.value);
-  return passes * (s.layers * attention + s.dense * own(s.wide) + (s.layers - s.dense) * own(s.inter) + m(s.vocab, s.hidden));
+  const n = s.heads * (s.delta?.head ?? 0), table = 5 * m(n, s.hidden) + m(s.hidden, n), tables = Array.from({ length: s.layers }, (_, l) => keepsTable(s, l)).filter(Boolean).length;
+  return passes * ((s.layers - tables) * attention + tables * table + s.dense * own(s.wide) + (s.layers - s.dense) * own(s.inter) + m(s.vocab, s.hidden));
 }
 
 /** The longest row or column any of the floor's matrices has here. */

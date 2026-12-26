@@ -9,6 +9,9 @@ export const GLM54_REPO = `https://huggingface.co/zai-org/GLM-5.4-BF16/resolve/$
 /** GLM-4.7-Flash, whose experts are a quarter of the size. */
 export const FLASH_REVISION = '7dd20894a642a0aa287e9827cb1a1f7f91386b67';
 export const FLASH_REPO = `https://huggingface.co/zai-org/GLM-4.7-Flash/resolve/${FLASH_REVISION}`;
+/** inclusionAI's Ling-3.0-tiny, MIT, 7.9B weights of which a word uses 1.3B. */
+const LING_REVISION = '9a98e35fe1c9ee255f78dd64771c7ae15a799481';
+export const LING_REPO = `https://huggingface.co/inclusionAI/Ling-3.0-tiny/resolve/${LING_REVISION}`;
 /** The first layer that has experts, how many each such layer has, and how many such layers there are, in GLM-5.2 and 5.4. */
 export const FIRST = 3, PER = 256, LAYERS = 75;
 
@@ -82,7 +85,7 @@ export class Checkpoint {
 
   async vector(name: string, size: number): Promise<Float32Array> {
     const e = await this.find(name);
-    if (!['F32', 'BF16'].includes(e.dtype) || e.shape.length !== 1 || e.shape[0] !== size) throw new Error(`${name} is ${e.dtype} ${e.shape}, expected ${size} floats`);
+    if (!['F32', 'BF16'].includes(e.dtype) || e.shape.length > 3 || e.shape.reduce((a, b) => a * b, 1) !== size) throw new Error(`${name} is ${e.dtype} ${e.shape}, expected ${size} floats`);
     const b = await this.get(e.file, e.from, e.to);
     return e.dtype === 'F32' ? new Float32Array(b.buffer) : widen(b);
   }

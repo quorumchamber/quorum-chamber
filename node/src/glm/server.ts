@@ -7,10 +7,10 @@ import { cors, json, openEarly, readBody, sseOut, type Out } from '../http.ts';
 import { SITE_BLOCK, openAi, refusal, Refused } from '../openai.ts';
 import type { Rounds } from '../real/second.ts';
 import { SeatLane, type Held } from '../seat/key.ts';
-import { GLM52, GLM54, GLM_STOPS, chatTokens, introTokens, mark, type Speech, type Turn, type Words } from './chat.ts';
+import { GLM52, GLM54, GLM_STOPS, chatTokens, introTokens, mark, openers, type Speech, type Turn, type Words } from './chat.ts';
 import { AHEAD, Ahead } from '../ahead.ts';
 import { Kept } from './kept.ts';
-import { READ, startsWith, type Begun, type LiveGlm } from './live.ts';
+import { READ, startsWith, talkBytes, tokenBytes, type Begun, type LiveGlm } from './live.ts';
 import type { GlmRuntime } from './runtime.ts';
 
 export type GlmServerOptions = {
@@ -64,7 +64,6 @@ type Job = {
 const ROLES = ['system', 'user', 'assistant'], NEW = 160, THOUGHT = 480, AT_ONCE = 4;
 /** The longest answer for a holder's app, in tokens. */
 const HOLDER_NEW = 1024;
-const holds = (j: Job) => (j.over ? 0 : Math.max(j.ids.length + j.most, j.room ?? 0));
 
 export class GlmServer {
   readonly pool: SeatPool<GlmRuntime>;
@@ -76,6 +75,8 @@ export class GlmServer {
   /** The intro, read once by this machine's own seats and not again for every conversation. */
   private begun: Begun | undefined;
   private readonly kept: Kept | null;
+  /** What a conversation takes however short it is, in tokens' memory. */
+  private readonly flat: number;
   readonly speech: Speech;
   /** The token that ends the thinking, for a model that writes it down. */
   private readonly thought: number;
@@ -86,7 +87,8 @@ export class GlmServer {
     const { layers, dense, experts } = o.live.s;
     this.lane = o.tokensADay ? new SeatLane({ of: (layers - dense) * experts, tokensADay: o.tokensADay, held: (machine) => this.behind(machine) }) : null;
     this.speech = o.speech ?? (o.live.s.loop ? GLM54 : GLM52);
-    this.kept = o.keep === false ? null : new Kept(new Set(['<|system|>', '<|user|>', '<|assistant|>'].map((m) => mark(o.words, m))));
+    this.flat = Math.ceil(talkBytes(o.live.s) / tokenBytes(o.live.s));
+    this.kept = o.keep === false ? null : new Kept(openers(o.words, this.speech), undefined, this.flat);
     this.thought = this.speech.thinks ? mark(o.words, '</think>') : -1;
   }
 
@@ -140,14 +142,17 @@ export class GlmServer {
     } catch (e) { if (!(e instanceof Refused)) throw e; return json(res, e.status, refusal(e)); }
   }
 
+  /** Tokens' memory a conversation takes, or may take before it is done. */
+  private holds(j: Job) { return j.over ? 0 : Math.max(j.ids.length + j.most, j.room ?? 0) + this.flat; }
+
   /** Tokens' memory the conversations being answered leave. */
   private free() {
-    return (this.o.together ?? this.o.live.s.window) - [...this.active].reduce((n, j) => n + holds(j), 0);
+    return (this.o.together ?? this.o.live.s.window) - [...this.active].reduce((n, j) => n + this.holds(j), 0);
   }
 
   /** Whether the first in line can start: there is a place, and memory for what it may hold. */
   private room() {
-    return this.line.length > 0 && (!this.active.size || (this.active.size < (this.o.atOnce ?? AT_ONCE) && holds(this.line[0]) <= this.free()));
+    return this.line.length > 0 && (!this.active.size || (this.active.size < (this.o.atOnce ?? AT_ONCE) && this.holds(this.line[0]) <= this.free()));
   }
 
   /** Starts whoever can start. True if anybody did. */
@@ -171,7 +176,7 @@ export class GlmServer {
   }
 
   private async answer(job: Job) {
-    const { live, words, stops = GLM_STOPS, ahead: tries = AHEAD } = this.o, { ids, most, out, said } = job, ahead = new Ahead(tries), began = performance.now();
+    const { live, words, stops = this.speech.stops ?? GLM_STOPS, ahead: tries = AHEAD } = this.o, { ids, most, out, said } = job, ahead = new Ahead(tries), began = performance.now();
     const intro = this.begun && startsWith(ids, this.begun.tokens) ? this.begun : undefined, from = this.kept?.from(ids, intro?.tokens.length ?? 0, this.free());
     let first = 0;
     if (from?.last) job.room = from.begun.pasts[0].room;

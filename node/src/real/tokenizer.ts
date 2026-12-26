@@ -14,6 +14,8 @@ const CUTS = new Map(['{1,3}', ''].map((digits) => [
   String.raw`(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}${digits}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+`,
   new RegExp(String.raw`'(?:[sStTmMdD\u017f]|[rRvV][eE]|[lL]{2})|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}${digits}| ?[^\p{White_Space}\p{L}\p{N}]+[\r\n]*|\p{White_Space}*[\r\n]+|\p{White_Space}+(?!\P{White_Space})|\p{White_Space}+`, 'gu'),
 ]));
+/** Ling-3.0 writes the one-digit cut another way. Greedy or not, both cut every text in the same places. */
+CUTS.set(String.raw`'(?i:[sdmt]|ll|ve|re)|[^\r\n\p{L}\p{N}]?+\p{L}+|\p{N}| ?[^\s\p{L}\p{N}]++[\r\n]*|\s*[\r\n]|\s+(?!\S)|\s+`, [...CUTS.values()][1]);
 
 function byteMaps() {
   const bs: number[] = [];

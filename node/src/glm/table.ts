@@ -4,9 +4,9 @@ import { createHash } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readSync, renameSync, writeSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { widen, type Checkpoint } from './checkpoint.ts';
-import type { FloorShape, Source } from './floor.ts';
+import { wordsOf, type FloorShape, type Source } from './floor.ts';
 
-const NAME = 'model.embed_tokens.weight', HASH = 32, PIECE = 4096;
+const HASH = 32, PIECE = 4096;
 
 function whole(file: string, size: number): boolean {
   if (!existsSync(file)) return false;
@@ -23,8 +23,8 @@ function whole(file: string, size: number): boolean {
 }
 
 /** The same model, with its word table read from `file`. The first time it is copied there out of the published files. */
-export async function withTable(from: Checkpoint, file: string, { vocab, hidden }: Pick<FloorShape, 'vocab' | 'hidden'>): Promise<Source & { close(): void }> {
-  const row = hidden * 2, size = vocab * row;
+export async function withTable(from: Checkpoint, file: string, shape: FloorShape): Promise<Source & { close(): void }> {
+  const { vocab, hidden } = shape, NAME = wordsOf(shape), row = hidden * 2, size = vocab * row;
   if (!whole(file, size)) {
     const e = await from.find(NAME), part = `${file}.part`;
     if (e.dtype !== 'BF16' || e.shape[0] !== vocab || e.shape[1] !== hidden) throw new Error(`${NAME} is ${e.dtype} ${e.shape}, expected BF16 ${vocab},${hidden}`);

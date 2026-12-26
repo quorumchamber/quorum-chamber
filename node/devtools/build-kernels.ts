@@ -58,3 +58,7 @@ console.log(`q4.shared.ts: ${q4s.length} bytes, dot ${dots.length} bytes`);
 const pack = build('pack4.wat', readFileSync(join(glm, 'pack4.wat'), 'utf8'));
 writeFileSync(join(glm, 'pack4.wasm.ts'), `// Built from pack4.wat by devtools/build-kernels.ts. Do not edit.\nexport const PACK4_WASM = '${pack.toString('base64')}';\n`);
 console.log(`pack4.wasm.ts: ${pack.length} bytes`);
+
+const delta = build('delta.wat', readFileSync(join(glm, 'delta.wat'), 'utf8'));
+writeFileSync(join(glm, 'delta.wasm.ts'), `// Built from delta.wat by devtools/build-kernels.ts. Do not edit.\nexport const DELTA_WASM = '${delta.toString('base64')}';\n`);
+console.log(`delta.wasm.ts: ${delta.length} bytes`);

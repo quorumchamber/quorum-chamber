@@ -14,23 +14,25 @@ export class Kept {
   /** The oldest first. */
   private talks: Talk[] = [];
 
-  /** `marks` are the tokens that open a message, which nobody can type. */
-  constructor(private readonly marks: Set<number>, private readonly forMs = 10 * 60_000) {}
+  /** `marks` are the tokens that open a message, which nobody can type. `flat` is what a conversation takes however short it is, in tokens' memory. */
+  constructor(private readonly marks: Set<number>, private readonly forMs = 10 * 60_000, private readonly flat = 0) {}
 
   get size() { return this.talks.length; }
   /** Tokens there is memory taken for. */
-  get room() { return this.talks.reduce((n, t) => n + t.begun.pasts[0].room, 0); }
+  get room() { return this.talks.reduce((n, t) => n + t.begun.pasts[0].room + this.flat, 0); }
 
   /**
    * How much of these tokens a kept conversation has read. A message counts whole or not at all: otherwise anybody could find
-   * out what somebody else had asked, a letter at a time. Its answer is the model's, and may be shared up to any word.
+   * out what somebody else had asked, a letter at a time. Its answer is the model's, and may be shared up to any word. A
+   * model that keeps tables can only go on from where one still stands: the end, or a word before it.
    */
-  private common({ begun: { tokens }, asked }: Talk, ids: number[]) {
+  private common({ begun: { tokens, pasts }, asked }: Talk, ids: number[]) {
     const most = Math.min(tokens.length, ids.length - 1);
     let n = 0;
     while (n < most && tokens[n] === ids[n]) n++;
+    const tables = pasts.find((p) => p.tables)?.tables, stands = tables ? n = tables.start(n) : 0;
     if (n < asked) while (n > 0 && !this.marks.has(ids[n - 1])) n--;
-    return n;
+    return tables && n < stands ? 0 : n;
   }
 
   /** Forgets the ones `go` picks, and gives them back. */

@@ -1,7 +1,8 @@
-// Starts a machine that answers as GLM-5.2, or with GLM=5.4 or GLM=4.7-Flash as one of those, each from a folder of its own.
+// Starts a machine that answers as GLM-5.2, or with GLM=5.4, GLM=4.7-Flash or GLM=Ling-3.0-tiny as one of those, each from a
+// folder of its own.
 //   GLM=5.2 DIR=/data/glm THREADS=32 ROOM_GB=400 AT_ONCE=4 TOGETHER=2048 PORT=8080 npx tsx src/glm/serve.ts
-// Nobody has packed all of GLM-5.4 yet: the first machine makes its prints and leaves them in DIR/prints, and PRINTS=<url>
-// hands them to the next one.
+// Nobody has packed all of GLM-5.4 or Ling-3.0-tiny yet: the first machine makes the prints and leaves them in DIR/prints, and
+// PRINTS=<url> hands them to the next one.
 // With MODEL, RPC, TAB and SESSION set it also finds the holders on chain and pays them from that tab. They look again at
 // what this machine answered, so nobody waits for them: SHARE=1 of its calls, for DAILY=1 dollar a day at most, at PRICE=2
 // dollars a million. HOLDERS=first asks them before this machine, which costs a round trip in every layer.
