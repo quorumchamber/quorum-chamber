@@ -27,7 +27,7 @@ export type Big = { name: string; rows: number; per: number; topK: number; seats
 export const GLM_52: Big = { name: GLM.name, rows: GLM.sparse, per: GLM.experts, topK: GLM.topK, seats: GLM.seats, expertMB: GLM.expertMB, floorGB: GLM.floorGB, wholeGB: WHOLE_GB, path: '/together/' };
 
 /** Ling-3.3-flash, from the config its makers published on 2026-12-24 (inclusionAI/Ling-3.3-flash, dc830a5): 72 layers, all but the
- *  first 4 with 512 experts of 1,280 by 4,096. Nobody here has packed it. An expert's size is what pack4.ts would make of those
+ *  first 4 with 512 experts of 1,280 by 4,096. We haven't packed the whole of it, only single experts in a tab (lib/ling.ts). An expert's size is what pack4.ts makes of those
  *  shapes, and the shared part is given as many bytes a parameter as GLM-5.2's took. */
 export const LING_EXPERT_BYTES = 8_382_464, LING_PARAMS = 564_465_283_888;
 const LING_SEATS = 68 * 512, LING_FLOOR_GB = 11;
