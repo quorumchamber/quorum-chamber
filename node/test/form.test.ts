@@ -2,10 +2,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { Alphabet, anyObject, BadForm, formOf, Pen, sketch, type Form } from '../src/form.ts';
+import { Alphabet, anyObject, BadForm, formOf, Pen, sketch, Source, type Form } from '../src/form.ts';
 import { Tokenizer } from '../src/real/tokenizer.ts';
-import { seeded } from '../src/real/moe.ts';
-import { Random } from './random-moe.ts';
+import { Arena } from '../src/real/arena.ts';
+import { generate, loadFloor, LocalExperts, seatCount, seeded } from '../src/real/moe.ts';
+import { C, Random } from './random-moe.ts';
 
 /** Every byte by itself, and some of the longer pieces a model's words are made of. TOKENIZER=<file> tries a real model's. */
 const PIECES = ['",', ' "', '":', '},', '"}', '    ', 'item', 'price', 'null', 'card', 'cash', ' lamp', '" ', '": ', ', "', '1', '12'].map((s) => s.replaceAll(' ', '\u0120'));
@@ -68,6 +69,44 @@ test('whatever is drawn, by a hundred kinds of luck, is JSON in the form', () =>
     // One that had to be closed early is still the right shape.
     if (name !== 'one of three' || !pen.cut) right(v);
   }
+});
+
+test('the rest of a field is read ahead in the text, and a guess is never more than a guess', () => {
+  const text = 'Ana Ruiz (ana.ruiz@tiles.example) paid 1,150.40 and\n Bo Lind, bo@freight.example, paid 88.', form = formOf({ type: 'array', items: { type: 'object', properties: { who: { type: 'string' }, mail: { type: 'string' }, paid: { type: 'string' } } } });
+  const want = '[\n    {"who": "Ana Ruiz", "mail": "ana.ruiz@tiles.example", "paid": "1,150.40"},\n    {"who": "Bo Lind", "mail": "bo@freight.example", "paid": "88"}\n]';
+  const plain = write(form, want).tokens, pen = new Pen(form, abc, new Source(text)), out: number[] = [];
+  const draw = () => { const id = pen.full ? END : pen.next(999); if (id === undefined) { const said = plain[out.length]; assert.ok(pen.fits(said)); pen.take(said); out.push(said); return said; } out.push(id); return id; };
+  let trips = 0, next = draw();
+  while (next !== END) {
+    trips++;
+    for (let id; !pen.full && (id = pen.next(999)) !== undefined;) out.push(id);
+    const guess = pen.guess(28);
+    next = draw();
+    for (const g of guess) { if (next !== g.id || next === END) break; next = draw(); }
+  }
+  assert.deepEqual(out, plain);
+  assert.equal(tok.decode(out.slice(0, -1)), want);
+  assert.ok(trips < plain.length / 5, `${trips} trips for ${plain.length} tokens`);
+});
+
+test('where a field begins and ends in a text', () => {
+  const s = new Source('The hotel was 318.00, wifi 12.\n14 Mill Lane, two bedrooms; mail tom.reyes@x.example.'), cut = (begun: string, words?: number, from = 0) => { const at = s.find(begun, from); return at < 0 ? null : s.text.slice(at, s.end(at, at + begun.length, words)); };
+  assert.equal(cut('3'), '318.00'); assert.equal(cut('ifi'), null); assert.equal(cut('12'), '12'); assert.equal(cut('14 Mill'), '14 Mill Lane');
+  assert.equal(cut('to'), 'tom.reyes@x.example'); assert.equal(cut('two', 2), 'two bedrooms'); assert.equal(cut('HOTEL'), 'hotel'); assert.equal(cut('18.00'), null);
+});
+
+test('a real run comes out the same with guesses and without, to the last number', async () => {
+  const a = new Arena(), src = new Random(), f = await loadFloor(a, src, C), all = new LocalExperts(a, C), bytes = new Tokenizer(await src.readJson('tokenizer.json')), letters = new Alphabet(bytes, C.eos), text = 'aa bb ab, ba bab abb. a1 b2 22 1a';
+  await all.load(src, Array.from({ length: seatCount(C) }, (_, i) => i), 4);
+  const form = formOf({ type: 'array', items: { type: 'object', properties: { a: { type: 'string', maxLength: 6 }, b: { type: 'string', maxLength: 3 } } }, minItems: 3, maxItems: 5 });
+  let tried = 0;
+  for (const seed of ['1', '2', '3']) {
+    const run = (ahead: number) => generate(a, f, bytes.encode(text), async (_l, x, jobs) => all.answer(x, jobs), { maxNew: 300, temperature: 1.2, topP: 0.95, seed, ahead, pen: new Pen(form, letters, new Source(text)) }), [with8, without] = [await run(8), await run(0)];
+    assert.deepEqual(with8.tokens, without.tokens); assert.equal(with8.fingerprint, without.fingerprint);
+    assert.ok(JSON.parse(bytes.decode(with8.tokens.slice(0, -1))).length >= 3);
+    tried += with8.ahead.tried;
+  }
+  assert.ok(tried > 0, 'some guesses were tried');
 });
 
 test('nothing outside the form fits', () => {

@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { AHEAD, type Usual } from '../ahead.ts';
 import { cors, json, readBody, sseOut, type Out } from '../http.ts';
 import { mcp, Sorry, type Agents } from '../mcp.ts';
-import { Alphabet, Pen, sketch } from '../form.ts';
+import { Alphabet, Pen, sketch, Source } from '../form.ts';
 import { SITE_BLOCK, openAi, readForm, refusal, Refused, type Ask, type Filled } from '../openai.ts';
 import { SeatLane } from '../seat/key.ts';
 import { agents, usualCalls } from './agent.ts';
@@ -638,9 +638,9 @@ export class FloorServer {
   private vocab: Vocab | null = null;
   private abc: Alphabet | null = null;
   /** What fills in the form of an answer. Refused when it couldn't be filled in with so few tokens. */
-  private penFor(job: Pick<Job, 'form' | 'maxNew'>): Pen | undefined {
+  private penFor(job: Pick<Job, 'form' | 'maxNew' | 'messages'>): Pen | undefined {
     if (!job.form) return undefined;
-    const pen = new Pen(job.form.form, (this.abc ??= new Alphabet(this.tok!, this.o.c.eos)));
+    const pen = new Pen(job.form.form, (this.abc ??= new Alphabet(this.tok!, this.o.c.eos)), new Source(job.messages.at(-1)!.content));
     if (pen.shortest > job.maxNew) throw new TooLong(`this form needs an answer of at least ${pen.shortest} tokens`);
     return pen;
   }

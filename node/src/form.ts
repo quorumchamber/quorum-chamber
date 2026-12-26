@@ -235,6 +235,49 @@ export class Alphabet {
   }
 }
 
+/** Words a field seldom goes on over. */
+const STOPS = new Set('and at but by for from has have in is it on or that the then to was were which who will with'.split(' ')), MOST_GUESSED = 5;
+const WORD = /[\p{L}\p{N}]/u, NUMBER = /\p{N}/u, HOLDS = /[.@_:'’&+]/;
+/**
+ * The text an answer is about. What stands in a form is mostly cut out of it, so once a field has begun, the rest of the
+ * word is there to be read, and often the words after it.
+ */
+export class Source {
+  readonly text: string;
+  private readonly low: string;
+  constructor(text: string) {
+    this.text = text.replace(/\s+/g, ' ').trim();
+    this.low = Array.from(this.text, (c) => (c.toLowerCase().length === c.length ? c.toLowerCase() : c)).join('');
+  }
+  /** Whether a word goes on across this place: inside "42.50" and "ana@fernbank.example" too, but not after "end." */
+  private holds(at: number): boolean {
+    const [a, b] = [this.text[at - 1], this.text[at]];
+    if (a === undefined || b === undefined) return false;
+    if (WORD.test(a) && WORD.test(b)) return true;
+    const join = (c: string, before: string | undefined, after: string | undefined) => before !== undefined && after !== undefined && WORD.test(before) && WORD.test(after) && (HOLDS.test(c) || ((c === ',' || c === '-' || c === '/') && NUMBER.test(before) && NUMBER.test(after)));
+    return join(a, this.text[at - 2], b) || join(b, a, this.text[at + 1]);
+  }
+  /** Where a field that begins like this was cut from: the first place from `from` on, or before that. -1 when it wasn't. */
+  find(begun: string, from: number): number {
+    const what = begun.toLowerCase(), next = (i: number): number => { let at = this.low.indexOf(what, i); while (at > 0 && this.holds(at)) at = this.low.indexOf(what, at + 1); return at; }, later = next(from);
+    return later >= 0 ? later : next(0);
+  }
+  /** Where a field that has got this far probably ends: after as many words as it had last time, or before a mark or a word that usually ends one. */
+  end(start: number, at: number, words: number | undefined): number {
+    const { text } = this, numbers = NUMBER.test(text.slice(start, at)), name = /\p{Lu}/u.test(text[start]), done = (i: number) => i >= text.length || (!this.holds(i) && WORD.test(text[i - 1]));
+    let end = at;
+    while (!done(end)) end++;
+    for (;;) {
+      const more = /^ ([^ ]+)/.exec(text.slice(end, end + 60))?.[1], count = text.slice(start, end).split(' ').length;
+      if (!more || !WORD.test(more[0]) || count >= (words ?? MOST_GUESSED) || STOPS.has(more.toLowerCase()) || (words === undefined && ((!numbers && NUMBER.test(more)) || (name && /\p{Ll}/u.test(more[0]))))) return end;
+      end++;
+      do end++; while (!done(end));
+    }
+  }
+  /** Whether there is enough left after this place for something else. */
+  more(at: number) { return this.text.length - at > 12; }
+}
+
 /** One answer being written into a form. */
 export class Pen {
   private places: Place[];
@@ -244,11 +287,18 @@ export class Pen {
   given = 0;
   cut = false;
   /** Room kept free for closing it: a row begun with the last tokens still has to end. */
-  private readonly spare: number;
+  private spare: number;
   /** The fewest tokens an answer in this form can have, with room for closing it. */
-  readonly shortest: number;
+  shortest: number;
 
-  constructor(form: Part, private readonly abc: Alphabet) {
+  /** Everything written so far, and where in it the string begins that is being written. -1 outside of one. */
+  private said: number[] = [];
+  private from = -1;
+  /** How far into the text the answer has got, and how many words each field had last time. */
+  private read = 0;
+  private readonly long = new Map<Part, number>();
+
+  constructor(form: Part, private readonly abc: Alphabet, private readonly source: Source | null = null) {
     this.places = open({ top: form, at: 0, then: null });
     this.spare = 8 + Math.max(0, ...rowsIn(form).map((item) => abc.read(utf8.encode(least(item))).length));
     this.shortest = this.ending().length + this.spare;
@@ -281,8 +331,54 @@ export class Pen {
     const ids = this.abc.read(Uint8Array.from(run));
     // A space belongs to the word or number after it, which is the model's to choose.
     if (at.some((p) => p) && /\s$/.test(new TextDecoder().decode(this.abc.of(ids.at(-1)!)!))) ids.pop();
-    for (const id of ids) this.places = walk(this.places, this.abc.of(id)!);
+    for (const id of ids) this.write(this.abc.of(id)!);
     this.due = ids;
+  }
+
+  private write(bytes: Uint8Array) {
+    for (const b of bytes) {
+      const was = this.places[0]?.top;
+      this.places = step(this.places, b);
+      this.said.push(b);
+      const now = this.places[0];
+      if (this.from >= 0 && now?.top !== was) this.closed(was!);
+      if (now?.top.k === 'words') { if (now.at === 0) this.from = this.said.length; } else this.from = -1;
+    }
+  }
+  private get begun() { return new TextDecoder().decode(Uint8Array.from(this.said.slice(this.from))); }
+  /** A field is written: how long it was, and where in the text it stood. */
+  private closed(field: Part) {
+    const v = this.begun.slice(0, -1), at = this.source && v ? this.source.find(v, this.read) : -1;
+    this.long.set(field, v.split(' ').length);
+    if (at >= 0) this.read = at + v.length;
+  }
+
+  private copy(): Pen {
+    const p = new Pen(NOTHING, this.abc, this.source);
+    p.spare = this.spare; p.shortest = this.shortest; p.places = this.places; p.due = [...this.due]; p.cut = this.cut; p.said = this.said.slice(Math.max(0, this.from)); p.from = this.from < 0 ? -1 : 0; p.read = this.read;
+    for (const [k, v] of this.long) p.long.set(k, v);
+    return p;
+  }
+
+  /**
+   * What probably comes next, to be tried in the same trip: the rest of the field as it stands in the text, the end of it,
+   * and what the form has between it and the next. `asked`: which of these the model has to agree with.
+   */
+  guess(most: number): { id: number; asked: boolean }[] {
+    const top = this.places[0]?.top, out: { id: number; asked: boolean }[] = [];
+    if (!this.source || this.from < 0 || this.places.length !== 1 || top?.k !== 'words' || this.due.length || (this.places[0]!.at & 15) !== LETTER) return out;
+    const begun = this.begun, at = begun.trim() ? this.source.find(begun, this.read) : -1;
+    if (at < 0 || begun.includes('\\')) return out;
+    const end = this.source.end(at, at + begun.length, this.long.get(top)), rest = this.source.text.slice(at + begun.length, end), pen = this.copy();
+    const ahead = (ids: number[]) => { for (const id of ids) { if (out.length >= most || !pen.fits(id)) return false; out.push({ id, asked: true }); pen.take(id); } return true; };
+    if (/["\\]/.test(rest) || (rest && !ahead(this.abc.read(utf8.encode(rest))))) return out;
+    // The mark that ends a field goes with what follows it.
+    let after = this.places[0]!.then, close = '"';
+    for (; after?.top.k === 'text'; after = after.then) close += new TextDecoder().decode(after.top.bytes);
+    if (after?.top.k === 'list') close += this.source.more(end) ? after.top.gap : after.top.close;
+    if (!ahead(this.abc.read(utf8.encode(close)).slice(0, 1))) return out;
+    for (let id; out.length < most && (id = pen.next(1e6)) !== undefined;) out.push({ id, asked: false });
+    return out;
   }
 
   /** Whether the model may say this here. */
@@ -294,8 +390,7 @@ export class Pen {
 
   /** What the model said. */
   take(id: number) {
-    if (this.abc.eos.includes(id)) { this.places = [null]; return; }
-    this.places = walk(this.places, this.abc.of(id)!);
+    if (this.abc.eos.includes(id)) this.places = [null]; else this.write(this.abc.of(id)!);
   }
 }
 
@@ -310,6 +405,8 @@ function sole(places: readonly Place[]): number {
   }
   return b;
 }
+
+const NOTHING: Part = { k: 'text', bytes: new Uint8Array(0) };
 
 function rowsIn(p: Part): Part[] {
   return p.k === 'list' ? [p.item, ...rowsIn(p.item)] : p.k === 'row' || p.k === 'either' ? p.of.flatMap(rowsIn) : [];

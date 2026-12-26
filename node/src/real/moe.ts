@@ -334,7 +334,7 @@ export function shared(a: readonly number[], b: readonly number[]) {
 }
 
 export type Route = { seats: number[]; weights: number[] };
-/** `after`: what the model wants after each token, when that was asked for. */
+/** `after`: what the model wants after each token it was asked about. */
 export type Forward = { logits: Float64Array; routes: Route[][]; after: Float64Array[] };
 
 /** The seats one word calls in a layer, from what the gate gives every seat of it. */
@@ -371,17 +371,18 @@ class Way {
 
 /**
  * Run `tokens` (the next positions of the session) through the model. Returns the logits of the last token and,
- * for every token, the seats each layer called. With `each`, the logits after every token too.
+ * for every token, the seats each layer called. With `each`, the logits after every token too, or after some of them.
  */
-export async function forward(a: Arena, f: FloorW, s: Session, tokens: number[], experts: ExpertCall, each = false): Promise<Forward> {
-  const [r] = await pass(a, f, [{ s, from: s.pos, tokens, experts, say: each ? 'each' : 'last' }]);
+export async function forward(a: Arena, f: FloorW, s: Session, tokens: number[], experts: ExpertCall, each: boolean | number[] = false): Promise<Forward> {
+  const [r] = await pass(a, f, [{ s, from: s.pos, tokens, experts, say: sayOf(each) }]);
   s.pos += tokens.length;
   s.tokens.push(...tokens);
   return r;
 }
 
 /** The next words of one conversation, starting at position `from`. `say`: which of them its logits are wanted after. */
-type Part = { s: Session; from: number; tokens: number[]; experts: ExpertCall; say: 'each' | 'last' | 'none' };
+type Part = { s: Session; from: number; tokens: number[]; experts: ExpertCall; say: 'each' | 'last' | 'none' | number[] };
+const sayOf = (each: boolean | number[]): Part['say'] => (each === true ? 'each' : each || 'last');
 
 /**
  * One way through every layer, for one conversation or several. The weights are read once for all of them. What a word
@@ -459,14 +460,15 @@ async function pass(a: Arena, f: FloorW, parts: Part[], before?: Way, mine?: Way
     }
   }
   // The words whose logits somebody wants, one after the other.
-  const ends = parts.map((p, i) => (p.say === 'none' ? [] : p.say === 'last' ? [starts[i] + p.tokens.length - 1] : p.tokens.map((_, k) => starts[i] + k))), all = ends.flat(), size = f.head.rows;
+  const ends = parts.map((p, i) => (p.say === 'none' ? [] : p.say === 'last' ? [starts[i] + p.tokens.length - 1] : (p.say === 'each' ? [...p.tokens.keys()] : p.say).map((k) => starts[i] + k))), all = ends.flat(), size = f.head.rows;
   let last = x;
   if (all.length < t) { last = new Float64Array(all.length * n); all.forEach((at, i) => last.set(word(x, at), i * n)); }
   const said = all.length ? matmul(a, f.head, narrow(a, last, n, f.norm, c.eps).x) : last;
   let at = 0;
   const out = parts.map((p, i): Forward => {
-    const after = ends[i].map(() => said.slice(at * size, ++at * size));
-    return { logits: after.at(-1) ?? new Float64Array(0), routes: routes.slice(starts[i], starts[i] + p.tokens.length), after: p.say === 'each' ? after : [] };
+    const all = ends[i].map(() => said.slice(at * size, ++at * size)), after: Float64Array[] = [];
+    if (p.say !== 'last') ends[i].forEach((end, k) => { after[end - starts[i]] = all[k]; });
+    return { logits: all.at(-1) ?? new Float64Array(0), routes: routes.slice(starts[i], starts[i] + p.tokens.length), after };
   });
   spent();
   return out;
@@ -492,9 +494,9 @@ export class Together {
   constructor(private readonly a: Arena, private readonly f: FloorW, private readonly rounds = 2) {}
 
   /** What `forward` does, in company. */
-  async forward(s: Session, tokens: number[], experts: ExpertCall, each = false): Promise<Forward> {
+  async forward(s: Session, tokens: number[], experts: ExpertCall, each: boolean | number[] = false): Promise<Forward> {
     const r = await new Promise<Forward>((ok, no) => {
-      this.waiting.push({ part: { s, from: s.pos, tokens, experts, say: each ? 'each' : 'last' }, ok, no });
+      this.waiting.push({ part: { s, from: s.pos, tokens, experts, say: sayOf(each) }, ok, no });
       this.plan();
     });
     s.pos += tokens.length;
@@ -671,10 +673,11 @@ export async function generate(a: Arena, f: FloorW, prompt: number[], experts: E
   /** Which words of the answer the form put there. */
   const gave = new Set<number>();
   /** The next word, or nothing when the answer is as long as it may be after `read` positions. */
-  const draw = (logits: Float64Array, read: number) => {
+  const draw = (logits: Float64Array | undefined, read: number) => {
     if (out.length >= o.maxNew || read >= s.room) return undefined;
     const id = pen?.full ? f.c.eos[0] : pen?.next(Math.min(o.maxNew - out.length, s.room - read));
     if (id !== undefined) { gave.add(out.length); out.push(id); return id; }
+    if (!logits) throw new Error('the model was not asked here');
     fp.update(new Uint8Array(logits.buffer, logits.byteOffset, logits.byteLength));
     out.push(sample(logits, o.temperature, o.topP, rand, pen?.fits));
     pen?.take(out.at(-1)!);
@@ -699,20 +702,17 @@ export async function generate(a: Arena, f: FloorW, prompt: number[], experts: E
   } else read = (await prefill(a, f, s, fresh, experts, o.chunk ?? 64, onStep, undefined, o.pace))!;
   let next = draw(read.logits, s.pos);
   while (next !== undefined && !f.c.eos.includes(next)) {
-    const t0 = performance.now(), at = s.pos, first = out.length - 1, form = given();
-    if (form.length) {
-      const said = [next, ...form], r = await (o.together ? o.together.forward(s, said, experts) : forward(a, f, s, said, experts)), ms = performance.now() - t0;
-      next = draw(r.logits, s.pos);
-      for (let k = 0; k < said.length; k++) await onStep?.({ index: prompt.length + first + k, token: said[k], routes: [r.routes[k]], prefill: false, ms: k ? 0 : ms, place: [k, said.length], ...(gave.has(first + k) && { given: true }) });
-      continue;
-    }
-    const guesses = ahead.guess([...s.tokens, next], Math.min(o.maxNew - out.length, s.room - at - 1)), said = [next, ...guesses];
-    const r = await (o.together ? o.together.forward(s, said, experts, true) : forward(a, f, s, said, experts, true));
+    const t0 = performance.now(), at = s.pos, first = out.length - 1, form = given(), sure = 1 + form.length, left = Math.min(o.maxNew - out.length, s.room - at - sure);
+    // In a form some of the guess stands between two fields. The model isn't asked about that, only about what comes before and after.
+    const cut = pen && o.ahead && left > 0 ? pen.guess(Math.min(left, GIVEN)) : [];
+    const guesses = pen ? cut.map((g) => g.id) : ahead.guess([...s.tokens, next], left), said = [next, ...form, ...guesses];
+    const asked = pen ? said.map((_, k) => k).filter((k) => k >= sure - 1 && cut[k - sure + 1]?.asked !== false) : true;
+    const r = await (o.together ? o.together.forward(s, said, experts, asked) : forward(a, f, s, said, experts, asked));
     // Every word is drawn from the numbers it would have been drawn from alone, so the first wrong guess is where it goes on.
-    let n = 1;
-    while ((next = draw(r.after[n - 1], at + n)) !== undefined && n <= guesses.length && next === said[n] && !f.c.eos.includes(next)) n++;
+    let n = sure;
+    while ((next = draw(r.after[n - 1], at + n)) !== undefined && n < said.length && next === said[n] && !f.c.eos.includes(next)) n++;
     s.truncate(at + n);
-    ahead.learn(guesses.length, n - 1);
+    ahead.learn(guesses.length, n - sure);
     const ms = performance.now() - t0;
     for (let k = 0; k < n; k++) await onStep?.({ index: prompt.length + first + k, token: said[k], routes: [r.routes[k]], prefill: false, ms: k ? 0 : ms, place: [k, n], wasted: k ? [] : r.routes.slice(n), ...(gave.has(first + k) && { given: true }) });
   }
