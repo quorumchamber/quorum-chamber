@@ -59,7 +59,7 @@ await new Promise<void>((ok) => server.listen(3979, '127.0.0.1', ok));
 
 const errors: string[] = [], browser = await engine.launch();
 async function visit(phone: boolean, path = '/600/') {
-  const p = await browser.newPage({ viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 }, deviceScaleFactor: 2, hasTouch: phone, isMobile: phone });
+  const p = await browser.newPage({ viewport: phone ? { width: 390, height: 664 } : { width: 1440, height: 900 }, deviceScaleFactor: 2, hasTouch: phone, isMobile: phone });
   p.on('pageerror', (e: Error) => errors.push(e.message));
   p.on('console', (m: { type(): string; text(): string }) => { if (m.type() === 'error' && !/404|503/.test(m.text())) errors.push(m.text()); });
   await p.route('**/glm-5.2.prints', (r: any) => r.fulfill({ status: 200, body: prints }));
@@ -78,8 +78,9 @@ for (const phone of [false, true]) {
   await p.screenshot({ path: at('2-reads') });
   await p.getByText(`Your browser answered for ${spot}.`).waitFor({ timeout: 60_000 });
   assert.equal(crowd.done, FILLED + 1);
-  await p.waitForTimeout(500);
+  await p.waitForTimeout(1200);
   await p.screenshot({ path: at('3-did') });
+  assert.ok(await p.getByRole('button', { name: 'Sign it' }).evaluate((b: Element) => { const r = b.getBoundingClientRect(); return r.top > 90 && r.bottom < innerHeight; }), 'the place for the initials is in view');
   await p.getByLabel('Leave your initials on it').fill('kkk');
   await p.getByRole('button', { name: 'Sign it' }).click();
   await p.getByText('Those three can’t go on the board', { exact: false }).waitFor();

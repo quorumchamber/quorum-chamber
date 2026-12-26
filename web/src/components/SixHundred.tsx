@@ -29,7 +29,7 @@ export function SixHundred() {
   const [mine, setMine] = useState<ReadonlySet<number>>(new Set()), [name, setName] = useState(''), [signed, setSigned] = useState<string | null>(null), [shy, setShy] = useState(''), [over, setOver] = useState<number | null>(null), [from, setFrom] = useState<number | null>(null);
   /** How many it has done by itself since somebody told it to keep going. Null when nobody has. */
   const [run, setRun] = useState<number | null>(null), [last, setLast] = useState(false), [hand, setHand] = useState(false), going = useRef(false);
-  const crew = useRef<Worker[]>([]), test = useRef(false), turn = useRef(0), job = useRef<HTMLElement>(null);
+  const crew = useRef<Worker[]>([]), test = useRef(false), turn = useRef(0), along = useRef(false), job = useRef<HTMLElement>(null);
   const dismiss = () => { crew.current.forEach((w) => w.terminate()); crew.current = []; };
 
   const look = useCallback(async () => { const got = await board(); if (got) { setB(got); setKnown(true); } }, []);
@@ -58,13 +58,21 @@ export function SixHundred() {
     if (!test.current) { step('signed'); try { localStorage.setItem(NAME, mark); } catch { /* A private window may not keep anything. */ } }
     return '';
   };
+  // What happens is brought into view: the steps once they are there, and at the end the place for the initials, which a phone has below its edge.
+  useEffect(() => {
+    const el = job.current, form = el?.querySelector('form');
+    if (!along.current || !el || (at !== 'read' && at !== 'done')) return;
+    const box = el.getBoundingClientRect(), high = window.innerHeight;
+    if ((box.top >= 90 && box.bottom <= high) || (at === 'done' && (box.top > high || box.bottom < 0))) return;
+    const whole = !form || box.height < high - 110;
+    (whole ? el : form).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: whole ? 'start' : 'end' });
+  }, [at]);
   /** Takes one and answers it. False when it didn't come to that. `follow`: bring what happens into view. */
   const go = async (follow = true): Promise<boolean> => {
     const me = ++turn.current, live = () => me === turn.current;
     setBad(''); setDid(null); setSigned(null); setName(''); setShy(''); setCame(0); setGiven(null); setAt('read');
     if (!test.current) step('expert');
-    const box = job.current?.getBoundingClientRect();
-    if (follow && box && (box.top < 90 || box.bottom > window.innerHeight)) job.current!.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    along.current = follow;
     try {
       const g = await take(test.current);
       if (!live()) return false;

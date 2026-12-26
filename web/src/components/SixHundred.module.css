@@ -32,6 +32,7 @@
 .steps li[data-at='now'] { color: var(--text); }
 .steps li[data-at='done'] { color: var(--text-2); }
 .steps span { color: var(--text); font-variant-numeric: tabular-nums; }
+.sign { scroll-margin: 96px 0 28px; }
 .sign label { display: block; font-size: 15px; line-height: 1.5; color: var(--text); }
 .sign > div { display: flex; gap: var(--s3); margin-top: var(--s3); }
 .sign input { width: 148px; height: 48px; padding: 0 var(--s3) 0 var(--s4); background: var(--void); border: 1px solid var(--line-3); border-radius: 10px; color: var(--text); font-family: var(--mono); font-size: 24px; letter-spacing: 0.16em; text-transform: uppercase; }
