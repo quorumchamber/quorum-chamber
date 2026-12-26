@@ -847,7 +847,7 @@ export class FloorServer {
     }
     let empty: Uint8Array | undefined, own: number[] | undefined, form: Filled | undefined;
     try {
-      if (body.form !== undefined) form = readForm({ type: 'json_schema', json_schema: { schema: body.form } });
+      if (body.form !== undefined) form = readForm({ type: 'json_schema', json_schema: { schema: body.form } }, Number((body as { style?: unknown }).style ?? 0));
       if (body.empty !== undefined) empty = roomFrom(this.o.c, body.empty);
       own = ownFrom(this.o.c, body.own);
     } catch (e) {

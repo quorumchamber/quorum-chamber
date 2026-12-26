@@ -24,9 +24,9 @@ export class BadForm extends Error {}
 const utf8 = new TextEncoder(), text = (s: string): Part => ({ k: 'text', bytes: utf8.encode(s) });
 const ANY_LETTERS = Infinity, DIGITS = 15, DEEP = 6, MOST_PARTS = 400, MOST_LEAST = 100;
 const words = (most = ANY_LETTERS): Part => ({ k: 'row', of: [text('"'), { k: 'words', most }] });
-/** Rows of a table go on lines of their own, the way models like to write them. What is inside a row stays on its line. */
-const listOf = (item: Part, least: number, most: number, outside: boolean): Part =>
-  ({ k: 'list', item, least, most, had: 0, none: '[]', ...(outside ? { open: '[\n    ', gap: ',\n    ', close: '\n]' } : { open: '[', gap: ', ', close: ']' }) });
+/** The rows of a table go on lines of their own. There are no spaces: each would be a token more to put through every layer. */
+const listOf = (item: Part, least: number, most: number, outside: boolean, style = 0): Part =>
+  ({ k: 'list', item, least, most, had: 0, none: '[]', ...(outside && style < 2 ? { open: '[\n', gap: ',\n', close: '\n]' } : { open: '[', gap: ',', close: ']' }), ...(outside && !style && { open: '[\n    ', gap: ',\n    ' }) });
 
 type Schema = Record<string, unknown>;
 const isObject = (v: unknown): v is Schema => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -35,7 +35,7 @@ const SAID = new Set(['title', 'description', 'default', 'examples', '$schema', 
 const KEPT: Record<string, string[]> = { object: ['properties'], array: ['items', 'minItems', 'maxItems'], string: ['maxLength'], number: [], integer: [], boolean: [], null: [] };
 
 /** A JSON schema as a form. Throws `BadForm` in words an app's maker can use. */
-export function formOf(schema: unknown): Part {
+export function formOf(schema: unknown, style = 0): Part {
   let parts = 0;
   const root = isObject(schema) ? schema : {};
   const count = (v: unknown, name: string, or: number) => {
@@ -76,12 +76,12 @@ export function formOf(schema: unknown): Part {
       const least = count(s.minItems, `${where}: minItems`, 0), most = count(s.maxItems, `${where}: maxItems`, Infinity);
       if (most < least) throw new BadForm(`${where}: maxItems is less than minItems`);
       if (least > MOST_LEAST) throw new BadForm(`${where}: minItems is over ${MOST_LEAST}`);
-      return listOf(read(s.items ?? true, `${where}, its items`, inside, false), least, most, outside);
+      return listOf(read(s.items ?? true, `${where}, its items`, inside, false), least, most, outside, style);
     }
     if (isObject(s.additionalProperties)) throw new BadForm(`${where}: this floor writes only fields that are named in properties`);
     const fields = Object.entries((s.properties as Schema | undefined) ?? {});
     if (!fields.length) return { k: 'any', deep: DEEP };
-    return { k: 'row', of: [...fields.flatMap(([name, v], i) => [text(`${i ? ', ' : '{'}${JSON.stringify(name)}: `), read(v, `"${name}"`, inside, false)]), text('}')] };
+    return { k: 'row', of: [...fields.flatMap(([name, v], i) => [text(`${i ? (style ? ',' : ', ') : '{'}${JSON.stringify(name)}:${style ? '' : ' '}`), read(v, `"${name}"`, inside, false)]), text('}')] };
   };
   return read(schema, 'the schema', [], true);
 }
