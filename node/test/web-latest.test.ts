@@ -9,7 +9,7 @@ test('the newest post that is out leads on, and every one of them leads to a pag
   assert.ok(times.every((t, i) => Number.isFinite(t) && (!i || t < times[i - 1])), 'the newest first');
   for (const x of LATEST) {
     assert.ok(x.text.length <= 40, `${x.text} is too long for a phone`);
-    assert.ok(map.includes(`'${x.href.replace(/^\/|\/$/g, '')}'`) || map.includes(`'${x.href}'`), x.href);
+    assert.ok(map.includes(`'${x.href.slice(1)}'`), x.href);
   }
   assert.equal(latestAt(times[1] - 1), LATEST[2]);
   assert.equal(latestAt(times[1]), LATEST[1]);
