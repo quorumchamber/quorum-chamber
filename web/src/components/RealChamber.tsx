@@ -260,17 +260,19 @@ export function RealChamber() {
     raf.current = requestAnimationFrame(frame);
   }, []);
 
+  const known = useCallback((st: Status) => {
+    setStatus(st);
+    setDown(null);
+    map.current.n = st.machines.length || 6;
+    map.current.audit = new Set(st.audit.seats);
+    paint();
+  }, [paint]);
   useEffect(() => {
     let stop = false;
     const tick = async () => {
       try {
         const st = await getStatus(AbortSignal.timeout(15_000));
-        if (stop) return;
-        setStatus(st);
-        setDown(null);
-        map.current.n = st.machines.length || 6;
-        map.current.audit = new Set(st.audit.seats);
-        paint();
+        if (!stop) known(st);
       } catch (e) {
         if (!stop) setDown((e as Error).message);
       }
@@ -281,7 +283,7 @@ export function RealChamber() {
       stop = true;
       clearInterval(id);
     };
-  }, [paint]);
+  }, [known]);
 
   useEffect(() => {
     const ro = new ResizeObserver(() => paint());
@@ -493,7 +495,10 @@ export function RealChamber() {
   // A question brought from the front page is asked as soon as the chamber can take it, unless it is changed first.
   useEffect(() => {
     const q = takeAsk();
-    if (q) { brought.current = q; soon.current = takeSoon(); setDraft(q); }
+    if (!q) return;
+    const from = takeSoon();
+    brought.current = q; soon.current = from?.soon ?? null; setDraft(q);
+    if (from?.status) known(from.status);
   }, []);
   useEffect(() => {
     if (status?.phase !== 'ready' || !brought.current) return;

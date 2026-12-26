@@ -106,7 +106,7 @@ export function AskBar() {
             : b.page.all.map((p) => <p key={p.key}>{p.words.map((w) => <Fragment key={w.from}><span className={`${on(w) ? s.called : ''} ${w.to > b.shown - FRESH ? s.fresh : ''}`}>{w.text}</span> </Fragment>)}</p>)}
         </div>
         <div className={s.bar}>
-          <input value={q} onChange={(e) => { setQ(e.target.value); begin(e.target.value, pauseAfter(e.target.value)); }} onFocus={() => void mayBeginHere().then(setEarly)} placeholder={`Try “${offer}”`} aria-label="Your question to the live model" aria-describedby="ask-note" maxLength={1200} autoComplete="off" enterKeyHint="send" />
+          <input value={q} onChange={(e) => { setQ(e.target.value); begin(e.target.value, pauseAfter(e.target.value)); }} onFocus={() => { router.prefetch('/live/'); void mayBeginHere().then(setEarly); }} placeholder={`Try “${offer}”`} aria-label="Your question to the live model" aria-describedby="ask-note" maxLength={1200} autoComplete="off" enterKeyHint="send" />
           <button type="submit" className="btn btn-primary" onPointerEnter={(e) => { if (!q.trim() && e.pointerType === 'mouse') begin(offer, 60); }} onPointerLeave={(e) => { if (!q.trim() && e.pointerType === 'mouse') begin('', 0); }} onPointerDown={(e) => { if (!q.trim() && e.pointerType !== 'mouse') begin(offer, 0); }}>Ask</button>
         </div>
       </div>
