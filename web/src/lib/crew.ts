@@ -13,8 +13,8 @@ export const written = (crew: One[]) => crew.map(({ gb, name }) => (name.trim() 
 export function crewOf(hash: string, sizes: readonly number[]): One[] {
   return hash.replace(/^#/, '').split('~').flatMap((part) => {
     const [, gb, name = ''] = /^(\d{1,4})(?:\.(.*))?$/.exec(part) ?? [];
-    // A link may carry a size the buttons don't have, a 36 GB laptop or a 192 GB desktop.
-    if (!sizes.includes(Number(gb)) && !(Number(gb) >= 12 && Number(gb) <= 2048 && Number(gb) % 2 === 0)) return [];
+    // A link may carry a size the buttons don't have, a 36 GB laptop or a card with 11.
+    if (!sizes.includes(Number(gb)) && !(Number(gb) >= 1 && Number(gb) <= 2048)) return [];
     try { return [{ gb: Number(gb), name: tidy(decodeURIComponent(name)).trim() }]; } catch { return [{ gb: Number(gb), name: '' }]; }
   }).slice(0, MOST);
 }

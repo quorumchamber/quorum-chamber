@@ -15,8 +15,9 @@ test('a crew goes into a link and comes back', () => {
 });
 
 test('a link somebody wrote by hand can only name computers', () => {
-  assert.deepEqual(crewOf('#7~16.%3Cb%3Ehi%3C%2Fb%3E~x~99999~32.%E0%A4%A', MEMORY), [{ gb: 16, name: 'bhib' }, { gb: 32, name: '' }]);
-  assert.deepEqual(crewOf('#36.Ada~192~10~13~4096', MEMORY), [{ gb: 36, name: 'Ada' }, { gb: 192, name: '' }]);
+  assert.deepEqual(crewOf('#0~16.%3Cb%3Ehi%3C%2Fb%3E~x~99999~32.%E0%A4%A', MEMORY), [{ gb: 16, name: 'bhib' }, { gb: 32, name: '' }]);
+  assert.deepEqual(crewOf('#36.Ada~192~11~4~4096~-8', MEMORY), [{ gb: 36, name: 'Ada' }, { gb: 192, name: '' }, { gb: 11, name: '' }, { gb: 4, name: '' }]);
+  assert.deepEqual(held(of(4)), { gb: 4, whole: false, seats: 200, share: fits(4).share, more: 26 });
   assert.equal(crewOf(`#${Array(200).fill('8').join('~')}`, MEMORY).length, MOST);
   assert.equal(tidy('  a  very long name that goes on '), 'a very long name');
   assert.equal([...tidy('🐢'.repeat(40))].length, 16);

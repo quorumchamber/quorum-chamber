@@ -115,7 +115,7 @@ export function Together({ of = 'glm', children }: { of?: 'glm' | 'ling'; childr
             <div className={s.right}>
               <div className={s.wheel}>
                 <Wheel crew={crew} m={m} ran={ran} />
-                <p aria-hidden="true"><b className="num"><Roll value={all.share && !all.whole ? percent(Math.min(0.99, all.share)) : all.whole ? '100%' : '0%'} /></b><small>of {m.name}</small></p>
+                <p aria-hidden="true"><b className="num" data-full={all.whole || undefined}><Roll value={all.share && !all.whole ? percent(Math.min(0.99, all.share)) : all.whole ? '100%' : '0%'} /></b><small>of {m.name}</small></p>
               </div>
               <div className={s.sum} aria-live="polite">
                 {!crew.length ? <p>All {n(m.seats)} experts of {m.name}, waiting for a home.</p>
