@@ -8,7 +8,7 @@ import { brand } from '@/lib/brand';
 import { leaveTold } from '@/lib/carry';
 import { takeAsk } from '@/lib/ask';
 import { aboutPage, STARTERS } from '@/lib/questions';
-import { chat, FLOOR, getStatus, short, usd, verifyVoucher, type DoneEv, type StartEv, type Status, type TokenEv, type VoucherEv } from '@/lib/floor';
+import { chat, FLOOR, getStatus, short, usd, verifyVoucher, type DoneEv, type Handlers, type StartEv, type Status, type TokenEv, type VoucherEv } from '@/lib/floor';
 import { SEAT_PASS } from '@/lib/friendPass';
 import { askingPass } from '@/lib/seatPass';
 import { GOT_RIGHT, seatMap, sendHome } from '@/lib/sendHome';
@@ -19,7 +19,8 @@ import { Decode } from './Decode';
 import { colored, doneBy, hueIn, OwnSeats, useOwnSeats, type Did } from './OwnSeats';
 import { Roll } from './Roll';
 import { fenced, together } from '@/lib/answer';
-import { useEarly, type EarlyRead } from '@/lib/readEarly';
+import { newId, useEarly, type EarlyRead } from '@/lib/readEarly';
+import { Soon, pauseAfter, worthBeginning, type Asked } from '@/lib/soon';
 import { step } from '@/lib/step';
 import { wordsOf } from '@/lib/wordtrace';
 import { AnswerPicture, type Told } from './AnswerPicture';
@@ -46,7 +47,7 @@ const took = ({ ms, pass }: Tok) => (pass?.[0] ? 'same trip as the word before' 
 const said = (toks: Tok[]) => toks.filter((k) => k.text).length;
 type Sent = { messages: { role: 'user' | 'assistant'; content: string }[]; maxTokens: number; temperature?: number; seed: string };
 type UserTurn = { role: 'user'; text: string };
-type BotTurn = { role: 'assistant'; toks: Tok[]; queue: number | null; prefillMs: number | null; /** Tokens of the question read so far, of how many. */ read?: [number, number]; /** Tokens of it read before Ask. */ early?: number; done: DoneEv | null; error: string | null; /** Seats left empty for this answer. */ home: number; /** What its dice were thrown from. */ seed: string; /** What was sent for it. */ sent: Sent; /** Seats this tab held for it. */ own: number[]; /** Tokens written so far while the same answer is written once more over the first. */ redo?: number | null; /** Why that stopped. */ stopped?: string; /** The seats that put it before the others in line: the asker's own, or lent by a friend. */ mine?: number; lent?: boolean };
+type BotTurn = { role: 'assistant'; toks: Tok[]; queue: number | null; prefillMs: number | null; /** Tokens of the question read so far, of how many. */ read?: [number, number]; /** Tokens of it read before Ask. */ early?: number; /** Tokens of the answer that were there when Ask was pressed. */ ready?: number; done: DoneEv | null; error: string | null; /** Seats left empty for this answer. */ home: number; /** What its dice were thrown from. */ seed: string; /** What was sent for it. */ sent: Sent; /** Seats this tab held for it. */ own: number[]; /** Tokens written so far while the same answer is written once more over the first. */ redo?: number | null; /** Why that stopped. */ stopped?: string; /** The seats that put it before the others in line: the asker's own, or lent by a friend. */ mine?: number; lent?: boolean };
 type Turn = UserTurn | BotTurn;
 /** The longest answer asked for here, in tokens: about a page. The floor keeps it shorter when many ask at once. */
 const A_PAGE = 400;
@@ -304,7 +305,8 @@ export function RealChamber() {
   }, [pinned, paint]);
 
   const run = useCallback(
-    async (body: Parameters<typeof chat>[0], sink: { tok: (t: Tok, ev: TokenEv) => void; meta: (patch: Partial<BotTurn>) => void; done: (d: DoneEv) => void; error: (m: string) => void }) => {
+    /** `begun`: listens to an answer that was begun before Ask. */
+    async (body: Parameters<typeof chat>[0], sink: { tok: (t: Tok, ev: TokenEv) => void; meta: (patch: Partial<BotTurn>) => void; done: (d: DoneEv) => void; error: (m: string) => void }, begun?: (on: Handlers, signal: AbortSignal) => Promise<void>) => {
       const ac = new AbortController();
       abort.current = ac;
       setRunning(true);
@@ -316,10 +318,9 @@ export function RealChamber() {
       paint();
       step('ask');
       let got = 0, of = 0;
-      const pass = body.proof ? undefined : await askingPass(), lent = !!pass?.startsWith(SEAT_PASS);
+      const pass = body.proof || begun ? undefined : await askingPass(), lent = !!pass?.startsWith(SEAT_PASS);
       try {
-        await chat(
-          body,
+        await (begun ?? ((on, signal) => chat(body, on, signal, pass)))(
           {
             queue: (d) => sink.meta({ queue: d.position }),
             start: (d) => {
@@ -361,7 +362,6 @@ export function RealChamber() {
             },
           },
           ac.signal,
-          pass,
         );
       } catch (e) {
         if ((e as Error).name !== 'AbortError') sink.error((e as Error).message);
@@ -385,14 +385,45 @@ export function RealChamber() {
     paint();
   });
 
+  // A short question is begun on while it's still in the box, or under the pointer, if nobody else is asking.
+  const soon = useRef<Soon | null>(null), pause = useRef<ReturnType<typeof setTimeout>>(undefined), [begun, setBegun] = useState(false);
+  const mayBegin = !!status?.soon && status.phase === 'ready' && !running && !share && !own.seats.length && !own.coming;
+  const wants = (q: string, temperature?: number): Omit<Asked, 'seed'> => ({ messages: [...soFar(), { role: 'user', content: q.trim() }], maxTokens: A_PAGE, temperature });
+  const leave = () => { clearTimeout(pause.current); soon.current?.drop(); setBegun(false); };
+  const begin = (q: string, after: number, temperature?: number) => {
+    leave();
+    if (!mayBegin) return;
+    pause.current = setTimeout(async () => {
+      // Whoever has a seat goes first with every question, and it counts for the seat, so it waits for Ask.
+      if (await askingPass()) return;
+      soon.current ??= new Soon(newId(), chat, (id) => void fetch(`${FLOOR}/v1/go`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }) }).catch(() => {}));
+      soon.current.begin({ ...wants(q, temperature), seed: newSeed() }, () => setBegun(true));
+    }, after);
+  };
+  useEffect(() => {
+    if (worthBeginning(draft)) begin(draft, pauseAfter(draft)); else leave();
+    return () => clearTimeout(pause.current);
+  }, [draft, mayBegin]);
+  useEffect(() => () => soon.current?.drop(), []);
+  /** A question to press: begun as soon as the pointer rests on it, or a finger is down. */
+  const nearly = (q: string, temperature?: number) => ({
+    onPointerEnter: (e: React.PointerEvent) => { if (e.pointerType === 'mouse') begin(q, 60, temperature); },
+    onPointerDown: (e: React.PointerEvent) => { if (e.pointerType !== 'mouse') begin(q, 0, temperature); },
+    onPointerLeave: (e: React.PointerEvent) => { if (e.pointerType === 'mouse') { if (worthBeginning(draft)) begin(draft, 60); else leave(); } },
+    onClick: () => ask(q, temperature),
+  });
+
   const ask = (text: string, temperature?: number) => {
     const q = text.trim();
     if (!q || running || own.coming) return;
     if (q.length >= 800 && !q.startsWith('Here is a page from a book.')) step('pasted');
     const history = soFar(), early = home() ? undefined : ahead.taken();
-    const at = turns.length + 1, gone = home(), seed = newSeed(), mine = gone || !status?.own ? [] : own.seats;
+    clearTimeout(pause.current);
+    const at = turns.length + 1, gone = home(), mine = gone || !status?.own ? [] : own.seats, had = gone || mine.length || early ? null : soon.current?.take(wants(q, temperature)), seed = had?.seed ?? newSeed();
+    if (!had) soon.current?.drop();
+    setBegun(false);
     const sent: Sent = { messages: [...history, { role: 'user', content: q }], maxTokens: A_PAGE, temperature, seed };
-    setTurns((ts) => [...ts, { role: 'user', text: q }, { role: 'assistant', toks: [], queue: null, prefillMs: null, done: null, error: null, home: gone ? gone.reduce((a, b) => a + b, 0) : 0, seed, sent, own: mine }]);
+    setTurns((ts) => [...ts, { role: 'user', text: q }, { role: 'assistant', toks: [], queue: null, prefillMs: null, done: null, error: null, home: gone ? gone.reduce((a, b) => a + b, 0) : 0, seed, sent, own: mine, ready: had?.words }]);
     setDraft('');
     const patch = (p: Partial<BotTurn>) => setTurns((ts) => ts.map((t, i) => (i === at && t.role === 'assistant' ? { ...t, ...p } : t)));
     run(
@@ -403,6 +434,7 @@ export function RealChamber() {
         done: (d) => patch({ done: d }),
         error: (m) => patch({ error: m }),
       },
+      had?.listen,
     );
   };
 
@@ -546,14 +578,14 @@ export function RealChamber() {
                 </div>
                 <div className={s.chips}>
                   {STARTERS.map(({ q }) => (
-                    <button key={q} className={s.chip} onClick={() => ask(q)} disabled={!ready || running}>
+                    <button key={q} className={s.chip} {...nearly(q)} disabled={!ready || running}>
                       {q}
                     </button>
                   ))}
                   <button className={s.chip} onClick={() => void handPage()} disabled={!ready || running}>Hand it a full page of A Christmas Carol, and ask what kind of person Scrooge is</button>
-                  <button className={s.chip} onClick={() => ask(EDIT, 0)} disabled={!ready || running}>Add a comment to a short piece of code, and see which words come back together</button>
+                  <button className={s.chip} {...nearly(EDIT, 0)} disabled={!ready || running}>Add a comment to a short piece of code, and see which words come back together</button>
                 </div>
-                <p className="note">Every word of the answer is written by experts held on six other machines. Click any word afterwards to see which 128 experts wrote it. It is a small 7B model trained on text from a few years ago, so it can be confidently wrong, about Quorum too. This is a public demo: our machines read what you type, a long text as soon as it is in the box, and holders who check the work get numbers from inside the model that can give parts of it away.</p>
+                <p className="note">Every word of the answer is written by experts held on six other machines. Click any word afterwards to see which 128 experts wrote it. It is a small 7B model trained on text from a few years ago, so it can be confidently wrong, about Quorum too. This is a public demo: our machines read what you type while it is still in the box, and holders who check the work get numbers from inside the model that can give parts of it away.</p>
               </div>
             )}
             {turns.map((t, ti) =>
@@ -579,8 +611,9 @@ export function RealChamber() {
                       <span>{said(t.toks) === 1 ? '1 token' : `${said(t.toks)} tokens`}</span>
                       {!!t.mine && <span className={s.good}>first in line, {t.lent ? 'on a friend’s' : 'for your'} {t.mine === 1 ? 'seat' : `${t.mine} seats`}</span>}
                       {said(t.toks) >= 8 && <span>{t.done.tokPerSec.toFixed(1)} tok/s</span>}
+                      {!!t.ready && <span className={s.good}>{t.ready === 1 ? 'first token was' : `first ${t.ready} tokens were`} ready when you asked</span>}
                       {(t.early ?? 0) >= LONG && <span className={s.good}>read {t.early} tokens before you asked</span>}
-                      {(t.read?.[1] ?? 0) >= LONG ? <span className={s.good}>read {t.read![1]} tokens in {(t.done.firstMs / 1000).toFixed(1)} s</span> : <span>first word {(t.done.firstMs / 1000).toFixed(1)} s</span>}
+                      {(t.read?.[1] ?? 0) >= LONG ? <span className={s.good}>read {t.read![1]} tokens in {(t.done.firstMs / 1000).toFixed(1)} s</span> : !t.ready && <span>first word {(t.done.firstMs / 1000).toFixed(1)} s</span>}
                       {t.done.right && t.done.passes ? <span title="When an answer repeats something already on the page, the floor tries several words in one trip and keeps the ones the model agrees with"><i className={s.key} />{t.done.passes} trips to the seats, tinted words came together</span> : null}
                       {t.done.promptTokens && !((t.early ?? 0) >= LONG) ? <span title="Prompt tokens the floor had already read, from the intro or the turns before, and did not read again">read {t.done.promptTokens - (t.done.reused ?? 0)} new of {t.done.promptTokens} prompt tokens</span> : null}
                       <span className={t.done.identical === t.done.checked ? s.good : s.bad}>
@@ -616,7 +649,7 @@ export function RealChamber() {
                   ask(draft);
                 }
               }}
-              placeholder={ready ? 'Ask anything, or paste up to five pages' : 'The chamber is starting'}
+              placeholder={ready ? 'Ask, or paste five pages' : 'The chamber is starting'}
               rows={2}
               maxLength={60_000}
               aria-label="Your message"
@@ -631,6 +664,7 @@ export function RealChamber() {
               </button>
             )}
           </form>
+          {status?.soon && !ahead.read && <p className={s.soon} data-on={begun || undefined}>{begun ? 'Your answer has started. Press Ask to see it.' : 'It starts on your answer while you type.'}</p>}
         </div>
 
         <div className={s.mapCol}>

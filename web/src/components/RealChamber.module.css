@@ -74,10 +74,15 @@
 .caught { margin-left: var(--s2); font-size: 12px; color: var(--red); }
 .out td { color: var(--text-3); }
 .composer { display: flex; gap: var(--s3); align-items: flex-end; padding: var(--s4); border-top: 1px solid var(--line); background: var(--deck-2); }
+.soon { margin: 0; padding: 0 var(--s4) var(--s3); background: var(--deck-2); font-size: 13px; line-height: 1.5; color: var(--text-3); }
+.soon[data-on] { color: var(--ok); }
 .composer textarea {
   flex: 1; resize: none; field-sizing: content; min-height: 48px; max-height: 160px; padding: 12px var(--s4); border-radius: var(--r);
   background: var(--void); border: 1px solid var(--line-2); color: var(--text); font: inherit; font-size: 15px; line-height: 1.45;
 }
+.composer textarea::placeholder { white-space: nowrap; }
+/* An iPhone zooms into a box whose letters are smaller than 16px. */
+@media (pointer: coarse) { .composer textarea { font-size: 16px; line-height: 22px; padding-inline: var(--s3); } }
 .composer textarea:focus { outline: none; border-color: var(--air); }
 .composer :global(.btn) { height: 48px; min-width: 88px; }
 
@@ -139,4 +144,5 @@
   .canvas { height: 220px; }
   .composer { padding: var(--s3); }
   .already { padding: var(--s3) var(--s3) 0; }
+  .soon { padding: 0 var(--s3) var(--s3); }
 }

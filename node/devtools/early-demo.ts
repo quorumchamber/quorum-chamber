@@ -59,7 +59,7 @@ async function visit(phone = false) {
   p.on('pageerror', (e: Error) => errors.push(e.message));
   p.on('console', (m: { type(): string; text(): string }) => { if (m.type() === 'error' && !/404|script tag|status of 400/.test(m.text())) errors.push(m.text()); });
   await p.goto(`${SITE}/live/`);
-  await p.getByPlaceholder('Ask anything').waitFor();
+  await p.getByPlaceholder('Ask, or paste').waitFor();
   return p;
 }
 const shot = async (p: any, name: string) => { await p.getByLabel('Your message').scrollIntoViewIfNeeded(); await p.screenshot({ path: join(shots, `early-${name}.png`) }); };

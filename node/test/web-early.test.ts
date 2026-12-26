@@ -1,7 +1,8 @@
 // When the live page tells the floor to start reading what is in the box.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LONG_ENOUGH, tooLong, worthTelling } from '../../web/src/lib/readEarly.ts';
+import { LONG_ENOUGH, newId, tooLong, worthTelling } from '../../web/src/lib/readEarly.ts';
+import { EARLY_ID } from '../src/real/early.ts';
 
 const page = 'a word and another. '.repeat(20);
 test('a long text is read early, a short one is not, and small additions wait', () => {
@@ -20,3 +21,5 @@ test('a text the model has no room for is counted for its writer, and other trou
     'That is 5,120 tokens with the few lines that go in front of it. The model reads 3,400 at a time, about five pages.');
   assert.equal(tooLong('the chamber is loading: tokenizer'), '');
 });
+
+test('the page gives its reading and its early answers names the floor takes', () => { for (let i = 0; i < 200; i++) assert.match(newId(), EARLY_ID); });

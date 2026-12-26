@@ -66,6 +66,8 @@ export type Status = {
   own?: number;
   /** This floor reads a long text before its question is asked. */
   early?: boolean;
+  /** And begins a short answer before Ask (lib/soon.ts). */
+  soon?: boolean;
 };
 
 export type StartEv = { /** The asker's own seats, when they put this answer before the others in line. */ seats?: number; promptTokens: number; reused?: number; /** Tokens of this question that were read before it was asked. */ early?: number; seed: string; temperature: number; topP: number; maxNew: number; proof: string | null; tab: string; machines: { index: number; label: string; node: string; seats: number }[] };
@@ -99,6 +101,8 @@ export type Handlers = {
   voucher?: (d: VoucherEv) => void;
   done?: (d: DoneEv) => void;
   error?: (d: { message: string }) => void;
+  /** An answer nobody asked for yet isn't begun now. */
+  busy?: () => void;
 };
 
 export async function getStatus(signal?: AbortSignal): Promise<Status> {
@@ -129,7 +133,7 @@ export const takenBy = (h: Holders, wallet = ''): Set<number> => new Set(h.holde
   return Array.from({ length: h.seats }, (_, i) => i).filter((i) => bits[i >> 3] & (1 << (i & 7)));
 }));
 
-export type ChatBody = { messages?: { role: 'system' | 'user' | 'assistant'; content: string }[]; proof?: string; maxTokens?: number; temperature?: number; seed?: string; /** Seats to leave empty: base64, one bit a seat. */ empty?: string; /** Seats this tab holds, whose calls it wants to work out too. */ own?: number[]; /** The name its question was read under before it was asked (readEarly.ts). */ early?: string };
+export type ChatBody = { messages?: { role: 'system' | 'user' | 'assistant'; content: string }[]; proof?: string; maxTokens?: number; temperature?: number; seed?: string; /** Seats to leave empty: base64, one bit a seat. */ empty?: string; /** Seats this tab holds, whose calls it wants to work out too. */ own?: number[]; /** The name its question was read under before it was asked (readEarly.ts). */ early?: string; /** Under this name it is begun before it's asked (soon.ts). */ soon?: string };
 
 /** POST a chat and dispatch the server-sent events as they arrive. Resolves when the stream ends. */
 export const chat = (body: ChatBody, on: Handlers, signal?: AbortSignal, seatKey?: string) => told('chat', body, on, signal, seatKey);

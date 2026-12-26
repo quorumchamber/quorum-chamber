@@ -18,7 +18,8 @@ export function tooLong(why: string): string {
   return is ? `That is ${Number(is).toLocaleString('en-US')} tokens with the few lines that go in front of it. The model reads ${Number(most).toLocaleString('en-US')} at a time, about five pages.` : '';
 }
 
-const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
+/** A name the floor takes: 16 small letters and digits. */
+export const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
 
 /** `heat`: how often each seat was called for the part just read. */
 export type EarlyRead = { got: number; of: number; heat?: number[] };

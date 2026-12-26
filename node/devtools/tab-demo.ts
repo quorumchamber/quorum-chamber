@@ -159,7 +159,7 @@ async function main() {
     });
     const asks = async (from: any, whose: string) => {
       await from.getByLabel('Your message').fill('Who goes first?');
-      await from.waitForFunction(() => (document.querySelector('textarea[aria-label="Your message"]') as HTMLTextAreaElement)?.placeholder === 'Ask anything', undefined, { timeout: 30_000 });
+      await from.waitForFunction(() => (document.querySelector('textarea[aria-label="Your message"]') as HTMLTextAreaElement)?.placeholder.startsWith('Ask, or paste'), undefined, { timeout: 30_000 });
       await from.getByLabel('Your message').press('Enter');
       const line = from.getByText(`first in line, ${whose} ${KEY_OF === 1 ? 'seat' : `${KEY_OF} seats`}`);
       await line.waitFor({ timeout: 15_000 });
