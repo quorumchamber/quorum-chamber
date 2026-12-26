@@ -149,3 +149,14 @@ test('a newer text stops the one before it, and a page that is closed stops too'
   assert.equal(await d, false);
   assert.deepEqual((await e.take('d'))!.tokens, [1, 2]);
 });
+
+test('asked to start fresh, it reads all of it again, says the same, and leaves the talks it keeps alone', async () => {
+  ch.floor.contexts.leave(0);
+  const first = await send('chat', chat(PAGE + Q)), again = await send('chat', chat(PAGE + Q)), kept = () => (ch.floor.contexts as unknown as { items: { s: Session }[] }).items.map((x) => x.s.tokens.length).join(), had = kept();
+  assert.ok(had);
+  assert.ok((one(again, 'start').reused as number) > 200, 'as it is, the second time is from memory');
+  const fresh = await send('chat', chat(PAGE + Q, { fresh: true }));
+  assert.equal(one(fresh, 'start').reused, one(first, 'start').reused, 'only what goes in front of every talk is already read');
+  assert.equal(one(fresh, 'done').fingerprint, one(first, 'done').fingerprint);
+  assert.equal(kept(), had);
+});

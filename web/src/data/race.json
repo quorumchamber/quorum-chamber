@@ -1,0 +1,237 @@
+{
+ "at": "2026-12-25T19:59Z",
+ "intro": "You are the live chamber of Quorum, running OLMoE-1B-7B-0125-Instruct, an open model from the Allen Institute for AI, split into 1,024 experts on 6 team machines. Quorum is a Solana project that will split GLM-5.2, a much larger open model, across its token holders' computers and pay them in USDC, not SOL, when their machine helps answer. Answer briefly.",
+ "ask": "Here is a page from a book.\n\nOh! But he was a tight-fisted hand at the grind-stone, Scrooge! a squeezing, wrenching, grasping, scraping, clutching, covetous, old sinner! Hard and sharp as flint, from which no steel had ever struck out generous fire; secret, and self-contained, and solitary as an oyster. The cold within him froze his old features, nipped his pointed nose, shrivelled his cheek, stiffened his gait; made his eyes red, his thin lips blue; and spoke out shrewdly in his grating voice. A frosty rime was on his head, and on his eyebrows, and his wiry chin. He carried his own low temperature always about with him; he iced his office in the dog-days; and didn't thaw it one degree at Christmas.\n\nExternal heat and cold had little influence on Scrooge. No warmth could warm, no wintry weather chill him. No wind that blew was bitterer than he, no falling snow was more intent upon its purpose, no pelting rain less open to entreaty. Foul weather didn't know where to have him. The heaviest rain, and snow, and hail, and sleet, could boast of the advantage over him in only one respect. They often \"came down\" handsomely, and Scrooge never did.\n\nNobody ever stopped him in the street to say, with gladsome looks, \"My dear Scrooge, how are you? When will you come to see me?\" No beggars implored him to bestow a trifle, no children asked him what it was o'clock, no man or woman ever once in all his life inquired the way to such and such a place, of Scrooge. Even the blind men's dogs appeared to know him; and when they saw him coming on, would tug their owners into doorways and up courts; and then would wag their tails as though they said, \"No eye at all is better than an evil eye, dark master!\"\n\nBut what did Scrooge care! It was the very thing he liked. To edge his way along the crowded paths of life, warning all human sympathy to keep its distance, was what the knowing ones call \"nuts\" to Scrooge.\n\nOnce upon a time—of all the good days in the year, on Christmas Eve—old Scrooge sat busy in his counting-house. It was cold, bleak, biting weather: foggy withal: and he could hear the people in the court outside, go wheezing up and down, beating their hands upon their breasts, and stamping their feet upon the pavement stones to warm them.\n\nWhat kind of person is Scrooge? Answer in two sentences.",
+ "body": {
+  "maxTokens": 90,
+  "temperature": 0,
+  "seed": "page"
+ },
+ "start": {
+  "ms": 383,
+  "promptTokens": 709,
+  "reused": 106
+ },
+ "read": [
+  [
+   2756,
+   64
+  ],
+  [
+   4877,
+   64
+  ],
+  [
+   6951,
+   64
+  ],
+  [
+   8867,
+   64
+  ],
+  [
+   11019,
+   64
+  ],
+  [
+   13620,
+   64
+  ],
+  [
+   16100,
+   64
+  ],
+  [
+   18673,
+   64
+  ],
+  [
+   21177,
+   64
+  ],
+  [
+   22365,
+   27
+  ]
+ ],
+ "pieces": [
+  [
+   22506,
+   "Sc"
+  ],
+  [
+   22627,
+   "ro"
+  ],
+  [
+   22773,
+   "oge"
+  ],
+  [
+   22894,
+   " is"
+  ],
+  [
+   23049,
+   " a"
+  ],
+  [
+   23192,
+   " miser"
+  ],
+  [
+   23317,
+   "ly"
+  ],
+  [
+   23500,
+   ","
+  ],
+  [
+   23643,
+   " cold"
+  ],
+  [
+   23756,
+   "-"
+  ],
+  [
+   23933,
+   "hearted"
+  ],
+  [
+   24080,
+   ","
+  ],
+  [
+   24289,
+   " and"
+  ],
+  [
+   24410,
+   " un"
+  ],
+  [
+   24518,
+   "char"
+  ],
+  [
+   24641,
+   "itable"
+  ],
+  [
+   24756,
+   " individual"
+  ],
+  [
+   24850,
+   " who"
+  ],
+  [
+   24949,
+   " values"
+  ],
+  [
+   25055,
+   " money"
+  ],
+  [
+   25160,
+   " above"
+  ],
+  [
+   25256,
+   " all"
+  ],
+  [
+   25355,
+   " else"
+  ],
+  [
+   25454,
+   "."
+  ],
+  [
+   25558,
+   " Despite"
+  ],
+  [
+   25663,
+   " the"
+  ],
+  [
+   25761,
+   " cold"
+  ],
+  [
+   25909,
+   " weather"
+  ],
+  [
+   26053,
+   ","
+  ],
+  [
+   26198,
+   " he"
+  ],
+  [
+   26331,
+   " is"
+  ],
+  [
+   26469,
+   " unaffected"
+  ],
+  [
+   26596,
+   " by"
+  ],
+  [
+   26728,
+   " it"
+  ],
+  [
+   26840,
+   ","
+  ],
+  [
+   26932,
+   " showing"
+  ],
+  [
+   27033,
+   " no"
+  ],
+  [
+   27129,
+   " warmth"
+  ],
+  [
+   27228,
+   " or"
+  ],
+  [
+   27324,
+   " generosity"
+  ],
+  [
+   27417,
+   " towards"
+  ],
+  [
+   27510,
+   " others"
+  ],
+  [
+   27609,
+   "."
+  ]
+ ],
+ "done": {
+  "tokens": 44,
+  "fingerprint": "fde1cf51a7a3aab68b8f2b983ce6d4a509ed8d193800fa7293d1adf784297a40",
+  "floorMs": 17457,
+  "waitMs": 9846
+ }
+}

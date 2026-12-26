@@ -133,7 +133,7 @@ export const takenBy = (h: Holders, wallet = ''): Set<number> => new Set(h.holde
   return Array.from({ length: h.seats }, (_, i) => i).filter((i) => bits[i >> 3] & (1 << (i & 7)));
 }));
 
-export type ChatBody = { messages?: { role: 'system' | 'user' | 'assistant'; content: string }[]; proof?: string; maxTokens?: number; temperature?: number; seed?: string; /** Seats to leave empty: base64, one bit a seat. */ empty?: string; /** Seats this tab holds, whose calls it wants to work out too. */ own?: number[]; /** The name its question was read under before it was asked (readEarly.ts). */ early?: string; /** Under this name it is begun before it's asked (soon.ts). */ soon?: string };
+export type ChatBody = { messages?: { role: 'system' | 'user' | 'assistant'; content: string }[]; proof?: string; maxTokens?: number; temperature?: number; seed?: string; /** Seats to leave empty: base64, one bit a seat. */ empty?: string; /** Seats this tab holds, whose calls it wants to work out too. */ own?: number[]; /** The name its question was read under before it was asked (readEarly.ts). */ early?: string; /** Under this name it is begun before it's asked (soon.ts). */ soon?: string; /** Read from the first letter, also when the floor still has it in memory (lib/race.ts). */ fresh?: boolean };
 
 /** POST a chat and dispatch the server-sent events as they arrive. Resolves when the stream ends. */
 export const chat = (body: ChatBody, on: Handlers, signal?: AbortSignal, seatKey?: string) => told('chat', body, on, signal, seatKey);

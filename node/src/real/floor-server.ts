@@ -86,7 +86,7 @@ export class Contexts {
   }
 }
 /** One question in line. `read`: a sentence to read one word ahead instead of a question. `app` marks one that came from somebody's program or terminal: it waits behind the people on the page. `empty`: seats the asker sent home. */
-type Job = { messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; fills?: number; /** Its question is still being read. */ reading?: boolean; /** Tokens its question and what came before may come to, when that is less than usual. */ window?: number; app?: boolean; /** Who goes first with this one: the wallet that holds the seats or a friend it lent them to, and how many seats. */ seat?: string; seats?: number; from?: 'terminal' | 'telegram'; /** Its answer is sold (pay.ts), so whoever checks it is paid out of that. */ paid?: boolean; empty?: Uint8Array; read?: number[]; /** Seats the asker's own tab holds (own.ts). */ own?: number[]; /** One of our own checks, which says so. */ test?: boolean; /** Under this name its question was being read before it was asked (early.ts). */ early?: string; /** Begun while its asker was still at the keyboard, under this name, and `went` once they pressed Ask. */ soon?: string; went?: boolean; /** Ends with it. */ over?: Promise<void> };
+type Job = { /** Read from the start, whatever is still in memory, and forgotten afterwards. */ fresh?: boolean; messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; fills?: number; /** Its question is still being read. */ reading?: boolean; /** Tokens its question and what came before may come to, when that is less than usual. */ window?: number; app?: boolean; /** Who goes first with this one: the wallet that holds the seats or a friend it lent them to, and how many seats. */ seat?: string; seats?: number; from?: 'terminal' | 'telegram'; /** Its answer is sold (pay.ts), so whoever checks it is paid out of that. */ paid?: boolean; empty?: Uint8Array; read?: number[]; /** Seats the asker's own tab holds (own.ts). */ own?: number[]; /** One of our own checks, which says so. */ test?: boolean; /** Under this name its question was being read before it was asked (early.ts). */ early?: string; /** Begun while its asker was still at the keyboard, under this name, and `went` once they pressed Ask. */ soon?: string; went?: boolean; /** Ends with it. */ over?: Promise<void> };
 const unasked = (j: Job) => !!j.soon && !j.went;
 
 export type FloorOptions = {
@@ -392,11 +392,11 @@ export class FloorServer {
   }
 
   /** A session to start this prompt from, with room for `tokens`: what was read of it before Ask, a kept conversation that shares more than the intro, or a copy of the intro. */
-  startFor(ids: number[], empty?: Uint8Array, early?: Session | null, tokens = ids.length): Session | undefined {
+  startFor(ids: number[], empty?: Uint8Array, early?: Session | null, tokens = ids.length, fresh = false): Session | undefined {
     if (empty) { const was = this.contexts.take(ids, 0, empty); return was ? this.fitted(was, tokens) : new Session(this.o.c, empty, this.roomy(tokens)); }
     const intro = this.intro;
     const fromIntro = intro ? shared(intro.tokens, ids) : 0, fromEarly = early ? shared(early.tokens, ids) : 0;
-    const kept = this.contexts.take(ids, Math.max(fromIntro, fromEarly));
+    const kept = fresh ? undefined : this.contexts.take(ids, Math.max(fromIntro, fromEarly));
     if (kept) return this.fitted(kept, tokens);
     if (early && fromEarly > fromIntro) return this.fitted(early, tokens);
     return intro && fromIntro > 0 ? intro.copy(fromIntro, this.roomy(tokens)) : undefined;
@@ -544,7 +544,7 @@ export class FloorServer {
     // Somebody typed on: what was read of the talk for the answer they no longer want comes back first.
     await Promise.all(this.active.filter((j) => j !== job && j.gone && j.soon).map((j) => j.over));
     const need = ids.length + job.maxNew, was = job.early && !job.proof && !job.empty ? await this.early.take(job.early) : null, early = was && this.fitted(was, need);
-    const from = job.proof ? undefined : this.startFor(ids, job.empty, early, need) ?? new Session(c, job.empty, this.roomy(need));
+    const from = job.proof ? undefined : this.startFor(ids, job.empty, early, need, job.fresh) ?? new Session(c, job.empty, this.roomy(need));
     const ch = this.chamber!;
     const talk = ch.talk((m, v) => job.out.event('voucher', { m: m.index, node: m.node.toBase58(), tab: ch.tab.toBase58(), cumulative: v.cumulative.toString(), usage: v.usageHash.toString('hex'), sig: v.signature.toString('hex') }));
     const own = job.own ? new Own(job.own) : null;
@@ -582,7 +582,7 @@ export class FloorServer {
         ...(calls?.length && { own: calls }),
       });
     }, from);
-    if (!job.proof) {
+    if (!job.proof && !job.fresh) {
       this.contexts.put(r.session);
       const introIds = this.introIds();
       if (!job.empty && this.intro && shared(this.intro.tokens, introIds) < introIds.length && shared(r.session.tokens, introIds) === introIds.length) this.intro = r.session.copy(introIds.length);
@@ -800,7 +800,7 @@ export class FloorServer {
     const pass = this.lane.known(req.headers.authorization), ahead = !!pass && this.lane.ahead(pass) && !this.lane.full(pass, [...this.active, ...this.queue]);
     const no = this.refusal(ahead);
     if (no) return json(res, no.status, { error: no.message });
-    let body: { messages?: Msg[]; prompt?: string; maxTokens?: number; temperature?: number; seed?: string; proof?: string; empty?: string; own?: unknown; early?: unknown; soon?: unknown };
+    let body: { messages?: Msg[]; prompt?: string; maxTokens?: number; temperature?: number; seed?: string; proof?: string; empty?: string; own?: unknown; early?: unknown; soon?: unknown; fresh?: unknown };
     try {
       body = JSON.parse((await readBody(req, 256 * 1024)).toString('utf8'));
     } catch {
@@ -829,7 +829,7 @@ export class FloorServer {
       // Only while nobody else wants anything: people who asked never wait for somebody who hasn't.
       if (this.active.some((j) => !j.gone) || this.queue.length || this.early.going) { sseOut(res).event('busy', {}); return void res.end(); }
     }
-    const leave = this.join({ messages, topP: proof?.topP ?? TOP_P, ...asked(body.maxTokens, body.temperature, body.seed), proof: proof?.seed ?? null, out: pass ? this.lane.count(pass, sseOut(res)) : sseOut(res), gone: false, ...(/quorum-check/.test(req.headers['user-agent'] ?? '') && { test: true }), ...(own && !proof ? { own } : {}), ...(empty && !proof ? { empty } : {}), ...(typeof body.early === 'string' && { early: body.early }), ...(soon && { soon }), ...(ahead ? { seat: pass.who, seats: pass.seats } : {}) });
+    const leave = this.join({ messages, topP: proof?.topP ?? TOP_P, ...asked(body.maxTokens, body.temperature, body.seed), proof: proof?.seed ?? null, out: pass ? this.lane.count(pass, sseOut(res)) : sseOut(res), gone: false, ...(/quorum-check/.test(req.headers['user-agent'] ?? '') && { test: true }), ...(own && !proof ? { own } : {}), ...(empty && !proof ? { empty } : {}), ...(typeof body.early === 'string' && { early: body.early }), ...(soon && { soon }), ...(body.fresh === true && !empty && { fresh: true }), ...(ahead ? { seat: pass.who, seats: pass.seats } : {}) });
     const given = soon ? setTimeout(() => { if (this.active.some((j) => j.soon === soon && !j.went && !j.gone)) { leave(); res.end(); } }, SOON_MS) : undefined;
     res.on('close', () => { clearTimeout(given); if (!res.writableFinished) leave(); });
   }
