@@ -26,11 +26,12 @@ const start = (t: string) => (t.length <= 280 ? t : `${t.slice(0, 280).replace(/
 type Board = readonly (Answer | undefined)[];
 type Phase = 'kept' | 'blank' | 'on' | 'over' | 'error';
 /** What to do when the model on this computer doesn't answer. */
-const HELP: Record<HomeError['why'] | 'where' | 'safari', string> = {
+const HELP: Record<HomeError['why'] | 'where' | 'safari' | 'asking', string> = {
   where: 'That isn’t an address on this computer. Something like localhost:8080 is.',
   closed: 'Something answers there, but it doesn’t let web pages in. In LM Studio, switch on CORS in the server settings.',
   away: 'Nothing answers there. Is the server running, on that port? If your browser asked whether this page may reach your own network, it needs a yes.',
   safari: 'Safari doesn’t let a web page talk to your own computer. Open this page in Chrome or Firefox.',
+  asking: 'Waiting for it. If your browser is asking whether this page may reach your own network, say yes.',
   empty: 'The server is there, but it has no model loaded.',
   said: 'The model stopped answering. Look at its window, then ask again.',
 };
@@ -94,7 +95,7 @@ export function SystemPrompt() {
       // At home nobody has asked with the plain line yet, so those forty go first. They hold for as long as it's the same model.
       let first = false;
       if (base) {
-        const id = (await modelsAt(base, signal))[0], same = home?.base === base && home.id === id && home.plain.filter(Boolean).length === ALL;
+        const slow = setTimeout(() => setHelp(HELP.asking), 1200), id = (await modelsAt(base, signal).finally(() => { clearTimeout(slow); setHelp(''); }))[0], same = home?.base === base && home.id === id && home.plain.filter(Boolean).length === ALL;
         first = !same; line = same ? [...home.plain] : [];
         if (first) setHome({ base, id, plain: [] });
         ask = (i, said) => askHome(base, id, askOf(said, i).messages, WORDS_HOME, signal);
@@ -123,7 +124,7 @@ export function SystemPrompt() {
       if (base) setHelp(HELP[e instanceof HomeError ? (e.why === 'away' && /^((?!chrome|android|crios|fxios).)*safari/i.test(navigator.userAgent) ? 'safari' : e.why) : 'said']);
     }
   };
-  const stop = () => { ac.current?.abort(); setPhase('blank'); };
+  const stop = () => { ac.current?.abort(); setPhase('blank'); setHelp(''); };
 
   const back = board.filter(Boolean).length, got = right(board), gone = lost(board, plain), more = won(board, plain), best = right(plain), read = plain.filter(Boolean).length, on = phase === 'on', full = back === ALL && (phase === 'over' || phase === 'kept'), worse = best - got;
   const tried = TRIES.find((t) => t.prompt === asked), mine = own || asked !== OURS, whose = !tried ? 'yours' : mine ? 'this one' : 'ours', the = !tried ? 'Your prompt' : mine && asked === OURS ? 'Our old prompt' : mine ? tried.name : 'Our prompt', model = own && home ? nameOf(home.id) : '';
