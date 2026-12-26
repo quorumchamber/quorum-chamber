@@ -13,7 +13,7 @@ test('the speed of a line, without the moment it needs to get going', () => {
 });
 
 test('a time somebody can say out loud', () => {
-  assert.deepEqual([6.04, 0.62, 12.4, 60, 100, 3599, 3600, 33_120, 120_533, 172_800, 273_600, 3e6].map(lasts), ['6.0 seconds', '0.6 seconds', '12 seconds', '60 seconds', '2 minutes', '1 hour', '1 hour', '9 hours 12 minutes', '33 hours', '2 days', '3 days 4 hours', '34 days']);
+  assert.deepEqual([6.04, 0.62, 12.4, 60, 100, 3599, 3600, 33_120, 120_533, 172_800, 273_600, 3e6, 57_000].map(lasts), ['6.0 seconds', '0.6 seconds', '12 seconds', '60 seconds', '2 minutes', '1 hour', '1 hour', '9 hours 12 minutes', '33 hours', '2 days', '3 days 4 hours', '35 days', '16 hours']);
   assert.deepEqual([partHere(6, 120_533), partHere(3, 6), partHere(9, 6)], ['0.0050%', '50.0%', '100.0%']);
 });
 

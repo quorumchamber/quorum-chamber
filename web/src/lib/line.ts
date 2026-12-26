@@ -45,9 +45,9 @@ export function lasts(sec: number): string {
   if (sec < 90) return some(Math.round(sec), 'second');
   const min = Math.round(sec / 60);
   if (min < 60) return some(min, 'minute');
-  if (min < 48 * 60) { const h = Math.floor(min / 60), m = min % 60; return `${some(h, 'hour')}${m && h < 10 ? ` ${some(m, 'minute')}` : ''}`; }
+  if (min < 48 * 60) { const h = Math.floor(min / 60), m = min % 60; return h < 10 ? `${some(h, 'hour')}${m ? ` ${some(m, 'minute')}` : ''}` : some(Math.round(min / 60), 'hour'); }
   const hours = Math.round(sec / 3600), d = Math.floor(hours / 24);
-  return `${some(d, 'day')}${hours % 24 && d < 10 ? ` ${some(hours % 24, 'hour')}` : ''}`;
+  return d < 10 ? `${some(d, 'day')}${hours % 24 ? ` ${some(hours % 24, 'hour')}` : ''}` : some(Math.round(hours / 24), 'day');
 }
 /** How much of it is here, in the steps somebody can watch moving. */
 export const partHere = (sec: number, all: number) => { const p = Math.min(1, sec / all) * 100; return p >= 1 ? `${p.toFixed(1)}%` : `${p.toFixed(4)}%`; };
