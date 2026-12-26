@@ -8,6 +8,7 @@ import { Asked } from './Asked';
 import { Behind } from './Behind';
 import { Came } from './Came';
 import { CanItRun } from './CanItRun';
+import { ChatSize } from './ChatSize';
 import { Footer } from './Footer';
 import { Loop } from './Loop';
 import { Nav } from './Nav';
@@ -36,6 +37,7 @@ export function RunPage({ model, asked }: { model: RunModel; asked: [string, str
           <CanItRun model={model}>
             <p className={`note ${s.note}`}>If all of that memory were free, with the model packed to 4 bits. Every dot is one expert. The bright ones are on your computer, and each darker stripe is another one like it. The {GLM.floorGB} GB that every word goes through isn’t drawn, but it is counted.</p>
           </CanItRun>
+          <ChatSize model={model} />
           <YourLine model={model} />
           {model.name === 'GLM-5.4' && <Loop />}
           <Behind />
