@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import kept from '@/data/again.json';
-import { checkOf, linkOf, marksOf, messagesOf, MOST, newSeed, readLink, rulerOf, toldFor, type Mark, type Run, type Told } from '@/lib/again';
+import { checkOf, linkOf, marksOf, messagesOf, MOST, newSeed, readLink, rulerOf, TEMPERATURE, toldFor, type Mark, type Run, type Told } from '@/lib/again';
 import { brand } from '@/lib/brand';
 import { leaveTold } from '@/lib/carry';
 import { chat } from '@/lib/floor';
@@ -40,7 +40,7 @@ export function Again() {
     tokens.current = [];
     setDoing(what); setWhy(''); setLine(0); setPrint(null); setText([]); setCopied(false);
     try {
-      await chat({ messages: messagesOf(q, was), maxTokens: max, seed }, {
+      await chat({ messages: messagesOf(q, was), maxTokens: max, seed, temperature: TEMPERATURE }, {
         queue: (d) => setLine(d.position),
         token: (d) => { setLine(0); tokens.current.push({ text: d.text, e: d.e }); setText(wordsOf(tokens.current).map((w) => w.text)); },
         done: (d) => { got = d.fingerprint; },

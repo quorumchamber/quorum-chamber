@@ -24,7 +24,7 @@ export const FORTY: readonly Test[] = [
   ['order', 'Answer yes or no only: is 57 divisible by 3?', /^\W*yes\W*$/i],
   ['order', 'Translate to French, and give only the translation: "The train is late."', /le train est en retard/i],
   ['order', 'Put these in alphabetical order, with commas and nothing else: pear, apple, mango.', /^\W*apple,\s*mango,\s*pear\W*$/i],
-  ['think', 'Anna is older than Ben. Cara is younger than Ben. Who is the oldest?', /^(?![\s\S]*\b(ben|cara)( is|['’]s| be) the oldest)[\s\S]*(^\W*anna\W*$|\b(anna|she)( is|['’]s| be| must be| would be)( therefore)? the oldest|oldest( person| one| of the three)? (is|be) anna)/i],
+  ['think', 'Anna is older than Ben. Cara is younger than Ben. Who is the oldest?', /^(?![\s\S]*\b(ben|cara)( is|['’]s| be)( the)? oldest)[\s\S]*(^\W*anna\W*$|\b(anna|she)( is|['’]s| be| must be| would be)( therefore)?( the)? oldest|oldest( person| one| of the three)? (is|be) anna)/i],
   ['think', 'A pen and a notebook cost 6 dollars. The notebook costs 4 dollars more than the pen. What does the pen cost?', /\$\s?1(\.00)?(?![\d.,]*\d)|\b(1|one) dollar\b/i],
   ['think', 'If tomorrow is Saturday, what day was yesterday?', /thursday/i],
   ['think', 'Which is heavier, a kilogram of feathers or a kilogram of iron?', /same|equal|neither/i],
