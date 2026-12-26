@@ -1,5 +1,5 @@
 // Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-predictable, og-sit, og-room, og-friend, og-together, og-ling, og-agents, og-word, og-cent, og-shipped, og-poem, og-run, og-runnew.
-// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home six fast seat live atlas models memory which predictable sit room friend together ling agents word again cent shipped poem run runnew]
+// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home six fast race seat live atlas models memory which predictable sit room friend together ling agents word again cent shipped poem run runnew]
 // `live` and `which` ask the real demo something and shoot what it lights up. PLAYWRIGHT_FROM=<dir>/ says where playwright lives.
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -124,6 +124,19 @@ const make = {
     await relight(p);
     await p.waitForTimeout(300);
     await save(p, 'og-fast');
+  },
+  /** Two clocks: the recording, and the middle one of six runs on December 26 (4.2 to 5.9 s). */
+  async race() {
+    const p = await open('/race/?test', 1200, 630);
+    await p.addStyleTag({ content: `${CSS} #og h1 { top: 96px; transform: none; width: auto; font-size: 96px !important; line-height: 1 !important; }
+      #og .two { position: absolute; left: 48px; right: 48px; top: 350px; display: grid; grid-template-columns: 1fr 1fr; gap: 48px; }
+      #og .two div { border-top: 2px solid rgba(206,224,255,.18); padding-top: 14px; } #og .two div + div { border-image: var(--spectrum) 1; }
+      #og .two p { margin: 0; font-size: 24px; letter-spacing: -0.015em; color: #a7b1c0; } #og .two b { display: block; margin-top: 18px; font-size: 176px; line-height: .8; font-weight: 500; letter-spacing: -0.055em; color: #7b8596; } #og .two div + div b { color: #edf1f7; } #og .two b i { font-style: normal; font-size: 64px; letter-spacing: -0.03em; margin-left: 10px; }` });
+    await card(p, ['Race', 'the old us.'], []);
+    await p.evaluate(() => { const d = document.createElement('div'); d.className = 'two'; d.innerHTML = '<div><p>December 25, recorded</p><b>22.5<i>s</i></b></div><div><p>December 26, live</p><b>4.8<i>s</i></b></div>'; document.getElementById('og').append(d); });
+    await relight(p);
+    await p.waitForTimeout(300);
+    await save(p, 'og-race');
   },
   async home() {
     const p = await open('/');

@@ -7,7 +7,7 @@ const ABOUT = 'On December 25 Quorum’s live demo took 22.5 seconds to read a p
 export const metadata: Metadata = {
   title: 'Race the old us | Quorum',
   description: ABOUT,
-  ...preview('Race the old us.', ABOUT, '/og-race.jpg', 'Race the old us. Two clocks: 22.5 seconds on December 25, 4.4 seconds on December 26.'),
+  ...preview('Race the old us.', ABOUT, '/og-race.jpg', 'Race the old us. Two clocks: 22.5 seconds on December 25, 4.8 seconds on December 26.'),
 };
 
 export default function Page() {

@@ -42,7 +42,7 @@ function Lane({ name, when, clock, stopped, read, said, now }: { name: string; w
 }
 
 const SINCE = [
-  { what: 'A page and a question about it', was: '22.5 s', is: '4.4 s', how: 'Four batches of 64 tokens are out at the seats at once, where one used to wait for the other.' },
+  { what: 'A page and a question about it', was: '22.5 s', is: '5 s', how: 'Four batches of 64 tokens are out at the seats at once, where one used to wait for the other.' },
   { what: 'The same page, read while you type', was: '22.5 s', is: '0.7 s', how: 'A token only looks back, so the page can be read before the question behind it exists.' },
   { what: 'A short question, a second after you typed it', was: '1.0 s', is: '0.03 s', how: 'The answer is begun while you’re still looking at the button.' },
   { what: 'One person’s answer, tokens a second', was: '11', is: '16', how: 'Neighboring tokens look back together, and the small sums between the seats moved to C.' },
@@ -65,9 +65,11 @@ export function Race() {
     const { signal } = (ac.current = new AbortController());
     setHead(early); setLive(NOTHING); setT(0); setPhase(early ? 'warm' : 'on'); setOthers(0);
     if (!quiet.current) step(early ? 'racehead' : 'racego');
-    // Both clocks and what comes under them have to be in sight.
-    const at = lanes.current?.getBoundingClientRect();
-    if (at && (at.top < 72 || at.bottom > window.innerHeight - 120)) lanes.current!.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    // Both clocks and what comes under them have to be in sight. The page is measured once it has taken its new shape.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const at = lanes.current?.getBoundingClientRect();
+      if (at && (at.top < 72 || at.bottom > window.innerHeight - 120)) lanes.current!.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    }));
     void fetch(`${FLOOR}/v1/asking`, { cache: 'no-store', signal }).then((r) => r.json()).then((r: { now?: number }) => { if (mine()) setOthers(r.now ?? 0); }).catch(() => {});
     const add = (f: (l: Live) => Live) => { if (mine()) setLive(f); }, since = () => performance.now() - from.current;
     try {
