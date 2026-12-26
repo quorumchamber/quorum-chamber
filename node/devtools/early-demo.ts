@@ -8,6 +8,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { carrying } from '../../web/src/lib/grab.ts';
 import { Early } from '../src/real/early.ts';
 import { OLMOE as C, Session, shared } from '../src/real/moe.ts';
 
@@ -21,7 +22,7 @@ const PART = 64, PART_MS = 420, INTRO = 110, seen = { early: [] as string[], cha
 const heat = () => Array.from({ length: 1024 }, (_, i) => ((i * 7919) % 97 < 14 ? 3 + ((i * 31) % 9) : 0));
 const early = new Early<number>({
   start: () => new Session(C), busy: () => false,
-  read: async (s, tokens, enough, landed) => { for (let i = 0; i < tokens.length && !enough(); i += PART) { await pause(PART_MS); const p = tokens.slice(i, i + PART); s.tokens.push(...p); s.pos += p.length; landed(p.length); } },
+  read: async (s, tokens, enough, landed) => { for (let i = 0; i < tokens.length && !enough();) { await pause(PART_MS); const p = tokens.slice(i, i + PART); i += p.length; s.tokens.push(...p); s.pos += p.length; landed(p.length); } },
 });
 const machines = Array.from({ length: 6 }, (_, i) => ({ index: i, label: `seat-${i + 1}`, node: '1'.repeat(32), seats: i < 4 ? 171 : 170, calls: '1000', owedMicro: '10', paidMicro: '10', avgMs: 0.4, bad: null }));
 const status = () => ({ model: { name: 'OLMoE', repo: '', revision: '', license: '', layers: 16, experts: 64, topK: 8, seats: 1024 }, phase: 'ready', step: '', error: null, upSecs: 9, machines, audit: { seats: [], checked: 1200, identical: 1200 }, proof: [], reference: null, queue: 0, served: { chats: 1, tokens: 1, ms: 1 }, tab: null, rooms: true, ...(!seen.off && { early: true }) });
@@ -41,10 +42,11 @@ async function floor(req: IncomingMessage, res: ServerResponse) {
     say('done', { all });
     return void res.end();
   }
-  const t0 = performance.now(), mind = b.early ? await early.take(b.early) : null, had = mind ? shared(mind.tokens, ids) : 0, left = ids.length - had;
+  let now = -1;
+  const t0 = performance.now(), mind = b.early ? await early.take(b.early, ids.slice(0, -1), { say: (got) => { if (now < 0) now = got; }, gone: () => res.destroyed }) : null, all = mind ? shared(mind.tokens, ids) : 0, had = now < 0 ? all : now, left = ids.length - had;
   seen.chat.push({ early: b.early, left });
   say('start', { promptTokens: INTRO + ids.length, reused: INTRO + had, ...(had && { early: INTRO + had }), seed: b.seed, temperature: 0.7, topP: 0.9, maxNew: 200, proof: null, tab: '', machines: machines.map(({ index, label, seats, node }) => ({ index, label, seats, node })) });
-  for (let n = left; n > 0; n -= PART) { await pause(PART_MS * Math.min(1, n / PART)); say('prefill', { tokens: Math.min(PART, n), ms: PART_MS, heat: heat() }); }
+  for (let n = ids.length - all; n > 0; n -= PART) { await pause(PART_MS * Math.min(1, n / PART)); say('prefill', { tokens: Math.min(PART, n), ms: PART_MS, heat: heat() }); }
   const firstMs = performance.now() - t0, words = SAYS.split(/(?=\s)/);
   for (const [i, t] of words.entries()) { say('token', { i: i + 1, id: i, text: t, ms: 60, pass: [0, 1], e: Array.from({ length: 16 }, (_, l) => Array.from({ length: 8 }, (_, k) => (k * 8 + l + i) % 64)), m: Array.from({ length: 16 }, () => new Array(8).fill(i % 6)), c: machines.map(() => i * 21), a: [i, i] }); await pause(40); }
   say('done', { tokens: words.length, stopped: !text.includes('at length'), fingerprint: 'a'.repeat(64), ms: 3000, firstMs, tokPerSec: 16, passes: 28, right: 0, promptTokens: INTRO + ids.length, reused: INTRO + had, checked: 64, identical: 64, machines, proof: null });
@@ -54,12 +56,13 @@ const server = createServer((req, res) => void floor(req, res));
 await new Promise<void>((go) => server.listen(3979, '127.0.0.1', go));
 
 const errors: string[] = [], browser = await engine.launch();
-async function visit(phone = false) {
+async function visit(phone = false, brought = '') {
   const p = await browser.newPage({ viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 }, deviceScaleFactor: 2, hasTouch: phone, ...(process.env.ENGINE === 'firefox' ? {} : { isMobile: phone }) });
   p.on('pageerror', (e: Error) => errors.push(e.message));
   p.on('console', (m: { type(): string; text(): string }) => { if (m.type() === 'error' && !/404|script tag|status of 400/.test(m.text())) errors.push(m.text()); });
-  await p.goto(`${SITE}/live/`);
-  await p.getByPlaceholder('Ask, or paste').waitFor();
+  if (brought) await p.addInitScript((n: string) => { if (!window.name) window.name = n; }, brought);
+  await p.goto(`${SITE}/live/${brought ? '?page' : ''}`);
+  await p.getByPlaceholder(brought ? 'Ask about this page' : 'Ask, or paste').waitFor();
   return p;
 }
 const shot = async (p: any, name: string) => { await p.getByLabel('Your message').scrollIntoViewIfNeeded(); await p.screenshot({ path: join(shots, `early-${name}.png`) }); };
@@ -113,6 +116,32 @@ for (const phone of [false, true]) {
   await p.getByText('Go on from where you stopped.').waitFor();
   await p.getByRole('button', { name: 'Ask', exact: true }).waitFor();
   assert.equal(await more.count(), 0, 'and this one ended by itself');
+  await p.close();
+}
+// A long page brought by the button: the part a question is about is looked out and read while it is typed, and nothing is read twice.
+for (const phone of [false, true]) {
+  seen.early.length = seen.chat.length = 0;
+  const p = await visit(phone, carrying('A Christmas Carol', 'www.gutenberg.org', book.slice(0, 60_000))), box = p.getByLabel('Your message'), as = phone ? 'phone' : 'desk';
+  await p.getByText('It has read how the page begins').waitFor({ timeout: 60_000 });
+  await shot(p, `${as}-6-page`);
+  await box.pressSequentially('What did the nephew say about keeping Christmas?', { delay: 130 });
+  const parts = seen.early.slice(1);
+  assert.ok(parts.length >= 2 && !parts[0].includes('Question:'), `${parts.length} parts`);
+  for (let i = 1; i < parts.length; i++) assert.ok(parts[i].startsWith(parts[i - 1].trimEnd()), `part ${i} goes on from the one before`);
+  await p.getByText('It has read the part you ask about.').waitFor({ timeout: 60_000 });
+  await shot(p, `${as}-7-part`);
+  await p.getByRole('button', { name: 'Ask', exact: true }).click();
+  await p.getByText('Scrooge is a cold').waitFor();
+  assert.ok(seen.chat.at(-1)!.early && seen.chat.at(-1)!.left <= 14, JSON.stringify(seen.chat));
+  // The next one is asked before all of its part is read.
+  await box.pressSequentially('And how much coal did the clerk have for his fire?', { delay: 60 });
+  await p.getByRole('button', { name: 'Ask', exact: true }).click();
+  await p.getByText('Scrooge is a cold').nth(1).waitFor({ timeout: 60_000 });
+  const c = seen.chat.at(-1)!;
+  assert.ok(c.early && c.left > 14, JSON.stringify(c));
+  await shot(p, `${as}-8-next`);
+  console.log(as, 'page', seen.early.length, 'readings, left at Ask', seen.chat.map((x) => x.left).join(' and '));
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing sticks out');
   await p.close();
 }
 seen.off = true;

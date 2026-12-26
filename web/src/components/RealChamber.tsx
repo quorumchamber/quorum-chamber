@@ -23,7 +23,7 @@ import { LineOn, PageAsked, PageBar } from './PageBar';
 import { Unsaid } from './Unsaid';
 import { Roll } from './Roll';
 import { fenced, together } from '@/lib/answer';
-import { front, given, isLong, opening, read as readName, type Grabbed } from '@/lib/grab';
+import { along, front, isLong, leadFor, NOTHING, read as readName, typeOn, type Grabbed, type Typed } from '@/lib/grab';
 import { markedToks, marksIn, type Mark } from '@/lib/unsaid';
 import { useEarly, type EarlyRead } from '@/lib/readEarly';
 import { pauseAfter, worthBeginning, type Asked, type Soon } from '@/lib/soon';
@@ -419,43 +419,55 @@ export function RealChamber() {
     .filter((m) => m.content)
     .slice(-20);
   const home = () => map.current.home;
-  // A page that was brought here is read as soon as it lands, up to where the question goes.
+  // A page that was brought here is read as soon as it lands, up to where the question goes. While a question about it is typed, the part it is about is looked out and read instead.
   const [page, setPage] = useState<Grabbed | null>(null), [kept, setKept] = useState(false), had = !!page && turns.some((t) => t.role === 'user' && !t.gone && t.found?.keep && t.about === page);
-  const ahead = useEarly(page && !had ? front(opening(page)) + draft : draft, !!status?.early && status.phase === 'ready' && !running && !share, A_PAGE, () => soFar(), (d, first) => {
+  const [typed, setTyped] = useState<Typed>(NOTHING), talked = turns.length > 0, on = useMemo(() => (page ? leadFor(page, typed, had, talked) : null), [page, typed, had, talked]);
+  useEffect(() => {
+    if (!page) return setTyped(NOTHING);
+    setTyped((was) => typeOn(page, was, draft, false));
+    const t = setTimeout(() => setTyped((was) => typeOn(page, was, draft, true)), pauseAfter(draft));
+    return () => clearTimeout(t);
+  }, [draft, page]);
+  const ahead = useEarly(page && !typed.rested ? '' : draft, !!status?.early && status.phase === 'ready' && !running && !share, A_PAGE, () => soFar(), (d, first) => {
+    // Going over the talk once more is no news to anybody, and the answer above keeps its colors.
+    if (page && !on?.found) return;
     if (first) { map.current.heat = new Float32Array(LAYERS * EXPERTS); map.current.recent = []; setPin(null); }
     d.heat?.forEach((h, i) => (map.current.heat[i] += h));
     paint();
-  });
+  }, on?.lead);
 
   // A short question is begun on while it's still in the box, or under the pointer, if nobody else is asking.
   const soon = useRef<Soon | null>(null), pause = useRef<ReturnType<typeof setTimeout>>(undefined), [begun, setBegun] = useState(false);
-  const mayBegin = !!status?.soon && status.phase === 'ready' && !running && !share && !page && !own.seats.length && !own.coming;
-  const wants = (q: string, temperature?: number): Omit<Asked, 'seed'> => ({ messages: [...soFar(), { role: 'user', content: q.trim() }], maxTokens: A_PAGE, temperature });
+  const mayBegin = !!status?.soon && status.phase === 'ready' && !running && !share && !own.seats.length && !own.coming;
+  const wants = (q: string, temperature?: number, found?: Along): Omit<Asked, 'seed'> => ({ messages: [...soFar(), { role: 'user', content: found ? sentAs(q.trim(), found) : q.trim() }], maxTokens: A_PAGE, temperature });
   // The pointer may come to rest on a question of this page with the press that brought one from the front page. That one stays.
   const leave = () => { if (brought.current) return; clearTimeout(pause.current); soon.current?.drop(); setBegun(false); };
   const begin = (q: string, after: number, temperature?: number) => {
     leave();
-    if (!mayBegin || brought.current) return;
+    // About a page, once all that goes in front of the question has been read.
+    const found = page ? along(page, typeOn(page, typed, q, true), had) ?? undefined : undefined, early = found && ahead.ready && on?.lead === front(found) ? ahead.name() : '';
+    if (!mayBegin || brought.current || (found && !early)) return;
     pause.current = setTimeout(async () => {
       // Whoever has a seat goes first with every question, and it counts for the seat, so it waits for Ask.
       if (await askingPass()) return;
       soon.current ??= newSoon();
-      soon.current.begin({ ...wants(q, temperature), seed: newSeed() }, () => setBegun(true));
+      soon.current.begin({ ...wants(q, temperature, found), seed: newSeed(), ...(early && { early }) }, () => setBegun(true));
     }, after);
   };
   useEffect(() => {
     // One brought from the front page may have been begun there.
     if (brought.current) return;
-    if (worthBeginning(draft)) begin(draft, pauseAfter(draft)); else leave();
+    // Before the words of a question about a page say what it is after, there is nothing to begin on.
+    if (worthBeginning(draft) && (!page || typed.got.length || /[?!.]\s*$/.test(draft))) begin(draft, page && typed.rested && typed.typed === draft ? 0 : pauseAfter(draft), page ? 0 : undefined); else leave();
     return () => clearTimeout(pause.current);
-  }, [draft, mayBegin]);
+  }, [draft, mayBegin, page, on, ahead.ready]);
   useEffect(() => () => soon.current?.drop(), []);
   /** A question to press: begun as soon as the pointer rests on it, or a finger is down. */
   const nearly = (q: string, temperature?: number) => ({
     onPointerEnter: (e: React.PointerEvent) => { if (e.pointerType === 'mouse') begin(q, 60, temperature); },
     onPointerDown: (e: React.PointerEvent) => { if (e.pointerType !== 'mouse') begin(q, 0, temperature); },
-    onPointerLeave: (e: React.PointerEvent) => { if (e.pointerType === 'mouse') { if (worthBeginning(draft)) begin(draft, 60); else leave(); } },
-    onClick: () => ask(q, temperature),
+    onPointerLeave: (e: React.PointerEvent) => { if (e.pointerType === 'mouse') { if (worthBeginning(draft)) begin(draft, 60, page ? 0 : undefined); else leave(); } },
+    onClick: () => (page ? askIt(q) : ask(q, temperature)),
   });
 
   /** `found`: something to read along with it. `instead`: the last question once more, now with that. `about`: the page it is about. */
@@ -463,9 +475,9 @@ export function RealChamber() {
     const q = text.trim();
     if (!q || running || own.coming) return;
     if (q.length >= 800 && !q.startsWith('Here is a page from a book.')) step('pasted');
-    const history = soFar(instead ? turns.slice(0, -2) : turns), read = instead ? undefined : ahead.taken(), early = home() || (found && !found.keep) ? undefined : read;
+    const history = soFar(instead ? turns.slice(0, -2) : turns), read = instead ? undefined : ahead.taken(), early = home() || (found && !about) ? undefined : read;
     clearTimeout(pause.current);
-    const at = turns.length + 1, gone = home(), mine = gone || !status?.own ? [] : own.seats, had = gone || mine.length || early || found ? null : soon.current?.take(wants(q, temperature)), seed = had?.seed ?? newSeed();
+    const at = turns.length + 1, gone = home(), mine = gone || !status?.own ? [] : own.seats, had = gone || mine.length || (about ? instead : early || found) ? null : soon.current?.take(wants(q, temperature, found)), seed = had?.seed ?? newSeed();
     if (!had) soon.current?.drop();
     setBegun(false);
     const sent: Sent = { messages: [...history, { role: 'user', content: found ? sentAs(q, found) : q }], maxTokens: A_PAGE, temperature, seed };
@@ -489,7 +501,7 @@ export function RealChamber() {
     if (!page) return ask(q);
     if (!q.trim() || running) return;
     step('grabask');
-    ask(q, 0, given(page, q, had) ?? undefined, false, page);
+    ask(q, 0, along(page, typeOn(page, typed, q, true), had) ?? undefined, false, page);
   };
 
   const handPage = async () => {
@@ -712,8 +724,8 @@ export function RealChamber() {
               )}
             </div>
             {kept && <p className={`${s.err} ${s.already}`} role="status">That site doesn’t let its words out. Copy the part you mean and paste it here.</p>}
-            {page && <PageBar page={page} read={ahead.read} had={had} busy={running || !ready} onAsk={askIt} onAway={() => setPage(null)} />}
-            {ahead.read && !(page && !had) && <ReadingAlready read={ahead.read} />}
+            {page && <PageBar page={page} read={on?.found ? ahead.read : null} part={!!on?.part} ready={typed.rested && ahead.ready} had={had} begun={begun} busy={running || !ready} near={(q) => nearly(q, 0)} onAway={() => setPage(null)} />}
+            {ahead.read && !page && <ReadingAlready read={ahead.read} />}
             {ahead.no && <p className={`${s.err} ${s.already}`} role="status">{ahead.no}</p>}
             <form
               className={s.composer}

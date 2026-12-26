@@ -609,7 +609,7 @@ export type Pace = () => { chunk: number; under: number };
  * Read `tokens` into the session in chunks, and return what the model wants after the last one. Neither the chunks nor
  * having several under way changes a bit: every position depends only on earlier ones, and a chunk enters a layer only
  * when all of those are there. `enough` ends it early: what is under way still lands, and the session stands there.
- * `pace` is asked before every chunk.
+ * `pace` is asked before every chunk. Tokens put at the end of `tokens` before the last chunk has landed are read as well.
  */
 export async function prefill(a: Arena, f: FloorW, s: Session, tokens: number[], experts: ExpertCall, chunk = 64, onStep?: (s: GenStep) => void | Promise<void>, enough?: () => boolean, pace: Pace = () => ({ chunk, under: TOGETHER })) {
   const under: { part: number[]; run: Promise<Forward> }[] = [];
@@ -625,7 +625,8 @@ export async function prefill(a: Arena, f: FloorW, s: Session, tokens: number[],
     await onStep?.({ index: at, token: part[part.length - 1], routes: r.routes, prefill: true, ms });
   };
   try {
-    for (let i = 0; i < tokens.length;) {
+    for (let i = 0; ;) {
+      if (i >= tokens.length) { if (!under.length) break; await land(); continue; }
       let now = pace();
       while (under.length >= now.under) { await land(); now = pace(); }
       if (enough?.()) break;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { asksForAll, button, clean, front, given, HEAD, lineFor, opening, read, words } from '../../web/src/lib/grab.ts';
+import { along, asksForAll, button, clean, front, given, HEAD, leadFor, lineFor, NOTHING, opening, read, sure, typeOn, words, type Grabbed, type Typed } from '../../web/src/lib/grab.ts';
 
 const para = (n: number) => `Paragraph ${n} says that a ship left the harbour of town number ${n} with a load of salt, and that nobody aboard knew how long the crossing would take them.`;
 const long = Array.from({ length: 90 }, (_, i) => (i === 70 ? 'The captain of the third ship was Ada Example, who had sailed since she was eleven years old.' : para(i))).join('\n');
@@ -64,4 +64,50 @@ test('what a paper cites at its end is left out, and an appendix after it stays'
   assert.ok(!g.text.includes('12,000')); assert.ok(g.text.includes('nine meters')); assert.ok(g.all.includes('12,000'));
   const early = read(press({ title: 'Ships', parts: [`References\n${long}`] }).name!)!;
   assert.ok(early.text.length > 5000);
+});
+
+/** The question goes into the box letter by letter, and what is to be read is looked at after every one. */
+const type = (g: Grabbed, q: string, from: Typed = NOTHING, had = false, talk = false) => {
+  const leads: string[] = []; let t = from;
+  for (let i = 1; i <= q.length; i++) { t = typeOn(g, t, q.slice(0, i), false); const { lead } = leadFor(g, t, had, talk); if (lead !== leads.at(-1)) leads.push(lead); }
+  t = typeOn(g, t, q, true); const { lead } = leadFor(g, t, had, talk); if (lead !== leads.at(-1)) leads.push(lead);
+  return { t, leads };
+};
+const books = (() => {
+  const line = (i: number) => `Shelf ${i} of the library holds ${i % 7 ? 'maps' : 'letters'} from the years when ${['wool', 'salt', 'tin', 'silk', 'grain'][i % 5]} was carried over the ${['northern', 'eastern', 'western'][i % 3]} road, and ${i % 11 ? 'nobody' : 'a clerk'} has counted them since the ${['flood', 'fire', 'war', 'frost'][i % 4]}.`;
+  return read(press({ title: 'The library', parts: [Array.from({ length: 120 }, (_, i) => (i === 83 ? 'The clerk who counted the silk letters after the fire was Bela Example, and he found four hundred and twelve of them.' : line(i))).join('\n')] }).name!)!;
+})();
+
+test('while a question is typed, what was read of the page stays in front and the next passages go after it', () => {
+  const q = 'How many silk letters did the clerk find after the fire?', { t, leads } = type(books, q);
+  assert.equal(leads[0], front(opening(books)), 'how the page begins, until a word says something');
+  const own = leads.slice(1).map((l) => l.slice(0, l.lastIndexOf('\n\nQuestion: ')));
+  assert.ok(own.length >= 2);
+  for (let i = 1; i < own.length; i++) assert.ok(own[i].startsWith(own[i - 1]), `reading ${i} goes on from the one before`);
+  assert.ok(own[0].length < 1500, 'the first word is worth only a little reading');
+  for (const line of given(books, q, false)!.text.split('\n')) assert.ok(own.at(-1)!.includes(line), 'all that the whole question needs is there');
+  assert.ok(own.at(-1)!.includes('Bela Example') && own.at(-1)!.length < 6000);
+  assert.equal(along(books, t, false)!.text.length + 'From a web page:\n\n'.length, own.at(-1)!.length);
+  assert.equal(typeOn(books, t, q, true), t); assert.equal(typeOn(books, t, '', true), NOTHING);
+});
+
+test('a question put in the box in one go gets what it always got, and another question starts over', () => {
+  const q = 'Who counted the silk letters?', one = typeOn(books, NOTHING, q, true);
+  assert.equal(front(along(books, one, false)!), front(given(books, q, false)!));
+  const next = typeOn(books, type(books, 'Which road was the tin carried over?').t, q, true);
+  assert.deepEqual(next.got, one.got);
+  const sum = typeOn(books, one, 'Sum it up in three sentences.', true);
+  assert.equal(sum.got.length, 0); assert.ok(along(books, sum, false)!.keep); assert.equal(along(books, sum, true), null);
+});
+
+test('after an answer only the talk is read again until the next question says what it is about', () => {
+  const { leads } = type(books, 'And who counted the letters?', NOTHING, false, true);
+  assert.equal(leads[0], 'From a web page:\n\n'); assert.ok(leads[1].startsWith('From a web page:\n\nThe library\n'));
+  assert.deepEqual(leadFor(books, NOTHING, false, true), { lead: 'From a web page:\n\n', found: false, part: false });
+});
+
+test('a word counts once it is finished, and a corrected one is not taken back', () => {
+  assert.equal(sure('', 'How'), ''); assert.equal(sure('', 'How many '), 'How many '); assert.equal(sure('How many ', 'How many to'), 'How many ');
+  assert.equal(sure('How many tok', 'How many toke'), 'How many tok'); assert.equal(sure('How many tokens', 'How many token'), 'How many tokens');
+  assert.equal(sure('How many tokens', 'Who wrote '), 'Who wrote ');
 });

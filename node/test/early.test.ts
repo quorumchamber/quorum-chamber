@@ -60,7 +60,10 @@ test('typing on, changing the text and asking in the middle of it all lead to th
   const half = await send('early', early('cccccccc', other), (name, d) => { if (name === 'read' && (d.got as number) > 0) asked ??= send('chat', chat(other, { early: 'cccccccc' })); });
   const got = await asked!;
   assert.deepEqual(one(half, 'done'), { all: false });
-  assert.ok((one(got, 'start').early as number) > 0);
+  const begun = one(got, 'start') as { early: number; reused: number; promptTokens: number };
+  assert.ok(begun.early > 0 && begun.early < begun.promptTokens - 20, 'only what was read by then counts');
+  assert.equal(of(got, 'prefill').reduce((n, d) => n + (d.tokens as number), begun.reused), begun.promptTokens, 'and the rest is heard of as it is read');
+  assert.equal(one(got, 'done').reused, begun.reused);
   assert.equal(one(got, 'done').fingerprint, plain);
   assert.equal(one(await send('chat', chat(other, { early: 'bbbbbbbb' })), 'done').fingerprint, plain);
 });
@@ -148,6 +151,55 @@ test('a newer text stops the one before it, and a page that is closed stops too'
   await land(1);
   assert.equal(await d, false);
   assert.deepEqual((await e.take('d'))!.tokens, [1, 2]);
+});
+
+test('a text that only goes on is read on without a stop, by whoever asked last', async () => {
+  let runs = 0, busy = false;
+  const { e, land } = small(() => busy), says: string[] = [], say = (who: string) => (n: number) => says.push(`${who}${n}`);
+  const inner = (e as unknown as { o: { read: (...a: unknown[]) => Promise<void> } }).o, was = inner.read;
+  inner.read = (...a) => { runs++; return was(...a); };
+  let left = false;
+  const a = e.read('a', [1, 2, 3], say('a'), () => left);
+  await land(1);
+  const b = e.read('a', [1, 2, 3, 4, 5], say('b'));
+  left = true;
+  await land(3);
+  // The question comes, others ask too, and it goes on all the same.
+  busy = true;
+  const c = e.take('a', [1, 2, 3, 4, 5, 6, 7], { say: say('c'), gone: () => false });
+  await land(3);
+  assert.deepEqual((await c)!.tokens, [1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual([await a, await b, runs], [false, false, 1]);
+  assert.equal(says.join(' '), 'a0 a1 b1 b2 b3 b4 c4 c5 c6 c7');
+  assert.equal(e.tokens, 0);
+  // Another text under the same name ends the one before, and so does somebody who leaves after Ask.
+  busy = false;
+  void e.read('d', [1, 2, 3, 4], () => {});
+  await land(1);
+  let gone = false;
+  const d = e.take('d', [1, 2, 3, 4, 5], { say: () => {}, gone: () => gone });
+  gone = true;
+  await land(1);
+  assert.deepEqual((await d)!.tokens, [1, 2]);
+  void e.read('f', [1, 2, 3, 4], () => {});
+  await land(1);
+  const f = e.take('f', [1, 9, 3, 4, 5], { say: () => assert.fail('nothing goes on'), gone: () => false });
+  await land(1);
+  assert.deepEqual((await f)!.tokens, [1, 2]);
+});
+
+test('read in pieces that are put at the end one after the other, a page says the same', async () => {
+  ch.floor.contexts.leave(0);
+  const plain = one(await send('chat', chat(PAGE + Q)), 'done').fingerprint;
+  ch.floor.contexts.leave(0);
+  const parts = [90, 170, 240, PAGE.length].map((n) => PAGE.slice(0, PAGE.lastIndexOf('\n', n) + 1));
+  let next = 1; const all: Promise<Heard>[] = [];
+  const go = (text: string): void => void all.push(send('early', early('ffffffff', text), (name, d) => { if (name === 'read' && (d.got as number) < (d.of as number) && next < parts.length) go(parts[next++]); }));
+  go(parts[0]);
+  while (all.length < parts.length) await new Promise((r) => setTimeout(r, 5));
+  const got = await send('chat', chat(PAGE + Q, { early: 'ffffffff' }));
+  await Promise.all(all);
+  assert.equal(one(got, 'done').fingerprint, plain);
 });
 
 test('asked to start fresh, it reads all of it again, says the same, and leaves the talks it keeps alone', async () => {

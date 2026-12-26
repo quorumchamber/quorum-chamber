@@ -171,6 +171,8 @@ const ASIDE = 192;
 const SOON_READS = 320, SOON_MS = 12_000;
 /** With this many answers going or in line, nobody's text is read before they ask. */
 const EARLY_BESIDE = 4;
+/** Room a text gets while it's still being written: for an answer, and for as much again to be put at its end, so that it needn't move to a bigger one in the middle of being read. */
+const EARLY_ROOM = 2 * MAX_NEW;
 const TOP_P = 0.9;
 
 /** What the asker set, kept inside what this floor allows, and the rest filled in. */
@@ -207,8 +209,8 @@ export class FloorServer {
   readonly contexts = new Contexts();
   /** Long texts people have in the box, read before they press Ask. */
   readonly early = new Early<Route[][]>({
-    start: (ids) => this.startFor(ids, undefined, null, ids.length + MAX_NEW) ?? new Session(this.o.c, undefined, this.roomy(ids.length + MAX_NEW)),
-    fit: (s, tokens) => this.fitted(s, tokens + MAX_NEW),
+    start: (ids) => this.startFor(ids, undefined, null, ids.length + EARLY_ROOM) ?? new Session(this.o.c, undefined, this.roomy(ids.length + EARLY_ROOM)),
+    fit: (s, tokens) => this.fitted(s, tokens + EARLY_ROOM),
     read: (s, tokens, enough, landed) => prefill(this.a, this.floor!, s, tokens, this.chamber!.talk().call, 64, (g) => { countSeatCalls(this.seatCallsFor(), g.routes); landed(g.routes); }, enough, () => this.steps(tokens.length)),
     busy: () => this.active.length + this.queue.length >= EARLY_BESIDE,
   });
@@ -545,12 +547,22 @@ export class FloorServer {
     const ids = this.promptFor(job);
     // Somebody typed on: what was read of the talk for the answer they no longer want comes back first.
     await Promise.all(this.active.filter((j) => j !== job && j.gone && j.soon).map((j) => j.over));
-    const need = ids.length + job.maxNew, was = job.early && !job.proof && !job.empty ? await this.early.take(job.early) : null, early = was && this.fitted(was, need);
-    const from = job.proof ? undefined : this.startFor(ids, job.empty, early, need, job.fresh) ?? new Session(c, job.empty, this.roomy(need));
-    const ch = this.chamber!;
-    const talk = ch.talk((m, v) => job.out.event('voucher', { m: m.index, node: m.node.toBase58(), tab: ch.tab.toBase58(), cumulative: v.cumulative.toString(), usage: v.usageHash.toString('hex'), sig: v.signature.toString('hex') }));
+    const need = ids.length + job.maxNew, ch = this.chamber!;
+    const start = (reused: number, early?: number) => job.out.event('start', { ...(job.seats && { seats: job.seats }), ...(own && { own: own.seats }), ...(early !== undefined && { early }), promptTokens: ids.length, reused, seed: job.seed, temperature: job.temperature, topP: job.topP, maxNew: job.maxNew, proof: job.proof, tab: ch.tab.toBase58(), machines: ch.machines.map((m) => ({ index: m.index, label: m.label, node: m.node.toBase58(), seats: m.seats.size })) });
     const own = job.own ? new Own(job.own) : null;
-    job.out.event('start', { ...(job.seats && { seats: job.seats }), ...(own && { own: own.seats }), ...(early && from === early && { early: Math.min(shared(early.tokens, ids), ids.length - 1) }), promptTokens: ids.length, reused: from ? Math.min(shared(from.tokens, ids), ids.length - 1) : 0, seed: job.seed, temperature: job.temperature, topP: job.topP, maxNew: job.maxNew, proof: job.proof, tab: ch.tab.toBase58(), machines: ch.machines.map((m) => ({ index: m.index, label: m.label, node: m.node.toBase58(), seats: m.seats.size })) });
+    // A text that is still being read when its question comes is read to its end, and only what was read by then counts as read before.
+    let had: number | undefined, at = t0;
+    const heard = (got: number, part?: Route[][]) => {
+      if (!part) return start((had = got), got);
+      const ms = performance.now() - at;
+      at += ms;
+      job.out.event('prefill', { tokens: part.length, ms: Math.round(ms), heat: heat(c, part) });
+    };
+    const was = job.early && !job.proof && !job.empty ? await this.early.take(job.early, ids.slice(0, -1), { say: heard, gone: () => job.gone }) : null, early = was && this.fitted(was, need);
+    const from = job.proof ? undefined : this.startFor(ids, job.empty, early, need, job.fresh) ?? new Session(c, job.empty, this.roomy(need));
+    const talk = ch.talk((m, v) => job.out.event('voucher', { m: m.index, node: m.node.toBase58(), tab: ch.tab.toBase58(), cumulative: v.cumulative.toString(), usage: v.usageHash.toString('hex'), sig: v.signature.toString('hex') }));
+    const reused = from ? Math.min(shared(from.tokens, ids), ids.length - 1) : 0;
+    if (had === undefined) start(reused, early && from === early ? reused : undefined);
     const dec = tok.stream();
     const worked = from?.workMs ?? 0;
     const left = ids.length - (from ? shared(from.tokens, ids) : 0);
@@ -596,10 +608,10 @@ export class FloorServer {
     this.served.chats++;
     this.served.tokens += r.tokens.length;
     this.served.ms += ms;
-    this.served.reusedTokens += r.reused;
+    this.served.reusedTokens += Math.min(r.reused, had ?? r.reused);
     for (const k of ['passes', 'tried', 'right'] as const) this.served[k] += r.ahead[k];
     job.out.event('done', {
-      tokens: r.tokens.length, stopped: c.eos.includes(r.tokens.at(-1)!), fingerprint: r.fingerprint, ms: Math.round(ms), firstMs: Math.round(firstMs), promptTokens: ids.length, reused: r.reused,
+      tokens: r.tokens.length, stopped: c.eos.includes(r.tokens.at(-1)!), fingerprint: r.fingerprint, ms: Math.round(ms), firstMs: Math.round(firstMs), promptTokens: ids.length, reused: Math.min(r.reused, had ?? r.reused),
       tokPerSec: r.tokens.length / ((ms - firstMs) / 1000 || 1),
       floorMs: Math.round(floorMs), waitMs: Math.round(ms - floorMs), threads: this.a.threads,
       checked: talk.checked, identical: talk.identical, ...r.ahead,

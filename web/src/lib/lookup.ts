@@ -84,8 +84,8 @@ const named = (a: Article, q: string) => { const of = nameOf(a), asked = new Set
 /** The article a question is about: the one it names, the longest name of those. */
 export const about = (q: string, articles: readonly Article[]): Article | null => articles.filter((a) => /\p{L}/u.test(a.title) && a.text.length > 60 && named(a, q)).sort((a, b) => nameOf(b).length - nameOf(a).length || b.text.length - a.text.length)[0] ?? null;
 
-/** The passages to hand over, in at most `most` letters, in the order they stand in their articles: how the article the question is about begins, then the best of all the rest. */
-export function cut(q: string, articles: readonly Article[], most: number): Found | null {
+/** The passages for a question, best first, in at most `most` letters: how the article it is about begins, then the best of all the rest. */
+export function picked(q: string, articles: readonly Article[], most: number): Passage[] {
   const all = articles.flatMap(passages), on = about(q, articles)?.title, got: Passage[] = [];
   let left = most;
   const take = (p: Passage) => { if (got.includes(p) || p.text.length > left) return; got.push(p); left -= p.text.length; };
@@ -93,6 +93,12 @@ export function cut(q: string, articles: readonly Article[], most: number): Foun
   // What else its opening says comes first: who won is told there. Other articles only count for less, unless their name says they belong to it.
   const best = rank(q, all).map(({ p, score }) => ({ p, score: (!on || near(on, p.title) ? score : score / 2) + (p.title === on && p.at < 4 ? 3 : 0) })).sort((a, b) => b.score - a.score);
   for (const { p } of best) { if (left < 200 || got.length >= 10) break; take(p); }
+  return got;
+}
+
+/** The same to hand over, in the order they stand in their articles. */
+export function cut(q: string, articles: readonly Article[], most: number): Found | null {
+  const got = picked(q, articles, most);
   if (!got.length) return null;
   const titles = [...new Set(got.map((p) => p.title))];
   return { from: titles.map((title) => ({ title, url: urlOf(title) })), text: titles.map((t) => `${t}\n${got.filter((p) => p.title === t).sort((a, b) => a.at - b.at).map((p) => p.text).join('\n')}`).join('\n\n') };
