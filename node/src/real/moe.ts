@@ -595,20 +595,23 @@ export function sample(logits: Float64Array, temperature: number, topP: number, 
 }
 
 /** `ahead`: words tried in one pass at most, when the conversation repeats itself or `usual` knows what comes next (src/ahead.ts). The answer and its fingerprint are the same without it. `together`: whom it shares its rounds with. */
-export type GenOptions = { maxNew: number; temperature: number; topP: number; seed: string; chunk?: number; ahead?: number; usual?: Usual; together?: Together };
+export type GenOptions = { maxNew: number; temperature: number; topP: number; seed: string; chunk?: number; pace?: Pace; ahead?: number; usual?: Usual; together?: Together };
 /** `place`: which word of its pass this is, of how many. The first carries the pass's time and what its wrong guesses called. */
 export type GenStep = { index: number; token: number; routes: Route[][]; prefill: boolean; ms: number; place?: [number, number]; wasted?: Route[][] };
 export type GenResult = { tokens: number[]; fingerprint: string; session: Session; reused: number; ahead: Ahead['tally'] };
 
 /** Chunks of one prompt under way at the same time. While the experts work on one, this machine works on the next. */
 const TOGETHER = 4;
+/** How the next part of a prompt is read: the tokens of a chunk, and how many chunks are under way. Others' words wait for a chunk in every layer, so a small one keeps them going. */
+export type Pace = () => { chunk: number; under: number };
 
 /**
  * Read `tokens` into the session in chunks, and return what the model wants after the last one. Neither the chunks nor
  * having several under way changes a bit: every position depends only on earlier ones, and a chunk enters a layer only
  * when all of those are there. `enough` ends it early: what is under way still lands, and the session stands there.
+ * `pace` is asked before every chunk.
  */
-export async function prefill(a: Arena, f: FloorW, s: Session, tokens: number[], experts: ExpertCall, chunk = 64, onStep?: (s: GenStep) => void | Promise<void>, enough?: () => boolean) {
+export async function prefill(a: Arena, f: FloorW, s: Session, tokens: number[], experts: ExpertCall, chunk = 64, onStep?: (s: GenStep) => void | Promise<void>, enough?: () => boolean, pace: Pace = () => ({ chunk, under: TOGETHER })) {
   const under: { part: number[]; run: Promise<Forward> }[] = [];
   let r: Forward | null = null, before: Way | undefined, since = performance.now();
   const land = async () => {
@@ -622,14 +625,16 @@ export async function prefill(a: Arena, f: FloorW, s: Session, tokens: number[],
     await onStep?.({ index: at, token: part[part.length - 1], routes: r.routes, prefill: true, ms });
   };
   try {
-    for (let i = 0; i < tokens.length; i += chunk) {
-      if (under.length === TOGETHER) await land();
+    for (let i = 0; i < tokens.length;) {
+      let now = pace();
+      while (under.length >= now.under) { await land(); now = pace(); }
       if (enough?.()) break;
-      const part = tokens.slice(i, i + chunk), mine = new Way(), from = s.pos + under.reduce((n, u) => n + u.part.length, 0);
-      const run = pass(a, f, [{ s, from, tokens: part, experts, say: i + chunk >= tokens.length ? 'last' : 'none' }], before, mine).then(([r]) => r);
+      const part = tokens.slice(i, i + now.chunk), mine = new Way(), from = s.pos + under.reduce((n, u) => n + u.part.length, 0);
+      const run = pass(a, f, [{ s, from, tokens: part, experts, say: i + part.length >= tokens.length ? 'last' : 'none' }], before, mine).then(([r]) => r);
       run.catch((e: Error) => mine.failed(e));
       under.push({ part, run });
       before = mine;
+      i += part.length;
     }
     while (under.length) await land();
   } catch (e) {
@@ -664,7 +669,7 @@ export async function generate(a: Arena, f: FloorW, prompt: number[], experts: E
   if (o.together && fresh.length <= Math.min(SHORT, o.chunk ?? SHORT)) {
     read = await o.together.forward(s, fresh, experts);
     await onStep?.({ index: reused, token: prompt.at(-1)!, routes: read.routes, prefill: true, ms: performance.now() - began });
-  } else read = (await prefill(a, f, s, fresh, experts, o.chunk ?? 64, onStep))!;
+  } else read = (await prefill(a, f, s, fresh, experts, o.chunk ?? 64, onStep, undefined, o.pace))!;
   let next = draw(read.logits, s.pos);
   while (next !== undefined && !f.c.eos.includes(next)) {
     const t0 = performance.now(), at = s.pos, first = out.length - 1;

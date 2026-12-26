@@ -47,7 +47,7 @@ test('read before Ask, and grown in the box from a page to five, it is the same 
   ch.floor.contexts.leave(0);
   for (const n of [400, 1500, 2900]) assert.deepEqual(one(await send('early', { id: 'longlong', messages: [{ role: 'user', content: text.slice(0, n) }] }), 'done'), { all: true });
   const quick = await send('chat', chat(`${text}\n\nWho is it?`, { early: 'longlong' }));
-  assert.ok((one(quick, 'start').early as number) > 3000);
+  assert.ok((one(quick, 'start').early as number) > 2900);
   assert.equal(one(quick, 'done').fingerprint, plain);
 });
 
@@ -87,6 +87,37 @@ test('with many asking, answers are kept short, but not those of whoever holds s
   }
   assert.equal(one(await send('chat', chat('Hello.', { maxTokens: 400 })), 'start').maxNew, 400);
   assert.equal(one(await send('chat', chat('Hello.', { maxTokens: 4000 })), 'start').maxNew, 600);
+});
+
+test('a text is read in small steps while somebody is being answered, in big ones otherwise, and the bits are the same', async () => {
+  const text = pages(1500, 'j'), sizes = (h: Heard) => of(h, 'prefill').map((d) => d.tokens as number), alone = await send('chat', chat(text));
+  ch.floor.contexts.leave(0);
+  assert.equal(Math.max(...sizes(alone)), 64);
+  const other = { fills: 0, reading: false } as unknown as typeof ch.floor.active[number];
+  ch.floor.active.push(other);
+  let beside: Heard, short: Heard;
+  try {
+    [beside, short] = [await send('chat', chat(text)), await send('chat', chat('Is a short question kept waiting by any of this?'))];
+  } finally {
+    ch.floor.active = ch.floor.active.filter((j) => j !== other);
+  }
+  assert.equal(Math.max(...sizes(beside)), 8);
+  assert.equal(one(beside, 'done').fingerprint, one(alone, 'done').fingerprint);
+  assert.ok(sizes(short).length <= 2, 'a short one is read at once');
+  // Halfway through, the other one is done.
+  ch.floor.contexts.leave(0);
+  ch.floor.active.push(other);
+  const both = await send('chat', chat(text), (name) => { if (name === 'prefill') ch.floor.active = ch.floor.active.filter((j) => j !== other); });
+  assert.deepEqual([Math.min(...sizes(both).slice(0, 2)), Math.max(...sizes(both))], [8, 64]);
+  assert.equal(one(both, 'done').fingerprint, one(alone, 'done').fingerprint);
+});
+
+test('a talk about a text is not told about this project, any other is', () => {
+  const read = (messages: { role: string; content: string }[]) => Buffer.from(ch.floor.promptFor({ messages, proof: null } as Parameters<typeof ch.floor.promptFor>[0])).toString('latin1');
+  const text = { role: 'user', content: pages(1300, 'k') }, said = { role: 'assistant', content: 'yes' }, q = { role: 'user', content: 'who?' };
+  assert.ok(read([q]).includes('Quorum'));
+  for (const talk of [[text], [text, said, q], [q, said, text], [text, said, q, said, q]]) assert.ok(!read(talk).includes('Quorum') && read(talk).includes('Answer from the text'));
+  assert.ok(!read([{ role: 'system', content: 'Be brief.' }, text]).includes('Answer from the text'), 'an app says its own');
 });
 
 test('a chat moved to a bigger room goes on with the same bits, and a full one says so', async () => {
@@ -130,7 +161,7 @@ test('what is asked after a text is still about the text, however long the talk 
   }
   assert.ok(!read(talk).includes('question 1 ') && read(talk).includes('answer 9 '), 'the turns between are what goes');
   // Its answer left no room for another question: the text and the question go together.
-  const full = read([{ role: 'user', content: text }, { role: 'assistant', content: 'x'.repeat(900) }, { role: 'user', content: 'and why?' }]);
+  const full = read([{ role: 'user', content: text }, { role: 'assistant', content: 'x'.repeat(1300) }, { role: 'user', content: 'and why?' }]);
   assert.ok(full.includes(`${text}\n\nand why?`) && !full.includes('xxx'));
   // A second text takes the place of the first, and one longer than the window is refused by itself.
   const other = pages(2600, 'g'), two = read([...talk, { role: 'assistant', content: 'yes' }, { role: 'user', content: other }]);

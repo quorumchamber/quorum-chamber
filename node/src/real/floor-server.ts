@@ -155,9 +155,14 @@ const MAX_MESSAGES = 40;
 const DROP_STEP = 4;
 /** A message of this many letters is a text to talk about. */
 const A_TEXT = 1_200;
+const isText = (m: Msg) => m.role === 'user' && m.content.length >= A_TEXT;
+/** What the model is told before a talk about a text. The intro would find its way into the answers: asked who pays the postage, it said the token holders do. */
+const FROM_THE_TEXT: Msg = { role: 'system', content: 'Answer from the text the user gives you. If it is not in the text, say so.' };
 const MAX_NEW = 600;
 /** With this many chats going, an answer is kept to this many tokens, so that all of them have room. */
 const CROWD = 12, IN_A_CROWD = 160;
+/** Texts longer than this make way for answers that are being written (devtools/beside-bench.ts). */
+const ASIDE = 192;
 /** With this many answers going or in line, nobody's text is read before they ask. */
 const EARLY_BESIDE = 4;
 const TOP_P = 0.9;
@@ -198,7 +203,7 @@ export class FloorServer {
   readonly early = new Early<Route[][]>({
     start: (ids) => this.startFor(ids, undefined, null, ids.length + MAX_NEW) ?? new Session(this.o.c, undefined, this.roomy(ids.length + MAX_NEW)),
     fit: (s, tokens) => this.fitted(s, tokens + MAX_NEW),
-    read: (s, tokens, enough, landed) => prefill(this.a, this.floor!, s, tokens, this.chamber!.talk().call, 64, (g) => { countSeatCalls(this.seatCallsFor(), g.routes); landed(g.routes); }, enough),
+    read: (s, tokens, enough, landed) => prefill(this.a, this.floor!, s, tokens, this.chamber!.talk().call, 64, (g) => { countSeatCalls(this.seatCallsFor(), g.routes); landed(g.routes); }, enough, () => this.steps(tokens.length)),
     busy: () => this.active.length + this.queue.length >= EARLY_BESIDE,
   });
   /** Holders who look again at what this floor answers. */
@@ -343,10 +348,10 @@ export class FloorServer {
   promptFor(job: Pick<Job, 'messages' | 'proof' | 'window'> & { maxNew?: number }): number[] {
     const tok = this.tok!, whole = Math.min(job.window ?? this.longest, this.longest - (job.maxNew ?? MAX_NEW));
     const own = job.messages[0]?.role === 'system';
-    const lead = own ? [job.messages[0]] : job.proof ? [] : [this.introMsg()];
     const turns = own ? job.messages.slice(1) : job.messages, last = turns.length - 1;
+    const lead = own ? [job.messages[0]] : job.proof ? [] : [turns.some(isText) ? FROM_THE_TEXT : this.introMsg()];
     const idsOf = (some: Msg[]) => chatIds(tok, this.o.c, [...lead, ...some]);
-    const text = turns.findLastIndex((m, i) => i < last && m.role === 'user' && m.content.length >= A_TEXT), first = text < 0 ? [] : turns.slice(text, text + (turns[text + 1].role === 'assistant' ? 2 : 1));
+    const text = turns.findLastIndex((m, i) => i < last && isText(m)), first = text < 0 ? [] : turns.slice(text, text + (turns[text + 1].role === 'assistant' ? 2 : 1));
     const after = (at: number) => (at > text ? [...first, ...turns.slice(Math.max(at, text + first.length))] : turns.slice(at));
     for (let from = 0; ; from += DROP_STEP) {
       let at = from;
@@ -365,6 +370,10 @@ export class FloorServer {
     return ids;
   }
 
+  /** How a text of this many tokens is read: in small steps while somebody is being answered, because their next word waits for each of them. */
+  private steps(tokens: number) {
+    return tokens > ASIDE && this.active.some((j) => !j.reading) ? { chunk: 8, under: 1 } : { chunk: 64, under: 4 };
+  }
   /** The most tokens a conversation can come to. */
   private get longest() { return this.o.c.longest ?? this.o.c.maxCtx; }
   /** Room for this many tokens, in one of the few sizes conversations are given. */
@@ -535,9 +544,10 @@ export class FloorServer {
     job.out.event('start', { ...(job.seats && { seats: job.seats }), ...(own && { own: own.seats }), ...(early && from === early && { early: Math.min(shared(early.tokens, ids), ids.length - 1) }), promptTokens: ids.length, reused: from ? Math.min(shared(from.tokens, ids), ids.length - 1) : 0, seed: job.seed, temperature: job.temperature, topP: job.topP, maxNew: job.maxNew, proof: job.proof, tab: ch.tab.toBase58(), machines: ch.machines.map((m) => ({ index: m.index, label: m.label, node: m.node.toBase58(), seats: m.seats.size })) });
     const dec = tok.stream();
     const worked = from?.workMs ?? 0;
+    const left = ids.length - (from ? shared(from.tokens, ids) : 0);
     let n = 0;
     let firstMs = 0;
-    const r = await generate(this.a, this.floor!, ids, own ? own.hear(talk.call) : talk.call, { maxNew: job.maxNew, temperature: job.temperature, topP: job.topP, seed: job.seed, ahead: this.o.ahead ?? AHEAD, usual: this.o.usual, together: this.together ?? undefined }, (s) => {
+    const r = await generate(this.a, this.floor!, ids, own ? own.hear(talk.call) : talk.call, { maxNew: job.maxNew, temperature: job.temperature, topP: job.topP, seed: job.seed, pace: () => this.steps(left), ahead: this.o.ahead ?? AHEAD, usual: this.o.usual, together: this.together ?? undefined }, (s) => {
       if (job.gone) throw new Error('the asker left');
       if (!job.empty) for (const routes of [s.routes, s.wasted ?? []]) countSeatCalls(this.seatCallsFor(), routes);
       if (s.prefill) {
