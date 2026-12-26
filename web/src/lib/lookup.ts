@@ -10,7 +10,7 @@ export const keywords = (q: string): string[] => q.replace(/[’']s\b/g, '').spl
 /** Near enough the same word: cities and city, opened and opening. */
 const stem = (w: string) => { const t = w.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/^(\w*)metre/, '$1meter'); return t.length < 5 ? t.replace(/s$/, '') : t.replace(/(ies|ied)$/, 'y').replace(/(ings?|ed|es|s|er|or|ion|ions)$/, '').replace(/e$/, ''); };
 /** What a question about a size or a date is after, in the words an article uses for it. */
-const MEANS: [RegExp, string][] = [[/\bhow (high|tall)\b/i, 'height elevation tall metres above sea level'], [/\bhow (long|far)\b/i, 'length long km distance'], [/\bhow (deep)\b/i, 'depth deep metres'], [/\bhow (big|large)\b/i, 'area size population km2'], [/\bhow old\b/i, 'age born founded'], [/\bcurrency\b/i, 'currency official'], [/\b(founded|opened|built|finished|invented|created)\b/i, 'founded opened completed established invented created']];
+const MEANS: [RegExp, string][] = [[/\b(won|wins?|winner)\b/i, 'winner champion title victory awarded defeating'], [/\b(became|become)\b/i, 'elected appointed sworn office succeeded'], [/\bhow (high|tall)\b/i, 'height elevation tall metres above sea level'], [/\bhow (long|far)\b/i, 'length long km distance'], [/\bhow (deep)\b/i, 'depth deep metres'], [/\bhow (big|large)\b/i, 'area size population km2'], [/\bhow old\b/i, 'age born founded'], [/\bcurrency\b/i, 'currency official'], [/\b(founded|opened|built|finished|invented|created)\b/i, 'founded opened completed established invented created']];
 const stems = (t: string) => t.split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(stem);
 
 /** Sentence by sentence. Without a lookbehind, which Safari before 16.4 can't read. The joined pieces are the text again. */
@@ -78,17 +78,20 @@ export function rank(q: string, all: readonly Passage[]): { p: Passage; score: n
 }
 
 const near = (a: string, b: string) => ` ${stems(b).join(' ')} `.includes(` ${stems(a).join(' ')} `);
-/** The article a question is about: the one whose whole name stands in it, the longest of those. */
-export const about = (q: string, articles: readonly Article[]): Article | null => articles.filter((a) => /\p{L}/u.test(a.title) && near(a.title.replace(/ \(.*\)$/, ''), q) && a.text.length > 60).sort((a, b) => stems(b.title.replace(/ \(.*\)$/, '')).length - stems(a.title.replace(/ \(.*\)$/, '')).length || b.text.length - a.text.length)[0] ?? null;
+const nameOf = (a: Article) => stems(a.title.replace(/ \(.*\)$/, ''));
+/** Its whole name stands in the question, or it has a year in it and every word of it is in the question: "2024 Ballon d'Or" for "Who won the Ballon d'Or in 2024?" */
+const named = (a: Article, q: string) => { const of = nameOf(a), asked = new Set(stems(q)); return near(a.title.replace(/ \(.*\)$/, ''), q) || (of.some((w) => /^\d{4}$/.test(w)) && of.length > 1 && of.every((w) => asked.has(w))); };
+/** The article a question is about: the one it names, the longest name of those. */
+export const about = (q: string, articles: readonly Article[]): Article | null => articles.filter((a) => /\p{L}/u.test(a.title) && a.text.length > 60 && named(a, q)).sort((a, b) => nameOf(b).length - nameOf(a).length || b.text.length - a.text.length)[0] ?? null;
 
-/** The passages to hand over, in at most `most` letters, in the order they stand in their articles: how the article the question is about begins, then the best of all the others. */
+/** The passages to hand over, in at most `most` letters, in the order they stand in their articles: how the article the question is about begins, then the best of all the rest. */
 export function cut(q: string, articles: readonly Article[], most: number): Found | null {
   const all = articles.flatMap(passages), on = about(q, articles)?.title, got: Passage[] = [];
   let left = most;
   const take = (p: Passage) => { if (got.includes(p) || p.text.length > left) return; got.push(p); left -= p.text.length; };
-  for (const p of all) if (p.title === on && p.at < 2) take(p);
-  // Other articles only count for less, unless their name says they belong to it.
-  const best = rank(q, all).map(({ p, score }) => ({ p, score: !on || near(on, p.title) ? score : score / 2 })).sort((a, b) => b.score - a.score);
+  for (const p of all) if (p.title === on && p.at === 0) take(p);
+  // What else its opening says comes first: who won is told there. Other articles only count for less, unless their name says they belong to it.
+  const best = rank(q, all).map(({ p, score }) => ({ p, score: (!on || near(on, p.title) ? score : score / 2) + (p.title === on && p.at < 4 ? 3 : 0) })).sort((a, b) => b.score - a.score);
   for (const { p } of best) { if (left < 200 || got.length >= 10) break; take(p); }
   if (!got.length) return null;
   const titles = [...new Set(got.map((p) => p.title))];

@@ -44,6 +44,16 @@ test('a year in a title tells one prize from the next', () => {
   assert.match(best.p.text, /Brodsky/);
 });
 
+test('the article of that year is what a question is about, and its opening says who won', () => {
+  const pad = (n: number) => Array.from({ length: n }, (_, i) => `The award has a long history and many rules, of which this is number ${i + 1}, and voting for it is done by journalists.`).join(' ');
+  const general = { title: 'Golden Boot', text: `The Golden Boot is an award for the best player of the year. ${pad(9)}` };
+  const year = { title: '2024 Golden Boot', text: `The 2024 Golden Boot was the 68th annual ceremony. ${pad(4)} The winner was Ada Example, who had not won before. ${pad(3)}` };
+  const q = 'Who won the Golden Boot in 2024?';
+  assert.equal(about(q, [general, year])?.title, '2024 Golden Boot');
+  assert.match(cut(q, [general, year], 1500)!.text, /Ada Example/);
+  assert.equal(about('Who won the Golden Boot in 2023?', [general, year])?.title, 'Golden Boot');
+});
+
 test('the line an answer rests on shares a name or a number with it that the question did not have', () => {
   const f = cut('How long is the Danube?', [danube, delta], 2000)!;
   assert.match(restsOn('How long is the Danube?', 'The Danube is 2850 kilometers long.', f)!.sentence, /^Originating in Germany, .* 2,850 km/);
