@@ -391,10 +391,11 @@ export function RealChamber() {
   const soon = useRef<Soon | null>(null), pause = useRef<ReturnType<typeof setTimeout>>(undefined), [begun, setBegun] = useState(false);
   const mayBegin = !!status?.soon && status.phase === 'ready' && !running && !share && !own.seats.length && !own.coming;
   const wants = (q: string, temperature?: number): Omit<Asked, 'seed'> => ({ messages: [...soFar(), { role: 'user', content: q.trim() }], maxTokens: A_PAGE, temperature });
-  const leave = () => { clearTimeout(pause.current); soon.current?.drop(); setBegun(false); };
+  // The pointer may come to rest on a question of this page with the press that brought one from the front page. That one stays.
+  const leave = () => { if (brought.current) return; clearTimeout(pause.current); soon.current?.drop(); setBegun(false); };
   const begin = (q: string, after: number, temperature?: number) => {
     leave();
-    if (!mayBegin) return;
+    if (!mayBegin || brought.current) return;
     pause.current = setTimeout(async () => {
       // Whoever has a seat goes first with every question, and it counts for the seat, so it waits for Ask.
       if (await askingPass()) return;

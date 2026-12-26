@@ -101,6 +101,14 @@ try {
     await f.getByText(/tokens were ready when you asked/).waitFor({ timeout: 40_000 });
     await f.screenshot({ path: join(shots, `soon-${as}-4-taken.png`) });
     assert.deepEqual([asks.length - m, went.length - w], [1, 1], 'asked once, begun once'); console.log(as, 'front page to words', took, 'ms');
+    // The offered questions: one press. The mouse is then over whatever /live/ has at that place, and that may be another question.
+    if (!phone) for (const i of [0, 1, 2]) {
+      const g = await browser.newPage({ viewport: { width: 1440, height: 900 } }), m = asks.length; g.on('pageerror', (e: Error) => errors.push(e.message));
+      await g.goto(`${SITE}/`); const pick = g.getByRole('group', { name: 'Questions to start with' }).getByRole('button').nth(i); await pick.waitFor(); await g.getByText('Reading A Christmas Carol').or(g.getByText('An open 7B model')).waitFor(); await pause(400);
+      await pick.hover(); await g.getByText('Your answer has started').waitFor(); await pick.click(); await g.waitForURL('**/live/');
+      await g.getByText(/tokens were ready when you asked/).waitFor({ timeout: 40_000 });
+      assert.equal(asks.length - m, 1, `question ${i} is asked once`); await g.close();
+    }
     await p.close(); await f.close();
     console.log(as, 'good', there);
   }
