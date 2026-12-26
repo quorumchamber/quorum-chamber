@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import kept from '@/data/again.json';
-import { checkOf, linkOf, marksOf, MOST, newSeed, readLink, rulerOf, type Mark, type Run } from '@/lib/again';
+import { checkOf, linkOf, marksOf, messagesOf, MOST, newSeed, readLink, rulerOf, toldFor, type Mark, type Run, type Told } from '@/lib/again';
 import { brand } from '@/lib/brand';
 import { leaveTold } from '@/lib/carry';
 import { chat } from '@/lib/floor';
@@ -29,18 +29,18 @@ function Digits({ of, with: other }: { of: string | null; with?: string | null }
 }
 
 export function Again() {
-  const [run, setRun] = useState<Run>(kept), [text, setText] = useState<string[] | null>(kept.words), [from, setFrom] = useState<'us' | 'sent' | 'you'>('us');
+  const [run, setRun] = useState<Run>({ ...kept, told: 'first' }), [text, setText] = useState<string[] | null>(kept.words), [from, setFrom] = useState<'us' | 'sent' | 'you'>('us');
   const [doing, setDoing] = useState<Doing>('rest'), [line, setLine] = useState(0), [print, setPrint] = useState<string | null>(null), [why, setWhy] = useState(''), [draft, setDraft] = useState(''), [copied, setCopied] = useState(false), [cut, setCut] = useState(false);
   const tokens = useRef<Token[]>([]), stop = useRef<AbortController | null>(null), told = useRef<HTMLElement>(null), own = useRef<HTMLInputElement>(null);
 
   /** Asks the floor and keeps the page up to date with every word. Resolves to the fingerprint, or null when it broke off. */
-  const write = async (what: Doing, q: string, seed: string, max: number) => {
+  const write = async (what: Doing, q: string, seed: string, max: number, was: Told) => {
     const ac = (stop.current = new AbortController());
     let got: string | null = null, broke = '';
     tokens.current = [];
     setDoing(what); setWhy(''); setLine(0); setPrint(null); setText([]); setCopied(false);
     try {
-      await chat({ messages: [{ role: 'user', content: q }], maxTokens: max, seed }, {
+      await chat({ messages: messagesOf(q, was), maxTokens: max, seed }, {
         queue: (d) => setLine(d.position),
         token: (d) => { setLine(0); tokens.current.push({ text: d.text, e: d.e }); setText(wordsOf(tokens.current).map((w) => w.text)); },
         done: (d) => { got = d.fingerprint; },
@@ -57,20 +57,20 @@ export function Again() {
 
   const again = async (r = run) => {
     step('again-run');
-    const p = await write('again', r.q, r.seed, r.max);
+    const p = await write('again', r.q, r.seed, r.max, r.told);
     if (p) { setPrint(p); if (p === r.print) step('again-same'); }
   };
 
   const ask = async () => {
-    const q = draft.trim(), seed = newSeed();
+    const q = draft.trim(), seed = newSeed(), was = toldFor(q);
     if (!q || doing !== 'rest') return;
     step('ask');
     setFrom('you'); setDraft(''); setCut(false);
-    setRun({ q, seed, max: MOST, print: '', marks: [] });
-    const p = await write('first', q, seed, MOST), words = wordsOf(tokens.current).map((w) => w.text);
+    setRun({ q, seed, max: MOST, print: '', marks: [], told: was });
+    const p = await write('first', q, seed, MOST, was), words = wordsOf(tokens.current).map((w) => w.text);
     if (!p) return;
     if (!words.length) return setWhy('The model had nothing to say to that. Try another question.');
-    const r = { q, seed, max: MOST, print: p, marks: marksOf(words, rulerOf()) };
+    const r = { q, seed, max: MOST, print: p, marks: marksOf(words, rulerOf()), told: was };
     setRun(r);
     window.history.replaceState(null, '', linkOf(r));
   };

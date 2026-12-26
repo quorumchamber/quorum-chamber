@@ -2,7 +2,7 @@
 // speaks the OpenAI way, four at a time, and says how many were right, kind by kind. The questions are ours and few: enough to
 // see whether one demo model is clearly better than another, and nothing to publish as a benchmark.
 //   npx tsx devtools/compare.ts https://quorumchamber.com/v1 out.json
-//   npx tsx devtools/compare.ts --show a.json b.json
+//   SYSTEM='Answer briefly.' … (another start of the conversation), npx tsx devtools/compare.ts --show a.json b.json
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const KINDS = ['fact', 'sum', 'order', 'think', 'code', 'text', 'steps', 'tongue'] as const;
@@ -65,6 +65,50 @@ const ASKS: [Kind, string, RegExp][] = [
   ['tongue', '小明有12个苹果，给了朋友5个，又买了8个。现在有几个？', /15/],
   ['tongue', '¿Cuántos días tiene un año bisiesto?', /366/],
 ];
+/** Forty others, for what was chosen by the first ones: SET=new. */
+const NEW: typeof ASKS = [
+  ['fact', 'What is the largest desert in the world outside the polar regions?', /sahara/i],
+  ['fact', 'Which country has the city of Marrakesh?', /morocco/i],
+  ['fact', 'Who painted the ceiling of the Sistine Chapel?', /michelangelo/i],
+  ['fact', 'What is the boiling point of water at sea level in Celsius?', /\b100\b/],
+  ['fact', 'How many bones does an adult human have?', /\b206\b/],
+  ['fact', 'What is the currency of Japan?', /yen/i],
+  ['fact', 'Which metal is liquid at room temperature?', /mercury/i],
+  ['sum', 'What is 23 times 19? Give the number.', /\b437\b/],
+  ['sum', 'What is 5021 minus 1875? Give the number.', /3,?146\b/],
+  ['sum', 'A 60 dollar jacket is 30% off. What does it cost now?', /\b42\b/],
+  ['sum', 'A box holds 24 eggs. How many boxes do I need for 180 eggs?', /\b8\b/],
+  ['sum', 'What is 2/3 minus 1/6 as a fraction?', /1\s*\/\s*2|\bhalf\b/i],
+  ['sum', 'A car uses 6 liters per 100 km. How many liters does it use for 350 km?', /\b21\b/],
+  ['sum', 'What is the next number: 3, 6, 12, 24?', /\b48\b/],
+  ['order', 'Reply with exactly one word: the opposite of "empty".', /^\W*full\W*$/i],
+  ['order', 'Name three colors, separated by commas, and nothing else.', /^\W*[\p{L} ]+,\s*[\p{L} ]+,\s*(and )?[\p{L} ]+\W*$/iu],
+  ['order', 'Answer yes or no only: is 57 divisible by 3?', /^\W*yes\W*$/i],
+  ['order', 'Translate to French, and give only the translation: "The train is late."', /le train est en retard/i],
+  ['order', 'Put these in alphabetical order, with commas and nothing else: pear, apple, mango.', /^\W*apple,\s*mango,\s*pear\W*$/i],
+  ['think', 'Anna is older than Ben. Cara is younger than Ben. Who is the oldest?', /\banna\b/i],
+  ['think', 'A pen and a notebook cost 6 dollars. The notebook costs 4 dollars more than the pen. What does the pen cost?', /\b(1|one)( dollar|\b)/i],
+  ['think', 'If tomorrow is Saturday, what day was yesterday?', /thursday/i],
+  ['think', 'I have 3 apples and take away 2 of them. How many apples do I have in my hand?', /\b(2|two)\b/i],
+  ['think', 'All roses are flowers. Some flowers fade quickly. Can we be sure that some roses fade quickly?', /\bno\b|not (necessarily|be sure|certain)|cannot|can't/i],
+  ['code', 'What does this print in Python? print("abc"[::-1])', /\bcba\b/],
+  ['code', 'What does this print in Python? print(sum(range(5)))', /\b10\b/],
+  ['code', 'Write a JavaScript arrow function double that returns twice its argument. Only the code.', /double\s*=\s*\(?\s*\w+\s*\)?\s*=>\s*(\{?\s*(return\s+)?)(\w+\s*\*\s*2|2\s*\*\s*\w+)/],
+  ['code', 'Which git command makes a new branch and switches to it?', /git (checkout -b|switch -c)/],
+  ['text', 'Fix the grammar and give only the sentence: "Me and him was late yesterday."', /he and i were late yesterday|we were late yesterday/i],
+  ['text', 'Read this: "Omar sold his boat to Lena for 900 euros in May." Who owned the boat in April?', /\bomar\b/i],
+  ['steps', 'A movie starts at 19:50 and lasts 2 hours and 25 minutes. When does it end?', /22:15|10:15/],
+  ['steps', 'I buy 4 coffees at 3.50 dollars and pay with a 20 dollar bill. How much change do I get?', /\b6(\.00)?\b/],
+  ['steps', 'It is November 25. What date is it in 14 days?', /december 9|9(th)?( of)? december/i],
+  ['steps', 'A rectangle is 8 by 5 meters. What is its perimeter, and what is its area?', /\b26\b[\s\S]*\b40\b|\b40\b[\s\S]*\b26\b/],
+  ['steps', 'What is 20% of 350, minus 15?', /\b55\b/],
+  ['steps', 'Convert 5 kilometers to meters, then divide by 4.', /1,?250\b/],
+  ['steps', 'Two trains leave the same station in opposite directions at 60 and 80 km/h. How far apart are they after 3 hours?', /\b420\b/],
+  ['steps', 'My rent is 900 dollars and goes up 5% this year, and 5% again next year. What will it be then?', /992/],
+  ['tongue', '\uc77c\ubcf8\uc758 \uc218\ub3c4\ub294 \uc5b4\ub514\uc778\uac00\uc694? \ub3c4\uc2dc \uc774\ub984\ub9cc \ub2f5\ud558\uc138\uc694.', /\ub3c4\ucfc4|\ub3d9\uacbd/],
+  ['tongue', '¿Cuál es la capital de Perú?', /lima/i],
+];
+const USED = process.env.SET === 'new' ? NEW : ASKS;
 type Answer = { kind: Kind; ask: string; said: string; right: boolean; seconds: number; tokens: number };
 const count = (all: Answer[]) => KINDS.map((k) => { const own = all.filter((a) => a.kind === k); return `${k} ${own.filter((a) => a.right).length}/${own.length}`; }).join(', ');
 const total = (name: string, all: Answer[]) => console.log(`${name}: ${all.filter((a) => a.right).length} of ${all.length} right (${count(all)}); ${(all.reduce((n, a) => n + a.tokens, 0) / all.length).toFixed(0)} tokens an answer`);
@@ -72,15 +116,15 @@ const total = (name: string, all: Answer[]) => console.log(`${name}: ${all.filte
 const [first, ...rest] = process.argv.slice(2);
 if (first === '--show') {
   const files = rest.map((f) => ({ f, all: JSON.parse(readFileSync(f, 'utf8')) as Answer[] }));
-  ASKS.forEach(([, ask], i) => { console.log(`\n${ask}`); for (const { f, all } of files) console.log(`  ${all[i].right ? 'ok ' : 'NO '} ${f.split('/').at(-1)}: ${all[i].said.replace(/\s+/g, ' ').slice(0, 220)}`); });
+  USED.forEach(([, ask], i) => { console.log(`\n${ask}`); for (const { f, all } of files) console.log(`  ${all[i].right ? 'ok ' : 'NO '} ${f.split('/').at(-1)}: ${all[i].said.replace(/\s+/g, ' ').slice(0, 220)}`); });
   console.log(''); for (const { f, all } of files) total(f, all);
 } else {
-  const out: Answer[] = new Array(ASKS.length);
+  const out: Answer[] = new Array(USED.length);
   let next = 0;
   await Promise.all(Array.from({ length: Number(process.env.AT_ONCE ?? 4) }, async () => {
-    for (let i = next++; i < ASKS.length; i = next++) {
-      const [kind, ask, want] = ASKS[i], t = performance.now();
-      const r = await fetch(`${first}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content: ask }], max_tokens: 160 }) });
+    for (let i = next++; i < USED.length; i = next++) {
+      const [kind, ask, want] = USED[i], t = performance.now();
+      const r = await fetch(`${first}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [...(process.env.SYSTEM ? [{ role: 'system', content: process.env.SYSTEM }] : []), { role: 'user', content: ask }], max_tokens: 160, ...(process.env.SEED && { seed: Number(process.env.SEED) }), ...(process.env.TEMPERATURE && { temperature: Number(process.env.TEMPERATURE) }) }) });
       if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
       const j = await r.json() as { choices: { message: { content: string } }[]; usage?: { completion_tokens: number } }, said = j.choices[0].message.content.trim();
       out[i] = { kind, ask, said, right: want.test(said), seconds: (performance.now() - t) / 1000, tokens: j.usage?.completion_tokens ?? 0 };

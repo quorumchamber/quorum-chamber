@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import REF from '@/data/reference.json';
-import { linkOf, marksOf, MOST, newSeed, rulerOf } from '@/lib/again';
+import { linkOf, marksOf, MOST, newSeed, rulerOf, toldFor } from '@/lib/again';
 import { brand } from '@/lib/brand';
 import { leaveTold } from '@/lib/carry';
 import { takeAsk } from '@/lib/ask';
@@ -55,7 +55,7 @@ type Turn = UserTurn | BotTurn;
 function Resend({ q, t }: { q: string; t: BotTurn }) {
   const [copied, setCopied] = useState(false);
   const copy = () => {
-    const link = `${brand.site}${linkOf({ q: q.trim(), seed: t.seed, max: MOST, print: t.done!.fingerprint, marks: marksOf(wordsOf(t.toks).map((w) => w.text), rulerOf()) })}`;
+    const link = `${brand.site}${linkOf({ q: q.trim(), seed: t.seed, max: MOST, print: t.done!.fingerprint, marks: marksOf(wordsOf(t.toks).map((w) => w.text), rulerOf()), told: toldFor(q.trim()) })}`;
     void navigator.clipboard?.writeText(link).then(() => { setCopied(true); step('linked'); window.setTimeout(() => setCopied(false), 1800); }, () => {});
   };
   return <button type="button" onClick={copy} title="Whoever opens it sees the model write this answer again, word for word">{copied ? 'Copied' : 'Copy a link that answers it again'}</button>;

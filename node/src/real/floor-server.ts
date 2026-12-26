@@ -33,6 +33,7 @@ import type { Till, TillCount } from './till.ts';
 import { HOW, MOST_WORDS, questionIn, termOut } from './term.ts';
 import { Tokenizer } from './tokenizer.ts';
 import { EXPERTS, LAYERS, pick } from './which.ts';
+import { HELPFUL, ofUs } from './ofUs.ts';
 
 export type ProofPrompt = { prompt: string; seed: string; maxNew: number; temperature: number; topP: number };
 export type ProofRun = ProofPrompt & { tokens: number[]; text: string; fingerprint: string; ms: number };
@@ -45,7 +46,9 @@ export const PROOF_PROMPTS: ProofPrompt[] = [
 
 type Msg = { role: 'system' | 'user' | 'assistant'; content: string };
 
-/** What the model is told about itself before every chat (never before a proof, whose fingerprints stay fixed). */
+/** What the model is told before most chats. */
+const FIRST: Msg = { role: 'system', content: HELPFUL };
+/** What the model is told when the talk is about us. Before every chat, as it was at first, it made answers worse. */
 export function introFor(c: MoeConfig, seats: number, machines: number) {
   return [
     `You are the live chamber of Quorum, running ${c.name}, an open model from the Allen Institute for AI, split into ${seats.toLocaleString('en-US')} experts on ${machines} team machines.`,
@@ -199,8 +202,8 @@ export class FloorServer {
   atOnce: number;
   served = { chats: 0, tokens: 0, ms: 0, reusedTokens: 0, passes: 0, tried: 0, right: 0 };
   readonly started = Date.now();
-  /** The intro already read, copied into each new conversation. */
-  intro: Session | null = null;
+  /** The ways a chat starts, already read, copied into each new conversation. */
+  readonly intros: Session[] = [];
   readonly contexts = new Contexts();
   /** Long texts people have in the box, read before they press Ask. */
   readonly early = new Early<Route[][]>({
@@ -276,9 +279,7 @@ export class FloorServer {
         this.proof.push(await this.runProof(p));
       }
       this.step = 'reading the intro';
-      const ids = this.introIds();
-      this.intro = new Session(c);
-      await prefill(this.a, this.floor!, this.intro, ids, this.chamber.call);
+      for (const [i, ids] of this.introIds().entries()) await prefill(this.a, this.floor!, (this.intros[i] = new Session(c)), ids, this.chamber.call);
       this.phase = 'ready';
       this.step = 'ready';
       console.log(`floor ready: ${machines.length} machines, proof ${this.proof.map((r) => r.fingerprint.slice(0, 12)).join(' ')}`);
@@ -335,16 +336,16 @@ export class FloorServer {
     return { role: 'system', content: introFor(c, c.layers * c.experts, this.chamber?.machines.length ?? 0) };
   }
 
-  /** The tokens every chat starts with: the intro and the opening of the first user turn. */
-  introIds(): number[] {
-    const sys = this.introMsg();
+  /** The two ways a chat starts, each with the opening of the first user turn. */
+  introIds(): number[][] { return [FIRST, this.introMsg()].map((m) => this.opening(m)); }
+  private opening(sys: Msg): number[] {
     const a = chatIds(this.tok!, this.o.c, [sys, { role: 'user', content: 'A' }]);
     const b = chatIds(this.tok!, this.o.c, [sys, { role: 'user', content: 'Z' }]);
     return a.slice(0, shared(a, b));
   }
 
   /**
-   * The prompt for a chat: the intro, then the latest turns that fit. Old turns are dropped two exchanges at a time,
+   * The prompt for a chat: a line or two for the model, then the latest turns that fit. Old turns are dropped two exchanges at a time,
    * so the start of the window stays put for several turns and the floor keeps reusing what it has already read.
    * A text somebody sent stays, with the answer to it: what they ask next is about that.
    */
@@ -352,7 +353,7 @@ export class FloorServer {
     const tok = this.tok!, whole = Math.min(job.window ?? this.longest, this.longest - (job.maxNew ?? MAX_NEW));
     const own = job.messages[0]?.role === 'system';
     const turns = own ? job.messages.slice(1) : job.messages, last = turns.length - 1;
-    const lead = own ? [job.messages[0]] : job.proof ? [] : [turns.some(isText) ? FROM_THE_TEXT : this.introMsg()];
+    const lead = own ? [job.messages[0]] : job.proof ? [] : [turns.some(isText) ? FROM_THE_TEXT : turns.some((m) => m.role === 'user' && ofUs(m.content)) ? this.introMsg() : FIRST];
     const idsOf = (some: Msg[]) => chatIds(tok, this.o.c, [...lead, ...some]);
     const text = turns.findLastIndex((m, i) => i < last && isText(m)), first = text < 0 ? [] : turns.slice(text, text + (turns[text + 1].role === 'assistant' ? 2 : 1));
     const after = (at: number) => (at > text ? [...first, ...turns.slice(Math.max(at, text + first.length))] : turns.slice(at));
@@ -391,15 +392,15 @@ export class FloorServer {
     return s.room >= room ? s : s.copy(s.pos, room);
   }
 
-  /** A session to start this prompt from, with room for `tokens`: what was read of it before Ask, a kept conversation that shares more than the intro, or a copy of the intro. */
+  /** A session to start this prompt from, with room for `tokens`: what was read of it before Ask, a kept conversation that shares more than its opening lines, or a copy of those. */
   startFor(ids: number[], empty?: Uint8Array, early?: Session | null, tokens = ids.length, fresh = false): Session | undefined {
     if (empty) { const was = this.contexts.take(ids, 0, empty); return was ? this.fitted(was, tokens) : new Session(this.o.c, empty, this.roomy(tokens)); }
-    const intro = this.intro;
-    const fromIntro = intro ? shared(intro.tokens, ids) : 0, fromEarly = early ? shared(early.tokens, ids) : 0;
+    const fits = this.intros.map((s) => shared(s.tokens, ids)), fromIntro = Math.max(0, ...fits), opening = this.intros[fits.indexOf(fromIntro)];
+    const fromEarly = early ? shared(early.tokens, ids) : 0;
     const kept = fresh ? undefined : this.contexts.take(ids, Math.max(fromIntro, fromEarly));
     if (kept) return this.fitted(kept, tokens);
     if (early && fromEarly > fromIntro) return this.fitted(early, tokens);
-    return intro && fromIntro > 0 ? intro.copy(fromIntro, this.roomy(tokens)) : undefined;
+    return opening && fromIntro > 0 ? opening.copy(fromIntro, this.roomy(tokens)) : undefined;
   }
 
   machineOf(seat: number): number {
@@ -584,8 +585,10 @@ export class FloorServer {
     }, from);
     if (!job.proof && !job.fresh) {
       this.contexts.put(r.session);
-      const introIds = this.introIds();
-      if (!job.empty && this.intro && shared(this.intro.tokens, introIds) < introIds.length && shared(r.session.tokens, introIds) === introIds.length) this.intro = r.session.copy(introIds.length);
+      // Another number of machines makes another intro, and this chat may have read it.
+      if (!job.empty) for (const [i, ids] of this.introIds().entries()) {
+        if (this.intros[i] && shared(this.intros[i].tokens, ids) < ids.length && shared(r.session.tokens, ids) === ids.length) this.intros[i] = r.session.copy(ids.length);
+      }
     }
     const ms = performance.now() - t0;
     const floorMs = Math.min(ms, r.session.workMs - worked + talk.workMs);

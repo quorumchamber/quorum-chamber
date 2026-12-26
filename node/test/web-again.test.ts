@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-const { checkOf, linkOf, marksOf, newSeed, readLink, TEMPERATURE, MOST } = await import(new URL('../../web/src/lib/again.ts', import.meta.url).href);
+const { checkOf, linkOf, marksOf, messagesOf, newSeed, readLink, TEMPERATURE, MOST, toldFor } = await import(new URL('../../web/src/lib/again.ts', import.meta.url).href);
 const words = '"Keep shining. Your light guides ships safely to shore."'.split(' '), print = 'c2582214d7cfaccf31268ce0812b104f275df11d1e206ec9e9212a97548cf0d0';
-const run = { q: 'What would you tell a lighthouse keeper, 100% & more #1?', seed: 'k3n8x2', max: 160, print, marks: marksOf(words, (w: string) => w.length / 2) };
+const run = { q: 'What would you tell a lighthouse keeper, 100% & more #1?', seed: 'k3n8x2', max: 160, print, marks: marksOf(words, (w: string) => w.length / 2), told: 'plain' };
 
 test('a link brings back what went into it, and never the answer', () => {
   const link = linkOf(run);
@@ -13,6 +13,20 @@ test('a link brings back what went into it, and never the answer', () => {
   assert.ok(link.startsWith('/again/#') && link.length < 260);
   for (const w of words.map((x: string) => x.replace(/\W/g, '')).filter((x: string) => x.length > 2 && !run.q.includes(x))) assert.ok(!link.includes(w), w);
   assert.deepEqual(readLink(linkOf({ ...run, q: '\ub4f1\ub300\uc9c0\uae30\uc5d0\uac8c \ubb50\ub77c\uace0 \ud560\ub798? 🌊' }).split('#')[1])!.q, '\ub4f1\ub300\uc9c0\uae30\uc5d0\uac8c \ubb50\ub77c\uace0 \ud560\ub798? 🌊');
+});
+
+test('a link remembers what the model was told, and one from before links did still gets the first words', () => {
+  const read = (l: string) => readLink(l.split('#')[1])!;
+  assert.equal(read(linkOf(run)).told, 'plain');
+  assert.equal(read(linkOf({ ...run, told: 'first' })).told, 'first');
+  assert.ok(!linkOf({ ...run, told: 'first' }).includes('&i='), 'the old kind looks as it always did');
+  const race = JSON.parse(readFileSync(new URL('../../web/src/data/race.json', import.meta.url), 'utf8'));
+  assert.deepEqual(messagesOf('hi', 'first'), [{ role: 'system', content: race.intro }, { role: 'user', content: 'hi' }]);
+  assert.equal(messagesOf('hi', 'plain')[0].content, 'You are a helpful assistant.');
+  assert.equal(toldFor('What is Quorum?'), 'first');
+  assert.equal(toldFor('Why is the sky blue?'), 'plain');
+  const at = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
+  assert.equal(at('../src/real/ofUs.ts'), at('../../web/src/lib/ofUs.ts'), 'the floor and the page tell the questions apart the same way');
 });
 
 test('a link that was cut short, stretched or made up is not one', () => {

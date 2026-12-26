@@ -1,9 +1,21 @@
 // A link that makes the live model write an answer again. It carries the question, the seed behind every pick of a word, and
 // the fingerprint of the first run. It doesn't carry the answer: a word is only its width and six bits of a hash, enough to
 // draw a bar and to tick the word off when it comes out again. So nobody can put words in the model's mouth by editing a link.
+import { HELPFUL, ofUs } from './ofUs.ts';
+
 export const PATH = '/again/', TEMPERATURE = 0.7, MOST = 160;
-export type Run = { q: string; seed: string; max: number; print: string; marks: Mark[] };
+/** first: made while the model was told about Quorum before every question. Such a link says nothing about it. */
+export type Run = { q: string; seed: string; max: number; print: string; marks: Mark[]; told: Told };
+export type Told = 'first' | 'plain';
 export type Mark = { /** quarters of an em, 63 at most */ wide: number; check: number };
+
+/** What the model was told before the answer. It goes along with the question, so a link keeps its answer when the live page changes its mind about this. */
+const TOLD: Record<Told, string> = {
+  first: "You are the live chamber of Quorum, running OLMoE-1B-7B-0125-Instruct, an open model from the Allen Institute for AI, split into 1,024 experts on 6 team machines. Quorum is a Solana project that will split GLM-5.2, a much larger open model, across its token holders' computers and pay them in USDC, not SOL, when their machine helps answer. Answer briefly.",
+  plain: HELPFUL,
+};
+export const toldFor = (q: string): Told => (ofUs(q) ? 'first' : 'plain');
+export const messagesOf = (q: string, told: Told) => [{ role: 'system' as const, content: TOLD[told] }, { role: 'user' as const, content: q }];
 
 const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_', LONGEST = 400, WORDS = 200;
 
@@ -21,7 +33,7 @@ const pack = (print: string) => btoa(String.fromCharCode(...print.match(/../g)!.
 const unpack = (s: string) => Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0).toString(16).padStart(2, '0')).join('');
 
 /** What comes after the address. Everything is behind the #, which a browser keeps to itself. */
-export const linkOf = (r: Run) => `${PATH}#${new URLSearchParams({ q: r.q, s: r.seed, m: String(r.max), f: pack(r.print), w: r.marks.map((m) => A[m.wide] + A[m.check]).join('') })}`;
+export const linkOf = (r: Run) => `${PATH}#${new URLSearchParams({ q: r.q, s: r.seed, m: String(r.max), f: pack(r.print), w: r.marks.map((m) => A[m.wide] + A[m.check]).join(''), ...(r.told === 'plain' && { i: '2' }) })}`;
 
 /** Reads a link back, or null when it isn't one or was cut off on its way. */
 export function readLink(hash: string): Run | null {
@@ -30,7 +42,7 @@ export function readLink(hash: string): Run | null {
   if (!/^[\w-]{43}$/.test(f) || !/^([\w-]{2})+$/.test(w) || w.length > 2 * WORDS) return null;
   const print = unpack(f);
   if (pack(print) !== f) return null;
-  return { q, seed, max, print, marks: w.match(/../g)!.map(([a, b]) => ({ wide: A.indexOf(a), check: A.indexOf(b) })) };
+  return { q, seed, max, print, told: p.get('i') === '2' ? 'plain' : 'first', marks: w.match(/../g)!.map(([a, b]) => ({ wide: A.indexOf(a), check: A.indexOf(b) })) };
 }
 
 /** Twelve letters nobody chose. */

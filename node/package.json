@@ -52,6 +52,7 @@
     "!dist/real/guests.js",
     "!dist/real/history.js",
     "!dist/real/mural.js",
+    "!dist/real/ofUs.js",
     "!dist/real/ondemand.js",
     "!dist/real/own.js",
     "!dist/real/pace.js",

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Arena, matmul, quantBatch, quantMatrix } from '../src/real/arena.ts';
 import { expertLeaf, forward, generate, LocalExperts, loadFloor, seatCount, Session, ShardedExperts, shared, topIds, type MoeConfig } from '../src/real/moe.ts';
 import { Contexts, FloorServer } from '../src/real/floor-server.ts';
+import { ofUs } from '../src/real/ofUs.ts';
 import { RealSeat, bandSeats } from '../src/real/seat.ts';
 import { Chamber, discoverMachines } from '../src/real/chamber.ts';
 import { Tokenizer } from '../src/real/tokenizer.ts';
@@ -319,18 +320,22 @@ test('kept conversations: the best match is taken out, old and extra ones are dr
   assert.equal(old.take([0, 1, 2], 0), null, 'expired');
 });
 
-test('a chat starts with the intro and drops its oldest turns to fit, a proof never gets the intro', () => {
+test('a chat starts with a line for the model and drops its oldest turns to fit, a proof starts with nothing', () => {
   const floor = new FloorServer({ c: TINY, source: new RandomSource(TINY), seatUrls: [], pricePerMCalls: 1n, creditMicro: 1n, host: '127.0.0.1', port: 0 });
   floor.tok = { encode: (s: string) => [...Buffer.from(s)], decode: () => '' } as unknown as Tokenizer;
   const text = (n: number, ch: string) => ch.repeat(n);
   const job = (messages: { role: 'user' | 'assistant'; content: string }[], proof: string | null = null) =>
     ({ messages, maxNew: 1, temperature: 0, topP: 1, seed: 's', proof, res: null, gone: false, window: 800 }) as unknown as Parameters<FloorServer['promptFor']>[0];
-  const intro = floor.introIds();
+  const [intro, us] = floor.introIds();
   const short = floor.promptFor(job([{ role: 'user', content: 'hi' }]));
-  assert.equal(shared(intro, short), intro.length, 'every chat starts with the intro tokens');
+  assert.equal(shared(intro, short), intro.length, 'an ordinary question starts with the short line');
+  const about = floor.promptFor(job([{ role: 'user', content: 'What is Quorum?' }]));
+  assert.equal(shared(us, about), us.length, 'a question about us starts with who we are');
+  const later = floor.promptFor(job([{ role: 'user', content: 'What is Quorum?' }, { role: 'assistant', content: 'A swarm.' }, { role: 'user', content: 'Why do cats purr?' }]));
+  assert.equal(shared(us, later), us.length, 'and so does the rest of that talk');
   const long = job([
-    { role: 'user', content: text(90, 'a') }, { role: 'assistant', content: text(90, 'b') },
-    { role: 'user', content: text(90, 'c') }, { role: 'assistant', content: text(90, 'd') },
+    { role: 'user', content: text(240, 'a') }, { role: 'assistant', content: text(240, 'b') },
+    { role: 'user', content: text(240, 'c') }, { role: 'assistant', content: text(240, 'd') },
     { role: 'user', content: 'last' },
   ]);
   const ids = floor.promptFor(long);
@@ -364,4 +369,11 @@ test('old turns are dropped two exchanges at a time, so the window start stays p
   }
   assert.ok(slid > 0, 'the chat outgrew the window');
   assert.ok(stable >= slid, `the window moved on ${slid} of ${stable + slid} turns`);
+});
+
+test('what is a question about us, and what is not', () => {
+  for (const q of ['What is Quorum?', 'who are you', 'Who made you?', 'Are you ChatGPT?', 'What model is this?', 'How do holders get paid?', 'What is a seat?', 'how do I claim seats', 'what can I do on this site', '\ub108\ub294 \ub204\uad6c\uc57c?', '\ucffc\ub7fc\uc774 \ubb50\uc57c', '¿Quién eres?', 'Tell me about yourself', 'Can I run GLM-5.2 at home?', 'what does $QRM do'])
+    assert.ok(ofUs(q), q);
+  for (const q of ['Why is the sky blue?', 'Can you write a poem?', 'What do you think about cats?', 'A theater has 20 rows of 15 seats. How many seats are there?', 'What is a black hole?', 'Why do we dream?', 'How do I center a div in CSS?', 'Who made the first car?', 'Where are the best beaches?', 'What is the capital of Australia?', 'Which country is the largest?', 'Name my cat. She steals socks.', 'What is Solana, in two sentences?', 'Is it safe to eat raw eggs?'])
+    assert.ok(!ofUs(q), q);
 });

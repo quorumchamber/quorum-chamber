@@ -112,10 +112,11 @@ test('a text is read in small steps while somebody is being answered, in big one
   assert.equal(one(both, 'done').fingerprint, one(alone, 'done').fingerprint);
 });
 
-test('a talk about a text is not told about this project, any other is', () => {
+test('only a talk that asks about this project is told about it', () => {
   const read = (messages: { role: string; content: string }[]) => Buffer.from(ch.floor.promptFor({ messages, proof: null } as Parameters<typeof ch.floor.promptFor>[0])).toString('latin1');
   const text = { role: 'user', content: pages(1300, 'k') }, said = { role: 'assistant', content: 'yes' }, q = { role: 'user', content: 'who?' };
-  assert.ok(read([q]).includes('Quorum'));
+  assert.ok(!read([q]).includes('Quorum') && read([q]).includes('You are a helpful assistant.'));
+  assert.ok(read([{ role: 'user', content: 'who are you?' }, said, q]).includes('Quorum'));
   for (const talk of [[text], [text, said, q], [q, said, text], [text, said, q, said, q]]) assert.ok(!read(talk).includes('Quorum') && read(talk).includes('Answer from the text'));
   assert.ok(!read([{ role: 'system', content: 'Be brief.' }, text]).includes('Answer from the text'), 'an app says its own');
 });

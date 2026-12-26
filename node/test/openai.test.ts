@@ -42,15 +42,17 @@ test('an app gets the words the page gets, whole or in pieces', async () => {
 });
 
 test('an answer the model ended itself says so, and one that ran out of room says that', async () => {
+  // Made-up weights stop when a word is drawn at random often enough, so words are drawn as evenly as the floor allows.
+  const even = { temperature: 1.2 };
   let seed = 0, done: any;
-  do done = (await native({ prompt: 'hello chamber', maxTokens: 150, seed: String(++seed) })).at(-1)!.data; while (!done.stopped && seed < 40);
+  do done = (await native({ prompt: 'hello chamber', maxTokens: 150, seed: String(++seed), ...even })).at(-1)!.data; while (!done.stopped && seed < 40);
   assert.ok(done.stopped && done.tokens < 150, 'some seed has to reach the model\'s own stop');
-  const whole = await (await ask({ ...ASK, max_tokens: 150, seed })).json();
+  const whole = await (await ask({ ...ASK, ...even, max_tokens: 150, seed })).json();
   assert.equal(whole.choices[0].finish_reason, 'stop');
   assert.equal(whole.usage.completion_tokens, done.tokens - 1, 'the stop itself is not a word');
-  const { all } = chunks(await (await ask({ ...ASK, max_tokens: 150, seed, stream: true })).text());
+  const { all } = chunks(await (await ask({ ...ASK, ...even, max_tokens: 150, seed, stream: true })).text());
   assert.equal(all.at(-1).choices[0].finish_reason, 'stop');
-  assert.equal((await (await ask({ ...ASK, max_tokens: done.tokens - 1, seed })).json()).choices[0].finish_reason, 'length');
+  assert.equal((await (await ask({ ...ASK, ...even, max_tokens: done.tokens - 1, seed })).json()).choices[0].finish_reason, 'length');
 });
 
 test('it lists the one model it has', async () => {

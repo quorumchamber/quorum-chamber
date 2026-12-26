@@ -1,5 +1,7 @@
 // The link that makes the live model write an answer again, for an answer that was given somewhere else than on the site.
 // It has to be the link web/src/lib/again.ts reads (test/telegram.test.ts holds the two together).
+import { ofUs } from './ofUs.ts';
+
 const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_', MOST_MARKS = 200;
 export const MOST = 160, LONGEST = 400;
 
@@ -17,5 +19,5 @@ export const emOf = (word: string) => [...word].reduce((w, ch) => w + (/[ilj.,'â
 export function linkOf(r: { q: string; seed: string; max: number; print: string; words: string[] }): string | null {
   if (!r.words.length || r.words.length > MOST_MARKS || r.q.length > LONGEST) return null;
   const w = r.words.map((x, i) => A[Math.max(1, Math.min(63, Math.round(emOf(x) * 4)))] + A[checkOf(x, i)]).join('');
-  return `/again/#${new URLSearchParams({ q: r.q, s: r.seed, m: String(r.max), f: Buffer.from(r.print, 'hex').toString('base64url'), w })}`;
+  return `/again/#${new URLSearchParams({ q: r.q, s: r.seed, m: String(r.max), f: Buffer.from(r.print, 'hex').toString('base64url'), w, ...(!ofUs(r.q) && { i: '2' }) })}`;
 }
