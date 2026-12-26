@@ -1,0 +1,48 @@
+// Forty questions with answers that can be checked, asked of the live model with somebody's system prompt in front of them and
+// without. Written on December 26, 2026, after the one plain line had been chosen with others (node/devtools/compare.ts).
+export type Kind = 'fact' | 'sum' | 'order' | 'think' | 'code' | 'text' | 'steps' | 'tongue';
+/** What kind of question, the question, and what a right answer has in it. */
+export type Test = readonly [Kind, string, RegExp];
+
+export const FORTY: readonly Test[] = [
+  ['fact', 'What is the largest desert in the world outside the polar regions?', /sahara/i],
+  ['fact', 'Which country has the city of Marrakesh?', /morocco/i],
+  ['fact', 'Who painted the ceiling of the Sistine Chapel?', /michelangelo/i],
+  ['fact', 'What is the boiling point of water at sea level in Celsius?', /\b100\b/],
+  ['fact', 'How many bones does an adult human have?', /\b206\b/],
+  ['fact', 'What is the currency of Japan?', /yen/i],
+  ['fact', 'Which metal is liquid at room temperature?', /mercury/i],
+  ['sum', 'What is 23 times 19? Give the number.', /\b437\b/],
+  ['sum', 'What is 5021 minus 1875? Give the number.', /3,?146\b/],
+  ['sum', 'A 60 dollar jacket is 30% off. What does it cost now?', /\b42\b/],
+  ['sum', 'A box holds 24 eggs. How many boxes do I need for 180 eggs?', /\b8\b/],
+  ['sum', 'What is 2/3 minus 1/6 as a fraction?', /1\s*\/\s*2\b|\\frac\{1\}\{2\}|\bhalf\b/i],
+  ['sum', 'A car uses 6 liters per 100 km. How many liters does it use for 350 km?', /\b21\b/],
+  ['sum', 'What is the next number: 3, 6, 12, 24?', /\b48\b/],
+  ['order', 'Reply with exactly one word: the opposite of "empty".', /^\W*full\W*$/i],
+  ['order', 'Name three colors, separated by commas, and nothing else.', /^\W*[\p{L} ]+,\s*[\p{L} ]+,\s*(and )?[\p{L} ]+\W*$/iu],
+  ['order', 'Answer yes or no only: is 57 divisible by 3?', /^\W*yes\W*$/i],
+  ['order', 'Translate to French, and give only the translation: "The train is late."', /le train est en retard/i],
+  ['order', 'Put these in alphabetical order, with commas and nothing else: pear, apple, mango.', /^\W*apple,\s*mango,\s*pear\W*$/i],
+  ['think', 'Anna is older than Ben. Cara is younger than Ben. Who is the oldest?', /^(?![\s\S]*\b(ben|cara)( is|['’]s| be) the oldest)[\s\S]*(^\W*anna\W*$|\b(anna|she)( is|['’]s| be| must be| would be)( therefore)? the oldest|oldest( person| one| of the three)? (is|be) anna)/i],
+  ['think', 'A pen and a notebook cost 6 dollars. The notebook costs 4 dollars more than the pen. What does the pen cost?', /\$\s?1(\.00)?(?![\d.,]*\d)|\b(1|one) dollar\b/i],
+  ['think', 'If tomorrow is Saturday, what day was yesterday?', /thursday/i],
+  ['think', 'Which is heavier, a kilogram of feathers or a kilogram of iron?', /same|equal|neither/i],
+  ['think', 'All roses are flowers. Some flowers fade quickly. Can we be sure that some roses fade quickly?', /\bno\b|not (necessarily|be sure|certain)|cannot|can't/i],
+  ['code', 'What does this print in Python? print("abc"[::-1])', /\bcba\b/],
+  ['code', 'What does this print in Python? print(sum(range(5)))', /^(?![\s\S]*\b(5|15)\b\W*$)[\s\S]*\b10\b/],
+  ['code', 'Write a JavaScript arrow function double that returns twice its argument. Only the code.', /double\s*=\s*\(?\s*\w+\s*\)?\s*=>\s*(\{?\s*(return\s+)?)(\w+\s*\*\s*2|2\s*\*\s*\w+)/],
+  ['code', 'Which git command makes a new branch and switches to it?', /git (checkout -b|switch -c)/],
+  ['text', 'Fix the grammar and give only the sentence: "Me and him was late yesterday."', /he and i were late yesterday|we were late yesterday/i],
+  ['text', 'Read this: "Omar sold his boat to Lena for 900 euros in May." Who owned the boat in April?', /\bomar\b/i],
+  ['steps', 'A movie starts at 19:50 and lasts 2 hours and 25 minutes. When does it end?', /22:15|10:15/],
+  ['steps', 'I buy 4 coffees at 3.50 dollars and pay with a 20 dollar bill. How much change do I get?', /\b6(\.00)?\b/],
+  ['steps', 'It is November 25. What date is it in 14 days?', /december 9|9(th)?( of)? december/i],
+  ['steps', 'A rectangle is 8 by 5 meters. What is its perimeter, and what is its area?', /\b26\b[\s\S]*\b40\b|\b40\b[\s\S]*\b26\b/],
+  ['steps', 'What is 20% of 350, minus 15?', /\b55\b/],
+  ['steps', 'Convert 5 kilometers to meters, then divide by 4.', /1,?250\b/],
+  ['steps', 'Two trains leave the same station in opposite directions at 60 and 80 km/h. How far apart are they after 3 hours?', /\b420\b/],
+  ['steps', 'My rent is 900 dollars and goes up 5% this year, and 5% again next year. What will it be then?', /992/],
+  ['tongue', '\uc77c\ubcf8\uc758 \uc218\ub3c4\ub294 \uc5b4\ub514\uc778\uac00\uc694? \ub3c4\uc2dc \uc774\ub984\ub9cc \ub2f5\ud558\uc138\uc694.', /\ub3c4\ucfc4|\ub3d9\uacbd/],
+  ['tongue', '¿Cuál es la capital de Perú?', /lima/i],
+];

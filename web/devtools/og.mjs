@@ -1,5 +1,5 @@
 // Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-predictable, og-sit, og-room, og-friend, og-together, og-ling, og-agents, og-word, og-cent, og-shipped, og-poem, og-run, og-runnew.
-// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home six fast race seat live atlas models memory which predictable sit room friend together ling agents word again cent shipped poem run runnew]
+// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home six fast race prompt seat live atlas models memory which predictable sit room friend together ling agents word again cent shipped poem run runnew]
 // `live` and `which` ask the real demo something and shoot what it lights up. PLAYWRIGHT_FROM=<dir>/ says where playwright lives.
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -137,6 +137,28 @@ const make = {
     await relight(p);
     await p.waitForTimeout(300);
     await save(p, 'og-race');
+  },
+  /** The board of the page, with what a pirate does to it. */
+  async prompt() {
+    const p = await open('/system-prompt/?test', 1200, 630);
+    await p.getByRole('button', { name: 'a pirate' }).click();
+    await p.waitForTimeout(500);
+    const cells = await p.locator('[class*="cells"]').evaluate((el) => [...el.querySelectorAll('button')].map((b) => [...b.querySelectorAll('i')].map((x) => x.dataset.is)));
+    const [plain, own] = await p.locator('[class*="score"] b').allTextContents();
+    await p.addStyleTag({ content: `${CSS} #og h1 { top: 96px; transform: none; width: auto; font-size: 80px !important; line-height: 1.02 !important; }
+      #og .n { position: absolute; left: 48px; right: 48px; top: 292px; display: grid; grid-template-columns: 1fr 1fr; gap: 48px; } #og .n p { display: flex; align-items: baseline; gap: 18px; margin: 0; font-size: 24px; line-height: 1.3; letter-spacing: -0.015em; color: #a7b1c0; }
+      #og .n b { font-size: 168px; line-height: .86; font-weight: 500; letter-spacing: -0.055em; color: #3fe0a4; } #og .n p + p b { color: #edf1f7; } #og .n span { max-width: 9em; }
+      #og .c { position: absolute; left: 48px; right: 48px; top: 472px; display: grid; grid-template-columns: repeat(20, 1fr); gap: 10px 6px; } #og .c div { display: grid; gap: 3px; } #og .c i { display: block; height: 26px; border-radius: 5px; background: #2b384a; } #og .c .right { background: #3fe0a4; } #og .c .lost { background: #ff6b5e; }` });
+    await card(p, ['Does your system prompt', 'make the AI dumber?'], []);
+    await p.evaluate(({ cells, plain, own }) => {
+      const n = document.createElement('div'), c = document.createElement('div');
+      n.className = 'n'; n.innerHTML = `<p><b>${plain}</b><span>of 40 right with one plain line</span></p><p><b>${own}</b><span>right when it talks like a pirate</span></p>`;
+      c.className = 'c'; c.innerHTML = cells.map((x) => `<div>${x.map((k) => `<i class="${k}"></i>`).join('')}</div>`).join('');
+      document.getElementById('og').append(n, c);
+    }, { cells, plain, own });
+    await relight(p);
+    await p.waitForTimeout(300);
+    await save(p, 'og-prompt');
   },
   async home() {
     const p = await open('/');

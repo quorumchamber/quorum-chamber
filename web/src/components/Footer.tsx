@@ -31,6 +31,7 @@ export function Footer() {
             <Link href="/600/">Answer for GLM-5.2</Link>
             <Link href="/fast/">Time your computer</Link>
             <Link href="/race/">Race the old demo</Link>
+            <Link href="/system-prompt/">Test your system prompt</Link>
             <Link href="/poem/">GLM-5.2 reads a poem</Link>
             <Link href="/shipped/">The first 48 hours</Link>
             <Link href="/record/">Rehearsal record</Link>
