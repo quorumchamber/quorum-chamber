@@ -679,8 +679,8 @@ export async function generate(a: Arena, f: FloorW, prompt: number[], experts: E
     if (id !== undefined) { gave.add(out.length); out.push(id); return id; }
     if (!logits) throw new Error('the model was not asked here');
     fp.update(new Uint8Array(logits.buffer, logits.byteOffset, logits.byteLength));
-    out.push(sample(logits, o.temperature, o.topP, rand, pen?.fits));
-    pen?.take(out.at(-1)!);
+    const said = sample(logits, o.temperature, o.topP, rand, pen?.fits);
+    out.push(pen?.take(said) ?? said);
     return out.at(-1)!;
   };
   /** What the form says comes next, as much of it as may go through in one pass. */

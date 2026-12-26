@@ -38,8 +38,7 @@ function write(form: Form, want: string | null, most = 400, seed = 'a') {
       else for (const id of [...(rest.toString().startsWith('\ufffd') ? [] : [clean]), ...ONE.filter((id) => tok.bytesOf(id)[0] === rest[0])]) if (said < 0 && pen.fits(id)) said = id;
       assert.ok(said >= 0 && pen.fits(said), `that may not come after ${JSON.stringify(tok.decode(out).slice(-30))}`);
     }
-    out.push(said);
-    pen.take(said);
+    out.push(pen.take(said));
     if (said === END) break;
   }
   return { text: tok.decode(out.filter((t) => t !== END)), pen, tokens: out };
@@ -75,7 +74,7 @@ test('the rest of a field is read ahead in the text, and a guess is never more t
   const text = 'Ana Ruiz (ana.ruiz@tiles.example) paid 1,150.40 and\n Bo Lind, bo@freight.example, paid 88.', form = formOf({ type: 'array', items: { type: 'object', properties: { who: { type: 'string' }, mail: { type: 'string' }, paid: { type: 'string' } } } });
   const want = '[\n    {"who": "Ana Ruiz", "mail": "ana.ruiz@tiles.example", "paid": "1,150.40"},\n    {"who": "Bo Lind", "mail": "bo@freight.example", "paid": "88"}\n]';
   const plain = write(form, want).tokens, pen = new Pen(form, abc, new Source(text)), out: number[] = [];
-  const draw = () => { const id = pen.full ? END : pen.next(999); if (id === undefined) { const said = plain[out.length]; assert.ok(pen.fits(said)); pen.take(said); out.push(said); return said; } out.push(id); return id; };
+  const draw = () => { const id = pen.full ? END : pen.next(999); if (id === undefined) { const said = plain[out.length]; assert.ok(pen.fits(said)); assert.equal(pen.take(said), said); out.push(said); return said; } out.push(id); return id; };
   let trips = 0, next = draw();
   while (next !== END) {
     trips++;

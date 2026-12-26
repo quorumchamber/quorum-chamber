@@ -324,15 +324,20 @@ export class Pen {
       const end = this.ending();
       if (end.length + this.spare >= left) { this.cut = true; this.due = end; this.places = [null]; return; }
     }
-    const run: number[] = [];
+    this.due = this.run([]);
+    for (const id of this.due) this.write(this.abc.of(id)!);
+  }
+
+  /** What was just written and all that has to follow it, as the tokens the model would read it as. */
+  private run(from: readonly number[]): number[] {
+    const run = [...from];
     let at = this.places;
     for (let b = sole(at); b >= 0; b = sole(at)) { run.push(b); at = step(at, b); }
-    if (!run.length) return;
+    if (run.length === from.length) return [];
     const ids = this.abc.read(Uint8Array.from(run));
     // A space belongs to the word or number after it, which is the model's to choose.
-    if (at.some((p) => p) && /\s$/.test(new TextDecoder().decode(this.abc.of(ids.at(-1)!)!))) ids.pop();
-    for (const id of ids) this.write(this.abc.of(id)!);
-    this.due = ids;
+    if (run.length > from.length + 1 && at.some((p) => p) && /\s$/.test(new TextDecoder().decode(this.abc.of(ids.at(-1)!)!))) ids.pop();
+    return ids;
   }
 
   private write(bytes: Uint8Array) {
@@ -370,7 +375,7 @@ export class Pen {
     const begun = this.begun, at = begun.trim() ? this.source.find(begun, this.read) : -1;
     if (at < 0 || begun.includes('\\')) return out;
     const end = this.source.end(at, at + begun.length, this.long.get(top)), rest = this.source.text.slice(at + begun.length, end), pen = this.copy();
-    const ahead = (ids: number[]) => { for (const id of ids) { if (out.length >= most || !pen.fits(id)) return false; out.push({ id, asked: true }); pen.take(id); } return true; };
+    const ahead = (ids: number[]) => { for (const id of ids) { if (out.length >= most || !pen.fits(id)) return false; out.push({ id: pen.take(id), asked: true }); } return true; };
     if (/["\\]/.test(rest) || (rest && !ahead(this.abc.read(utf8.encode(rest))))) return out;
     // The mark that ends a field goes with what follows it.
     let after = this.places[0]!.then, close = '"';
@@ -388,9 +393,20 @@ export class Pen {
     return !!bytes && walk(this.places, bytes).length > 0;
   };
 
-  /** What the model said. */
-  take(id: number) {
-    if (this.abc.eos.includes(id)) this.places = [null]; else this.write(this.abc.of(id)!);
+  /**
+   * Writes what the model said, and gives back the token that stands for it. A field may be ended with a quote, or a quote
+   * and a comma: the same thing in the form, so it goes on with the token that text usually has there.
+   */
+  take(id: number): number {
+    if (this.abc.eos.includes(id)) { this.places = [null]; return id; }
+    const bytes = this.abc.of(id)!;
+    this.write(bytes);
+    const [first, ...rest] = this.run(Array.from(bytes));
+    if (first === undefined) return id;
+    const all = [first, ...rest].flatMap((t) => Array.from(this.abc.of(t)!));
+    this.write(Uint8Array.from(all.slice(bytes.length)));
+    this.due = rest;
+    return first;
   }
 }
 
