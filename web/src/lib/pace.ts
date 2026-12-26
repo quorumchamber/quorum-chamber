@@ -1,6 +1,6 @@
 // How long computers need for the 600 expert calls of one GLM-5.2 word: what the floor has counted (node/src/real/pace.ts),
 // and the link that carries somebody's time.
-import { FLOOR } from './floor.ts';
+import { FLOOR, post } from './floor.ts';
 
 export const NAMES = { mac: ['Mac', 'Macs'], windows: ['Windows PC', 'Windows PCs'], linux: ['Linux computer', 'Linux computers'], iphone: ['iPhone', 'iPhones'], ipad: ['iPad', 'iPads'], android: ['Android phone', 'Android phones'], other: ['computer', 'others'] } as const;
 export type Kind = keyof typeof NAMES;
@@ -29,7 +29,7 @@ export function middle(bins: readonly number[]): number {
 
 export const board = () => fetch(`${FLOOR}/v1/pace`).then(async (r) => (r.ok ? readBoard(await r.json()) : null)).catch(() => null);
 /** `quiet`: this browser was counted before, or it is one of our own checks. */
-export const tellPace = (ms: number, kind: Kind, quiet: boolean) => fetch(`${FLOOR}/v1/pace`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ms: Math.round(ms * 10) / 10, kind, quiet }) }).then(async (r) => (r.ok ? ((await r.json()) as { others: number; slower: number; counted: boolean }) : null)).catch(() => null);
+export const tellPace = (ms: number, kind: Kind, quiet: boolean) => post('/v1/pace', { ms: Math.round(ms * 10) / 10, kind, quiet }).then(async (r) => (r.ok ? ((await r.json()) as { others: number; slower: number; counted: boolean }) : null)).catch(() => null);
 
 /** /fast/13/ is 0.13 seconds and /fast/114/ is 2.4: hundredths below a second, then tenths. web/devtools/doors.mjs writes a page for each. */
 export const DIAL = 191;

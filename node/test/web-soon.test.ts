@@ -72,3 +72,12 @@ test('only a short question of two words or more is begun, sooner when it looks 
   assert.deepEqual(['Why?', 'Whyever', 'Why now?', `${'long '.repeat(70)}`].map(worthBeginning), [false, false, true, false]);
   assert.ok(pauseAfter('Why is it dark?') < pauseAfter('Why is it da') && pauseAfter('He said "why?"') === pauseAfter('Why?'));
 });
+
+test('a question goes out as plain text, so a browser sends it without asking the floor for leave first', async () => {
+  const { chat, post } = await import(new URL('../../web/src/lib/floor.ts', import.meta.url).href), real = globalThis.fetch, sent: Request[] = [];
+  globalThis.fetch = (async (u: string, o: RequestInit) => { sent.push(new Request(u, o)); return new Response('', { headers: { 'content-type': 'text/event-stream' } }); }) as typeof fetch;
+  try { await chat({ messages: [{ role: 'user', content: 'Hi é' }] }, {}); await post('/v1/go', { id: 'page0001' }); await chat({ messages: [] }, {}, undefined, 'qrm_key'); } finally { globalThis.fetch = real; }
+  assert.deepEqual(sent.map((r) => [...r.headers.keys()].join()), ['content-type', 'content-type', 'authorization,content-type']);
+  assert.ok(sent.every((r) => r.headers.get('content-type')!.startsWith('text/plain')));
+  assert.equal((await sent[0].json()).messages[0].content, 'Hi é');
+});

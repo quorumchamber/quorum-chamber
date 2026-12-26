@@ -138,9 +138,13 @@ export type ChatBody = { messages?: { role: 'system' | 'user' | 'assistant'; con
 /** POST a chat and dispatch the server-sent events as they arrive. Resolves when the stream ends. */
 export const chat = (body: ChatBody, on: Handlers, signal?: AbortSignal, seatKey?: string) => told('chat', body, on, signal, seatKey);
 
+/** Sends JSON to the floor. It isn't called JSON: a browser asks for leave first, a whole trip there and back, before it sends anything it can't call plain text. */
+export const post = (path: string, body: unknown, o: { signal?: AbortSignal; key?: string } = {}) =>
+  fetch(`${FLOOR}${path}`, { method: 'POST', body: JSON.stringify(body), signal: o.signal, ...(o.key && { headers: { authorization: `Bearer ${o.key}` } }) });
+
 /** Sends something to the floor and hands over what it says, event by event. */
 export async function told(path: 'chat' | 'early' | 'foresee' | 'sit' | 'watch', body: unknown, on: object, signal?: AbortSignal, seatKey?: string): Promise<void> {
-  const res = await fetch(`${FLOOR}${path === 'watch' ? '/pay' : ''}/v1/${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(seatKey && { authorization: `Bearer ${seatKey}` }) }, body: JSON.stringify(body), signal });
+  const res = await post(`${path === 'watch' ? '/pay' : ''}/v1/${path}`, body, { signal, key: seatKey });
   if (!res.ok || !res.body) {
     let msg = `the floor answered ${res.status}`;
     try {

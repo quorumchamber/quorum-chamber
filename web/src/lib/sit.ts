@@ -1,6 +1,6 @@
 // Sitting in for a while without a wallet: the floor reads a book out loud and sends this browser the calls of one seat
 // (node/src/real/guests.ts). This file turns what it sends into words on a page, and a call into the fingerprint of its answer.
-import { FLOOR, told } from './floor.ts';
+import { FLOOR, post, told } from './floor.ts';
 import { OLMOE, type MoeSeats } from './moe.ts';
 
 /** `at`: the token's place in `words`. The last is the vector, base64. */
@@ -99,7 +99,7 @@ export function part(done: number, all: number): string {
 
 /** Tells the floor what this browser worked out. `words`: those of the whole book that got their color by it. Null when it no longer knows us. */
 export async function report(id: string, got: [number, string][]): Promise<{ answered: number; same: number; words?: number[] } | null> {
-  const r = await fetch(`${FLOOR}/v1/sat`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, got }) });
+  const r = await post('/v1/sat', { id, got });
   return r.ok ? r.json() : null;
 }
 

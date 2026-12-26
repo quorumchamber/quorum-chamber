@@ -1,6 +1,6 @@
 // The 600 experts GLM-5.2 asked for one word, answered again by the browsers of whoever comes by. The floor hands them out
 // and compares the fingerprints of the answers (node/src/real/crowd.ts); real.ts reads and checks the expert itself.
-import { FLOOR } from './floor.ts';
+import { FLOOR, post } from './floor.ts';
 import { GlmSeats, type GlmShape } from './glmTab.ts';
 
 export const GLM52: GlmShape = { name: 'GLM-5.2', hidden: 6144, inter: 2048, first: 3, layers: 75, experts: 256 };
@@ -27,7 +27,7 @@ export async function board(): Promise<Board | null> {
   return b && cells.length === OF ? { cells, done: b.done, busy: new Set(b.busy), experts: Uint8Array.from(atob(b.experts), (c) => c.charCodeAt(0)) } : null;
 }
 async function tell<T>(what: 'take' | 'done' | 'sign', body: unknown): Promise<T | null> {
-  const r = await fetch(`${FLOOR}/v1/600/${what}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
+  const r = await post(`/v1/600/${what}`, body).catch(() => null);
   return r?.ok ? (r.json() as Promise<T>) : null;
 }
 /** `test`: one of our own checks. It is handed an expert like anybody and leaves nothing on the board. */

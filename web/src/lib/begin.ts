@@ -1,5 +1,5 @@
 // An answer begun on one page and read on another: the front page's box starts it, and /live/ takes it over.
-import { chat, FLOOR, getStatus, type Status } from './floor.ts';
+import { chat, getStatus, post, type Status } from './floor.ts';
 import { newId } from './readEarly.ts';
 import { askingPass } from './seatPass.ts';
 import { Soon } from './soon.ts';
@@ -7,7 +7,7 @@ import { Soon } from './soon.ts';
 /** How long an answer in the live chamber may be, in tokens: a page. */
 export const A_PAGE = 400;
 
-export const newSoon = () => new Soon(newId(), chat, (id) => void fetch(`${FLOOR}/v1/go`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }) }).catch(() => {}));
+export const newSoon = () => new Soon(newId(), chat, (id) => void post('/v1/go', { id }).catch(() => {}));
 
 let left: Soon | null = null, seen: Status | null = null;
 export function leaveSoon(s: Soon) { left = s; }

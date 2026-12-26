@@ -14,7 +14,7 @@ export const sseOut = (res: ServerResponse): Out => ({ event: (name, data) => ss
 export function cors(req: IncomingMessage, res: ServerResponse): boolean {
   res.setHeader('access-control-allow-origin', '*');
   if (req.method !== 'OPTIONS') return false;
-  res.writeHead(204, { 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': req.headers['access-control-request-headers'] ?? 'content-type, authorization' });
+  res.writeHead(204, { 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': req.headers['access-control-request-headers'] ?? 'content-type, authorization', 'access-control-max-age': '7200' });
   res.end();
   return true;
 }

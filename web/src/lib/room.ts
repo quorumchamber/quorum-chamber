@@ -1,6 +1,6 @@
 // A conversation several people share by a link (node/src/real/rooms.ts): what the floor says about it, turned into what the
 // page shows, and the connection that keeps it up to date.
-import { FLOOR, hear } from './floor.ts';
+import { FLOOR, hear, post } from './floor.ts';
 import { hues, wordAt } from './own.ts';
 
 export type Person = { id: number; name: string; seat: number; on: boolean; /** One more, held as well. */ second?: number | null };
@@ -76,7 +76,7 @@ export const linkTo = (room: string, site = 'https://quorumchamber.com') => `${s
 
 export async function tell(room: string, what: 'say' | 'lend' | 'did', body: object): Promise<{ ok: boolean; status: number; body: { error?: string; seat?: number | null } }> {
   try {
-    const r = await fetch(`${FLOOR}/v1/room/${room}/${what}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const r = await post(`/v1/room/${room}/${what}`, body);
     return { ok: r.ok, status: r.status, body: await r.json().catch(() => ({})) };
   } catch {
     return { ok: false, status: 0, body: { error: 'The room can’t be reached. Check the connection and try again.' } };
