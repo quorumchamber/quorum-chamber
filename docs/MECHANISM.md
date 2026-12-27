@@ -1,6 +1,6 @@
 # How Quorum works
 
-Quorum seats one open mixture-of-experts model across many machines. The person asking keeps the words, the context and the routing on their own machine. Token holders keep the experts in memory and are paid in USDC every time one of their experts is called. The rules that decide who may hold a seat, and who gets paid, live in a Solana program.
+Quorum seats one open mixture-of-experts model across many machines. The person asking keeps the words, the context and the routing on their own machine. Token holders keep the experts in memory and are paid in USDC every time one of their experts is called. The rules that decide who may hold a seat, and who gets paid, live in a Solana program. This page describes that design. Today a smaller model answers from six machines run by the team, the team pays for the calls holders check, at most $1 a day for everybody together, and no holder has been paid yet.
 
 The first model is **GLM-5.2**: 744B parameters, 78 layers, 256 routed experts per expert layer, 8 called per token.
 
@@ -54,7 +54,7 @@ The program reads the node wallet's token balance:
 - **when seats are claimed**: the wallet must hold `seat_unit` tokens per seat (1,000),
 - **every time money moves to the node**: the same check, again.
 
-Nothing is locked and nothing is slashed. The program reads the wallet. A wallet that sells below its seat count is refused payment for those seats until it holds enough again or gives seats back. Holding is how you get paid, and it is enforced by the chain, not by a promise.
+Nothing is locked and nothing is slashed. The program reads the wallet. A wallet that sells below its seat count is refused payment for those seats until it holds enough again or gives seats back. Without the tokens a seat isn't paid, and that is checked on chain each time.
 
 **Reaching a seat.** A node registers the HTTPS address floors use to call it. A machine with no public address, such as a laptop behind a home router, opens one connection out to a **relay** instead and is called at `<relay>/k/<node key>`. To take that path the node signs a fresh challenge with its node key, so no one else can answer for it. The relay passes the call and the reply and nothing else. Vouchers name the node and the program pays the node's own wallet, so a relay cannot take what a seat earns. Anyone can run a relay, and a node can move to another one or to its own address at any time.
 
@@ -156,3 +156,4 @@ Program tests (LiteSVM, 17 + 2 unit) and node tests (14) cover the rest.
 | 2026-12-24 | Quorum | §5 why answers from different machines can be compared: whole-number sums, with a figure that adds one real neuron in any order |
 | 2026-12-24 | Quorum | §5 a graphics card gives the same bytes; the seat page tries it on the reader's own |
 | 2026-12-24 | Quorum | §3 when laptops close: several holders on a seat, what empty seats cost (measured on OLMoE), with a figure to try |
+| 2026-12-27 | Quorum | Intro says what is running today: a smaller model on six team machines, the team pays, no holder has been paid yet |

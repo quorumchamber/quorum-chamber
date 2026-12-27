@@ -32,7 +32,7 @@ export function What() {
       <div className="wrap">
         <p className="kicker">What Quorum is</p>
         <div className={s.top}>
-          <h2 className="display"><Words>Run by its holders.</Words><br /><span className="lit"><Words>Paid to its holders.</Words></span></h2>
+          <h2 className="display"><Words>Made to be run</Words><br /><span className="lit"><Words>by its holders.</Words></span></h2>
           <p className="lede">
             Big AI usually lives in one company&rsquo;s data center, and everything you pay for it goes there. Quorum is being built the other way round: the model in the spare memory of the people who hold the token, 20 MB at a time, and what an answer costs paid to the holders whose seats did the work. Today a smaller model answers, from six machines of ours.
           </p>
