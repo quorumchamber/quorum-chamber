@@ -68,6 +68,7 @@
     "!dist/real/sort.js",
     "!dist/real/telegram.js",
     "!dist/real/till.js",
+    "!dist/real/typos.js",
     "!dist/real/which.js",
     "!dist/real/wire.js",
     "README.md"

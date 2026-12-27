@@ -1,0 +1,129 @@
+// Finds what is misspelled in somebody's text and leaves the rest alone. The model is asked to write the text out without its
+// mistakes, but it never writes: the text itself is laid down as the answer and read in one go, and at every word we look at what the
+// model would have put there. Only where that is the same word put right does it get to write, and only that word.
+import { wordsIn, type Vocab } from './foresee.ts';
+
+/** A place in the text: `words` of them from `word` on (none: something is missing in front of it) should read `now`. */
+export type Mend = { word: number; words: number; now: string; margin: number };
+
+/** The conversation the text is read in. `read` says what the model wants after each token; `aside` reads on from `at` without a trace. */
+export type Mind = { pos: () => number; read: (ids: number[]) => Promise<Float64Array[]>; back: (pos: number) => void; aside: (at: number) => (id: number) => Promise<Float64Array> };
+
+const FORMS = ['is are was were am be been being', 'has have had', 'do does did', 'a an the', 'of have', 'who how whom which that what', 'their there they’re they', 'to too two', 'then than', 'this these that those', 'me i my', 'not no now know', 'us our we', 'he his him', 'she her', 'your you’re you', 'its it’s it', 'much many', 'less fewer', 'accept except', 'where were we’re wear', 'whose who’s', 'good well', 'from form', 'by buy bye', 'in on at', 'for to', 'will would', 'can could', 'go goes went gone', 'get gets got'].map((s) => new Set(s.replace(/’/g, "'").split(' ')));
+const SMALL = new Set(['a', 'an', 'the', 'to', 'of', 'is', 'are', 'was', 'in', 'on', 'at', 'for', 'and', 'be', 'it', 'have', 'with']);
+
+/** A word between the marks around it. */
+export function bare(word: string): [front: string, core: string, end: string] {
+  const m = /^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}]*)$/su.exec(word)!;
+  return [m[1], m[2], m[3]];
+}
+
+/** Letters to change, put in, leave out or swap to get from one word to the other. */
+export function steps(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array<number>(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[a.length][b.length];
+}
+
+/** How much surer of `b` than of `a` the model has to be before `b` counts as the same word put right. Infinity: another word. */
+export function bar(a: string, b: string, t = { near: 1, form: 2, far: 4 }): number {
+  const x = a.toLowerCase(), y = b.toLowerCase(), plain = (s: string) => s.replace(/['\s-]/g, '');
+  if (/\p{N}/u.test(a + b)) return Infinity;
+  if (x === y) return a === 'i' && b === 'I' ? t.near : Infinity;
+  if (plain(x) === plain(y)) return t.near;
+  if (FORMS.some((f) => f.has(x) && f.has(y))) return t.form;
+  const n = steps(plain(x), plain(y)), long = Math.max(x.length, y.length);
+  if (n === 1 && long > 3 || n === 2 && long > 5 || n === 3 && long > 8) return t.near;
+  return x[0] === y[0] && n / long <= 0.75 && long > 3 ? t.far : Infinity;
+}
+
+const sum = (l: Float64Array, ok?: boolean[]) => { let max = -Infinity, n = 0; for (let i = 0; i < l.length; i++) if ((!ok || ok[i]) && l[i] > max) max = l[i]; for (let i = 0; i < l.length; i++) if (!ok || ok[i]) n += Math.exp(l[i] - max); return max + Math.log(n); };
+const top = (l: Float64Array, ok?: boolean[]) => { let b = -1; for (let i = 0; i < l.length; i++) if ((!ok || ok[i]) && (b < 0 || l[i] > l[b])) b = i; return b; };
+
+export async function* mend(o: { ids: readonly number[]; first: Float64Array; mind: Mind; vocab: Vocab; say: (ids: number[]) => string; bars?: { near: number; form: number; far: number }; trace?: (t: object) => void }): AsyncGenerator<Mend> {
+  const { ids, mind, vocab: v, say } = o, words = wordsIn(ids, v), spell = (w: number) => say(ids.slice(...words[w]) as number[]).trim(), goesOn = (id: number) => v.letters[id] && !/^\s/.test(v.text[id]) || /^['’-]\p{L}*$/u.test(v.text[id]);
+  let at = 0, first = o.first;
+  while (at < words.length) {
+    const start = words[at][0], base = mind.pos(), rest = ids.slice(start), after = [first, ...await mind.read(rest)], wants = (k: number) => after[k - start], place = (k: number) => base + k - start;
+    /** What the model writes from token `k` on until its word is over, and what it would write behind it. */
+    const write = async (k: number, id: number, more = 0) => {
+      const read = mind.aside(place(k)), out: number[] = [];
+      let l: Float64Array, odds = 0;
+      for (let t = id; ;) {
+        out.push(t);
+        l = await read(t);
+        t = top(l);
+        if (out.length >= 7 || !goesOn(t) && !(more > 0 && v.opens[t] && more--)) return { out, odds, next: t };
+        odds += l[t] - sum(l);
+      }
+    };
+    let did: (Mend & { ids: number[] }) | null = null;
+    for (let w = at; w < words.length && !did; w++) {
+      const [from, to] = words[w], word = spell(w), [, core] = bare(word), opens = v.opens[ids[from]];
+      if (!core) continue;
+      let miss = -1, best = -1;
+      for (let k = from; k < to && miss < 0; k++) {
+        if (!v.letters[ids[k]]) continue;
+        const b = top(wants(k), k === from && opens ? v.opens : undefined);
+        if (v.low[b] !== v.low[ids[k]] || (ids[k] !== b && core === 'i')) { miss = k; best = b; }
+      }
+      // The word is there, and the model would have made it longer.
+      if (miss < 0 && v.letters[ids[to - 1]]) { const b = top(wants(to)); if (goesOn(b)) { miss = to; best = b; } }
+      if (miss < 0) continue;
+      const ok = miss === from && opens ? v.opens : undefined, l = wants(miss), head = l[best] - sum(l, ok);
+      let own = miss < to ? l[ids[miss]] - sum(l, ok) : miss < ids.length ? l[ids[miss]] - sum(l) : 0;
+      for (let k = miss + 1; k < to; k++) if (v.letters[ids[k]]) own += wants(k)[ids[k]] - sum(wants(k));
+      const prev = w ? bare(spell(w - 1))[1].toLowerCase() : '', twice = prev === core.toLowerCase();
+      // Whatever it goes on to write can only make it less likely.
+      if (!twice && head - own <= (o.bars?.near ?? 1)) continue;
+      const kept = ids.slice(from, miss), wrote = await write(miss, best), now = bare(say([...kept, ...wrote.out]).trim())[1], margin = head + wrote.odds - own, next = w + 1 < words.length ? bare(spell(w + 1))[1] : '';
+      o.trace?.({ word, now, margin: Math.round(margin * 100) / 100, own: Math.round(own * 100) / 100, then: v.text[wrote.next] });
+      const set = (words: number, now: string, tokens: number[]) => { did = { word: w, words, now, margin, ids: tokens }; }, bars = o.bars, low = now.toLowerCase();
+      const marks = (many: number) => { const [a] = bare(word), [, , z] = bare(spell(w + many - 1)); return [a, z]; };
+      if (twice && prev !== 'that' && prev !== 'had' && own < -2) { set(1, '', []); continue; }
+      if (!now) continue;
+      // “some one”: the model would have written the two in one.
+      if (next && low === (core + next).toLowerCase() && margin > 1) { const [a, z] = marks(2); set(2, a + now + z, [...kept, ...wrote.out]); continue; }
+      // “alot”: it would have written it in two.
+      if (core.length > now.length && core.toLowerCase().startsWith(low) && v.opens[wrote.next]) {
+        const two = await write(miss, best, 1), said = bare(say([...kept, ...two.out]).trim())[1];
+        if (said.replace(/\s/g, '').toLowerCase() === core.toLowerCase() && margin > 1) { const [a, z] = marks(1); set(1, a + said + z, [...kept, ...two.out]); continue; }
+      }
+      // A small word is missing in front of this one.
+      if (miss === from && SMALL.has(low) && v.low[wrote.next] === v.low[ids[from]] && !SMALL.has(core.toLowerCase()) && margin > (bars?.far ?? 4)) { set(0, now, wrote.out); continue; }
+      if (margin > bar(core, now, bars)) { const [a, z] = marks(1); set(1, a + now + z, [...kept, ...wrote.out]); }
+    }
+    const fix = did as (Mend & { ids: number[] }) | null;
+    if (!fix) return;
+    const { ids: tokens, ...said } = fix, from = words[fix.word][0], tail = fix.words ? [...ids.slice(...words[fix.word + fix.words - 1])].slice(-1).filter((id) => fix.now && !v.letters[id]) : [];
+    mind.back(place(from));
+    const put = [...tokens, ...tail];
+    first = put.length ? (await mind.read(put)).at(-1)! : wants(from);
+    yield said;
+    at = fix.word + fix.words;
+  }
+}
+
+export const MOST_LETTERS = 4000;
+export const ASK = 'Fix the typos in this text. Change nothing else.\n\n';
+/** One part of a text that is read by itself: its words, and where each stands in the whole. */
+export type Stretch = { text: string; words: { from: number; to: number }[] };
+
+/** Cuts a text at the ends of its sentences and lines, into parts of about `about` words. Quotes become the plain ones a model writes. */
+export function stretches(text: string, about = 14): Stretch[] {
+  const all: Stretch[] = [], plain = text.replace(/[’‘]/g, "'").replace(/[“”]/g, '"');
+  let now: Stretch['words'] = [];
+  const over = () => { if (now.length) all.push({ text: now.map((w) => plain.slice(w.from, w.to)).join(' '), words: now }); now = []; };
+  for (const m of plain.matchAll(/\S+/g)) {
+    const from = m.index, to = from + m[0].length;
+    if (now.length && /\n\s*\n|\n\s*[-*•\d]/.test(plain.slice(now.at(-1)!.to, from) + m[0][0])) over();
+    now.push({ from, to });
+    if (now.length >= 80 || (now.length >= about && /[.!?…:]["')\]]*$/.test(m[0]))) over();
+  }
+  over();
+  return all;
+}
