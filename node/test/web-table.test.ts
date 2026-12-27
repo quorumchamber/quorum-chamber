@@ -7,7 +7,7 @@ import { grid } from '../src/real/term.ts';
 import { randomChamber } from './random-moe.ts';
 
 const web = new URL('../../web/src/', import.meta.url);
-const { askAll, askOf, csv, cuts, LONGEST, MOST_COLUMNS, named, once, partsOf, restOf, rowsIn, sheet, tableOf, TRIES } = await import(new URL('lib/table.ts', web).href);
+const { askAll, askOf, csv, cuts, LONGEST, MOST_COLUMNS, named, once, over, partsOf, real, restOf, rowsIn, sheet, tableOf, TRIES } = await import(new URL('lib/table.ts', web).href);
 type Part = { at: number; text: string; said: string; rest?: true };
 const whole = (text: string, said: string): Part[] => [{ at: 0, text, said }];
 const words = (text: string, said: string) => tableOf(whole(text, said)).map((r: { cuts: ([number, number] | null)[] }) => r.cuts.map((c) => c && text.slice(...c)));
@@ -128,7 +128,35 @@ test('a note sent as a file comes back as a table or as something for a spreadsh
       assert.match(said, why);
     }
     assert.equal((await fetch(`${url}/ask/table/a`, { headers: { accept: 'text/html' }, redirect: 'manual' })).status, 302, 'somebody who only looks goes to the page');
+    // A model that makes a third one up and would go on is left there and then.
+    type Join = (job: { out: { event: (name: string, data: unknown) => void } }) => () => void;
+    const f = floor as unknown as { join: Join; tables: number }, real_ = f.join;
+    let left_ = 0;
+    f.join = ({ out }) => { for (const text of ['[{"who":"Ann","how much":"40"},', '{"who":"Bo","how much":"12"},', '{"who":"Bo","how much":"77"}', ',{"who":"', 'Bo"']) setImmediate(() => out.event('token', { text })); return () => { left_++; }; };
+    const made = await (await put('/who,how+much?test')).text();
+    assert.match(made, /Ann +40\n +Bo +12\n\n?$/); assert.deepEqual([left_, f.tables], [1, 0]);
+    f.join = real_;
   } finally {
     await close();
   }
+});
+
+test('a row with nothing of its own from the text ends the table, and nobody waits for more of it', async () => {
+  const text = 'Monday Ana does 8 hours. Tuesday it is Ben with 6. Wednesday Ana again, 5 hours.', row = (day: string, who: string, hours: string) => JSON.stringify({ day, who, hours });
+  const right = [row('Monday', 'Ana', '8'), row('Tuesday', 'Ben', '6'), row('Wednesday', 'Ana', '5')], made = [...right, row('Thursday', 'Ben', '6'), row('Friday', 'Ana', '7')];
+  const cells = (said: string, live = false) => tableOf(whole(text, said), live).map((r: { cells: string[] }) => r.cells[0]);
+  assert.deepEqual(cells(`[${made.join(',')}]`), ['Monday', 'Tuesday', 'Wednesday']);
+  assert.deepEqual(cells(`[${right.join(',')}]`), ['Monday', 'Tuesday', 'Wednesday']);
+  // While it is being written nothing is known about it yet. Once the next one begins it is gone, and that one never shows.
+  const thursday = `[${made.slice(0, 4).join(',')}`, next = `${thursday},{"day":"Fri`;
+  assert.equal(over({ at: 0, text, said: thursday }), false); assert.equal(cells(thursday, true).length, 4);
+  assert.equal(over({ at: 0, text, said: next }), true); assert.deepEqual(cells(next, true), ['Monday', 'Tuesday', 'Wednesday']);
+  assert.equal(over({ at: 0, text, said: `[${right.join(',')},{"day":"` }), false);
+  // One client twice, words put differently next to a place of its own, and a row in other words altogether: all of them stay.
+  assert.deepEqual(real('Order 12 for Delta, 300. Order 13 for Delta, 450.', [['12', 'Delta', '300'], ['13', 'Delta', '450']]).length, 2);
+  assert.deepEqual(real('blue mugs 14. Bog roll, 30ish, D1', [['blue mugs', '14', ''], ['toilet paper', '30', 'D1'], ['napkins', '9', '']]).length, 3);
+  // Stopped there, it still gets asked about what comes after the last row that was true.
+  const longer = `${text} Thursday Carl takes 9 hours and Friday is Dora, 4 hours.`, parts = partsOf(longer), asked: string[] = [];
+  await askAll(parts, async (p: { text: string; said: string }) => { asked.push(p.text); p.said = asked.length === 1 ? `[${[...right, row('Sunday', 'Ben', '6')].join(',')},{"day":"` : `[${row('Thursday', 'Carl', '9')},${row('Friday', 'Dora', '4')}]`; });
+  assert.match(asked[1], /^Thursday Carl/); assert.deepEqual(tableOf(parts).map((r: { cells: string[] }) => r.cells[1]), ['Ana', 'Ben', 'Ana', 'Carl', 'Dora']);
 });

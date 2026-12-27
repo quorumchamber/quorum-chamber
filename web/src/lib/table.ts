@@ -144,6 +144,25 @@ export function once(text: string, rows: readonly string[][]): string[][] {
   return rows.filter((r, i) => r.some((c) => c.trim()) && !seen.has(key(i)) && seen.add(key(i)));
 }
 
+/**
+ * The rows before the first one that was made up. A model that goes on after the last thing in the text takes something it had
+ * already and writes a new number next to it: words that aren't there, and none that an earlier row doesn't have.
+ */
+export function real(text: string, rows: string[][]): string[][] {
+  const places = cuts(text, rows), had = rows[0]?.map(() => new Set<number>()) ?? [];
+  const end = rows.findIndex((r, i) => {
+    const found = places[i], own = found.some((c, j) => c && !had[j]?.has(c[0]));
+    found.forEach((c, j) => { if (c) had[j]?.add(c[0]); });
+    return !own && found.some(Boolean) && r.some((c, j) => c.trim() && !found[j]);
+  });
+  return end < 0 ? rows : rows.slice(0, end);
+}
+/** Whether a part that is still being answered has come to such a row. The one being written isn't looked at yet. */
+export function over({ text, said }: Part): boolean {
+  const rows = once(text, rowsIn(said).slice(0, -1));
+  return real(text, rows).length < rows.length;
+}
+
 /** A cell that a spreadsheet would take for a formula stays the words it is. */
 const plain = (c: string) => (/^(?:[=@]|[+-](?![\d.]))/.test(c) ? `'${c}` : c);
 /** What a spreadsheet takes from the clipboard. */
@@ -155,7 +174,7 @@ const lastOf = (row: readonly (Cut | null)[]) => Math.max(0, ...row.map((c) => c
 /** The table so far. `live`: the last cell of a part can still be half written, so it has no place yet. */
 export function tableOf(parts: readonly Part[], live = false): { cells: string[]; cuts: (Cut | null)[] }[] {
   return parts.flatMap(({ at, text, said, rest }) => {
-    const got = rowsIn(said), rows = live ? got.filter((r) => r.length) : once(text, got), half = live && !said.endsWith(']') ? rows.length - 1 : -1;
+    const got = rowsIn(said), stop = live && over({ at, text, said }), rows = live && !stop ? got.filter((r) => r.length) : real(text, once(text, got)), half = live && !stop && !said.endsWith(']') ? rows.length - 1 : -1;
     const places = cuts(text, half < 0 ? rows : rows.map((r, k) => (k === half ? r.map((c, j) => (j === r.length - 1 ? '' : c)) : r)));
     return rows.map((cells, k) => ({ cells, cuts: places[k].map((c) => c && ([c[0] + at, c[1] + at] as const)) }))
       // Asked about what may be only a goodbye, it makes something up: a row from there needs two cells that stand in it.
@@ -164,7 +183,7 @@ export function tableOf(parts: readonly Part[], live = false): { cells: string[]
 }
 /** A small model sometimes stops after the first thing. What comes after its last row, when that looks like there is more in it. */
 export function restOf({ at, text, said }: Part): Part | null {
-  const rows = once(text, rowsIn(said)), end = Math.max(0, ...cuts(text, rows).map(lastOf));
+  const rows = real(text, once(text, rowsIn(said))), end = Math.max(0, ...cuts(text, rows).map(lastOf));
   if (!rows.length || !end) return null;
   const left = text.slice(end), from = end + (/^[^,.;:!?\n]*[,.;:!?\n]+\s*/.exec(left)?.[0].length ?? 0), more = text.slice(from);
   return more.trim().length >= 24 && /\d|\s\p{Lu}/u.test(more) ? { ...part(at + from, more), rest: true } : null;
@@ -172,7 +191,7 @@ export function restOf({ at, text, said }: Part): Part | null {
 
 /** Parts out at once, so that whoever else is asking hardly notices, and how often one is asked about what it left out. */
 const AT_ONCE = 3, AGAIN = 2;
-/** Has every part answered. `ask` writes what the model says into the part's `said`. Parts that turn up on the way go where they stand in the text. */
+/** Has every part answered. `ask` writes what the model says into the part's `said`, and may stop listening when it is `over`. Parts that turn up on the way go where they stand in the text. */
 export async function askAll(parts: Part[], ask: (part: Part) => Promise<void>): Promise<void> {
   const first = [...parts];
   let next = 0;

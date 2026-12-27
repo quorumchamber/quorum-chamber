@@ -35,7 +35,7 @@ import { chatIds, forward, generate, LocalExperts, loadFloor, placeOf, prefill, 
 import type { TensorSource } from './source.ts';
 import { Telegram, type TgRoom } from './telegram.ts';
 import type { Till, TillCount } from './till.ts';
-import { askAll, askOf, COLUMN, csv, LONGEST, MOST_COLUMNS, named, partsOf, tableOf, type Part } from './table.ts';
+import { askAll, askOf, COLUMN, csv, LONGEST, MOST_COLUMNS, named, over, partsOf, tableOf, type Part } from './table.ts';
 import { grid, HOW, MOST_WORDS, plain, questionIn, termOut } from './term.ts';
 import { Tokenizer } from './tokenizer.ts';
 import { EXPERTS, LAYERS, pick } from './which.ts';
@@ -1092,16 +1092,24 @@ export class FloorServer {
     const ask = (part: Part) => new Promise<void>((done, fail) => {
       if (gone) return fail(new Error('gone'));
       const { messages, form, maxTokens } = askOf(part.text.trim(), columns, part.rest), broke = { why: 'this table stopped before its end; please send it again' as string | null };
-      let leave = () => {};
+      let leave = () => {}, ended = false;
       const out = this.join({
         messages, proof: null, topP: TOP_P, ...asked(maxTokens, 0, undefined, true), form: readForm({ type: 'json_schema', json_schema: { schema: form } }), gone: false, app: true, ...(test && { test }),
         out: {
-          event: (name, data) => { if (name === 'token') part.said += (data as { text: string }).text; else if (name === 'error') broke.why = (data as { message: string }).message; else if (name === 'done') broke.why = null; },
+          event: (name, data) => {
+            const { text = '', message = '' } = data as { text?: string; message?: string };
+            if (name === 'token' && !ended) {
+              part.said += text;
+              // What it begins to make up isn't waited for.
+              if (text.includes('{') && over(part)) { ended = true; done(); leave(); }
+            } else if (name === 'error') broke.why = message;
+            else if (name === 'done') broke.why = null;
+          },
           end: () => { leaves.delete(leave); if (broke.why) fail(new Error(broke.why)); else done(); },
         },
       });
       // One that leaves while it is in line is never told that it is over, so its place is given back here.
-      leave = () => { out(); fail(new Error('gone')); };
+      leave = () => { leaves.delete(leave); out(); fail(new Error('gone')); };
       leaves.add(leave);
       if (gone) leave();
     });

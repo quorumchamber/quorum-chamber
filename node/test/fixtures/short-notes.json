@@ -1,0 +1,18 @@
+[
+{"name":"two bills","columns":["invoice","client","total"],"text":"Invoice 4471 from Bright Mill for 1,250 dollars. Invoice 4472 from Oak and Sons for 310 dollars.","n":2},
+{"name":"one bill","columns":["invoice","client","total"],"text":"Please pay invoice 880 to Harbor Print, 96 dollars.","n":1},
+{"name":"two calls","columns":["who","phone","about"],"text":"Mara rang from 555 0142 about the lease. Then Joel, 555 0199, wants his deposit back.","n":2},
+{"name":"kids","columns":["name","age","school"],"text":"Lena is 9 and goes to Northgate. Her brother Sam, 6, is at Elm Street.","n":2},
+{"name":"plants","columns":["plant","water"],"text":"The fern needs water every two days. The cactus once a month is plenty.","n":2},
+{"name":"parcels","columns":["parcel","city","weight"],"text":"Parcel A17 goes to Leeds, 4 kg. Parcel A18 goes to York, 11 kg. Parcel A19 to Hull, 2 kg.","n":3},
+{"name":"loans","columns":["person","owes"],"text":"Tom still owes me 40, and Priya owes me 15 for the cinema.","n":2},
+{"name":"same client","columns":["order","client","total"],"text":"Order 12 for Delta Foods, 300 euros. Order 13 for Delta Foods as well, 450 euros.","n":2},
+{"name":"shifts","columns":["day","who","hours"],"text":"Monday Ana does 8 hours. Tuesday it's Ben with 6. Wednesday Ana again, 5 hours.","n":3},
+{"name":"rooms","columns":["room","guest","nights"],"text":"Room 204: Mr Okafor, three nights. Room 210: the Lindgrens, one night.","n":2},
+{"name":"cars","columns":["car","year","price"],"text":"There's a blue Golf from 2016 for 7,900 and a Corsa, 2019, for 9,200.","n":2},
+{"name":"meds","columns":["medicine","dose","when"],"text":"Ibuprofen 400 mg after breakfast. Vitamin D 1000 units on Sundays.","n":2},
+{"name":"one trip","columns":["city","date","hotel"],"text":"We're in Oslo on 3 March and stay at the Bristol.","n":1},
+{"name":"books","columns":["title","author","pages"],"text":"Dune by Frank Herbert has 612 pages. Emma by Jane Austen has 474.","n":2},
+{"name":"goals","columns":["player","goals"],"text":"Silva scored twice, Kane once and Ito three times.","n":3},
+{"name":"rent","columns":["flat","rent","from"],"text":"Flat 2B is 900 a month from June. Flat 5A is 1,150 from July.","n":2}
+]

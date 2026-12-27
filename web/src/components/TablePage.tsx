@@ -6,7 +6,7 @@ import kept from '@/data/table.json';
 import { chat, told } from '@/lib/floor';
 import { newId } from '@/lib/readEarly';
 import { step } from '@/lib/step';
-import { askAll, askOf, COLUMN, csv, LONGEST, MOST_COLUMNS, named, partsOf, sheet, tableOf, TRIES, type Cut, type Part } from '@/lib/table';
+import { askAll, askOf, COLUMN, csv, LONGEST, MOST_COLUMNS, named, over, partsOf, sheet, tableOf, TRIES, type Cut, type Part } from '@/lib/table';
 import { Footer } from './Footer';
 import { Nav } from './Nav';
 import { TableCode } from './TableCode';
@@ -84,15 +84,19 @@ export function TablePage() {
     try {
       const ask = async (part: Part) => {
         let whole = false;
+        const own = new AbortController(), leave = () => own.abort();
+        signal.addEventListener('abort', leave);
         await chat({ ...askOf(part.text.trim(), names, part.rest), ...(read && part === parts[0] && { early: read }) }, {
           queue: (d) => setLine(d.position),
           token: (d) => {
             part.said += d.text; setLine(0); draw();
             if (d.text) heard.set(part, [...(heard.get(part) ?? []), [d.text, d.given ? 0 : d.pass?.[0] ? 2 : 1]]);
+            // It has begun to make things up, so nobody waits for the rest.
+            if (!whole && d.text.includes('{') && over(part)) { whole = true; trips += (heard.get(part) ?? []).filter((t) => t[1] === 1).length; leave(); }
           },
           // One that ran out of room was closed for it: the row it was in isn't one.
-          done: (d) => { whole = true; trips += d.passes ?? 0; if (d.stopped === false) { cut = true; part.said = part.said.replace(/,?\{[^{]*$/, ']'); } },
-        }, signal);
+          done: (d) => { if (whole) return; whole = true; trips += d.passes ?? 0; if (d.stopped === false) { cut = true; part.said = part.said.replace(/,?\{[^{]*$/, ']'); } },
+        }, own.signal).catch((e) => { if (!whole) throw e; }).finally(() => signal.removeEventListener('abort', leave));
         if (!whole) throw new Error('cut short');
       };
       await askAll(parts, ask);
