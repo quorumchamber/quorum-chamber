@@ -18,7 +18,7 @@ export function Layers() {
     <div className={s.box}>
       <div className={s.head}>
         <h3><Roll value={seats} /> of 19,200 <span className="nw">GLM-5.2</span> seats packed</h3>
-        <p>We read each expert from the model&rsquo;s published files, pack it to 4 bits and compare its answers with the original&rsquo;s on random inputs. Every packed seat leaves a fingerprint, and the full list of 19,200 goes on Solana when the model is listed.</p>
+        <p>We read each expert from the model&rsquo;s published files, pack it to 4 bits and compare its answers with the original&rsquo;s on random inputs. Every packed seat leaves a fingerprint, and all 19,200 of them add up to the one number we put on Solana on December 27.</p>
       </div>
       <div className={s.bars} role="img" aria-label={`${done.length} of GLM-5.2's ${LAYERS} expert layers are packed and checked.`}>
         {Array.from({ length: LAYERS }, (_, i) => {

@@ -92,6 +92,15 @@ export async function listed(id: number, signal?: AbortSignal): Promise<Listed> 
   return { slot: context.slot, model, ...readModel(bytes(value.data[0])) };
 }
 
+let glm: Promise<{ rows: Uint8Array[]; on: Listed }> | null = null;
+/** Does this fingerprint go up to GLM-5.2's number on Solana, from that seat? The neighbors it needs on the way come from the list of all 19,200, which is read once. */
+export async function onSolana(seat: number, print: string): Promise<{ same: boolean; root: string; slot: number }> {
+  glm ??= Promise.all([fetch('/glm-5.2.prints').then(async (r) => { if (!r.ok) throw new Error('the fingerprints did not load'); return fold(new Uint8Array(await r.arrayBuffer())); }), listed(GLM_ID)]).then(([rows, on]) => ({ rows, on }));
+  glm.catch(() => { glm = null; });
+  const { rows, on } = await glm, leaf = Uint8Array.from({ length: HASH }, (_, i) => parseInt(print.slice(i * 2, i * 2 + 2), 16));
+  return { same: hex(await climb(leaf, seat, rows)) === on.root, root: on.root, slot: on.slot };
+}
+
 export type Books = { slot: number; model: string; name: string; root: string; seats: number; setAside: bigint };
 
 /** The model's account and the tab, as Solana has them right now. */

@@ -39,7 +39,7 @@ export function RealSeat() {
   const [seat, setSeat] = useState<number | null>(null), [st, setSt] = useState<State>({ at: 'idle' }), [made, setMade] = useState<(Made & { seat: number }) | null>(null);
   const crew = useRef<Worker[]>([]), turn = useRef(0), canvas = useRef<HTMLCanvasElement>(null);
   const dismiss = () => { crew.current.forEach((w) => w.terminate()); crew.current = []; };
-  useEffect(() => { setSeat(anySeat()); return () => { turn.current++; dismiss(); }; }, []);
+  useEffect(() => { const sent = new URLSearchParams(location.search).get('expert'); setSeat(sent && /^\d{1,5}$/.test(sent) && Number(sent) < REAL_SEATS ? Number(sent) : anySeat()); return () => { turn.current++; dismiss(); }; }, []);
 
   const ok = seat !== null && Number.isInteger(seat) && seat >= 0 && seat < REAL_SEATS, busy = !['idle', 'done', 'error'].includes(st.at);
   // One we made earlier, then empty seats while yours is on its way, then yours.

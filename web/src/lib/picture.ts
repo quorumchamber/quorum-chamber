@@ -2,6 +2,7 @@
 import { spoken } from './subjects';
 import type { Foreseen } from './predictable';
 import { CX, CY, FLOOR_HEX, SEAT_HEX, SEATS } from '@/components/Mark';
+import { drawFace } from './face';
 import { fold, inLayers, plain } from './fold';
 import { orbitXY } from './hemi';
 import { drawRing, orbit, type Dot } from './ring';
@@ -114,6 +115,23 @@ export function drawSeats(c: HTMLCanvasElement, t: Held, face: string): void {
   row(name, where, 686);
   if (t.calls) row(t.calls === 1 ? 'Call answered' : 'Calls answered', n(t.calls), 732);
   sign('quorumchamber.com/seat');
+}
+
+/** One seat of GLM-5.2 that somebody picked: its face, large, and what it is. */
+export function drawPicked(c: HTMLCanvasElement, t: { seat: number; layer: number; expert: number; print: string; checked: boolean }, face: string, mono: string): void {
+  const { g, say, row, sign } = card(c, face);
+  drawFace(g, t.print, 460, 640, 380);
+  say('Every seat has its own face: the 256 bits of its fingerprint.', 460, 738, `400 23px ${face}`, '#7b8596', 'center');
+  say(`Seat ${n(t.seat)}`, LEFT, 196, `500 104px ${face}`, '#edf1f7');
+  let y = 262;
+  g.font = `400 30px ${face}`;
+  for (const l of fold('of GLM-5.2, an open AI that is too big for any laptop. It is cut into 19,200 seats, and this one is my pick.', RIGHT - LEFT, 4, (s) => g.measureText(s).width)) { say(l, LEFT, y, `400 30px ${face}`, '#a7b1c0'); y += 42; }
+  row('Layer', String(t.layer), 520);
+  row('Expert', String(t.expert), 566);
+  row('Weighs', '20.1 MB', 612);
+  row('Fingerprint', t.print.slice(0, 16), 658, mono);
+  if (t.checked) row('On Solana', 'it matches', 704);
+  sign('quorumchamber.com/atlas');
 }
 
 /** `usual`: how often the seat works on a word anyway, as people say it. */
