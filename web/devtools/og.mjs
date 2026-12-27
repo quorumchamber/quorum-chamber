@@ -1,5 +1,5 @@
-// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-predictable, og-sit, og-room, og-table, og-friend, og-together, og-ling, og-agents, og-word, og-cent, og-shipped, og-poem, og-run, og-runnew.
-// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [home six fast race prompt table page seat live atlas models memory which predictable sit room friend together ling agents word again cent shipped poem run runnew]
+// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-predictable, og-sit, og-room, og-table, og-repo, og-friend, og-together, og-ling, og-agents, og-word, og-cent, og-shipped, og-poem, og-run, og-runnew.
+// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [repo home six fast race prompt table page seat live atlas models memory which predictable sit room friend together ling agents word again cent shipped poem run runnew]
 // `live` and `which` ask the real demo something and shoot what it lights up. PLAYWRIGHT_FROM=<dir>/ says where playwright lives.
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -320,6 +320,18 @@ const make = {
     await relight(p);
     await p.waitForTimeout(300);
     await save(p, 'og-predictable');
+  },
+  /** The square of everything GLM-5.2 can read at once, with DOOM in it. */
+  async repo() {
+    const p = await open('/repo/?test', 1500, 1000);
+    await p.waitForTimeout(1500);
+    const src = await p.locator('main canvas').first().evaluate((c) => c.toDataURL('image/png'));
+    await p.setViewportSize({ width: 1200, height: 630 });
+    await p.addStyleTag({ content: `${CSS} #og h1 { font-size: 72px !important; }` });
+    await card(p, ['Can GLM-5.2', 'read your', 'whole repo?'], [{ src, css: 'left:606px;top:43px;width:544px' }]);
+    await relight(p);
+    await p.waitForTimeout(300);
+    await save(p, 'og-repo');
   },
   async together() {
     const p = await open('/together/#64.Kim~16.Lee~32.Ada~128.Max~8.Jo', 1500, 1300);

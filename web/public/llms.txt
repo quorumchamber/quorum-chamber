@@ -42,6 +42,7 @@ It is a small demo model. Don't rely on it for facts, and don't send it anything
 - [Ling-3.3-flash at home](https://quorumchamber.com/run-ling-3-3-flash/): how much memory the model takes, which packed files exist, how much of it a group of friends' computers could hold, and one of its 34,816 experts to run in the browser (16 MB)
 - [Hold a seat](https://quorumchamber.com/seat/): how a holder of $QRM keeps seats and what their calls are worth. The team pays for those calls itself, at most $1 a day for everybody together, and no holder has been paid yet
 - [Ask your AI](https://quorumchamber.com/agents/): add Quorum to Claude, Codex or another agent
+- [Can GLM-5.2 read your whole repo?](https://quorumchamber.com/repo/): counts a public GitHub project or a folder in GLM-5.2's own tokens, in the browser, and shows how much of the 1,048,576 it can read at once that takes. Link to one project with `/repo/#owner/name`
 - [What fits on your computer](https://quorumchamber.com/models/): open models by how much memory you have
 - [Running GLM-5.2](https://quorumchamber.com/run-glm-5-2/): how much memory it takes, and how it splits
 - [Running GLM-5.4](https://quorumchamber.com/run-glm-5-4/): the same for the looped model

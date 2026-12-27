@@ -1,0 +1,352 @@
+{
+ "counted": "2026-12-27",
+ "repos": [
+  {
+   "name": "DOOM",
+   "repo": "id-Software/DOOM",
+   "commit": "a77dfb96cb91780ca334d0d4cfd86957558007e0",
+   "files": 165,
+   "tokens": 502154,
+   "parts": [
+    {
+     "name": "linuxdoom-1.10",
+     "tokens": 464489,
+     "files": 134
+    },
+    {
+     "name": "sndserv",
+     "tokens": 15305,
+     "files": 10
+    },
+    {
+     "name": "sersrc",
+     "tokens": 8676,
+     "files": 8
+    },
+    {
+     "name": "ipx",
+     "tokens": 6417,
+     "files": 8
+    },
+    {
+     "name": "at the top",
+     "tokens": 4737,
+     "files": 2
+    },
+    {
+     "name": "linuxdoom-1.10/CVS",
+     "tokens": 2530,
+     "files": 3
+    }
+   ]
+  },
+  {
+   "name": "Apollo 11",
+   "repo": "chrislgarry/Apollo-11",
+   "commit": "d2474c779319edc653d745d397222b99431ca57f",
+   "files": 261,
+   "tokens": 1565371,
+   "parts": [
+    {
+     "name": "Luminary099",
+     "tokens": 705990,
+     "files": 91
+    },
+    {
+     "name": "Comanche055",
+     "tokens": 704133,
+     "files": 86
+    },
+    {
+     "name": "Translations",
+     "tokens": 150457,
+     "files": 69
+    },
+    {
+     "name": "at the top",
+     "tokens": 4165,
+     "files": 7
+    },
+    {
+     "name": ".github",
+     "tokens": 626,
+     "files": 8
+    }
+   ]
+  },
+  {
+   "name": "Flask",
+   "repo": "pallets/flask",
+   "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+   "files": 226,
+   "tokens": 274800,
+   "parts": [
+    {
+     "name": "docs",
+     "tokens": 109501,
+     "files": 82
+    },
+    {
+     "name": "src",
+     "tokens": 77671,
+     "files": 25
+    },
+    {
+     "name": "tests",
+     "tokens": 52126,
+     "files": 58
+    },
+    {
+     "name": "at the top",
+     "tokens": 21701,
+     "files": 8
+    },
+    {
+     "name": "examples",
+     "tokens": 10888,
+     "files": 42
+    },
+    {
+     "name": ".github",
+     "tokens": 2751,
+     "files": 9
+    },
+    {
+     "name": ".devcontainer",
+     "tokens": 162,
+     "files": 2
+    }
+   ]
+  },
+  {
+   "name": "Express",
+   "repo": "expressjs/express",
+   "commit": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+   "files": 213,
+   "tokens": 192767,
+   "parts": [
+    {
+     "name": "test",
+     "tokens": 112519,
+     "files": 111
+    },
+    {
+     "name": "at the top",
+     "tokens": 44170,
+     "files": 10
+    },
+    {
+     "name": "lib",
+     "tokens": 16052,
+     "files": 6
+    },
+    {
+     "name": "examples",
+     "tokens": 15865,
+     "files": 80
+    },
+    {
+     "name": ".github",
+     "tokens": 4161,
+     "files": 6
+    }
+   ]
+  },
+  {
+   "name": "React",
+   "repo": "facebook/react",
+   "commit": "599f5cd016e136d27f191af4312be13d20284397",
+   "files": 7178,
+   "tokens": 7496373,
+   "parts": [
+    {
+     "name": "packages",
+     "tokens": 4120242,
+     "files": 2062
+    },
+    {
+     "name": "compiler",
+     "tokens": 2300978,
+     "files": 4333
+    },
+    {
+     "name": "fixtures",
+     "tokens": 552527,
+     "files": 511
+    },
+    {
+     "name": "scripts",
+     "tokens": 282716,
+     "files": 193
+    },
+    {
+     "name": "flow-typed",
+     "tokens": 99715,
+     "files": 11
+    },
+    {
+     "name": "at the top",
+     "tokens": 97170,
+     "files": 26
+    },
+    {
+     "name": ".github",
+     "tokens": 40230,
+     "files": 32
+    },
+    {
+     "name": "the rest",
+     "tokens": 2795,
+     "files": 10
+    }
+   ]
+  },
+  {
+   "name": "Redis",
+   "repo": "redis/redis",
+   "commit": "a69622cf98a9dc4a18629b7603360e4e1cab0ed8",
+   "files": 1948,
+   "tokens": 6881560,
+   "parts": [
+    {
+     "name": "src",
+     "tokens": 2778913,
+     "files": 717
+    },
+    {
+     "name": "deps",
+     "tokens": 2243990,
+     "files": 765
+    },
+    {
+     "name": "tests",
+     "tokens": 1530085,
+     "files": 302
+    },
+    {
+     "name": "modules",
+     "tokens": 157163,
+     "files": 69
+    },
+    {
+     "name": "at the top",
+     "tokens": 72787,
+     "files": 21
+    },
+    {
+     "name": ".github",
+     "tokens": 38289,
+     "files": 17
+    },
+    {
+     "name": "utils",
+     "tokens": 29113,
+     "files": 40
+    },
+    {
+     "name": "the rest",
+     "tokens": 31220,
+     "files": 17
+    }
+   ]
+  },
+  {
+   "name": "SQLite",
+   "repo": "sqlite/sqlite",
+   "commit": "8aa7567448e41f0bc0a77d1578094ccbbabdbe28",
+   "files": 2355,
+   "tokens": 15631858,
+   "parts": [
+    {
+     "name": "test",
+     "tokens": 7034304,
+     "files": 1337
+    },
+    {
+     "name": "ext",
+     "tokens": 4891157,
+     "files": 688
+    },
+    {
+     "name": "src",
+     "tokens": 2579371,
+     "files": 154
+    },
+    {
+     "name": "autosetup",
+     "tokens": 328519,
+     "files": 22
+    },
+    {
+     "name": "tool",
+     "tokens": 317938,
+     "files": 95
+    },
+    {
+     "name": "at the top",
+     "tokens": 195446,
+     "files": 18
+    },
+    {
+     "name": "art",
+     "tokens": 195052,
+     "files": 2
+    },
+    {
+     "name": "the rest",
+     "tokens": 90071,
+     "files": 39
+    }
+   ]
+  },
+  {
+   "name": "Quake III",
+   "repo": "id-Software/Quake-III-Arena",
+   "commit": "dbe4ddb10315479fc00086f08e25d968b4b43c49",
+   "files": 1332,
+   "tokens": 6454258,
+   "parts": [
+    {
+     "name": "code",
+     "tokens": 3422181,
+     "files": 600
+    },
+    {
+     "name": "lcc",
+     "tokens": 1791407,
+     "files": 402
+    },
+    {
+     "name": "q3radiant",
+     "tokens": 719451,
+     "files": 204
+    },
+    {
+     "name": "q3map",
+     "tokens": 249487,
+     "files": 36
+    },
+    {
+     "name": "libs",
+     "tokens": 181933,
+     "files": 44
+    },
+    {
+     "name": "common",
+     "tokens": 57408,
+     "files": 26
+    },
+    {
+     "name": "q3asm",
+     "tokens": 22971,
+     "files": 13
+    },
+    {
+     "name": "the rest",
+     "tokens": 9420,
+     "files": 7
+    }
+   ]
+  }
+ ]
+}
