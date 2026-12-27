@@ -11,7 +11,7 @@ import { SeatLane } from '../seat/key.ts';
 import { agents, usualCalls } from './agent.ts';
 import { Early, EARLY_ID } from './early.ts';
 import { foresee, MOST_READ, vocabOf, wordsIn, type Vocab } from './foresee.ts';
-import { ASK, mend, mended, MOST_LETTERS as LETTERS, stretches } from './typos.ts';
+import { ASK, inside, mend, mended, MOST_LETTERS as LETTERS, stretches } from './typos.ts';
 import { asking, decide, KIND, kindsOf, sortingOf, spelledOut, type Kinds } from './sort.ts';
 import { roomFrom, sameRoom } from './gone.ts';
 import { Crowd, crowdDoor } from './crowd.ts';
@@ -95,7 +95,7 @@ export class Contexts {
 /** One question in line. `read`: a sentence to read one word ahead instead of a question. `app` marks one that came from somebody's program or terminal: it waits behind the people on the page. `empty`: seats the asker sent home. */
 type Job = { /** A text to find the typos in. */ mend?: ToMend; /** What the answer has to look like. */ form?: Filled; /** Read from the start, whatever is still in memory, and forgotten afterwards. */ fresh?: boolean; messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; fills?: number; /** Its question is still being read. */ reading?: boolean; /** Tokens its question and what came before may come to, when that is less than usual. */ window?: number; app?: boolean; /** Who goes first with this one: the wallet that holds the seats or a friend it lent them to, and how many seats. */ seat?: string; seats?: number; from?: 'terminal' | 'telegram'; /** Its answer is sold (pay.ts), so whoever checks it is paid out of that. */ paid?: boolean; empty?: Uint8Array; read?: number[]; /** Lines to put into kinds instead of a question. */ sort?: ToSort; /** Seats the asker's own tab holds (own.ts). */ own?: number[]; /** One of our own checks, which says so. */ test?: boolean; /** Under this name its question was being read before it was asked (early.ts). */ early?: string; /** Begun while its asker was still at the keyboard, under this name, and `went` once they pressed Ask. */ soon?: string; went?: boolean; /** Ends with it. */ over?: Promise<void> };
 /** Lines as the model reads them, each with the opening of a name behind it, and nothing where there is no text. `start`: what stands before all of them. */
-type ToMend = { start: number[]; parts: { rest: number[]; ids: number[]; words: { from: number; to: number }[] }[] };
+type ToMend = { text: string; start: number[]; parts: { rest: number[]; ids: number[]; words: { from: number; to: number }[] }[] };
 type ToSort = { start: number[]; lines: (number[] | null)[]; kinds: Kinds; names: string[] };
 const unasked = (j: Job) => !!j.soon && !j.went;
 
@@ -725,7 +725,8 @@ export class FloorServer {
         const at = (pos: number) => { const b = s.copy(pos); return async (id: number) => (await go(b, [id], false)).logits; };
         for await (const m of mend({ ids, after, vocab, say: (t) => tok.decode(t), spell: (t) => tok.encodeText(t), mind: { pos: () => s.pos, read: async (t) => (await go(s, t, true)).after, back: (pos) => s.truncate(pos), aside: at } })) {
           fixes++;
-          job.out.event('fix', { from: words[m.word].from, to: m.words ? words[m.word + m.words - 1].to : words[m.word].from, now: m.now, sure: Math.round(1000 / (1 + Math.exp(-m.margin))) / 1000 });
+          const from = words[m.word].from, to = m.words ? words[m.word + m.words - 1].to : from, [front, now, end] = inside(o.text.slice(from, to), m.now);
+          job.out.event('fix', { from: from + front, to: to - end, now, sure: Math.round(1000 / (1 + Math.exp(-m.margin))) / 1000 });
         }
         job.out.event('part', { part, from: words[0].from, to: words.at(-1)!.to });
       }
@@ -1050,7 +1051,7 @@ export class FloorServer {
     const parts = some.map((p) => ({ rest: p.all.slice(start.length), ids: tok.encodeText(p.text), words: p.words })).filter((p) => wordsIn(p.ids, vocab).length === p.words.length);
     const whole = body.stream === false, out = whole ? this.mendedOut(res, text) : sseOut(res, fill), longest = start.length + SPELLED + Math.max(0, ...parts.map((p) => p.rest.length + 2 * p.ids.length));
     if (!whole) res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
-    const leave = this.join({ messages: [], topP: TOP_P, ...asked(1, 0, ''), proof: null, out: pass ? this.lane.count(pass, out) : out, gone: false, mend: { start, parts }, fills: start.length + Math.min(SORTERS, parts.length) * longest, ...(ahead ? { seat: pass.who, seats: pass.seats } : whole ? { app: true } : {}), ...(body.test === true && { test: true }) });
+    const leave = this.join({ messages: [], topP: TOP_P, ...asked(1, 0, ''), proof: null, out: pass ? this.lane.count(pass, out) : out, gone: false, mend: { text, start, parts }, fills: start.length + Math.min(SORTERS, parts.length) * longest, ...(ahead ? { seat: pass.who, seats: pass.seats } : whole ? { app: true } : {}), ...(body.test === true && { test: true }) });
     res.on('close', () => { if (!res.writableFinished) leave(); });
   }
 

@@ -23,6 +23,11 @@ const PROPER = new Set("i i'm i've i'll i'd monday tuesday wednesday thursday fr
 const SHORT = new Map(['do not don\'t', 'does not doesn\'t', 'did not didn\'t', 'is not isn\'t', 'are not aren\'t', 'was not wasn\'t', 'were not weren\'t', 'has not hasn\'t', 'have not haven\'t', 'had not hadn\'t', 'will not won\'t', 'would not wouldn\'t', 'could not couldn\'t', 'should not shouldn\'t', 'it is it\'s', 'that is that\'s', 'what is what\'s', 'who is who\'s', 'he is he\'s', 'she is she\'s', 'there is there\'s', 'i am I\'m', 'you are you\'re', 'we are we\'re', 'they are they\'re', 'i have I\'ve', 'you have you\'ve', 'we have we\'ve', 'they have they\'ve', 'i will I\'ll', 'you will you\'ll', 'we will we\'ll', 'let us let\'s'].map((w) => { const [a, b, c] = w.split(' '); return [`${a} ${b}`, c]; }));
 const SMALL = new Set(['a', 'an', 'the', 'to', 'of', 'is', 'are', 'was', 'in', 'on', 'at', 'for', 'and', 'be', 'it', 'have', 'with']);
 
+/** How people write to each other, and mean to. */
+const CHAT = new Set('thx tx ty pls plz lol lmao omg idk btw fyi asap imo tbh ngl ok okay yeah yep nah nope gonna wanna gotta kinda sorta dunno cuz cause tho thru til ur u r y\'all ain\'t lemme gimme bro sis hmm haha hey yo'.split(' '));
+/** Says no: “doesn't”, and “doesnt” too. */
+const DENIES = /^(do|does|did|is|are|was|were|has|have|had|wo|would|could|should|ca|must|might|need)n'?t$/;
+
 /** Addresses, names of accounts, code, numbers and words of other alphabets are nobody's typos. */
 const SKIP = /[@#\/\\_<>{}=|~`$\p{N}]|\p{L}\.\p{L}|(?!\p{Script=Latin})\p{L}/u;
 
@@ -54,6 +59,10 @@ export function bar(a: string, b: string, common = false): number {
   if (/\p{N}/u.test(a + b)) return Infinity;
   if (x === y) return PROPER.has(x) && a !== b && /^\p{Lu}/u.test(b) ? NEAR : Infinity;
   if (plain(x) === plain(y)) return NEAR;
+  // “It dont start” may become “doesn't”, never “does”: what somebody denies stays denied, and the other way around.
+  const no = DENIES.test(y);
+  if (DENIES.test(x) ? !no : no ? common : steps(x, `${y}nt`) < steps(x, y)) return Infinity;
+  if ((x === 'not') !== (y === 'not') && /^(not|now|know)$/.test(x) && /^(not|now|know)$/.test(y)) return KNOWN;
   if (FORMS.some((f) => f.has(x) && f.has(y))) return FORM;
   if (LOOSE.some((f) => f.has(x) && f.has(y))) return KNOWN;
   if (over(x) === over(y)) return Infinity;
@@ -88,7 +97,7 @@ export async function* mend(o: { ids: readonly number[]; /** What the model want
     let did: (Mend & { ids: number[] }) | null = null;
     for (let w = at; w < words.length && !did; w++) {
       const [from, to] = words[w], word = spell(w), [, core] = bare(word), opens = v.opens[ids[from]];
-      if (!core || SKIP.test(word)) continue;
+      if (!core || SKIP.test(word) || CHAT.has(core.toLowerCase())) continue;
       // Common words are one token, with the blank in front.
       const common = o.spell(` ${core}`).length === 1;
       let miss = -1, best = -1;
@@ -179,6 +188,12 @@ export function stretches(text: string): Stretch[] {
   }
   over();
   return all;
+}
+
+/** Marks that are the same around the wrong word and the right one are not part of it: how many letters to leave out in front and behind, and the word. */
+export function inside(was: string, now: string): [front: number, now: string, end: number] {
+  const [a, core, z] = bare(was), [b, word, y] = bare(now);
+  return core && word && a.length === b.length && z.length === y.length ? [a.length, word, z.length] : [0, now, 0];
 }
 
 /** The text with every typo put right. */

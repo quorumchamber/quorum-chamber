@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ASK, bar, bare, mend, mended, steps, stretches, type Mend } from '../src/real/typos.ts';
+import { ASK, bar, bare, inside, mend, mended, steps, stretches, type Mend } from '../src/real/typos.ts';
 import { vocabOf } from '../src/real/foresee.ts';
 import { randomChamber } from './random-moe.ts';
 
@@ -13,6 +13,17 @@ test('a word put right is told from another word', () => {
   for (const [a, b] of [['town', 'the'], ['Mine', 'My'], ['this', 'tea']]) assert.equal(bar(a, b, true), Infinity, `${a} is a word as it is`);
   assert.deepEqual([steps('teh', 'the'), steps('kitten', 'sitting'), steps('', 'ab')], [1, 3, 2]);
   assert.deepEqual([bare('“there,”'), bare('don’t'), bare('...')], [['“', 'there', ',”'], ['', 'don’t', ''], ['...', '', '']]);
+});
+
+test('what somebody denies stays denied', () => {
+  for (const [a, b] of [['dont', 'does'], ['doesnt', 'does'], ['cant', 'can'], ["won't", 'would'], ['didnt', 'did'], ['dosent', 'does'], ['wasent', 'was'], ['hadent', 'had']]) assert.equal(bar(a, b), Infinity, `${a} ${b}`);
+  for (const [a, b] of [['does', "doesn't"], ['want', "won't"], ['can', "can't"], ['would', "wouldn't"]]) assert.equal(bar(a, b, true), Infinity, `${a} ${b}`);
+  for (const [a, b] of [['dont', "doesn't"], ['dont', "don't"], ['dosent', "doesn't"], ['cant', "can't"], ['wasent', "wasn't"], ['diferent', 'different'], ['sent', 'send'], ['an', 'a']]) assert.ok(bar(a, b) < Infinity, `${a} ${b}`);
+  assert.ok(bar('not', 'now') > bar('no', 'not') && bar('now', 'know') < bar('not', 'know'));
+});
+
+test('a comma behind a wrong word is not wrong', () => {
+  assert.deepEqual([inside('monday,', 'Monday,'), inside('“beleive”', '"believe"'), inside('alot', 'a lot'), inside('is', ''), inside('some one.', 'someone.')], [[0, 'Monday', 1], [1, 'believe', 1], [0, 'a lot', 0], [0, '', 0], [0, 'someone', 1]]);
 });
 
 test('a text falls apart at its sentences, and every word knows where it stood', () => {
@@ -63,6 +74,7 @@ test('two words that are one, one that is two, one too many and one too few', as
 
 test('another word is not a typo, however much the model would like it', async () => {
   assert.deepEqual((await told('Bread brings rats.', 'Bread attracts rats.')).fixes, []);
+  assert.deepEqual((await told('Thx for the ride.', 'Thanks for the ride.')).fixes, [], 'short for something');
   // Its favorite is another word, but the one that sounds alike comes right behind.
   assert.deepEqual((await told('A room witch gets sun.', 'A room that gets sun.', (w) => (w === ' which' ? 9 : 0), [' which'])).fixes.map((f) => f.now), ['which']);
   assert.deepEqual((await told('A room witch gets sun.', 'A room that gets sun.', (w) => (w === ' which' ? 1 : 0), [' which'])).fixes, [], 'not when it is hardly likelier');
