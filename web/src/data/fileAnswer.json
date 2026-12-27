@@ -1,7 +1,10 @@
 {
  "from": "https://www.gutenberg.org/cache/epub/64317/pg64317.txt",
  "asked": "what+color+is+the+light+at+the+end+of+the+dock",
- "said": "",
- "line": "",
- "facts": []
+ "said": "The color of the light at the end of the dock is green.",
+ "line": "You always have a green light that burns all night at the end of your dock.",
+ "facts": [
+  "Looked through 48,205 words and read the 439 that matter. 4.8 s",
+  "A small open model wrote the answer, so check what matters."
+ ]
 }
