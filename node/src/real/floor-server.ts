@@ -723,7 +723,7 @@ export class FloorServer {
       while (next < o.parts.length) {
         const part = next++, { rest, ids, words } = o.parts[part], s = mind.copy(n, this.roomy(n + rest.length + ids.length * 2 + SPELLED)), first = (await go(s, rest, false)).logits;
         const at = (pos: number) => { const b = s.copy(pos); return async (id: number) => (await go(b, [id], false)).logits; };
-        for await (const m of mend({ ids, first, vocab, say: (t) => tok.decode(t), mind: { pos: () => s.pos, read: async (t) => (await go(s, t, true)).after, back: (pos) => s.truncate(pos), aside: at } })) {
+        for await (const m of mend({ ids, first, vocab, say: (t) => tok.decode(t), spell: (t) => tok.encodeText(t), mind: { pos: () => s.pos, read: async (t) => (await go(s, t, true)).after, back: (pos) => s.truncate(pos), aside: at } })) {
           fixes++;
           job.out.event('fix', { from: words[m.word].from, to: m.words ? words[m.word + m.words - 1].to : words[m.word].from, now: m.now, sure: Math.round(1000 / (1 + Math.exp(-m.margin))) / 1000 });
         }

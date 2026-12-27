@@ -9,7 +9,7 @@ test('a word put right is told from another word', () => {
   for (const [a, b] of [['recieved', 'received'], ['dont', 'don\'t'], ['alot', 'a lot'], ['there', 'they\'re'], ['witch', 'which'], ['brake', 'break'], ['teached', 'taught'], ['i', 'I'], ['should', 'shoulder'].reverse(), ['is', 'are']]) assert.ok(same(a, b), `${a} ${b}`);
   for (const [a, b] of [['brings', 'attracts'], ['fry', 'sauté'], ['Thanks', 'thanks'], ['v2', 'v3'], ['ten', '10'], ['big', 'large']]) assert.ok(!same(a, b), `${a} ${b}`);
   for (const [a, b] of [['colour', 'color'], ['organise', 'organize'], ['neighbours', 'neighbors'], ['centre', 'center'], ['travelling', 'traveling'], ['yoghurt', 'yogurt'], ['programme', 'program']]) assert.ok(!same(a, b) && !same(b, a), `${a} is as good as ${b}`);
-  assert.ok(bar('recieved', 'received') < bar('teached', 'taught'));
+  assert.ok(bar('recieved', 'received') < bar('teached', 'taught') && bar('teached', 'taught') < bar('mine', 'my', true));
   assert.deepEqual([steps('teh', 'the'), steps('kitten', 'sitting'), steps('', 'ab')], [1, 3, 2]);
   assert.deepEqual([bare('“there,”'), bare('don’t'), bare('...')], [['“', 'there', ',”'], ['', 'don’t', ''], ['...', '', '']]);
 });
@@ -35,7 +35,7 @@ async function told(wrong: string, right: string, likes: (word: string) => numbe
   // Where it stands in the right sentence: as far as what it has read agrees with it, word for word or misspelled.
   const wants = (read: number[]) => Float64Array.from({ length: size }, (_, id) => (id === (goal[read.length] ?? size - 1) ? 12 : likes(words[id] ?? '')));
   const fixes: Mend[] = [];
-  for await (const m of mend({ ids: idsOf(wrong), first: wants([]), vocab, say: (t) => t.map((id) => words[id] ?? '\n').join(''), mind: {
+  for await (const m of mend({ ids: idsOf(wrong), first: wants([]), vocab, say: (t) => t.map((id) => words[id] ?? '\n').join(''), spell: idsOf, mind: {
     pos: () => had.length, back: (n) => { had.length = n; },
     read: async (ids) => { reads.push(ids.length); return ids.map((id) => { had.push(id); return wants(had); }); },
     aside: (at) => { const on = had.slice(0, at); return async (id) => { on.push(id); return wants(on); }; },
@@ -54,6 +54,7 @@ test('only the wrong words are written, with the marks that stood around them', 
 test('two words that are one, one that is two, one too many and one too few', async () => {
   assert.deepEqual((await told('Ask some one else.', 'Ask someone else.')).fixes.map((f) => [f.word, f.words, f.now]), [[1, 2, 'someone']]);
   assert.deepEqual((await told('We have alot left.', 'We have a lot left.')).fixes.map((f) => [f.word, f.words, f.now]), [[2, 1, 'a lot']]);
+  assert.deepEqual((await told('No, I dont', 'No, I do not', () => 0, [' don\'t'])).fixes.map((f) => [f.word, f.words, f.now]), [[2, 1, 'don\'t']]);
   assert.deepEqual((await told('It is is late now.', 'It is late now.')).fixes.map((f) => [f.word, f.words, f.now]), [[2, 1, '']]);
   assert.deepEqual((await told('He sat in garden today.', 'He sat in the garden today.')).fixes.map((f) => [f.word, f.words, f.now]), [[3, 0, 'the']]);
 });

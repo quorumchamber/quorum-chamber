@@ -11,6 +11,8 @@ export type Mend = { word: number; words: number; now: string; margin: number };
 export type Mind = { pos: () => number; read: (ids: number[]) => Promise<Float64Array[]>; back: (pos: number) => void; aside: (at: number) => (id: number) => Promise<Float64Array> };
 
 const FORMS = ['is are was were am be been being', 'has have had', 'do does did', 'a an the', 'of have', 'who how whom which that what', 'their there they’re they', 'to too two', 'then than', 'this these that those', 'me i my', 'not no now know', 'us our we', 'he his him', 'she her', 'your you’re you', 'its it’s it', 'much many', 'less fewer', 'accept except', 'where were we’re wear', 'whose who’s', 'good well', 'from form', 'by buy bye', 'in on at', 'for to', 'will would', 'can could', 'go goes went gone', 'get gets got'].map((s) => new Set(s.replace(/’/g, "'").split(' ')));
+/** What a model would rather write in two words, and how somebody who leaves the apostrophe out meant it. */
+const SHORT = new Map(['do not don\'t', 'does not doesn\'t', 'did not didn\'t', 'is not isn\'t', 'are not aren\'t', 'was not wasn\'t', 'were not weren\'t', 'has not hasn\'t', 'have not haven\'t', 'had not hadn\'t', 'will not won\'t', 'would not wouldn\'t', 'could not couldn\'t', 'should not shouldn\'t', 'it is it\'s', 'that is that\'s', 'what is what\'s', 'who is who\'s', 'he is he\'s', 'she is she\'s', 'there is there\'s', 'i am I\'m', 'you are you\'re', 'we are we\'re', 'they are they\'re', 'i have I\'ve', 'you have you\'ve', 'we have we\'ve', 'they have they\'ve', 'i will I\'ll', 'you will you\'ll', 'we will we\'ll', 'let us let\'s'].map((w) => { const [a, b, c] = w.split(' '); return [`${a} ${b}`, c]; }));
 const SMALL = new Set(['a', 'an', 'the', 'to', 'of', 'is', 'are', 'was', 'in', 'on', 'at', 'for', 'and', 'be', 'it', 'have', 'with']);
 
 /** Addresses, names of accounts, code, numbers and words of other alphabets are nobody's typos. */
@@ -36,10 +38,10 @@ export function steps(a: string, b: string): number {
 /** The same word the way London and New York write it. */
 const over = (s: string) => s.replace(/(?<=\p{L}{2})our/gu, 'or').replace(/(?<=\p{L}{2})(is|ys)(?=(e|ed|es|er|ers|ing|ation|ations)$)/u, (x) => (x === 'is' ? 'iz' : 'yz')).replace(/(?<=\p{L}{2})tre(s?)$/u, 'ter$1').replace(/ogue(s?)$/, 'og$1').replace(/enc(?=es?$)/, 'ens').replace(/ll(?=(ed|ing|er|ers)$)/, 'l').replace(/mme(s?)$/, 'm$1').replace(/^grey/, 'gray').replace('yoghurt', 'yogurt').replace(/^cheque/, 'check').replace(/^tyre/, 'tire').replace(/^mum/, 'mom').replace(/aeo|ae|oe/, (x) => (x === 'aeo' ? 'eo' : 'e')).replace(/^learnt$|^burnt$|^dreamt$|^spelt$/, (x) => `${x.slice(0, -1)}ed`);
 
-/** How much surer the model has to be of a word that looks alike, one of the same family, one that only starts alike, and one that isn't there. */
-const NEAR = 1, FORM = 2, FAR = 3, MISSING = 5;
+/** How much surer the model has to be of a word that looks alike, one of the same family, one that only starts alike (more when what stands there is a common word itself), and one that isn't there. */
+const NEAR = 1, FORM = 2, FAR = 2.5, KNOWN = 6, MISSING = 5;
 /** How much surer of `b` than of `a` the model has to be before `b` counts as the same word put right. Infinity: another word. */
-export function bar(a: string, b: string): number {
+export function bar(a: string, b: string, common = false): number {
   const x = a.toLowerCase(), y = b.toLowerCase(), plain = (s: string) => s.replace(/['\s-]/g, '');
   if (/\p{N}/u.test(a + b)) return Infinity;
   if (x === y) return a === 'i' && b === 'I' ? NEAR : Infinity;
@@ -49,13 +51,13 @@ export function bar(a: string, b: string): number {
   const n = steps(plain(x), plain(y)), long = Math.max(x.length, y.length);
   if (n === 1 && long > 3 || n === 2 && long > 5 || n === 3 && long > 8) return NEAR;
   if (n === 2 && long > 3) return FORM;
-  return x[0] === y[0] && n / long <= 0.75 && long > 3 ? FAR : Infinity;
+  return x[0] === y[0] && n / long <= 0.75 && long > 3 ? (common ? KNOWN : FAR) : Infinity;
 }
 
 const sum = (l: Float64Array, ok?: boolean[]) => { let max = -Infinity, n = 0; for (let i = 0; i < l.length; i++) if ((!ok || ok[i]) && l[i] > max) max = l[i]; for (let i = 0; i < l.length; i++) if (!ok || ok[i]) n += Math.exp(l[i] - max); return max + Math.log(n); };
 const top = (l: Float64Array, ok?: boolean[]) => { let b = -1; for (let i = 0; i < l.length; i++) if ((!ok || ok[i]) && (b < 0 || l[i] > l[b])) b = i; return b; };
 
-export async function* mend(o: { ids: readonly number[]; first: Float64Array; mind: Mind; vocab: Vocab; say: (ids: number[]) => string }): AsyncGenerator<Mend> {
+export async function* mend(o: { ids: readonly number[]; first: Float64Array; mind: Mind; vocab: Vocab; say: (ids: number[]) => string; spell: (text: string) => number[] }): AsyncGenerator<Mend> {
   const { ids, mind, vocab: v, say } = o, words = wordsIn(ids, v), spell = (w: number) => say(ids.slice(...words[w]) as number[]).trim(), goesOn = (id: number) => v.letters[id] && !/^\s/.test(v.text[id]) || /^['’-]\p{L}*$/u.test(v.text[id]);
   /** `put`: the word a missing one was put in front of. It isn't done twice. */
   let at = 0, put = -1, first = o.first;
@@ -93,7 +95,8 @@ export async function* mend(o: { ids: readonly number[]; first: Float64Array; mi
       // Whatever it goes on to write can only make it less likely.
       if (!twice && head - own <= NEAR) continue;
       const kept = ids.slice(from, miss);
-      let wrote = await write(miss, best), now = bare(say([...kept, ...wrote.out]).trim())[1], margin = head + wrote.odds - own;
+      // Its word may be over where this one goes on: “tooked”.
+      let wrote = miss > from && !goesOn(best) ? { out: [], odds: 0, next: best } : await write(miss, best), now = bare(say([...kept, ...wrote.out]).trim())[1], margin = head + wrote.odds - own;
       const next = w + 1 < words.length ? bare(spell(w + 1))[1] : '';
       const set = (words: number, now: string, tokens: number[]) => { did = { word: w, words, now, margin, ids: tokens }; }, low = now.toLowerCase();
       const marks = (many: number) => { const [a] = bare(word), [, , z] = bare(spell(w + many - 1)); return [a, z]; };
@@ -101,22 +104,23 @@ export async function* mend(o: { ids: readonly number[]; first: Float64Array; mi
       if (!now) continue;
       // “some one”: the model would have written the two in one.
       if (next && low === (core + next).toLowerCase() && margin > 1) { const [a, z] = marks(2); set(2, a + now + z, [...kept, ...wrote.out]); continue; }
-      // “alot”: it would have written it in two.
-      if (core.length > now.length && core.toLowerCase().startsWith(low) && v.opens[wrote.next]) {
-        const two = await write(miss, best, 1), said = bare(say([...kept, ...two.out]).trim())[1];
-        if (said.replace(/\s/g, '').toLowerCase() === core.toLowerCase() && margin > 1) { const [a, z] = marks(1); set(1, a + said + z, [...kept, ...two.out]); continue; }
+      // “alot”: it would have written it in two. “dont”: so it would, but this is not how it was meant.
+      if (core.length > now.length && core.toLowerCase().startsWith(low.slice(0, 2)) && v.opens[wrote.next] && margin > NEAR) {
+        const two = wrote.out.length ? await write(miss, best, 1) : await write(miss, wrote.next), said = bare(say([...kept, ...two.out]).trim())[1], short = SHORT.get(said.toLowerCase());
+        if (short && short.replace("'", '').toLowerCase() === core.toLowerCase()) { const [a, z] = marks(1), as = /^\p{Lu}/u.test(core) ? short[0].toUpperCase() + short.slice(1) : short; set(1, a + as + z, o.spell((opens ? ' ' : '') + as)); continue; }
+        if (said.replace(/\s/g, '').toLowerCase() === core.toLowerCase()) { const [a, z] = marks(1); set(1, a + said + z, [...kept, ...two.out]); continue; }
       }
       // A small word is missing in front of this one.
       if (miss === from && SMALL.has(low) && v.low[wrote.next] === v.low[ids[from]] && !SMALL.has(core.toLowerCase()) && w !== put && margin > MISSING) { set(0, now, wrote.out); continue; }
-      if (bar(core, now) === Infinity) for (const id of topIds(l, 24)) {
+      if (bar(core, now, to - from === 1) === Infinity) for (const id of topIds(l, 24)) {
         if (id === best || ok && !ok[id] || !v.letters[id]) continue;
         const odds = l[id] - sum(l, ok) - own;
         if (odds < 1) break;
-        if (bar(core, bare(say([...kept, id]).trim())[1]) >= odds) continue;
+        if (bar(core, bare(say([...kept, id]).trim())[1], to - from === 1) >= odds) continue;
         const two = await write(miss, id), word = bare(say([...kept, ...two.out]).trim())[1], m = odds + two.odds;
-        if (m > bar(core, word)) { wrote = two; now = word; margin = m; break; }
+        if (m > bar(core, word, to - from === 1)) { wrote = two; now = word; margin = m; break; }
       }
-      if (margin > bar(core, now)) { const [a, z] = marks(1); set(1, a + now + z, [...kept, ...wrote.out]); }
+      if (margin > bar(core, now, to - from === 1)) { const [a, z] = marks(1); set(1, a + now + z, [...kept, ...wrote.out]); }
     }
     const fix = did as (Mend & { ids: number[] }) | null;
     if (!fix) return;
