@@ -4,7 +4,7 @@
 //
 //   pnpm mainnet status
 //   pnpm mainnet init       --wallet <upgrade-authority.json> [--yes]
-//   pnpm mainnet list-model --wallet <admin.json> --weights <weights-root.json> [--id 1] [--yes]
+//   pnpm mainnet list-model --wallet <admin.json> --weights <weights-root.json> [--id 1] [--closed] [--yes]
 //   pnpm mainnet list-toy   --wallet <admin.json> [--id 2] [--yes]
 //   pnpm mainnet list-demo  --wallet <admin.json> [--id 3] [--yes]      (the live demo's model)
 //   pnpm mainnet list-flash --wallet <admin.json> [--id 4] [--yes]      (GLM-4.7-Flash)
@@ -211,10 +211,13 @@ async function listModel() {
   const shapeOk = file.layers === g.layers && file.dense === g.dense && file.experts === g.experts && file.topK === g.topK && file.hidden === g.hidden;
   if (!shapeOk) throw new Error(`${need('weights')} is not GLM-5.2's shape (${file.layers}/${file.dense}/${file.experts}/${file.topK}/${file.hidden})`);
   if (file.leaves !== g.seats || !/^[0-9a-f]{64}$/.test(file.root)) throw new Error('the weights file needs a root over all 19,200 experts');
+  const prints = readFileSync(new URL('../../web/public/glm-5.2.prints', import.meta.url));
+  const folded = merkleRoot(Array.from({ length: prints.length / 32 }, (_, i) => prints.subarray(i * 32, i * 32 + 32)));
+  if (prints.length !== g.seats * 32 || folded.toString('hex') !== file.root) throw new Error('the list of prints the site serves does not add up to the root in the weights file');
   console.log(`list-model ${id}: ${g.name}, ${g.seats} seats, ${file.expertBytes.toLocaleString('en-US')} bytes per expert, root ${file.root}`);
-  await run('create_model', [ins.createModel(w.publicKey, {
+  await listKept(w, {
     id, name: g.name, weightsRoot: Buffer.from(file.root, 'hex'), layers: g.layers, denseLayers: g.dense, experts: g.experts, topK: g.topK, hidden: g.hidden, expertBytes: file.expertBytes,
-  })], w);
+  }, argv.includes('--closed'));
 }
 
 async function listToy() {
@@ -249,13 +252,15 @@ async function listFlash() {
   await listKept(w, { id, name: file.model, weightsRoot: root, layers: f.layers, denseLayers: f.dense, experts: f.experts, topK: f.called, hidden: f.hidden, expertBytes: file.expertBytes });
 }
 
-/** Says what the listing costs before it is sent. */
-async function listKept(w: Keypair, model: Parameters<typeof ins.createModel>[1]) {
+/** Says what the listing costs before it is sent. `closed` lists it and stops new nodes in the same transaction, so nobody can pay for a seat no floor is calling yet. */
+async function listKept(w: Keypair, model: Parameters<typeof ins.createModel>[1], closed = false) {
+  const ixs = [ins.createModel(w.publicKey, model), ...(closed ? [ins.setModelActive(w.publicKey, model.id, false)] : [])];
   const before = await conn.getBalance(w.publicKey);
-  const tx = new Transaction({ feePayer: w.publicKey, recentBlockhash: (await conn.getLatestBlockhash('confirmed')).blockhash }).add(ins.createModel(w.publicKey, model)), sim = await conn.simulateTransaction(tx.compileMessage(), undefined, [w.publicKey]);
+  const tx = new Transaction({ feePayer: w.publicKey, recentBlockhash: (await conn.getLatestBlockhash('confirmed')).blockhash }).add(...ixs), sim = await conn.simulateTransaction(tx.compileMessage(), undefined, [w.publicKey]);
   const left = sim.value.accounts?.[0]?.lamports;
   if (left) console.log(`  costs ${sol(before - left)} (rent and fee) of ${sol(before)}`);
-  await run('create_model', [ins.createModel(w.publicKey, model)], w);
+  console.log(closed ? '  listed closed: no new nodes until `resume`' : '  listed open: anyone can register a node right away');
+  await run('create_model', ixs, w);
 }
 
 /** front.json: { "model": "GLM-5.2", "seats": [seat numbers] }, from a measured routing run over a public prompt set. */
