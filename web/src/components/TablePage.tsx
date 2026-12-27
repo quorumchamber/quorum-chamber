@@ -222,7 +222,7 @@ export function TablePage() {
 
           <dl className={s.asked}>
             <div><dt>Can I trust the cells?</dt><dd>Look them over, the dotted ones first. This is a small model. It gets our three invoices right, and in the flat hunt it calls two bedrooms one. Click a cell to put it right before you copy.</dd></div>
-            <div><dt>What works best?</dt><dd>About as much as fits in a message: up to ten things in one go, {LONGEST.toLocaleString('en-US')} letters at most. In longer texts it starts putting one thing’s words into another one’s row.</dd></div>
+            <div><dt>What works best?</dt><dd>About as much as fits in a message: up to ten things in one go, {LONGEST.toLocaleString('en-US')} letters at most. In longer texts it starts putting one thing’s words into another one’s row. If yours is a list already, <Link className="link" href="/sort/">sort it into kinds</Link>.</dd></div>
             <div><dt>Where does my text go?</dt><dd>To the machines that run our public demo, which forget it after ten minutes at most. Leave out passwords and other people’s details. The table itself is put together in your browser.</dd></div>
             <div><dt>Which model is it?</dt><dd>OLMoE, a small open model. Its 1,024 experts sit on six machines of ours, and whoever <Link className="link" href="/seat/">holds seats</Link> checks their work. It stands in for GLM-5.2, which Quorum is built for and which isn’t running here yet.</dd></div>
           </dl>

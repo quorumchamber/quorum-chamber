@@ -185,6 +185,18 @@ const make = {
     await p.waitForTimeout(300);
     await save(p, 'og-table');
   },
+  /** The replies in their colors, and the four trays they went into, below the headline. */
+  async sort() {
+    const p = await open('/sort/?test', 1360, 1000);
+    await p.addStyleTag({ content: '[class*="_tries"], [class*="_go"], [class*="_foot"], [class*="_move"] { display: none !important; } [class*="_desk"] { grid-template-columns: 5fr 9fr !important; margin: 0 !important; } [class*="_scroll"] { max-height: none !important; }' });
+    const src = `data:image/png;base64,${(await p.locator('[class*="_desk"]').screenshot({ animations: 'disabled' })).toString('base64')}`;
+    await p.setViewportSize({ width: 1200, height: 630 });
+    await p.addStyleTag({ content: `${CSS} #og h1 { top: 78px; transform: none; width: auto; font-size: 84px !important; line-height: 1 !important; white-space: nowrap; }` });
+    await card(p, ['Paste a list. It sorts itself.'], [{ src, css: 'left:48px;top:206px;width:1104px' }]);
+    await relight(p);
+    await p.waitForTimeout(300);
+    await save(p, 'og-sort');
+  },
   async home() {
     const p = await open('/');
     await p.addStyleTag({ content: CSS });

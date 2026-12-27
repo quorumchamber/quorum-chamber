@@ -145,7 +145,7 @@ export const post = (path: string, body: unknown, o: { signal?: AbortSignal; key
   fetch(`${FLOOR}${path}`, { method: 'POST', body: JSON.stringify(body), signal: o.signal, ...(o.key && { headers: { authorization: `Bearer ${o.key}` } }) });
 
 /** Sends something to the floor and hands over what it says, event by event. */
-export async function told(path: 'chat' | 'early' | 'foresee' | 'sit' | 'watch', body: unknown, on: object, signal?: AbortSignal, seatKey?: string): Promise<void> {
+export async function told(path: 'chat' | 'early' | 'foresee' | 'sit' | 'sort' | 'watch', body: unknown, on: object, signal?: AbortSignal, seatKey?: string): Promise<void> {
   const res = await post(`${path === 'watch' ? '/pay' : ''}/v1/${path}`, body, { signal, key: seatKey });
   if (!res.ok || !res.body) {
     let msg = `the floor answered ${res.status}`;
