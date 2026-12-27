@@ -12,7 +12,7 @@ const mono = Geist_Mono({ subsets: ['latin'], variable: '--font-mono', display: 
 const FX = "(function(){var d=document.documentElement;if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;d.classList.add('fx');setTimeout(function(){if(!d.classList.contains('fx-on'))d.classList.remove('fx')},3500)})()";
 
 const title = `${brand.name} | AI inference settled on Solana`;
-const description = 'AI inference settled on Solana. Quorum cuts GLM-5.2, a 744B open AI model, into 19,200 seats small enough for ordinary computers. Hold the token, take seats, and get paid in USDC when your machine helps answer.';
+const description = 'AI inference settled on Solana. Quorum cuts GLM-5.2, a 744B open AI model, into 19,200 seats small enough for ordinary computers. Hold the token and your machine can answer for some of them.';
 
 export const metadata: Metadata = {
   metadataBase: new URL(brand.site),

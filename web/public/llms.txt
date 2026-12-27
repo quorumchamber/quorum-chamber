@@ -37,7 +37,7 @@ It is a small demo model. Don't rely on it for facts, and don't send it anything
 - [Race the old us](https://quorumchamber.com/race/): the live demo answers a question about a page next to a recording of itself from December 25, 2026, which took 22.5 seconds to its first word
 - [One word, 600 experts](https://quorumchamber.com/600/): GLM-5.2 asked 600 of its experts for one word, and visitors' browsers answer all 600 again, one each
 - [Ling-3.3-flash at home](https://quorumchamber.com/run-ling-3-3-flash/): how much memory the model takes, which packed files exist, how much of it a group of friends' computers could hold, and one of its 34,816 experts to run in the browser (16 MB)
-- [Hold a seat](https://quorumchamber.com/seat/): how a holder of $QRM keeps seats and what they are paid for
+- [Hold a seat](https://quorumchamber.com/seat/): how a holder of $QRM keeps seats and what their calls are worth. The team pays for those calls itself, at most $1 a day for everybody together, and no holder has been paid yet
 - [Ask your AI](https://quorumchamber.com/agents/): add Quorum to Claude, Codex or another agent
 - [What fits on your computer](https://quorumchamber.com/models/): open models by how much memory you have
 - [Running GLM-5.2](https://quorumchamber.com/run-glm-5-2/): how much memory it takes, and how it splits

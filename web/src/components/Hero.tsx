@@ -9,12 +9,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { GLM } from '@/lib/glm';
 import Planet, { LAYER_MS, PACKETS, SLOWDOWN, type Telemetry } from './Planet';
 import { spectrumRgba } from '@/lib/spectrum';
+import { TODAY } from '@/lib/today';
 import { Roll } from './Roll';
 import { Words } from './Words';
 import s from './Hero.module.css';
 
 /** Next to the rest of it, and on a phone under the question box, so that the box is on the first screen. */
-const PAID = 'Hold the token, take seats, and you’re paid in USDC when your machine helps answer.';
+const PAID = `Hold the token and your machine can answer for seats. ${TODAY}`;
 const RTT_MS = 20;
 const VECTOR_BYTES = GLM.hidden * 2;
 const TOKEN_BYTES = GLM.sparse * GLM.topK * 2 * VECTOR_BYTES;

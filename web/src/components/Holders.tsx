@@ -26,7 +26,7 @@ export function Holders() {
         <div className={s.top}>
           <h2 className="display"><Words>Hold the token.</Words><br /><span className="lit"><Words>Hold a seat.</Words></span></h2>
           <p className="lede">
-            Every seat in the chamber is backed by tokens in its holder&rsquo;s wallet. The program checks that balance when a seat is claimed and again every single time it pays one out. Hold enough and your machine earns. Sell below your seats and those seats go quiet until you buy back.
+            Every seat in the chamber is backed by tokens in its holder&rsquo;s wallet. The program checks that balance when a seat is claimed and again every single time it pays one out. Hold enough and your machine can answer for them. Sell below your seats and those seats go quiet until you buy back.
           </p>
         </div>
 

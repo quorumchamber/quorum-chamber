@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { brand, launched, tradeUrl } from '@/lib/brand';
+import { TODAY } from '@/lib/today';
 import { CloseScene } from './CloseScene';
 import { Contract } from './Contract';
 import s from './Close.module.css';
@@ -15,7 +16,7 @@ export function Close() {
         {launched && brand.mint ? (
           <>
             <h2 className={`display ${s.h}`}><Words>The token is live.</Words><br /><span className="lit"><Words>Hold it, take a seat.</Words></span></h2>
-            <p className={`lede ${s.lede}`}>Every 1,000 tokens back one seat, and a seat earns USDC each time a question calls it. Check the address before you buy.</p>
+            <p className={`lede ${s.lede}`}>Every 1,000 tokens back one seat, and a seat is owed USDC for the calls it answers. {TODAY} Check the address before you buy.</p>
             <div className={s.ca}><Contract /></div>
             <div className={s.ctas}>
               <a href={tradeUrl(brand.mint)} className="btn btn-primary" rel="noopener noreferrer" target="_blank">Trade on Jupiter</a>

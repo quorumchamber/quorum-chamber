@@ -21,8 +21,8 @@ const STEPS = [
   },
   {
     fig: 'USDC',
-    title: 'Holders get paid',
-    body: 'Every seat that answers earns its holder USDC on Solana, paid by the program out of the asker’s deposit. Seats come from tokens held, so holding more means serving more.',
+    title: 'Seats are paid by the call',
+    body: 'A seat that answers is owed USDC on Solana, paid by the program out of the asker’s deposit. For now that deposit is ours, and it is a small one.',
   },
 ];
 
@@ -34,7 +34,7 @@ export function What() {
         <div className={s.top}>
           <h2 className="display"><Words>Run by its holders.</Words><br /><span className="lit"><Words>Paid to its holders.</Words></span></h2>
           <p className="lede">
-            Big AI usually lives in one company&rsquo;s data center, and everything you pay for it goes there. Quorum is built the other way round: the model sits in the spare memory of the people who hold the token, 20 MB at a time, and what an answer costs goes to the holders whose seats did the work.
+            Big AI usually lives in one company&rsquo;s data center, and everything you pay for it goes there. Quorum is being built the other way round: the model in the spare memory of the people who hold the token, 20 MB at a time, and what an answer costs paid to the holders whose seats did the work. Today a smaller model answers, from six machines of ours.
           </p>
         </div>
 

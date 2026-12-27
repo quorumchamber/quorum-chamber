@@ -233,7 +233,7 @@ export function Sit() {
               <p className="lede">{by === null ? 'It’s reading A Christmas Carol out loud right now. Take one of its 1,024 seats, and whenever a word calls that seat your browser works out the answer. No wallet, no tokens, nothing to install.' : `${others.has(by) ? `Your friend is in seat ${n(by)} right now` : `Your friend sat in seat ${n(by)}`}. Here’s one for you: the AI is reading A Christmas Carol, and whenever a word calls your seat your browser works out the answer. No wallet, no tokens, nothing to install.`}</p>
               <div className={s.acts}>
                 {at === 'sit' ? <Link href={`/seat/?seat=${id}#claim`} className="btn btn-primary">Keep seat {n(id ?? 0)}</Link> : <button type="button" className="btn btn-primary" {...nearSeat} onClick={() => void sitDown()} disabled={!seat || at === 'bring'}>{at === 'bring' ? `${Math.round(came * 100)}%` : seat ? `Take seat ${n(seat.seat)}` : 'Finding you a seat'}</button>}
-                <span className={s.size}>{at === 'sit' ? 'Hold 1,000 $QRM for it and we pay you for calls like these.' : 'It’s 13 MB, and it leaves when you do.'}</span>
+                <span className={s.size}>{at === 'sit' ? 'Hold 1,000 $QRM for it and we pay you for calls like these, a cent for every 5,000.' : 'It’s 13 MB, and it leaves when you do.'}</span>
               </div>
             </div>
           </header>

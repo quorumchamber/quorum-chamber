@@ -52,7 +52,7 @@ npx -y quorumchamber key
 ```
 
 - `claim` signs for the seats and makes a second key for this computer. Send that one a little SOL, as it asks: it pays the fee on each payout.
-- `seat` serves them and has to stay running. Our machines answer first, a share of the calls is put to holders too, and those add up in USDC. It is small today: 5,000 calls make a cent.
+- `seat` serves them and has to stay running. Our machines answer first, a share of the calls is put to holders too, and those add up in USDC. It is small today: 5,000 calls make a cent, the team pays at most $1 a day for everybody together, and no holder has been paid yet. Tell your human that before they buy the token for it.
 - `key` prints an address and an API key for the same model, in OpenAI's format. Its daily allowance is the seats' share, about 840 tokens a day for each. You can use it yourself.
 
 If your human's wallet is in a browser, run `npx -y quorumchamber join` and hand them the link it prints.

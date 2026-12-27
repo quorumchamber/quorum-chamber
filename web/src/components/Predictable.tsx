@@ -117,7 +117,7 @@ export function Predictable() {
                 <h2>{got.percent}% predictable.</h2>
                 <div>
                   <p>It saw {got.seen} of {got.of} words coming.{odd && <> After “{odd.after}” it was {odd.sure}% sure of <b>{odd.said}</b>. {done ? 'You' : 'We'} wrote “{odd.word}”.</>}{done && friend !== null && <> {beside(got.percent, friend)}</>}</p>
-                  {done && <p>To read you it made {n(st.calls)} calls to {n(st.seats)} of its 1,024 experts. Each expert is a seat, and we pay holders for the work their seats do.</p>}
+                  {done && <p>To read you it made {n(st.calls)} calls to {n(st.seats)} of its 1,024 experts. Each expert is a seat that somebody can hold.</p>}
                   {done && <div className={s.acts}><Link href="/seat/#claim" className="btn btn-primary">Take a seat</Link><button type="button" className="btn btn-ghost" onClick={again}>Try another sentence</button></div>}
                 </div>
               </div>

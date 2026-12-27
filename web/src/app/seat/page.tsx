@@ -1,3 +1,4 @@
+import { TODAY } from '@/lib/today';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Came } from '@/components/Came';
@@ -20,7 +21,7 @@ import { preview } from '@/lib/preview';
 export const metadata: Metadata = {
   title: 'Take a seat | Quorum',
   description: 'How to hold a seat in Quorum: what you need, how many seats your machine can hold, the commands, and how seats are paid in USDC on Solana.',
-  ...preview('Hold a seat. Get paid when it answers.', 'Keep a small piece of an open AI model on your computer. Every time it helps answer, your wallet is paid in USDC on Solana.', '/og-seat.jpg', 'Hold a seat. Get paid when it answers. The headline runs across a close-up of a memory chip.'),
+  ...preview('Hold a seat. Get paid when it answers.', 'Keep a small piece of an open AI model on your computer. Its calls are paid in USDC on Solana. ' + TODAY, '/og-seat.jpg', 'Hold a seat. Get paid when it answers. The headline runs across a close-up of a memory chip.'),
 };
 
 const token = brand.ticker ? `$${brand.ticker}` : 'Tokens';
@@ -119,7 +120,7 @@ const FAQ: [string, string][] = [
   ['Do more holders make answers faster?', 'Not a single answer. A word passes through the model’s layers one after another, and each layer’s calls already go out at once. More holders mean more seats covered, spare copies of the busy seats, and more people served at the same time.'],
   ['Can my laptop hold a seat?', `Yes, while it stays on. A seat is about 20 MB of memory, so 8 GB to spare holds around 400. A machine that sleeps is not called, and is not paid while it sleeps.${brand.npxLive ? ' The node keeps a Mac awake by itself, as long as it is plugged in and its lid is open.' : ''}`],
   ['Do I need a GPU?', 'No. A seat is integer arithmetic on a CPU, and the live seats above reply in about 3 ms, network included. A graphics card works too and gives the same bytes. You can time a GLM-5.2 size seat on both further up this page, without installing anything.'],
-  ['What does a seat earn?', 'It depends on how often the seat is called and on the price of a call. Today the calls that pay are second looks at the live demo’s work: it answers questions, and reads a book when there are none. We pay for them ourselves, up to $1 a day for everybody together, so for now these are cents. How many there were is on the live page. We do not estimate earnings.'],
+  ['What does a seat earn?', 'It depends on how often the seat is called and on the price of a call. Today the calls that pay are second looks at the live demo’s work: it answers questions, and reads a book when there are none. We pay for them ourselves, up to $1 a day for everybody together, so for now these are cents at most, and no holder has been paid yet. How many there were is on the live page. We do not estimate earnings.'],
   ['Is GLM-5.2 running today?', 'Not yet. The live chamber runs OLMoE 7B, a smaller model built the same way, on six team machines. The GLM-5.2 seat runtime is the top of the roadmap.'],
   ['What if my machine goes offline?', 'Floors stop calling it, and call another holder of the same seat where there is one. Nothing is taken from you; seats that are away are simply not paid.'],
   ['Do I need a public address or an open port?', 'No. The node opens one connection out to a relay and keeps it open, so a laptop behind a home router can hold seats. The relay only passes bytes: tallies name your node and the program pays your wallet, so the relay cannot take what your seats earn. If your machine has its own public HTTPS address, claim with --endpoint and floors call it directly. Anyone can run another relay with quorum relay.'],
@@ -169,7 +170,7 @@ export default function SeatPage() {
               <span className="lit"><Words>Get paid when it answers.</Words></span>
             </h1>
             <p className={`lede ${s.lede}`}>
-              A seat is one expert of the model, about 20 MB, kept in your machine’s memory. When a question routes through it, your machine computes the answer and the asker’s tab pays your wallet in USDC. The seat is yours to use as well: it comes with a key for your own apps.
+              A seat is one expert of the model, about 20 MB, kept in your machine’s memory. When a question routes through it, your machine computes the answer and is owed USDC for it. {TODAY} The seat is yours to use as well: it comes with a key for your own apps.
             </p>
             <div className={s.ctas}>
               <a href={brand.mint ? '#claim' : '#try'} className="btn btn-primary">{brand.mint ? <><span className={s.byMouse}>Hold a seat in this tab</span><span className={s.byHand}>Hold a seat on this phone</span></> : 'Try a seat here'}</a>

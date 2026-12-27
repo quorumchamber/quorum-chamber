@@ -11,7 +11,7 @@ const STEPS = [
   ['Open the seat page', 'Nothing to install. One browser tab holds up to 64 seats.'],
   ['Sign once', 'Your wallet claims the seats on Solana.'],
   ['Keep the tab open', 'It does the live model’s math a second time, on your processor.'],
-  ['Get paid', 'We pay in USDC for every call that matches, sent once they add up to a cent.'],
+  ['Collect cents', 'We pay in USDC for every call that matches, sent once they add up to a cent. That takes 5,000 calls.'],
 ];
 
 export function TakeASeat() {
@@ -22,7 +22,7 @@ export function TakeASeat() {
         <p className="kicker">Take a seat</p>
         <div className={s.top}>
           <h2 className="display"><Words>Spare memory</Words><br /><span className="lit"><Words>is a seat in the chamber.</Words></span></h2>
-          <p className="lede">A seat is about 20 MB of weights held in RAM. Point your machine at the seats you can hold, back them with tokens, and every call to them pays your wallet in USDC.</p>
+          <p className="lede">A seat is about 20 MB of weights held in RAM. Point your machine at the seats you can hold, back them with tokens, and they are owed USDC for the calls they answer: today a cent for every 5,000.</p>
         </div>
         <div className={s.grid}>
           <div className={s.side}>
