@@ -2,19 +2,21 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import data from '@/data/repos.json';
 import { leaveAsk, leaveProject } from '@/lib/ask';
 import { brand } from '@/lib/brand';
 import { canPick, dropped, fromFolder, fromGitHub, listed, pickFolder, Sorry, toldOf, words, type Count } from '@/lib/readRepo';
 import { CALLS, parts, repoOf, round, spelled, verdict, WHOLE, type Part } from '@/lib/repo';
-import { spectrumRgba } from '@/lib/spectrum';
+import { drawRepo } from '@/lib/picture';
+import { fillSquare, tint } from '@/lib/square';
 import { step } from '@/lib/step';
 import type { Words as List } from '@/lib/words';
 import { Came } from './Came';
 import { Footer } from './Footer';
 import { Nav } from './Nav';
 import { OF_CODE } from './PageBar';
+import { Picture } from './Picture';
 import { Words } from './Words';
 import s from './RepoPage.module.css';
 
@@ -22,7 +24,6 @@ type Shown = { name: string; repo: string | null; parts: Part[]; exact: boolean;
 /** 301 million, 11.5 billion. */
 const many = (x: number) => (x < 1e9 ? `${n(x / 1e6)} million` : `${(x / 1e9).toLocaleString('en-US', { maximumFractionDigits: 1 })} billion`);
 const n = (x: number) => Math.round(x).toLocaleString('en-US');
-const tint = (i: number, of: number, a = 1) => spectrumRgba(of < 2 ? 0.5 : (i % 2 ? i + of : i) / (2 * of - 1), a);
 const SHELF = data.repos as { name: string; repo: string; files: number; tokens: number; parts: Part[]; docs: string[] }[];
 const kept = (r: (typeof SHELF)[number]): Shown => ({ name: r.name, repo: r.repo, parts: r.parts, exact: true, files: r.files, left: null, told: toldOf(r.repo, r.docs) });
 const SAYS: Record<Sorry['why'], string> = {
@@ -32,7 +33,7 @@ const SAYS: Record<Sorry['why'], string> = {
   away: 'That didn’t come through. Check the connection and try once more.',
 };
 
-/** What GLM-5.2 can have in front of it at once, as a square of 1,048,576 tokens, filled with the project folder by folder. A project that takes more gets as many squares as it needs. */
+/** The project in GLM-5.2's square, filled in front of the visitor. */
 function Square({ parts: ps, all }: { parts: Part[]; all: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -40,13 +41,7 @@ function Square({ parts: ps, all }: { parts: Part[]; all: number }) {
     const draw = (part: number) => {
       const size = Math.round(el.clientWidth * Math.min(2, devicePixelRatio)), g = el.getContext('2d')!; if (!size) return; if (el.width !== size) el.width = el.height = size;
       g.clearRect(0, 0, size, size);
-      const tiles = Math.min(400, Math.max(1, Math.ceil(all / WHOLE - 1e-9))), side = Math.ceil(Math.sqrt(tiles)), gap = side < 2 ? 0 : size * (side < 6 ? 0.02 : 0.01), tile = (size - gap * (side - 1)) / side, cells = side < 2 ? 64 : side < 3 ? 40 : side < 5 ? 24 : side < 8 ? 14 : 8, cell = tile / cells, dot = cell * 0.8, each = WHOLE / (cells * cells), upTo = all * part;
-      let who = 0, past = ps[0]?.tokens ?? 0;
-      for (let k = 0; k < tiles; k++) for (let c = 0; c < cells * cells; c++) {
-        const at = k * WHOLE + (c + 0.5) * each; while (who < ps.length - 1 && at >= past) past += ps[++who].tokens;
-        g.fillStyle = at < upTo ? tint(who, ps.length) : 'rgba(154, 170, 200, 0.16)';
-        g.fillRect((k % side) * (tile + gap) + (c % cells) * cell, Math.floor(k / side) * (tile + gap) + Math.floor(c / cells) * cell, dot, dot);
-      }
+      fillSquare(g, 0, 0, size, ps, all, part);
     };
     const move = (now: number) => { const t = calm ? 1 : Math.min(1, (now - began) / 700); draw(1 - (1 - t) ** 3); if (t < 1) frame = requestAnimationFrame(move); };
     frame = requestAnimationFrame(move); const watch = new ResizeObserver(() => draw(1)); watch.observe(el);
@@ -132,6 +127,9 @@ export function RepoPage() {
     ? `GLM-5.2 could read all of ${called} at once${share <= 0.5 ? `, and most of its memory would still be free` : ''}.\n\n${shown.exact ? n(all) : spelled(all, false)} tokens, out of the 1,048,576 it can keep in front of it. How long is yours?`
     : `${called[0].toUpperCase() + called.slice(1)} is ${share < 10 ? share.toFixed(1) : n(share)} times too long for GLM-5.2 to read at once.\n\n${shown.exact ? n(all) : spelled(all, false)} tokens. It can keep 1,048,576 in front of it. How long is yours?`;
 
+  const pic = useRef<HTMLDivElement>(null), sheet = useMemo(() => ({ name: shown.repo ?? 'My project', parts: shown.parts.filter((p) => !off.has(p.name)), exact: shown.exact, named: !!shown.repo }), [shown, off]);
+  const draw = useCallback((c: HTMLCanvasElement, face: string) => drawRepo(c, { ...sheet, all: sheet.parts.reduce((t, p) => t + p.tokens, 0) }, face), [sheet]);
+
   return (
     <div onDragOver={(e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); setOver(true); } }} onDragLeave={(e) => { if (e.currentTarget === e.target || !e.relatedTarget) setOver(false); }} onDrop={(e) => { e.preventDefault(); setOver(false); void dropped(e.dataTransfer.items).then(folder); }}>
       <Came to="repo" />
@@ -170,11 +168,17 @@ export function RepoPage() {
               </ul>
               <p className={s.hint}>Press a folder to leave it out.{shown.left && ` Not counted: ${shown.left}.`}{!shown.exact && ' It has too many files to read them all from here, so we read a part of each kind and worked out the rest. On twelve projects that was never more than 7% off.'}</p>
               <div className={s.acts}>
-                <a className="btn btn-primary" href={`https://x.com/intent/post?text=${encodeURIComponent(says)}&url=${encodeURIComponent(link)}`} target="_blank" rel="noopener noreferrer" onClick={() => step('post')}>Post it</a>
+                <button type="button" className="btn btn-primary" disabled={!!busy || !all} onClick={() => pic.current?.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}>Post it with a picture</button>
                 {shown.repo && <button type="button" className="btn btn-ghost" onClick={() => void navigator.clipboard?.writeText(link).then(() => { setCopied(true); step('passed'); }, () => {})}>{copied ? 'Copied' : 'Copy the link'}</button>}
               </div>
             </div>
             <AskIt shown={shown} busy={!!busy} />
+          </div>
+          <div ref={pic} className={s.picture}>
+            <Picture draw={draw} name={`${(shown.repo ?? 'my-project').replace(/[^A-Za-z0-9._-]+/g, '-')}-in-glm-5.2.png`} url={link} text={says} title={shown.repo ? `Show them ${shown.name}` : 'Show them yours'} label={`${sheet.name} in the square of what GLM-5.2 can read at once. ${verdict(all)}`}
+              note={shown.repo ? 'Everything on it is public on GitHub.' : 'Neither the folder’s name nor anything in it is on the picture.'}>
+              {shown.repo ? 'The square is everything GLM-5.2 can keep in front of it at once. Its folders fill it in color.' : 'The square is everything GLM-5.2 can keep in front of it at once. Your folders fill it in color, without their names.'}
+            </Picture>
           </div>
           <section className={s.why}>
             <h2>Reading {called === 'my project' ? 'it' : called} once is {many(all * CALLS)} calls</h2>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { step } from '@/lib/step';
 import s from './AnswerPicture.module.css';
 
 type Props = {
@@ -43,7 +44,7 @@ export function Picture({ draw, name, text, url, label, title, note: hint, child
     setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
   };
   const post = async () => {
-    if (!file) return;
+    if (!file) return; step('post');
     if (share) return void navigator.share({ files: [file], text: `${text}\n${url}` }).catch(() => {});
     const copied = await navigator.clipboard?.write([new ClipboardItem({ 'image/png': file })]).then(() => true, () => false);
     setNote(copied ? 'The picture is copied. Paste it into your post.' : 'Save the picture, then add it to your post.');

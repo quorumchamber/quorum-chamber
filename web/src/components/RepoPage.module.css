@@ -57,6 +57,8 @@
 .it ul { display: flex; flex-wrap: wrap; gap: var(--s2); margin: var(--s3) 0 0; padding: 0; list-style: none; }
 .it p { max-width: 58ch; margin: var(--s4) 0 0; font-size: 15px; line-height: 1.55; color: var(--text-2); text-wrap: pretty; }
 
+.picture { margin-top: var(--s9); scroll-margin-top: 88px; }
+
 .why { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s5) var(--s8); margin-top: var(--s9); padding-top: var(--s7); border-top: 1px solid var(--line); }
 .why h2, .cuts h2 { margin: 0; font-size: clamp(30px, 3.4vw, 48px); font-weight: 500; letter-spacing: -0.04em; line-height: 1.08; text-wrap: balance; }
 .why p { max-width: 58ch; margin: 0; font-size: 17px; line-height: 1.6; color: var(--text-2); }
@@ -80,6 +82,7 @@
   .left { padding-top: var(--s3); }
   .right { grid-column: 1; grid-row: auto; margin: 0 auto; } .sum { min-height: 0; }
   .shelf { margin-top: var(--s6); }
+  .picture { margin-top: var(--s8); }
   .why, .cuts { grid-template-columns: minmax(0, 1fr); margin-top: var(--s8); padding-top: var(--s6); }
   .cuts .out { grid-column: 1; grid-row: auto; margin-top: var(--s4); }
 }

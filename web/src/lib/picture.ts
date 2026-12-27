@@ -6,7 +6,9 @@ import { drawFace } from './face';
 import { fold, inLayers, plain } from './fold';
 import { orbitXY } from './hemi';
 import { drawRing, orbit, type Dot } from './ring';
+import { round, type Part } from './repo';
 import { spectrumRgba } from './spectrum';
+import { fillSquare, reach, tint } from './square';
 
 export type Told = { asked: string; said: string; tokens: number; calls: number[]; checked: number; identical: number; machines: number; fingerprint: string; lean?: { name: string; hue: string; seats: number[]; lift: number } | null; /** What seats in the asker's own tab did for it. */ own?: OwnWork | null };
 
@@ -324,4 +326,24 @@ export function drawRoom(c: HTMLCanvasElement, t: RoomAnswer, face: string): voi
   }
   say(t.who.length > 1 ? 'words each of our browsers worked on' : 'words my browser worked on', left, 772, `400 23px ${face}`, '#7b8596');
   sign('quorumchamber.com/room', left);
+}
+
+/** A project next to what GLM-5.2 can read at once. `named`: whether its folders are written on it, which a folder off somebody's own computer never is. */
+export type RepoOf = { name: string; parts: Part[]; all: number; exact: boolean; named: boolean };
+export function drawRepo(c: HTMLCanvasElement, t: RepoOf, face: string): void {
+  const { g, say } = card(c, face), left = 70, wide = 640, size = 780, { big, rest } = reach(t.all), width = (s: string) => g.measureText(s).width;
+  fillSquare(g, W - size - 60, 60, size, t.parts, t.all);
+  const [name] = [48, 42, 36, 30].map((px) => { g.font = `500 ${px}px ${face}`; return width(t.name) <= wide || px === 30 ? { px, line: fold(t.name, wide, 1, width)[0] ?? t.name } : null; }).filter((x) => x !== null);
+  say(name.line, left, 106, `500 ${name.px}px ${face}`, '#a7b1c0');
+  let px = 260; do { g.font = `500 ${px}px ${face}`; } while (width(big) > wide && (px -= 10) > 100);
+  say(big, left - 12, 338, `500 ${px}px ${face}`, '#edf1f7');
+  g.font = `500 46px ${face}`;
+  const lines = fold(rest, wide - 60, 2, width); lines.forEach((l, k) => say(l, left, 420 + 54 * k, `500 46px ${face}`, '#edf1f7'));
+  const y = 420 + 54 * lines.length + 8;
+  say(`${t.exact ? '' : 'About '}${round(t.all, t.exact)} tokens`, left, y, `400 32px ${face}`, '#a7b1c0');
+  if (t.named) t.parts.slice(0, 4).forEach((p, i) => {
+    const at = y + 62 + 40 * i; g.fillStyle = tint(i, t.parts.length); g.fillRect(left, at - 19, 20, 20);
+    g.font = `400 28px ${face}`; say(fold(p.name, 380, 1, width)[0] ?? p.name, left + 38, at, `400 28px ${face}`, '#edf1f7'); say(round(p.tokens, t.exact), left + 560, at, `400 28px ${face}`, '#7b8596', 'right');
+  });
+  say('quorumchamber.com/repo', left, 836, `600 48px ${face}`, '#edf1f7');
 }
