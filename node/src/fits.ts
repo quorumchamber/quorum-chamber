@@ -30,7 +30,7 @@ export function share(gb: number) {
 
 const n = (x: number) => x.toLocaleString('en-US'), dim = (s: string) => `\x1b[38;5;245m${s}\x1b[0m`, strong = (s: string) => `\x1b[1m${s}\x1b[0m`;
 /** Shades of the computers that are there and, by turns, of the missing ones. All of them show on a dark window and on a white one. */
-const LIT = [208, 35, 133, 32], AWAY = [31, 24], DOTS = 8, ROWS = GLM_5_2.experts / DOTS;
+const LIT = [208, 35, 133, 32, 167, 37], AWAY = [31, 24], DOTS = 8, ROWS = GLM_5_2.experts / DOTS;
 
 /** The experts as dots, two by four in a character. `edges`: where each computer's share ends. What lies past the last one is dim, in steps of `like`. */
 export function dots(edges: number[], like: number): string[] {
