@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { formOf } from '../src/form.ts';
+import { grid } from '../src/real/term.ts';
+import { randomChamber } from './random-moe.ts';
 
 const web = new URL('../../web/src/', import.meta.url);
 const { askAll, askOf, csv, cuts, LONGEST, MOST_COLUMNS, named, once, partsOf, restOf, rowsIn, sheet, tableOf, TRIES } = await import(new URL('lib/table.ts', web).href);
@@ -77,8 +79,47 @@ test('the page opens with an answer the demo really gave, and says how it came a
 });
 
 test('the code for a program names its columns the way Python can', async () => {
-  const { CODE, fieldsOf } = await import(new URL('lib/tableCode.ts', web).href);
+  const { CODE, fieldsOf, fileUrl } = await import(new URL('lib/tableCode.ts', web).href);
   assert.deepEqual(fieldsOf(['invoice', 'Total due', 'total due', 'class', '\uac00\uaca9', '2nd']), ['invoice: str', 'total_due: str = Field(alias="Total due")', 'total_due_3: str = Field(alias="total due")', 'field_4: str = Field(alias="class")', 'field_5: str = Field(alias="\uac00\uaca9")', 'field_6: str = Field(alias="2nd")']);
   assert.ok(!CODE.Python(['invoice', 'client']).includes('Field')); assert.match(CODE.Python(['due by']), /import BaseModel, Field\n/);
+  assert.equal(fileUrl(['invoice', 'due by', "it's $5, (x)", '\uac00\uaca9']), "https://quorumchamber.com/ask/table/invoice,due+by,it%27s+%245+%28x%29,%EA%B0%80%EA%B2%A9");
+  assert.equal(CODE.Terminal(['a', 'b c']).match(/ask\/table\/a,b\+c(?=\n|$)/g)?.length, 2); assert.match(CODE.Terminal(['a', 'b c']), /a,b\+c\.csv > table\.csv/);
   assert.match(CODE.JavaScript(['a "b"']), /const columns = \["a \\"b\\""\];/);
+});
+
+test('the floor makes the table of a file with the same words as the page', () => {
+  assert.equal(readFileSync(new URL('../src/real/table.ts', import.meta.url), 'utf8'), readFileSync(new URL('lib/table.ts', web), 'utf8'));
+});
+
+test('in a terminal the columns are as wide as what is in them, and what was not in the text has a star', () => {
+  const drawn = grid(['invoice', '\uace0\uac1d'], [['2041', 'Kaya\tStudio'], ['7', '\uac00\ub098'], ['', '\x1b[31mred']], (i, j) => i === 1 && j === 1);
+  assert.equal(drawn, '\n  invoice  \uace0\uac1d\n  ───────  ───────────\n  2041     Kaya Studio\n  7        \uac00\ub098 *\n           [31mred\n\n  * not in your text word for word, so look it over\n\n');
+  assert.ok(!grid(['a'], [['b']]).includes('*'));
+});
+
+test('a note sent as a file comes back as a table or as something for a spreadsheet', async () => {
+  const { url, close } = await randomChamber();
+  try {
+    const note = 'Ann owes 40, Bo owes 12.', put = (path: string, body = note, method = 'PUT') => fetch(`${url}/ask/table${path}`, { method, body });
+    for (const method of ['PUT', 'POST']) {
+      const back = await put('/who,how+much?test', note, method), said = await back.text();
+      assert.equal(back.status, 200, said);
+      assert.match(back.headers.get('content-type')!, /^text\/plain/);
+      // Random weights write nonsense, but always into the two columns that were asked for.
+      assert.ok(/^\n  who +how much\n  ─+  ─+\n/.test(said) || said === 'nothing in this note fits those columns\n', said);
+      const sheet = await (await put('/who,how%20much.csv?test', note, method)).text();
+      assert.ok(sheet.startsWith('who,how much\r\n') || sheet.startsWith('\uFEFFwho,how much\r\n') || sheet.startsWith('nothing'), sheet);
+    }
+    const all = await Promise.all([1, 2, 3].map(() => put('/who?test')));
+    assert.deepEqual(all.map((r) => r.status).sort(), [200, 200, 429], 'two at a time');
+    assert.equal((await put('/who?test')).status, 200, 'and there is room again afterwards');
+    for (const [path, body, why] of [['', note, /name the columns/], ['/', note, /name the columns/], ['/a,b,c,d,e,f,g', note, /up to 6 columns, and this one has 7/], ['/a', ' \n', /curl -T note.txt/], ['/a', 'x '.repeat(700), /up to 1200 letters, and this one has 1400/], ['/%E0%A4%A', note, /can't be read/]] as const) {
+      const no = await put(path, body), said = await no.text();
+      assert.deepEqual([no.status, said.endsWith('\n'), said.startsWith('{')], [400, true, false], said);
+      assert.match(said, why);
+    }
+    assert.equal((await fetch(`${url}/ask/table/a`, { headers: { accept: 'text/html' }, redirect: 'manual' })).status, 302, 'somebody who only looks goes to the page');
+  } finally {
+    await close();
+  }
 });

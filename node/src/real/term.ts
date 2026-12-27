@@ -33,6 +33,13 @@ export function wrap(s: string, most = TEXT): string[] {
   return lines;
 }
 
+/** Rows under their names, in columns as wide as what is in them. A cell that `loose` names has a star, and the stars are explained once. */
+export function grid(names: readonly string[], rows: readonly (readonly string[])[], loose: (row: number, column: number) => boolean = () => false): string {
+  const cells = rows.map((r, i) => names.map((_, j) => plain((r[j] ?? '').replace(/\s+/g, ' ').trim()) + (r[j]?.trim() && loose(i, j) ? ' *' : ''))), head = names.map((n) => plain(n.replace(/\s+/g, ' ')));
+  const wides = head.map((h, j) => Math.max(width(h), ...cells.map((r) => width(r[j])))), line = (r: readonly string[]) => MARGIN + r.map((c, j) => c + ' '.repeat(wides[j] - width(c))).join('  ').trimEnd();
+  return ['', line(head), line(wides.map((w) => '─'.repeat(w))), ...cells.map(line), ...(cells.flat().some((c) => c.endsWith(' *')) ? ['', `${MARGIN}* not in your text word for word, so look it over`] : []), '', ''].join('\n');
+}
+
 /** `lit` says how a seat looks: 2 now, 1 a word ago, 0 at rest, and 3 for white. */
 export function map(layers: number, experts: number, lit: (seat: number) => number): string[] {
   const color = (layer: number, e: number) => {

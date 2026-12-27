@@ -33,7 +33,8 @@ import { chatIds, forward, generate, LocalExperts, loadFloor, placeOf, prefill, 
 import type { TensorSource } from './source.ts';
 import { Telegram, type TgRoom } from './telegram.ts';
 import type { Till, TillCount } from './till.ts';
-import { HOW, MOST_WORDS, plain, questionIn, termOut } from './term.ts';
+import { askAll, askOf, COLUMN, csv, LONGEST, MOST_COLUMNS, named, partsOf, tableOf, type Part } from './table.ts';
+import { grid, HOW, MOST_WORDS, plain, questionIn, termOut } from './term.ts';
 import { Tokenizer } from './tokenizer.ts';
 import { EXPERTS, LAYERS, pick } from './which.ts';
 import { noMadeUp } from './madeUp.ts';
@@ -186,7 +187,7 @@ const EARLY_BESIDE = 4;
 const EARLY_ROOM = 2 * MAX_NEW;
 const TOP_P = 0.9;
 /** Tokens the name of a kind may take after the ones all of them share. Lines of a list read at the same time, and lists that may wait. */
-const SPELLED = 48, SORTERS = 12, MAX_SORTS = 4;
+const SPELLED = 48, SORTERS = 12, MAX_SORTS = 4, MAX_TABLES = 2;
 
 /** What the asker set, kept inside what this floor allows, and the rest filled in. */
 const asked = (most: unknown, temperature: unknown, seed: unknown, form = false) => ({
@@ -644,6 +645,8 @@ export class FloorServer {
   }
 
   private vocab: Vocab | null = null;
+  /** Tables being made for files somebody sent. */
+  private tables = 0;
   private abc: Alphabet | null = null;
   /** What fills in the form of an answer. Refused when it couldn't be filled in with so few tokens. */
   private penFor(job: Pick<Job, 'form' | 'maxNew' | 'messages'>): Pen | undefined {
@@ -756,6 +759,7 @@ export class FloorServer {
     if (req.method === 'POST' && url.pathname === '/v1/typos') return this.enqueueMend(req, res, bySite ? SITE_BLOCK : 0);
     // `curl -T letter.txt` sends a file as it is, and wants the text back and nothing else.
     if ((req.method === 'PUT' || req.method === 'POST') && url.pathname === '/ask/typos') return this.enqueueMend(req, res, 0, url.searchParams);
+    if ((req.method === 'PUT' || req.method === 'POST') && /^\/ask\/table(\/|$)/.test(url.pathname)) return this.tableFile(req, res, url);
     if (req.method === 'POST' && url.pathname === '/v1/sort') return this.enqueueSort(req, res, bySite ? SITE_BLOCK : 0);
     if (req.method === 'POST' && url.pathname === '/v1/sit') return this.sitDown(req, res);
     if (req.method === 'POST' && url.pathname === '/v1/sat') return this.worked(req, res);
@@ -1057,6 +1061,53 @@ export class FloorServer {
     if (!whole) res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
     const leave = this.join({ messages: [], topP: TOP_P, ...asked(1, 0, ''), proof: null, out: pass ? this.lane.count(pass, out) : out, gone: false, mend: { text, start, parts }, fills: start.length + Math.min(SORTERS, parts.length) * longest, ...(ahead ? { seat: pass.who, seats: pass.seats } : whole ? { app: true } : {}), ...(body.test === true && { test: true }) });
     res.on('close', () => { if (!res.writableFinished) leave(); });
+  }
+
+  /**
+   * `curl -T note.txt https://…/ask/table/invoice,client,total` gives the table back, and `.csv` at the end the same for a spreadsheet.
+   * It is asked for the way /table/ does it (table.ts): in parts, three at a time, and once more about what a part left out.
+   */
+  private async tableFile(req: IncomingMessage, res: ServerResponse, url: URL) {
+    const say = (status: number, s: string) => asText(res, status, `${s}\n`), how = 'curl -T note.txt https://quorumchamber.com/ask/table/invoice,client,total';
+    let given: string;
+    try { given = decodeURIComponent(url.pathname.slice('/ask/table'.length).replace(/^\//, '').replace(/\+/g, ' ')); } catch { return say(400, `the names of the columns can't be read. Like this: ${how}`); }
+    const file = /\.csv$/i.test(given), columns = named(given.replace(/\.csv$/i, '').split(',').map((c) => c.trim().slice(0, COLUMN))), no = this.refusal();
+    if (no) return say(no.status, no.message);
+    let text: string;
+    try { text = (await readBody(req, 64 * 1024)).toString('utf8').replace(/^\uFEFF/, ''); } catch { return say(400, 'a note can be up to 64 KB'); }
+    if (!columns.length) return say(400, `name the columns after /ask/table/, with commas. Like this: ${how}`);
+    if (columns.length > MOST_COLUMNS) return say(400, `a table can have up to ${MOST_COLUMNS} columns, and this one has ${columns.length}`);
+    if (!text.trim()) return say(400, `send a note: ${how}`);
+    if (text.length > LONGEST) return say(400, `a note can be up to ${LONGEST} letters, and this one has ${text.length}`);
+    if (this.tables >= MAX_TABLES) return say(429, 'two tables are being made already; try again in a moment');
+    const parts = partsOf(text), leaves = new Set<() => void>(), test = url.searchParams.has('test') || /quorum-check/.test(req.headers['user-agent'] ?? '');
+    let gone = false;
+    res.on('close', () => { if (!res.writableFinished) { gone = true; leaves.forEach((leave) => leave()); } });
+    const ask = (part: Part) => new Promise<void>((done, fail) => {
+      if (gone) return fail(new Error('gone'));
+      const { messages, form, maxTokens } = askOf(part.text.trim(), columns, part.rest), broke = { why: 'this table stopped before its end; please send it again' as string | null };
+      let leave = () => {};
+      leave = this.join({
+        messages, proof: null, topP: TOP_P, ...asked(maxTokens, 0, undefined, true), form: readForm({ type: 'json_schema', json_schema: { schema: form } }), gone: false, app: true, ...(test && { test }),
+        out: {
+          event: (name, data) => { if (name === 'token') part.said += (data as { text: string }).text; else if (name === 'error') broke.why = (data as { message: string }).message; else if (name === 'done') broke.why = null; },
+          end: () => { leaves.delete(leave); if (broke.why) fail(new Error(broke.why)); else done(); },
+        },
+      });
+      leaves.add(leave);
+    });
+    this.tables++;
+    try {
+      await askAll(parts, ask);
+    } catch (e) {
+      leaves.forEach((leave) => leave());
+      return gone ? undefined : say(503, (e as Error).message);
+    } finally {
+      this.tables--;
+    }
+    const rows = tableOf(parts), cells = rows.map((r) => r.cells);
+    if (!rows.length) return say(200, 'nothing in this note fits those columns');
+    asText(res, 200, file ? csv(columns, cells) : grid(columns, cells, (i, j) => !rows[i].cuts[j]));
   }
 
   /** The typos of a text as one answer: {text, fixes: [{from, to, was, now, sure}]}, in the order they stand in the text. */

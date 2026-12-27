@@ -17,7 +17,18 @@ export function fieldsOf(columns: readonly string[]): string[] {
     return name === c ? `${name}: str` : `${name}: str = Field(alias=${quote(c)})`;
   });
 }
+/** Where a file goes to come back as a table. The names stand in the address, so nothing in one may mean anything to a shell or an address. */
+export const fileUrl = (columns: readonly string[]) => `https://quorumchamber.com/ask/table/${columns.map((c) => encodeURIComponent(c.replace(/,/g, ' ').replace(/\s+/g, ' ').trim()).replace(/%20/g, '+').replace(/[!'()*~]/g, (x) => `%${x.charCodeAt(0).toString(16).toUpperCase()}`)).join(',')}`;
+
 export const CODE: Record<string, (columns: readonly string[]) => string> = {
+  Terminal: (columns) => `# Your note in a file. It goes to our demo: no secrets.
+curl -T note.txt ${fileUrl(columns)}
+
+# The same for Excel or Numbers
+curl -sfT note.txt ${fileUrl(columns)}.csv > table.csv
+
+# On a Mac, whatever you copied last
+pbpaste | curl -sT - ${fileUrl(columns)}`,
   Python: (columns) => {
     const fields = fieldsOf(columns), renamed = fields.some((f) => f.includes('Field('));
     return `from openai import OpenAI
