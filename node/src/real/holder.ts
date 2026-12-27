@@ -10,7 +10,8 @@ import type { Make } from '../glm/shelf.ts';
 import type { Wire } from '../floor/pool.ts';
 import type { Runtime } from '../seat/server.ts';
 import { ACT_MAX, Arena, quantMatrixBf16, type QBatch, type QMatrix } from './arena.ts';
-import { expertBytes, expertTensors, runExpert, type Expert, type MoeConfig } from './moe.ts';
+import { expertBytes, expertTensors, OLMOE, runExpert, type Expert, type MoeConfig } from './moe.ts';
+import { cut, seatAt } from './moeAt.ts';
 import type { TensorSource } from './source.ts';
 
 /** Seats in one arena, which holds 2 GB at most. */
@@ -40,7 +41,12 @@ export function packMoeSeat(raw: Uint8Array[], c: MoeConfig): Uint8Array {
 /** How a machine makes this model's seats for its shelf. */
 export const moeSeats = (source: TensorSource, c: MoeConfig): Make<Uint8Array[]> => ({
   bytes: moeSeatBytes(c),
-  read: (seat) => { const t = expertTensors(c, seat); return Promise.all([source.read(t.gate), source.read(t.up), source.read(t.down)]); },
+  read: async (seat) => {
+    const at = c === OLMOE && source.bytes ? seatAt(seat) : null;
+    if (at) return cut(await source.bytes!(at.file, at.from, at.to + 1) as Uint8Array<ArrayBuffer>);
+    const t = expertTensors(c, seat);
+    return Promise.all([source.read(t.gate), source.read(t.up), source.read(t.down)]);
+  },
   pack: (raw) => packMoeSeat(raw, c),
   print: (_seat, bytes) => moePrint(bytes),
   ending: 'q8',

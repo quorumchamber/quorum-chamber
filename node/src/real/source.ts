@@ -10,6 +10,8 @@ export interface TensorSource {
   info(name: string): Promise<TensorInfo>;
   read(name: string): Promise<Uint8Array>;
   readJson<T>(file: string): Promise<T>;
+  /** Part of one file, for whoever already knows where to look. */
+  bytes?(file: string, start: number, end: number): Promise<Uint8Array>;
 }
 
 type Header = Record<string, { dtype: string; shape: number[]; data_offsets: [number, number] } | Record<string, string>>;
@@ -21,6 +23,8 @@ abstract class Safetensors implements TensorSource {
 
   protected abstract range(file: string, start: number, end: number): Promise<Uint8Array>;
   abstract readJson<T>(file: string): Promise<T>;
+
+  bytes(file: string, start: number, end: number) { return this.range(file, start, end); }
 
   private weightMap() {
     this.map ??= this.readJson<{ weight_map: Record<string, string> }>('model.safetensors.index.json')
@@ -99,6 +103,9 @@ export class HubSource extends Safetensors {
     this.cdn.set(file, p);
     return (await p).url;
   }
+
+  /** Finds out where a file is kept before anybody asks for a part of it. */
+  warm(file: string) { this.cdnUrl(file).catch(() => {}); }
 
   protected async range(file: string, start: number, end: number): Promise<Uint8Array> {
     const want = end - start;

@@ -16,7 +16,7 @@ import { Chamber, type Machine } from '../src/real/chamber.ts';
 import { MoeRuntime, moeSeatBytes, moeSeats, moeVector, moeWire } from '../src/real/holder.ts';
 import { LocalExperts, expertLeaf, generate, loadFloor, seatCount } from '../src/real/moe.ts';
 import { SecondLook } from '../src/real/second.ts';
-import { openSeats, type OpenOptions } from '../src/seat/open.ts';
+import { getReady, openSeats, type OpenOptions } from '../src/seat/open.ts';
 import { Seat, type Runtime } from '../src/seat/server.ts';
 import { serveFiles } from './published.ts';
 import { C, Random } from './random-moe.ts';
@@ -48,6 +48,19 @@ test('a holder packs the same bytes the demo runs, and answers with the same num
   log.length = 0;
   await sit([9, 40, 63], { dir, log: (l) => log.push(l), demo: { c: C, source: { ...source, read: async () => assert.fail('read again') } as unknown as Random } });
   assert.match(log[0], /seat 9: already here, matches the chain/);
+});
+
+test('what was asked for ahead is used once, and asked for again when it didn’t come', async () => {
+  const dir = temp(), reads: string[] = [], counted = { label: 'fake', read: (name: string) => { reads.push(name); return source.read(name); } } as unknown as Random, demo = { c: C, source: counted }, printsUrl = `${site.base}/prints`;
+  const ready = getReady({ dir, printsUrl, demo });
+  assert.equal(reads.length, 0, 'no weights before a seat is taken');
+  getReady({ dir, printsUrl, demo }, ready, 9);
+  assert.equal(reads.length, 3);
+  const rt = await openSeats({ model, seats: [9, 40], dir, memory: 1e9, printsUrl: 'http://127.0.0.1:1/never', demo, ready });
+  assert.deepEqual([rt.seats, reads.length], [[9, 40], 6]);
+  assert.deepEqual(getReady({ dir, printsUrl, demo }, {}, 9), {}, 'both are on disk now');
+  const late = temp(), away = () => { const p = Promise.reject<never>(new Error('away')); p.catch(() => {}); return p; }, bad = { list: away(), first: { seat: 9, weights: away() } };
+  assert.deepEqual((await openSeats({ model, seats: [9], dir: late, memory: 1e9, printsUrl, demo, ready: bad })).seats, [9]);
 });
 
 test('a spoiled seat on disk is packed again, and weights that are not the ones on chain never sit', async () => {

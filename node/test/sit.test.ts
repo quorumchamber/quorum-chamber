@@ -9,7 +9,12 @@ import { expertTensors, seatCount } from '../src/real/moe.ts';
 import { width } from '../src/real/term.ts';
 import { NoSeat, sitIn, type Heard, type Tally } from '../src/seat/guest.ts';
 import { GuestScreen, lines, seatsNamed, time } from '../src/seat/guest-screen.ts';
-import { CARRIED, goodbye } from '../src/seat/sit.ts';
+import { CARRIED, goodbye, lookAhead, sit } from '../src/seat/sit.ts';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { serveFiles } from './published.ts';
+import { moeSeatBytes } from '../src/real/holder.ts';
 import { C, Random, randomChamber } from './random-moe.ts';
 
 const TEXT = 'Marley was dead: to begin with. There is no doubt whatever about that.\n\nOld Marley was as dead as a door-nail. '.repeat(3);
@@ -40,6 +45,23 @@ test('a computer sits down with nothing, on several seats, and answers the same 
     assert.ok(TEXT.repeat(4).includes(heard.slice(0, 30).map((h) => h.text).join('')));
     assert.ok(heard.some((h) => h.seat !== null) && heard.every((h) => h.seat === null || seats.includes(h.seat)));
   } finally { await close(); }
+});
+
+test('the command says how long the first right answer took, and starts on small things before Enter', async () => {
+  const { url, close } = await randomChamber({ book: { title: 'A book', text: TEXT, guestMs: 5 } }), src = new Random(), prints: Buffer[] = [];
+  for (let s = 0; s < seatCount(C); s++) { const t = expertTensors(C, s); prints.push(moePrint(packMoeSeat(await Promise.all([src.read(t.gate), src.read(t.up), src.read(t.down)]), C))); }
+  const site = await serveFiles({ '/prints': Buffer.concat(prints) }), stop = new AbortController(), said: string[] = [];
+  let asked = 0;
+  const account = async () => { asked++; return { name: C.name, weightsRoot: merkleTree(prints).root, layers: C.layers, denseLayers: 0, experts: C.experts, expertBytes: moeSeatBytes(C) }; };
+  const open = { dir: mkdtempSync(join(tmpdir(), 'quorum-sit-')), memory: 1e9, printsUrl: `${site.base}/prints`, demo: { c: C, source: src } };
+  try {
+    const ahead = lookAhead({ account, open }), from = Date.now();
+    assert.equal(asked, 1);
+    const t = await sit({ floor: url, count: 1, account, open, ahead, from, signal: stop.signal, out: { write: (s) => { said.push(s); if (s.startsWith('First right')) stop.abort(); } } });
+    assert.ok(t.same >= 1);
+    assert.equal(asked, 1, 'the root is read once');
+    assert.match(said.join(''), /reading the weights, while a live AI reads A book\n[\s\S]*Checked against the root on Solana[\s\S]*First right answer \d+\.\d s after Enter\.\n/);
+  } finally { stop.abort(); await site.close(); await close(); }
 });
 
 test('a line that breaks is made again, on the same seats, and the count goes on', async () => {

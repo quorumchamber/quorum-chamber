@@ -46,6 +46,8 @@ export class GuestScreen {
   private state = 'Finding a seat.';
   private tally: Tally = { answered: 0, same: 0, now: 0 };
   private drawn = 0;
+  /** From Enter to the first answer that was right, in milliseconds. */
+  first = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
 
   constructor(private readonly out: Out, private readonly c: Shape, private readonly paceMs = 230) {}
@@ -78,7 +80,7 @@ export class GuestScreen {
       ...(wide >= c.experts ? [...map(c.layers, c.experts, (s) => (own.has(s) ? (this.flash.has(s) ? 3 : 2) : 0)), ''] : []),
       ...Array.from({ length: room }, (_, i) => M + (book[i] ?? '')), '',
       M + (this.state ? cut(this.state) : cut(`${n(t.answered)} ${t.answered === 1 ? 'call' : 'calls'} answered, ${t.same === t.answered ? 'every one' : n(t.same)} the same to the byte`).replace(/^\S+/, bold)),
-      M + dim(cut(`${t.now > 1 ? `${n(t.now)} people have a seat right now. ` : ''}Ctrl+C to get up.`)),
+      M + dim(cut(`${t.now > 1 ? `${n(t.now)} people have a seat right now. ` : ''}${this.first ? `First right answer ${(this.first / 1000).toFixed(1)} s after Enter. ` : ''}Ctrl+C to get up.`)),
     ];
   }
 

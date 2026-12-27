@@ -1,6 +1,6 @@
 // What a machine computes with for the seats it holds. The toy chamber is made from a seed. A real model's seat is read out
 // of the model's own published files, packed here, and only served if its print adds up to the root in the model's account.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { seatCount, type ModelAccount } from '../chain/program.ts';
 import { FLASH } from '../glm/chat.ts';
@@ -8,7 +8,7 @@ import { Checkpoint, FLASH_REPO, GLM_REPO } from '../glm/checkpoint.ts';
 import { FLASH_FLOOR, expertOf } from '../glm/floor.ts';
 import { GLM_EXPERT, seatBytes, type ExpertShape } from '../glm/q4.ts';
 import { GlmRuntime, type SeatBlob } from '../glm/runtime.ts';
-import { SeatShelf, glmSeats, type Make } from '../glm/shelf.ts';
+import { SeatShelf, glmSeats, seatFile, type Make } from '../glm/shelf.ts';
 import { GLM_5_2 } from '../model/glm.ts';
 import { TOY, seatCountOf } from '../model/toy.ts';
 import { MoeRuntime, moeSeatBytes, moeSeats } from '../real/holder.ts';
@@ -40,7 +40,26 @@ export type OpenOptions = {
   shape?: ExpertShape;
   /** The live demo's model, and where its files are. */
   demo?: { c: MoeConfig; source: TensorSource };
+  /** Asked for already (`getReady`): the list of prints, and the weights of the first seat. */
+  ready?: Ready;
 };
+
+/** What a seat of the live demo needs besides its own weights, asked for while the rest is still being settled. */
+export type Ready = { list?: Promise<Uint8Array>; first?: { seat: number; weights: Promise<Uint8Array[]> } };
+const quiet = <T>(p: Promise<T>) => { p.catch(() => {}); return p; };
+
+async function printsFrom(url: string): Promise<Uint8Array> {
+  const r = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+  if (!r.ok) throw new Error(`could not read the list of seat prints: the server said ${r.status}`);
+  return new Uint8Array(await r.arrayBuffer());
+}
+
+/** Starts on whatever isn't on this machine yet. Nothing here is trusted: `openSeats` checks it all against the root. */
+export function getReady(o: Pick<OpenOptions, 'dir' | 'printsUrl' | 'demo'>, ready: Ready = {}, seat?: number): Ready {
+  if (!ready.list && !existsSync(join(o.dir, 'prints'))) ready.list = quiet(printsFrom(o.printsUrl ?? listOf('olmoe')));
+  if (seat !== undefined && o.demo && !existsSync(seatFile(o.dir, seat, 'q8'))) ready.first = { seat, weights: quiet(moeSeats(o.demo.source, o.demo.c).read(seat)) };
+  return ready;
+}
 
 const gb = (n: number) => (n < 1e9 ? `${Math.ceil(n / 1e6)} MB` : `${(n / 1e9).toFixed(1)} GB`);
 
@@ -54,7 +73,9 @@ function known<W>(o: OpenOptions): { list: string; make: Make<W>; sit: (fetch: F
     return { list: glm.list, make: glmSeats(o.source ?? new Checkpoint(glm.repo), shape) as unknown as Make<W>, sit: (fetch) => GlmRuntime.load({ name: model.name, root, seats, fetch, shape }) };
   }
   if (model.name !== demo.name) return null;
-  return { list: 'olmoe', make: moeSeats(o.demo?.source ?? new HubSource(demo.repo, demo.revision), demo) as unknown as Make<W>, sit: (fetch) => MoeRuntime.load({ c: demo, root, seats, fetch }) };
+  const make = moeSeats(o.demo?.source ?? new HubSource(demo.repo, demo.revision), demo), first = o.ready?.first;
+  const early: typeof make = first ? { ...make, read: (seat) => (seat === first.seat ? first.weights.catch(() => make.read(seat)) : make.read(seat)) } : make;
+  return { list: 'olmoe', make: early as unknown as Make<W>, sit: (fetch) => MoeRuntime.load({ c: demo, root, seats, fetch }) };
 }
 
 export async function openSeats(o: OpenOptions): Promise<Runtime> {
@@ -72,9 +93,7 @@ export async function openSeats(o: OpenOptions): Promise<Runtime> {
   let shelf: SeatShelf<unknown> | null = null;
   try { shelf = open(readFileSync(file)); } catch { /* not here yet, or not the list for this root: fetched below */ }
   if (!shelf) {
-    const r = await fetch(o.printsUrl ?? listOf(it.list), { signal: AbortSignal.timeout(60_000) });
-    if (!r.ok) throw new Error(`could not read the list of seat prints: the server said ${r.status}`);
-    const prints = new Uint8Array(await r.arrayBuffer());
+    const from = o.printsUrl ?? listOf(it.list), prints = await (o.ready?.list?.catch(() => printsFrom(from)) ?? printsFrom(from));
     shelf = open(prints);
     mkdirSync(o.dir, { recursive: true });
     writeFileSync(`${file}.part`, prints);

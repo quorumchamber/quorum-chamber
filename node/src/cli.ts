@@ -21,7 +21,7 @@ import { narrate } from './seat/narrate.ts';
 import { openSeats, seatFolder } from './seat/open.ts';
 import { redeemAll } from './seat/redeem.ts';
 import { seatsReport } from './seat/report.ts';
-import { sit } from './seat/sit.ts';
+import { lookAhead, sit, type Ahead } from './seat/sit.ts';
 import { Swarm, discover } from './floor/swarm.ts';
 import { callCounts, resumeCalls, type CallCounts } from './floor/carry.ts';
 import { Checkpoint, FIRST, PER } from './glm/checkpoint.ts';
@@ -428,12 +428,14 @@ async function ask(f: Flags, prompt: string) {
   for (const r of replicas) if (r.calls > 0n) console.log(`  ${r.label}: ${r.calls} calls, ${usd(swarm.owed(r))}${r.bad ? ` (dropped: ${r.bad})` : ''}`);
 }
 
-async function sitDown(f: Flags) {
+const demoSeat = (f: Flags) => ({ account: () => new ChainReader(rpc(f)).model(DEMO_MODEL), open: { dir: join(HOME_DIR, 'olmoe'), memory: totalmem() } });
+
+async function sitDown(f: Flags, ahead?: Ahead) {
   const many = str(f, 'seats'), one = str(f, 'seat'), stop = new AbortController(), whole = (v: string, name: string, from: number, to: number) => { const k = Number(v); if (!Number.isInteger(k) || k < from || k > to) throw new Error(`--${name} is a whole number from ${from} to ${to}`); return k; };
   for (const s of ['SIGINT', 'SIGTERM'] as const) process.once(s, () => stop.abort());
   await sit({
     count: many === undefined ? 1 : whole(many, 'seats', 1, 32), seats: one === undefined ? undefined : [whole(one, 'seat', 0, 1023)], floor: str(f, 'floor'),
-    account: () => new ChainReader(rpc(f)).model(DEMO_MODEL), open: { dir: join(HOME_DIR, 'olmoe'), memory: totalmem() }, out: process.stdout, signal: stop.signal,
+    ...demoSeat(f), ahead, from: ahead && Date.now(), out: process.stdout, signal: stop.signal,
   });
   process.exit(0);
 }
@@ -442,10 +444,13 @@ async function sitDown(f: Flags) {
 async function front(f: Flags) {
   if (!process.stdin.isTTY || !process.stdout.isTTY) return console.log(HELP);
   console.log(`\n  ${NAME} ${VERSION}. An open AI is reading a book out loud right now, and this computer can work inside it.\n\n  Enter   take a seat: 12.6 MB to read, no wallet, nothing to sign\n  h       every command\n`);
+  // While the lines above are read: small things only, no weights before Enter.
+  const ahead = lookAhead(demoSeat(f));
   const ask = createInterface({ input: process.stdin, output: process.stdout }), said = await ask.question('  ').catch(() => 'q');
   ask.close();
-  if (!said.trim()) return sitDown(f);
+  if (!said.trim()) return sitDown(f, ahead);
   if (!/^q/i.test(said.trim())) console.log(HELP);
+  process.exit(0);
 }
 
 async function runRelay(f: Flags) {
