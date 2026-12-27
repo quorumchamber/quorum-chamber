@@ -60,8 +60,8 @@ export async function leanOf(ways: Ways, after: Float64Array, read: (tokens: num
 export const MOST_LINES = 100, MOST_KINDS = 8, LINE = 400, NAME = 40;
 export type Sorting = { kinds: string[]; lines: string[]; words: Words };
 /** What goes around a line and a name. */
-export type Words = { before: string; after: string; begin: string; end: string; blank: string; lean: number; many: number };
-export const WORDS: Words = { before: 'Sort this into one of: {kinds}.\n\nText: ', after: '', begin: '"', end: '"', blank: 'N/A', lean: 1, many: 12 };
+export type Words = { /** What is asked. */ ask: string; /** How the answer begins. The line stands in one of the two. */ reply: string; begin: string; end: string; blank: string; lean: number; many: number };
+export const WORDS: Words = { ask: 'Sort this into one of: {kinds}.\n\nText: {line}', reply: '', begin: '"', end: '"', blank: 'N/A', lean: 1, many: 12 };
 
 /** What somebody sent, or what is wrong with it. */
 export function sortingOf(body: { kinds?: unknown; lines?: unknown; try?: Partial<Words> }): Sorting | string {

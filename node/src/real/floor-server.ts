@@ -978,14 +978,14 @@ export class FloorServer {
       o = 'body must be JSON: {kinds: [names], lines: [texts]}';
     }
     if (typeof o === 'string') return json(res, 400, { error: o });
-    const { words: w, kinds: names } = o, tok = this.tok!, before = w.before.replace('{kinds}', names.join(', '));
+    const { words: w, kinds: names } = o, tok = this.tok!, listed = (x: string, line: string) => x.replace('{kinds}', names.join(', ')).replace('{line}', () => line);
     let kinds: Kinds;
     try {
       kinds = kindsOf(names.map((k) => tok.encodeText(w.begin + k + w.end)));
     } catch {
       return json(res, 400, { error: 'two kinds have names this model can’t tell apart' });
     }
-    const idsOf = (line: string) => [...chatIds(tok, this.o.c, [{ role: 'user', content: before + line + w.after }]), ...kinds.lead];
+    const idsOf = (line: string) => [...chatIds(tok, this.o.c, [{ role: 'user', content: listed(w.ask, line) }]), ...tok.encodeText(listed(w.reply, line)), ...kinds.lead];
     const sort = { ids: o.lines.map(idsOf), blank: idsOf(w.blank), kinds, many: w.many, lean: w.lean, names }, longest = Math.max(...sort.ids.map((ids) => ids.length)) + SPELLED;
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
     const leave = this.join({ messages: [], topP: TOP_P, ...asked(1, 0, ''), proof: null, out: sseOut(res), gone: false, sort, fills: (2 + Math.min(w.many, sort.ids.length)) * longest });

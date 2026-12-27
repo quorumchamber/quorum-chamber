@@ -55,7 +55,7 @@ test('a dozen lines at a time come out as they would one after the other', async
     const a = new Arena(), src = new Random(), f = await loadFloor(a, src, C), experts = new LocalExperts(a, C), t = new Tokenizer(await src.readJson('tokenizer.json'));
     await experts.load(src, Array.from({ length: seatCount(C) }, (_, i) => i));
     const { lead, ways } = kindsOf(KINDS.map((k) => t.encodeText(`"${k}"`)));
-    const alone = async (line: string, more: number[] = []) => (await forward(a, f, new Session(C), [...chatIds(t, C, [{ role: 'user', content: WORDS.before.replace('{kinds}', KINDS.join(', ')) + line }]), ...lead, ...more], experts.call)).logits;
+    const alone = async (line: string, more: number[] = []) => (await forward(a, f, new Session(C), [...chatIds(t, C, [{ role: 'user', content: WORDS.ask.replace('{kinds}', KINDS.join(', ')).replace('{line}', line) }]), ...lead, ...more], experts.call)).logits;
     const lean = await leanOf(ways, await alone(WORDS.blank), (more) => alone(WORDS.blank, more));
     for (const { i, kind, sure } of got) {
       const on: number[] = [], want = await decide(ways, await alone(LINES[i]), (id) => { on.push(id); return alone(LINES[i], on); }, lean);
