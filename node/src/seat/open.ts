@@ -10,6 +10,7 @@ import { GLM_EXPERT, seatBytes, type ExpertShape } from '../glm/q4.ts';
 import { GlmRuntime, type SeatBlob } from '../glm/runtime.ts';
 import { SeatShelf, glmSeats, seatFile, type Make } from '../glm/shelf.ts';
 import { GLM_5_2 } from '../model/glm.ts';
+import { merkleRoot } from '../model/merkle.ts';
 import { TOY, seatCountOf } from '../model/toy.ts';
 import { MoeRuntime, moeSeatBytes, moeSeats } from '../real/holder.ts';
 import { OLMOE, type MoeConfig } from '../real/moe.ts';
@@ -52,6 +53,14 @@ async function printsFrom(url: string): Promise<Uint8Array> {
   const r = await fetch(url, { signal: AbortSignal.timeout(60_000) });
   if (!r.ok) throw new Error(`could not read the list of seat prints: the server said ${r.status}`);
   return new Uint8Array(await r.arrayBuffer());
+}
+
+/** What one seat of GLM-5.2 has to be: its print, out of a list that adds up to the root in the model's account. */
+export async function printOnChain(model: Pick<ModelAccount, 'weightsRoot'>, seat: number, from = listOf('glm-5.2')): Promise<Buffer> {
+  const all = Buffer.from(await printsFrom(from)), prints = Array.from({ length: all.length / 32 }, (_, i) => all.subarray(i * 32, i * 32 + 32));
+  if (!merkleRoot(prints).equals(Buffer.from(model.weightsRoot))) throw new Error('the list of seat prints does not add up to the number on Solana');
+  if (!prints[seat]) throw new Error(`seats are 0-${prints.length - 1}`);
+  return prints[seat];
 }
 
 /** Starts on whatever isn't on this machine yet. Nothing here is trusted: `openSeats` checks it all against the root. */

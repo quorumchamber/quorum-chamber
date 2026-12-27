@@ -18,14 +18,14 @@ import { DEMO_MODEL, PRACTICE_MODEL, claimLink, holderAmong, keepHolder, keptHol
 import { API_URL, FLOOR_URL } from './seat/guest.ts';
 import { makeKey, makePass, PASS_DAYS } from './seat/key.ts';
 import { narrate } from './seat/narrate.ts';
-import { openSeats, seatFolder } from './seat/open.ts';
+import { openSeats, printOnChain, seatFolder } from './seat/open.ts';
 import { redeemAll } from './seat/redeem.ts';
 import { seatsReport } from './seat/report.ts';
 import { opening } from './seat/guest-screen.ts';
 import { lookAhead, sit, type Ahead } from './seat/sit.ts';
 import { Swarm, discover } from './floor/swarm.ts';
 import { callCounts, resumeCalls, type CallCounts } from './floor/carry.ts';
-import { Checkpoint, FIRST, PER } from './glm/checkpoint.ts';
+import { Checkpoint, FIRST, LAYERS, PER } from './glm/checkpoint.ts';
 import { keepSeat } from './glm/shelf.ts';
 import { expertWeights, tryExpert } from './glm/trial.ts';
 import { attach, Relay, RELAY_URL, relayEndpoint, relayOf } from './relay/relay.ts';
@@ -54,6 +54,15 @@ const need = (f: Flags, k: string) => {
   return v;
 };
 
+/** GLM-5.2's place on Solana: listed, and closed until something calls its seats. */
+const GLM_MODEL = 1;
+const mustBeOpen = (m: ModelAccount) => { if (!m.active) throw new Error(`the ${seatCount(m).toLocaleString('en-US')} seats of ${m.name} are not open to claim yet. The ones that are: ${CLI} claim --seats 0-7`); };
+/** Whatever this comes to within `ms`, or why it didn't. */
+const within = <T>(ms: number, p: Promise<T>): Promise<T | Error> => {
+  let t: NodeJS.Timeout;
+  const late = new Promise<Error>((done) => { t = setTimeout(() => done(new Error('no answer')), ms); });
+  return Promise.race([p.catch((e: Error) => e), late]).finally(() => clearTimeout(t));
+};
 /** The models whose seats are open today. The first is used when --model is left out, unless the wallet holds only the other. */
 const OPEN = [DEMO_MODEL, PRACTICE_MODEL];
 const named = (f: Flags) => (str(f, 'model') === undefined ? null : Number(str(f, 'model')));
@@ -97,7 +106,7 @@ const HELP = `${NAME} ${VERSION}: one mixture-of-experts model, held seat by sea
   ${CLI} key                     use your seats yourself: a key for any app that takes an OpenAI base URL
   ${CLI} key --friend            a link that lets a friend ask on your seats: 2,000 tokens a day, or --friend 5000
   ${CLI} atlas                   who holds which seats, and the front bench
-  ${CLI} expert [seat]           make one real GLM-5.2 expert into a seat here, and time it
+  ${CLI} expert [seat]           make one real GLM-5.2 expert into a seat here, and check it on Solana
 
   ${CLI} claim  --seats 0-7 [--wallet <keypair.json>] [--node-key <keypair.json>] [--endpoint https://… | --relay https://…]
   ${CLI} seat   [--authority <wallet address>] [--node-key <keypair.json>] [--redeem-every 600] [--rpc-budget 60] [--let-sleep]
@@ -128,16 +137,17 @@ seat connects out to it, so a machine behind a home router can hold seats. With 
 Every command reads --rpc (or QUORUM_RPC), else the public mainnet endpoint, which is fine for a seat or two and slow
 for sending in bulk. The node key pays the fee for each redeem, so give it a little SOL.
 
-expert reads about 75 MB of GLM-5.2 from the model's own published files, packs it to 20 MB and compares its answers
-with the original's. It needs no wallet and signs nothing. Seats are 0-19199; without one it picks from layer 3.
+expert reads about 75 MB of GLM-5.2 from the model's own published files, packs it to 20 MB, checks it against the number
+on Solana for all 19,200 seats and compares its answers with the original's. It needs no wallet and signs nothing.
+Seats are 0-19199; without one it picks for you.
 
 Two models have seats open today, and --model picks one:
   3  OLMoE 7B, 1,024 seats, used unless --model says otherwise. It answers on https://quorumchamber.com/live/, and a
      share of its calls goes to holders for a second look. A seat reads 12.6 MB once and keeps 6.3 MB of it.
   2  ${TOY.name}, 80 very small seats that run the whole path for practice. ask uses this one.
 
-GLM-5.2 is not open to claim yet. This version can hold its seats once it is listed as model 1: 75 MB read for each,
-20 MB kept, checked against the chain. More at https://quorumchamber.com/seat/`;
+GLM-5.2 is model 1. Its 19,200 seats are on Solana and not open to claim yet. This version can hold them once they are:
+75 MB read for each, 20 MB kept, checked against the chain. More at https://quorumchamber.com/seat/`;
 
 /** The address floors will use: --endpoint as given, or this node key's path on a relay that is answering. */
 async function endpointFor(f: Flags, nodeKey: PublicKey): Promise<string> {
@@ -156,7 +166,7 @@ async function atlas(f: Flags) {
   const total = seatCount(model);
   const covered = new Set<number>();
   const held = cfg.seatMint.equals(PublicKey.default) ? null : await reader.balances(nodes.map((n) => n.node.authority), cfg.seatMint);
-  console.log(`${model.name}: ${total} seats, ${model.frontCount} on the front bench, ${nodes.length} ${nodes.length === 1 ? 'node' : 'nodes'}`);
+  console.log(`${model.name}: ${total} seats, ${model.frontCount} on the front bench, ${nodes.length} ${nodes.length === 1 ? 'node' : 'nodes'}${model.active ? '' : ', not open to claim yet'}`);
   nodes.forEach(({ address, node }, i) => {
     for (let s = 0; s < total; s++) if (hasBit(node.seats, s)) covered.add(s);
     const ok = seated(cfg, node.seatCount, node.frontCount, held ? held[i] : null);
@@ -201,16 +211,19 @@ async function report(conn: Connection, reader: ChainReader, cfg: ConfigAccount,
 }
 
 /** A real GLM-5.2 expert on this machine: read, packed, compared, timed and kept. */
-async function expert(given?: string) {
-  const seat = given === undefined ? Math.floor(Math.random() * PER) : Number(given), mb = (n: number) => `${(n / 1e6).toFixed(1)} MB`, s = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+async function expert(f: Flags, given?: string) {
+  const seat = given === undefined ? Math.floor(Math.random() * PER * LAYERS) : Number(given), mb = (n: number) => `${(n / 1e6).toFixed(1)} MB`, s = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
   const t0 = performance.now(), reading = expertWeights(new Checkpoint(), seat);
   if (Number.isInteger(seat)) console.log(`GLM-5.2 seat ${seat}: expert ${seat % PER} of layer ${FIRST + Math.floor(seat / PER)}\nreading it from the model's published files…`);
+  const asked = new ChainReader(rpc(f)).model(GLM_MODEL).then(async (m) => ({ root: Buffer.from(m.weightsRoot), print: await printOnChain(m, seat) }));
+  asked.catch(() => {});
   const w = await reading, count = w.g.length + w.u.length + w.d.length, readMs = performance.now() - t0, r = tryExpert(w, seat);
   console.log(`read       ${mb(count * 2)} in ${s(readMs)}: ${(count / 1e6).toFixed(1)} million weights`);
   console.log(`packed     ${mb(r.blob.length)} in ${s(r.packMs)}, 4 bits a weight`);
-  const same = r.known?.equals(r.leaf);
-  console.log(`print      ${r.leaf.toString('hex').slice(0, 16)}${same === undefined ? '' : same ? ', the same as every other copy of this seat' : `, but this seat should be ${r.known!.toString('hex').slice(0, 16)}`}`);
-  if (same === false) throw new Error('the packed seat is not the one that was checked, so it was not saved');
+  const chain = await within(15_000, asked), print = chain instanceof Error ? r.known : chain.print, hex = (b: Buffer) => b.toString('hex').slice(0, 16);
+  console.log(`print      ${hex(r.leaf)}${print && !print.equals(r.leaf) ? `, but this seat should be ${hex(print)}` : ''}`);
+  if (print && !print.equals(r.leaf)) throw new Error('the packed seat is not the one that was checked, so it was not saved');
+  console.log(chain instanceof Error ? `on Solana  not checked: ${maskRpc(chain.message)}` : `on Solana  in ${hex(chain.root)}, the number there for all 19,200`);
   console.log(`match      ${r.cosine.toFixed(3)} of 1 with the original's answers, on 16 random inputs`);
   console.log(`speed      ${r.callMs.toFixed(1)} ms a call on one core`);
   console.log(`room       half of this machine's memory holds ${Math.floor(totalmem() / 2 / r.blob.length).toLocaleString('en-US')} seats like it`);
@@ -223,6 +236,7 @@ async function claim(f: Flags) {
   const wallet = loadKeypair(walletFile(f));
   const id = named(f) ?? DEMO_MODEL;
   const model = await reader.model(id);
+  mustBeOpen(model);
   const seats = parseSeats(need(f, 'seats'), seatCount(model));
   const cfg = await reader.config();
   const nodeAddr = pda.node(pda.model(id), wallet.publicKey);
@@ -253,6 +267,7 @@ async function claim(f: Flags) {
 async function join_(f: Flags) {
   // The wallet may take the other model on the page, so both are watched and --model only says which one the link opens with.
   const first = named(f) ?? DEMO_MODEL, ids = OPEN.includes(first) ? [first, ...OPEN.filter((m) => m !== first)] : [first];
+  if (!OPEN.includes(first)) mustBeOpen(await new ChainReader(rpc(f)).model(first));
   const own = str(f, 'node-key') ? { key: loadKeypair(need(f, 'node-key')), made: false } : ownKeypair(NODE_KEY);
   const key = own.key.publicKey, reader = new ChainReader(rpc(f));
   if (own.made) console.log(`made this machine's key in ${NODE_KEY}`);
@@ -476,7 +491,7 @@ async function main() {
     case 'tab': return tab(flags, cmd[1] ?? '');
     case 'ask': return ask(flags, cmd.slice(1).join(' '));
     case 'relay': return runRelay(flags);
-    case 'expert': return expert(cmd[1]);
+    case 'expert': return expert(flags, cmd[1]);
     case 'version': return console.log(VERSION);
     default: console.log(HELP);
   }

@@ -130,15 +130,15 @@ GLM-5.2 is an open model: its weights are public. One command reads a single exp
 quorum expert
 ```
 
-It packs the expert to 20 MB, asks it and the original the same random questions, and prints how close the answers are and how long a call takes on your processor. For the first expert layer it also checks that your seat came out with the same fingerprint as everyone else's. No wallet, nothing signed, nothing sent. Pick another with `quorum expert 10964`; seats are numbered 0 to 19,199.
+It packs the expert to 20 MB, asks it and the original the same random questions, and prints how close the answers are and how long a call takes on your processor. It also reads the number on Solana that all 19,200 seats add up to, and checks that yours is one of them. No wallet, nothing signed, nothing sent. Pick another with `quorum expert 10964`; seats are numbered 0 to 19,199.
 
-GLM-5.2's seats are not open to claim yet. This shows what one weighs and what your machine does with it.
+GLM-5.2's seats are on Solana and not open to claim yet. This shows what one weighs and what your machine does with it.
 
 ## What runs today
 
 - **OLMoE 7B · model 3 · 1,024 seats.** Listed on mainnet and open to claim, and what every command uses unless `--model` says otherwise. 16 layers of 64 experts, 8 picked for each word. It answers on the live page, and a share of those calls is put to holders a second time.
 - **toy-moe-80 · model 2 · 80 seats.** For practice, with `--model 2`. Seeded random weights: 6 layers, the first dense, 16 experts in each of the other five, top-2. Its words read as noise; it exists to run the payment and checking path end to end.
-- **GLM-5.2 · model 1 · 19,200 seats.** Not listed yet. 744B parameters, 256 experts in each of 75 expert layers. This version can hold its seats once it is listed.
+- **GLM-5.2 · model 1 · 19,200 seats.** Listed on mainnet and not open yet: nothing calls these seats and nobody holds one. 744B parameters, 256 experts in each of 75 expert layers. This version can hold its seats once they open.
 
 A real model already runs split across machines at [quorumchamber.com/live](https://quorumchamber.com/live/): OLMoE, an open 7B mixture-of-experts model from the Allen Institute for AI, with its 1,024 experts spread over six team machines. Ask it anything. Each word lights the experts that wrote it, each machine's signed vouchers are checked again in your browser, and the floor checks a share of every machine's answers against its own copy.
 
