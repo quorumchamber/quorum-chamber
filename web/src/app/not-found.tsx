@@ -6,7 +6,7 @@ import s from './not-found.module.css';
 import { Words } from '@/components/Words';
 
 // Our posts carry no links, so people type the address they saw in a picture. Before anything is drawn, a near miss goes on to the page it meant.
-const GO = `(function(){var l=location,to=(${meant.toString()})(l.pathname,${JSON.stringify(PAGES)},${JSON.stringify(CALLED)});if(to&&to!==l.pathname)l.replace(to+l.search+l.hash)})()`;
+const GO = `(function(){var l=location,to=(${meant.toString()})(l.pathname,${JSON.stringify(PAGES)},${JSON.stringify(CALLED)});if(to&&to!==l.pathname){try{sessionStorage.setItem('meant','1')}catch(e){}l.replace(to+l.search+l.hash)}})()`;
 
 export default function NotFound() {
   return (
