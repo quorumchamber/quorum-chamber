@@ -8,7 +8,7 @@ import { MoeRuntime, moePrint, packMoeSeat } from '../src/real/holder.ts';
 import { expertTensors, seatCount } from '../src/real/moe.ts';
 import { width } from '../src/real/term.ts';
 import { NoSeat, sitIn, type Heard, type Tally } from '../src/seat/guest.ts';
-import { GuestScreen, lines, seatsNamed, time } from '../src/seat/guest-screen.ts';
+import { GuestScreen, lines, opening, seatsNamed, time } from '../src/seat/guest-screen.ts';
 import { CARRIED, goodbye, lookAhead, sit } from '../src/seat/sit.ts';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -141,4 +141,18 @@ test('the command is there, a script still gets the list, and the root it carrie
   assert.match(bad.stderr, /--seats is a whole number from 1 to 32/);
   const { ROOT } = await import('../../web/src/lib/sit.ts');
   assert.deepEqual(Buffer.from(CARRIED.weightsRoot), Buffer.from(ROOT));
+});
+
+test('the first screen breaks its lines between words, however narrow the window', () => {
+  const says = 'Quorum 0.1.9. An open AI is reading a book out loud right now, and this computer can work inside it.', keys = [['Enter', 'take a seat: 12.6 MB to read, no wallet, nothing to sign'], ['h', 'every command']] as const;
+  const words = (s: string) => s.split(/\s+/).filter(Boolean).join(' '), whole = words([says, ...keys.flat()].join(' '));
+  for (const cols of [28, 40, 60, 70, 80, 120, 300]) {
+    const rows = opening(says, keys, cols).split('\n');
+    assert.ok(rows.every((r) => r.length < cols), `${cols}: ${JSON.stringify(rows)}`);
+    assert.equal(words(rows.join(' ')), whole, String(cols));
+    // A key's words stay in their own column under each other.
+    assert.ok(rows.slice(rows.findIndex((r) => r.startsWith('  Enter'))).filter(Boolean).every((r) => /^ {2}(Enter {3}|h {7}| {8})\S/.test(r)), String(cols));
+  }
+  assert.equal(opening(says, keys, 120).split('\n').length, 6);
+  assert.equal(opening(says, keys).split('\n')[1], '  Quorum 0.1.9. An open AI is reading a book out loud right now, and this');
 });

@@ -21,6 +21,7 @@ import { narrate } from './seat/narrate.ts';
 import { openSeats, seatFolder } from './seat/open.ts';
 import { redeemAll } from './seat/redeem.ts';
 import { seatsReport } from './seat/report.ts';
+import { opening } from './seat/guest-screen.ts';
 import { lookAhead, sit, type Ahead } from './seat/sit.ts';
 import { Swarm, discover } from './floor/swarm.ts';
 import { callCounts, resumeCalls, type CallCounts } from './floor/carry.ts';
@@ -443,7 +444,7 @@ async function sitDown(f: Flags, ahead?: Ahead) {
 /** `npx quorumchamber` and nothing else: one key away from working. Scripts still get the list of commands. */
 async function front(f: Flags) {
   if (!process.stdin.isTTY || !process.stdout.isTTY) return console.log(HELP);
-  console.log(`\n  ${NAME} ${VERSION}. An open AI is reading a book out loud right now, and this computer can work inside it.\n\n  Enter   take a seat: 12.6 MB to read, no wallet, nothing to sign\n  h       every command\n`);
+  console.log(opening(`${NAME} ${VERSION}. An open AI is reading a book out loud right now, and this computer can work inside it.`, [['Enter', 'take a seat: 12.6 MB to read, no wallet, nothing to sign'], ['h', 'every command']], process.stdout.columns));
   // While the lines above are read: small things only, no weights before Enter.
   const ahead = lookAhead(demoSeat(f));
   const ask = createInterface({ input: process.stdin, output: process.stdout }), said = await ask.question('  ').catch(() => 'q');

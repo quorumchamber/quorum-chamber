@@ -13,6 +13,17 @@ type Out = { write(s: string): unknown; columns?: number; rows?: number };
 export const seatsNamed = (seats: number[]): string => (seats.length === 1 ? `seat ${n(seats[0])}` : seats.length === 2 ? `seats ${n(seats[0])} and ${n(seats[1])}` : `seat ${n(seats[0])} and ${seats.length - 1} more`);
 export const time = (ms: number): string => { const s = Math.max(1, Math.round(ms / 1000)); return s < 90 ? `${s} second${s === 1 ? '' : 's'}` : s < 5400 ? `${Math.round(s / 60)} minutes` : `${(s / 3600).toFixed(1)} hours`; };
 
+/** What the bare command says first, in lines that end between words however narrow the window is. */
+export function opening(says: string, keys: readonly (readonly [string, string])[], cols = 80): string {
+  const most = Math.max(24, Math.min(cols, 104) - 2 * M.length), KEY = 8;
+  const fold = (text: string, room: number) => text.split(' ').reduce<string[]>((rows, w) => {
+    const last = rows.length - 1;
+    if (last >= 0 && rows[last].length + 1 + w.length <= room) rows[last] += ` ${w}`; else rows.push(w);
+    return rows;
+  }, []);
+  return ['', ...fold(says, most).map((l) => M + l), '', ...keys.flatMap(([key, text]) => fold(text, most - KEY).map((l, k) => M + (k ? '' : key).padEnd(KEY) + l)), ''].join('\n');
+}
+
 /** Words on lines, each with the hue of the seat it called. A word is one color even when it came in pieces. */
 export function lines(heard: readonly Heard[], most: number, hue: (seat: number) => number): string[] {
   const out: string[] = [];
