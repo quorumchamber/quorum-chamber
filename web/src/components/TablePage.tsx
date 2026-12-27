@@ -20,6 +20,9 @@ type Row = { id: number; cells: string[]; cuts: (Cut | null)[]; /** Cells somebo
 type Phase = 'kept' | 'blank' | 'on' | 'over' | 'error';
 const rowsOf = (t: ReturnType<typeof tableOf>): Row[] => t.map((r, id) => ({ ...r, id, mine: [] }));
 const FIRST = rowsOf(tableOf([{ at: 0, text: TRIES[0].text, said: kept.tokens.map(([t]) => t).join('') }]));
+/** An answer token by token. 0: the form says it. 1: asked, in a trip of its own to the seats. 2: read ahead and right. */
+type Said = { tokens: [text: string, how: number][]; trips: number };
+const EARLIER = { tokens: kept.tokens, trips: kept.trips } as Said;
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} seconds`;
 const ink = (i: number) => ({ '--ink': INK[i % INK.length] }) as CSSProperties;
 
@@ -37,7 +40,7 @@ function Marks({ text, rows, at }: { text: string; rows: readonly Row[]; at: rea
 
 export function TablePage() {
   const [text, setText] = useState(TRIES[0].text), [columns, setColumns] = useState<string[]>([...TRIES[0].columns]), [rows, setRows] = useState<Row[]>(FIRST), [phase, setPhase] = useState<Phase>('kept');
-  const [took, setTook] = useState(kept.ms), [line, setLine] = useState(0), [more, setMore] = useState(false), [at, setAt] = useState<readonly [number, number] | null>(null), [copied, setCopied] = useState(false);
+  const [took, setTook] = useState(kept.ms), [line, setLine] = useState(0), [more, setMore] = useState(false), [at, setAt] = useState<readonly [number, number] | null>(null), [copied, setCopied] = useState(false), [said, setSaid] = useState(EARLIER);
   /** What the floor is reading before anybody pressed the button. The columns aren't in it, so they can still be named. */
   const early = useRef<{ id: string; text: string; ac: AbortController } | null>(null), had = useRef('');
   const ac = useRef<AbortController | null>(null), quiet = useRef(false), area = useRef<HTMLTextAreaElement>(null), result = useRef<HTMLDivElement>(null);
@@ -73,7 +76,8 @@ export function TablePage() {
     const read = early.current?.text === text ? early.current.id : undefined;
     // It is read on until the question gets there, and the floor ends it.
     if (read) early.current = null;
-    let cut = false, drawn = 0;
+    let cut = false, drawn = 0, trips = 0;
+    const heard = new Map<Part, Said['tokens']>();
     setColumns(names); setRows([]); setPhase('on'); setLine(0); setMore(false); setAt(null); setCopied(false);
     if (!quiet.current) { step('tabled'); if (!TRIES.some((t) => t.text === text)) step('tableown'); }
     const draw = () => { drawn ||= requestAnimationFrame(() => { drawn = 0; if (!signal.aborted) setRows(rowsOf(tableOf(parts, true))); }); };
@@ -82,9 +86,12 @@ export function TablePage() {
         let whole = false;
         await chat({ ...askOf(part.text.trim(), names, part.rest), ...(read && part === parts[0] && { early: read }) }, {
           queue: (d) => setLine(d.position),
-          token: (d) => { part.said += d.text; setLine(0); draw(); },
+          token: (d) => {
+            part.said += d.text; setLine(0); draw();
+            if (d.text) heard.set(part, [...(heard.get(part) ?? []), [d.text, d.given ? 0 : d.pass?.[0] ? 2 : 1]]);
+          },
           // One that ran out of room was closed for it: the row it was in isn't one.
-          done: (d) => { whole = true; if (d.stopped === false) { cut = true; part.said = part.said.replace(/,?\{[^{]*$/, ']'); } },
+          done: (d) => { whole = true; trips += d.passes ?? 0; if (d.stopped === false) { cut = true; part.said = part.said.replace(/,?\{[^{]*$/, ']'); } },
         }, signal);
         if (!whole) throw new Error('cut short');
       };
@@ -92,6 +99,7 @@ export function TablePage() {
       cancelAnimationFrame(drawn);
       if (signal.aborted) return;
       setRows(rowsOf(tableOf(parts))); setTook(performance.now() - t0); setMore(cut); setPhase('over');
+      if (trips) setSaid({ tokens: parts.flatMap((p) => heard.get(p) ?? []), trips });
     } catch {
       if (signal.aborted) return;
       ac.current?.abort(); cancelAnimationFrame(drawn); setPhase('error');
@@ -130,6 +138,7 @@ export function TablePage() {
     a.href = url; a.download = 'table.csv'; a.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000); took_();
   };
 
+  const mine = said !== EARLIER, size = `${said.tokens.length.toLocaleString('en-US')} tokens`, trips = `${said.trips} ${said.trips === 1 ? 'trip' : 'trips'}`;
   const count = `${rows.length} ${rows.length === 1 ? 'row' : 'rows'}`;
   const status = phase === 'error' ? 'The live demo didn’t answer. Give it a minute and try again.'
     : on ? (line > 0 ? `${line} ahead of you` : rows.length ? `${count} so far` : 'Reading it')
@@ -194,7 +203,7 @@ export function TablePage() {
                 </table>
               </div>
               <div className={s.foot}>
-                <p role="status">{status}{!on && unsure && <span className={s.key}><i data-unsure="">Dotted</i> isn’t in your text like that, so check it</span>}</p>
+                <p role="status">{status}{!on && unsure && <span className={s.key}><i data-unsure="">Dotted</i> isn’t in your text like that, so check it</span>}{(phase === 'over' || phase === 'kept') && rows.length > 0 && <a className={s.laps} href="#laps">{size} in {trips} to the seats</a>}</p>
                 {rows.length > 0 && !on && <div className={s.take}><button type="button" onClick={() => void copy()}>{copied ? 'Copied' : 'Copy for Sheets'}</button><button type="button" onClick={save}>Download CSV</button></div>}
               </div>
             </div>
@@ -204,10 +213,10 @@ export function TablePage() {
             <div>
               <h2 id="how">It only writes the cells</h2>
               <p>A table for a program is full of brackets, quotes and column names. An open model usually writes them one token at a time, and every token is a trip to all its experts.</p>
-              <p>Here your columns are a form. What only the form can say is filled in without asking. The rest of a name is read ahead in your own text, and the model just has to agree. This table is {kept.tokens.length} tokens long and took {kept.trips} trips.</p>
+              <p>Here your columns are a form. What only the form can say is filled in without asking. The rest of a name is read ahead in your own text, and the model just has to agree. {mine ? 'The table you just made' : 'This table'} is {size} long and took {trips}.</p>
             </div>
             <div>
-              <p className={s.said} aria-label="The answer behind the first table, token by token">{kept.tokens.map(([t, how], i) => <span key={i} data-how={how}>{t}</span>)}</p>
+              <p id="laps" className={s.said} role="group" tabIndex={0} aria-label={`The answer behind ${mine ? 'your' : 'the first'} table, token by token`}>{said.tokens.map(([t, how], i) => <span key={i} data-how={how}>{t}</span>)}</p>
               <p className={s.legend}><span data-how="1">asked</span> one trip each <span data-how="2">read ahead</span> and agreed <span data-how="0">the form</span> nobody asked</p>
               <div className={s.race} role="group" aria-label="Twenty-four short messy texts, asked two ways">
                 <h3>The same 24 messy texts, asked two ways</h3>

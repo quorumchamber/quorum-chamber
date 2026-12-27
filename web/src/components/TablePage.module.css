@@ -67,6 +67,8 @@
 .foot p { margin: 0; font-variant-numeric: tabular-nums; }
 .key { display: block; }
 .key i { color: #23201b; }
+.laps { display: block; width: fit-content; color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: #c5bca9; }
+.laps:hover { color: #14120f; text-decoration-color: #14120f; }
 .take { display: flex; gap: var(--s2); }
 .take button { height: 44px; padding: 0 var(--s4); border: 1px solid #b9b09d; border-radius: 10px; background: none; color: #23201b; font: inherit; font-size: 15px; font-weight: 500; white-space: nowrap; transition: border-color 160ms var(--ease); }
 .take button:hover { border-color: #23201b; }
@@ -74,7 +76,7 @@
 .how, .code { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: var(--s5) var(--s7); margin-top: var(--s9); align-items: start; }
 .how h2, .code h2 { margin: 0 0 var(--s4); font-size: clamp(30px, 3.2vw, 46px); font-weight: 500; line-height: 1.1; letter-spacing: -0.03em; text-wrap: balance; }
 .how p, .code p { max-width: 58ch; margin: 0 0 var(--s4); font-size: 17px; line-height: 1.65; color: var(--text-2); text-wrap: pretty; }
-.how .said { max-width: none; margin: 0; padding: var(--s5); border-radius: var(--r-lg); background: var(--deck-2); font-family: var(--mono); font-size: 16px; line-height: 2; color: #667084; white-space: pre-wrap; overflow-wrap: anywhere; }
+.how .said { max-width: none; scroll-margin-top: 120px; max-height: 440px; overflow-y: auto; margin: 0; padding: var(--s5); border-radius: var(--r-lg); background: var(--deck-2); font-family: var(--mono); font-size: 16px; line-height: 2; color: #667084; white-space: pre-wrap; overflow-wrap: anywhere; }
 .said [data-how='1'], .legend [data-how='1'] { padding: 3px 1px; border-radius: 3px; background: #ffd84f; color: #14120f; }
 .said [data-how='2'], .legend [data-how='2'] { color: var(--text); }
 .how .legend { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: baseline; max-width: none; margin: var(--s4) 0 0; font-size: 15px; line-height: 1.5; color: var(--text-2); }
