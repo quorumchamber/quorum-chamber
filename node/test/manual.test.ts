@@ -125,3 +125,13 @@ test('a manual sent to /ask/ with a question gives one of its options back', asy
   // Without a question, or where it isn't a manual, it is a text like any other.
   for (const [path, body] of [['/?test', crate], ['/who+signed+it?test', 'Paula Reyes signed the lease for the harbour on Tuesday.']]) { const [ok, text] = await send(path, body); assert.equal(ok, 200); assert.match(text, /A small open model wrote the answer/); }
 });
+
+test('where most options only have a long name, all of them are picked by it', () => {
+  const page = (options: string[]) => manualOf(`POD(help)\n\nNAME\n       pod\n\nOPTIONS\n${options.map((o) => `       ${o}\n              Something about the pod\n`).join('\n')}`)!;
+  const enumOf = (m: ReturnType<typeof page>) => { const near = closest(m, 'x'); return { near, names: (manualAsk(m, 'x', near).form.properties.option as { enum: string[] }).enum }; };
+  const most = enumOf(page(['-a, --attach list', '--cidfile string', '--rm', '-t'])), few = enumOf(page(['-a, --attach list', '-c, --cid string', '--rm', '-t']));
+  assert.deepEqual(most.names, ['-a', '--cidfile', '--rm', '-t'], 'half is not most');
+  const long = enumOf(page(['-a, --attach list', '--cidfile string', '--rm', '--name string', '-t']));
+  assert.deepEqual(long.names, ['--attach', '--cidfile', '--rm', '--name', '-t']); assert.deepEqual(few.names, ['-a', '-c', '--rm', '-t']);
+  assert.equal(pickedIn(long.near, '{"option":"--attach"}')?.head, '-a, --attach list'); assert.equal(pickedIn(few.near, '{"option":"-a"}')?.head, '-a, --attach list');
+});

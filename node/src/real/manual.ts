@@ -52,11 +52,22 @@ export function manualOf(text: string): Manual | null {
 const isOption = (m: Manual, e: Entry) => (/^-{1,2}[\w?#@%]/.test(e.head) || (/^[a-z]/.test(e.head) && (m.name.includes('-') || /COMMANDS/i.test(e.section)) && !/^\S*\.\S|:$/.test(e.head))) && !/^(SYNOPSIS|EXAMPLES?|ENVIRONMENT|EXIT|FILES|CONFIGURATION)\b/i.test(e.section) && e.text.length > 0;
 /** What an entry goes by: `-C` of `-C directory, --cd directory`. */
 const nameOf = (e: Entry) => e.head.split(/, | |=|\[/)[0];
+/**
+ * What the model may say, one for each entry. Among many options that have a long name only it likes the few short ones too much,
+ * so there all of them go by the long one they have. In grep(1), where nearly all have a short one, that made it worse.
+ */
+function namesOf(near: readonly Entry[]): string[] {
+  const short = near.map(nameOf);
+  if (short.filter((n) => n.startsWith('--')).length <= near.length / 2) return short;
+  const long = near.map((e, i) => e.head.split(', ').map((h) => h.split(/ |=|\[/)[0]).find((h) => h.startsWith('--')) ?? short[i]);
+  return new Set(long).size === long.length ? long : short;
+}
 
 const DULL = new Set('a an and are as at be by can do does for from how i if in into is it its me my of on one or that the them then this to up use using want what when where which with you your get make command option file files'.split(' '));
 /** Words people say, and the ones a manual has for them. */
 const SAID: Record<string, string> = {
   folder: 'directory', folders: 'directory', delete: 'remove', deleted: 'remove', erase: 'remove', bigger: 'larger size', big: 'size large', smaller: 'less size', newest: 'recently modified time sort', oldest: 'modification time sort reverse', latest: 'recently modified time', changed: 'modified modification', human: 'human-readable', people: 'human', readable: 'human', hidden: 'dot all', skip: 'exclude ignore', leave: 'exclude', without: 'exclude', uppercase: 'case', lowercase: 'case', upper: 'case', lower: 'case', several: 'parallel maxprocs', once: 'parallel simultaneously', parallel: 'maxprocs', undo: 'abort', cancel: 'abort', stop: 'abort', quit: 'abort', duplicates: 'unique repeated', replaced: 'renamed rotated', numbers: 'numeric', number: 'numeric line', everything: 'recursive all', every: 'recursive all', inside: 'recursive', names: 'filenames name', headers: 'header head', redirect: 'location redirects', redirects: 'location', password: 'encrypt password', symbolic: 'symlink symbolic', symlink: 'symbolic', shortcut: 'symbolic', total: 'summarize total', around: 'context', near: 'context', recursive: 'recursively', pretend: 'dry-run', test: 'dry-run', happen: 'dry-run would', doing: 'dry-run', watch: 'follow', key: 'identity', port: 'port',
+  network: 'offline network', internet: 'offline network', crash: 'restart exit failure', crashed: 'previous restart exit', processor: 'cpu cpus', processors: 'cpu cpus', cores: 'cpu cpus jobs', core: 'cpu cpus', machine: 'target platform host', staged: 'cached index', changes: 'patch diff', ports: 'publish port', background: 'detach detached background', try: 'dry-run simulate', trying: 'dry-run simulate', quiet: 'quiet silent', silent: 'quiet silent', follow: 'follow location', lines: 'context lines', stopped: 'all exited', everywhere: 'global all', global: 'global', computer: 'global system', submodules: 'recurse-submodules recursive', production: 'prod omit', development: 'dev', optimized: 'release optimize', fast: 'release optimize', force: 'force',
 };
 const stem = (w: string) => w.toLowerCase().replace(/(?:ies)$/, 'y').replace(/(?:ations?|ing|ed|es|s)$/, '');
 const stems = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}-]+/u).flatMap((w) => [w, ...(w.replace(/^-+/, '').includes('-') ? w.split('-') : [])]).map((w) => w.replace(/^-+|-+$/g, '')).filter((w) => w.length > 1 && !DULL.has(w)).map(stem);
@@ -90,13 +101,14 @@ const short = (s: string, most: number) => { if (s.length <= most) return s; con
 const AT_A_GLANCE = 75;
 /** What the model is asked, and the form that lets it answer with nothing but the name of one of them. */
 export function manualAsk(m: Manual, q: string, near: readonly Entry[]) {
-  const list = near.map((e) => { const long = e.head.split(', ').slice(1).find((h) => h.startsWith('--')); return `${nameOf(e)}: ${long ? `${long}. ` : ''}${e.text.slice(0, AT_A_GLANCE).replace(/\s\S*$/, '')}`; });
-  return { content: `Options of ${m.name}:\n\n${list.join('\n')}\n\nWhich option is for this: ${q}?`, form: { type: 'object', properties: { option: { enum: near.map(nameOf) } } } };
+  const names = namesOf(near);
+  const list = near.map((e, i) => { const long = e.head.split(', ').slice(1).find((h) => h.startsWith('--') && !h.startsWith(names[i])); return `${names[i]}: ${long ? `${long}. ` : ''}${e.text.slice(0, AT_A_GLANCE).replace(/\s\S*$/, '')}`; });
+  return { content: `Options of ${m.name}:\n\n${list.join('\n')}\n\nWhich option is for this: ${q}?`, form: { type: 'object', properties: { option: { enum: names } } } };
 }
 
 /** The entry it picked. */
 export function pickedIn(near: readonly Entry[], said: string): Entry | null {
-  try { const { option } = JSON.parse(said) as { option: string }; return near.find((e) => nameOf(e) === option) ?? null; } catch { return null; }
+  try { const { option } = JSON.parse(said) as { option: string }; return near[namesOf(near).indexOf(option)] ?? null; } catch { return null; }
 }
 
 /** The question as it is typed behind `how`: the manual's own name stands in front of it. */
