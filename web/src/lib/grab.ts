@@ -1,10 +1,11 @@
 // A button for the bookmarks bar: on any web page it takes the words that are on it to the live chamber, to ask about. Nothing is
 // installed, and nothing is read before the press. The words travel in the new window's name, which only that window can see, so
 // they are in no address, no history and no log.
+import { A_TEXT } from './ask.ts';
 import { keywords, passages, picked, restsOn, type Article, type Found, type Passage } from './lookup.ts';
 
 /** What was on a page: its name, the site it is on, and its words. `part`: only what was marked with the pointer. */
-export type Grabbed = { title: string; host: string; text: string; /** All of its words, short lines and tables too, for a page short enough to be read whole. */ all: string; part?: boolean };
+export type Grabbed = { title: string; /** Empty for a text that was pasted. */ host: string; text: string; /** All of its words, short lines and tables too, for a page short enough to be read whole. */ all: string; part?: boolean; /** Only the first of it: it was longer than what is taken. */ cut?: boolean };
 
 const MARK = 'quorum:', /** Letters taken at most: about forty pages. */ MOST = 120_000;
 /** Letters of a page that are read as soon as it lands: about a thousand tokens. */
@@ -43,15 +44,47 @@ export function read(name: string): Grabbed | null {
   } catch { return null; }
 }
 
+/** Tokens of a pasted text that are read as soon as it lands, whole if it has no more: somebody who pastes four pages means all four. The floor takes 3,400 with the talk, so this leaves room for a count that is only near. */
+const AT_MOST = 2_500;
+/** About how many tokens the model makes of a piece of text. Held against its own tokenizer on ten kinds of text, from Spanish to a server log, it says between 0.8 and 1.2 of the real count. */
+const cost = (piece: string) => (/^[a-z]+$/i.test(piece) ? Math.ceil(piece.length / 7) : /^[\x21-\x7e]+$/.test(piece) ? Math.ceil(piece.length / 2) : [...piece].reduce((n, c) => n + (c < '\x7f' ? 0.5 : c < '\u0250' ? 1 : c < '\u0600' ? 0.55 : c >= '\uac00' && c <= '\ud7a3' ? 2.1 : 1.3), 0));
+const PIECE = /[a-z]+|\p{L}+|\p{N}+|[^\s\p{L}\p{N}]+/giu;
+/** How many letters of a text make so many tokens. All of them, if it has fewer. */
+export function lettersFor(text: string, tokens: number): number {
+  for (const m of text.matchAll(PIECE)) if ((tokens -= cost(m[0])) < 0) return m.index;
+  return text.length;
+}
+/** Letters that open it. */
+const opens = new WeakMap<Grabbed, number>();
+const openTo = (g: Grabbed) => { if (g.host) return HEAD; if (!opens.has(g)) opens.set(g, lettersFor(g.text, AT_MOST)); return opens.get(g)!; };
+
+/** A line that asks for something, or tells what to do with the text above or under it. */
+const asks = (line: string) => line.length <= 300 && (/[?:]$/.test(line) || /^(?:please |can you |could you |now |and )?(?:sum|summari[sz]e|tl;?dr|explain|translate|rewrite|rephrase|proofread|correct|fix|shorten|simplify|turn|make|write|list|find|extract|compare|answer|tell|give|show|describe|who|what|when|where|why|how|which|is|are|does|do|did)\b/i.test(line) && !/[.!]\s+\S/.test(line));
+/** Code is no prose: its short lines matter, and nobody wants it in three sentences. */
+const isCode = (lines: string[]) => lines.filter((l) => /[{};]$|^(?:import|const|let|def|class|function|return|#include|<\/?\w+)\b|^\s*(?:\/\/|\*)|=>/.test(l)).length > lines.length * 0.15;
+
+/** A long text that lands in the question box on its own: the text, to be read and asked about, and the question that came with it when the two are too long for one message. `null`: a message like any other. `beside`: what the box holds already. */
+export function pasted(whole: string, beside = ''): { page: Grabbed; q: string } | null {
+  const raw = whole.slice(0, MOST), lines = raw.replace(/\r/g, '').replace(/[\t\u00a0 ]+/g, ' ').split('\n').map((l) => l.trim()).filter(Boolean);
+  if (raw.trim().length < A_TEXT || isCode(lines)) return null;
+  const fits = lettersFor(raw, AT_MOST) === raw.length, first = lines.length > 1 && asks(lines[0]), last = lines.length > 1 && asks(lines.at(-1)!);
+  if (fits && (first || last || beside.trim())) return null;
+  const q = beside.trim() ? '' : last ? lines.pop()! : first ? lines.shift()!.replace(/:$/, '.') : '';
+  // A heading over it is its name.
+  const named = lines.length > 2 && lines[0].length <= 100 && !/[.,;:!?]$/.test(lines[0]), title = named ? lines.shift()! : 'Your text', text = lines.join('\n');
+  return { page: { title, host: '', text: fits ? text : own(text), all: raw, ...(raw.length < whole.length && { cut: true }) }, q };
+}
+
 /** The first of it, up to the end of a sentence. */
-const head = (text: string) => {
-  if (text.length <= HEAD) return text;
-  const t = text.slice(0, HEAD), at = Math.max(t.lastIndexOf('. '), t.lastIndexOf('.\n'), t.lastIndexOf('\n'));
-  return t.slice(0, at > HEAD / 2 ? at + 1 : HEAD).trim();
+const head = (g: Grabbed) => {
+  const { text } = g, most = openTo(g);
+  if (text.length <= most) return text;
+  const t = text.slice(0, most), at = Math.max(t.lastIndexOf('. '), t.lastIndexOf('.\n'), t.lastIndexOf('\n'));
+  return t.slice(0, at > most / 2 ? at + 1 : most).trim();
 };
-export const isLong = (g: Grabbed) => g.text.length > HEAD;
+export const isLong = (g: Grabbed) => g.text.length > openTo(g);
 /** What the model is given with the first question, and reads before it is asked. */
-export const opening = (g: Grabbed): Found & { page: Grabbed } => ({ text: `${g.title}\n${head(g.text)}`, from: [], page: g });
+export const opening = (g: Grabbed): Found & { page: Grabbed } => ({ text: `${g.title}\n${head(g)}`, from: [], page: g });
 
 const ALL_OF_IT = /\b(sum(mari[sz]e|mary)?\b|sum it up|tl;?dr|gist|main (point|idea|argument)|key (points?|takeaways?)|remember from|(this|the) (page|article|text|post|story|thing)( about)?\W*$|what is (this|it) about|explain (it|this)|simpl(e|er|ify))/i;
 /** The words of a question that name something. "Are you sure?" and "Tell me more" have none. */
@@ -71,7 +104,7 @@ function start(g: Grabbed) {
     let end = 0;
     for (const p of passages(asArticle(g))) {
       const at = g.text.indexOf(p.text, end);
-      if (at < 0 || at > end + 80 || at + p.text.length > START_OF) break;
+      if (at < 0 || at > end + 80 || at + p.text.length > (g.host ? START_OF : START_OF + 500)) break;
       end = at + p.text.length;
       has.add(p);
     }
@@ -124,14 +157,15 @@ export function along(g: Grabbed, t: Typed, had: Had): Given | null {
 export const given = (g: Grabbed, q: string, had: Had) => along(g, typeOn(g, NOTHING, q, true), had);
 
 /** How the model gets it. The question comes last, so everything before it can be read ahead. */
-export const front = (found: Found) => `${FROM}${found.text}\n\nQuestion: `;
-const FROM = 'From a web page:\n\n';
+export const front = (found: Found & { page?: Grabbed }) => `${from(found.page)}${found.text}\n\nQuestion: `;
+/** The floor knows the first of these as a text that is still growing, and any message of 1,200 letters as a text. What opens a pasted one is always longer than that. */
+const from = (g?: Grabbed) => (g && !g.host ? 'From a text:\n\n' : 'From a web page:\n\n');
 /** What can be read before that question is finished: how the page begins, as much of that as every question needs once people have talked about it, and the passages its words have brought so far. */
 export function leadFor(g: Grabbed, t: Typed, had: Had, talk: boolean): { lead: string; /** There is something in it that wasn't given before, */ found: boolean; /** and that is a part picked for this question. */ part: boolean } {
-  if (talk && isLong(g) && !(t.rested && t.typed) && !things(t.typed).length) return { lead: `${FROM}${g.title}\n${had ? '' : `${start(g).text}\n`}`, found: false, part: false };
+  if (talk && isLong(g) && !(t.rested && t.typed) && !things(t.typed).length) return { lead: `${from(g)}${g.title}\n${had ? '' : `${start(g).text}\n`}`, found: false, part: false };
   const found = along(g, t, had);
   // More of the page may still go after what there is, so where the question begins is left out until the typing rests.
-  return { lead: !found ? '' : t.one && !t.rested ? `${FROM}${found.text}\n` : front(found), found: !!found, part: !!found && t.one };
+  return { lead: !found ? '' : t.one && !t.rested ? `${from(g)}${found.text}\n` : front(found), found: !!found, part: !!found && t.one };
 }
 
 /** The line of the page an answer to a question about one thing on it seems to come from. */

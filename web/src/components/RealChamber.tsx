@@ -6,7 +6,7 @@ import REF from '@/data/reference.json';
 import { linkOf, marksOf, MOST, newSeed, rulerOf, toldFor } from '@/lib/again';
 import { brand } from '@/lib/brand';
 import { leaveTold } from '@/lib/carry';
-import { takeAsk } from '@/lib/ask';
+import { takeAsk, takeText } from '@/lib/ask';
 import { A_PAGE, newSoon, takeSoon } from '@/lib/begin';
 import { aboutPage, STARTERS } from '@/lib/questions';
 import { chat, FLOOR, getStatus, short, usd, verifyVoucher, type DoneEv, type Handlers, type StartEv, type Status, type TokenEv, type VoucherEv } from '@/lib/floor';
@@ -25,7 +25,7 @@ import { LineOn, PageAsked, PageBar } from './PageBar';
 import { Unsaid } from './Unsaid';
 import { Roll } from './Roll';
 import { fenced, together } from '@/lib/answer';
-import { along, front, isLong, leadFor, NOTHING, read as readName, typeOn, type Grabbed, type Had, type Typed } from '@/lib/grab';
+import { along, front, isLong, leadFor, NOTHING, pasted, read as readName, typeOn, type Grabbed, type Had, type Typed } from '@/lib/grab';
 import { markedToks, marksIn, type Mark } from '@/lib/unsaid';
 import { useEarly, type EarlyRead } from '@/lib/readEarly';
 import { noteOn, type Note } from '@/lib/notes';
@@ -82,7 +82,7 @@ function offIn(turns: readonly Turn[], ti: number): Brought | null {
   const answer = t.toks.map((k) => k.text).join('');
   if (answer.includes('```')) return null;
   const [given, where] = u.about
-    ? [[...turns.slice(0, ti).flatMap((x) => (x.role === 'user' && !x.gone && x.about === u.about && x.found ? [x.found.text] : [])), isLong(u.about) ? '' : u.about.all].join('\n'), isLong(u.about) ? 'in the part it read' : 'on the page']
+    ? [[...turns.slice(0, ti).flatMap((x) => (x.role === 'user' && !x.gone && x.about === u.about && x.found ? [x.found.text] : [])), isLong(u.about) ? '' : u.about.all].join('\n'), isLong(u.about) ? 'in the part it read' : u.about.host ? 'on the page' : 'in your text']
     : u.found ? [u.found.text, 'in what it read'] : u.text.length >= PASTED ? [u.text, 'in the text you gave it'] : [null, ''];
   return given === null ? null : { marks: marksIn(answer, given, u.text), answer, where };
 }
@@ -490,7 +490,7 @@ export function RealChamber() {
   const ask = (text: string, temperature?: number, found?: Along, instead = !!found, about?: Grabbed) => {
     const q = text.trim();
     if (!q || running || own.coming) return;
-    if (q.length >= 800 && !q.startsWith('Here is a page from a book.')) step('pasted');
+    if (q.length >= 800 && !about && !q.startsWith('Here is a page from a book.')) step('pasted');
     const ours = found || about ? null : noteOn(q, elsewhere(turns));
     if (ours) {
       step('askedus');
@@ -536,7 +536,7 @@ export function RealChamber() {
       step('lookedup');
       return latest.current(q, 0, found, false);
     }
-    step('grabask');
+    step(page.host ? 'grabask' : 'pasted');
     ask(q, 0, along(page, typeOn(page, typed, q, true), had) ?? undefined, false, page);
   };
 
@@ -597,6 +597,18 @@ export function RealChamber() {
     window.name = '';
     history.replaceState(history.state, '', `/live/${quiet ? '?test' : ''}`);
     if (got) { setPage(got); step('grabbed'); } else setKept(true);
+    grid.current?.scrollIntoView({ block: 'start', behavior: 'auto' });
+    if (matchMedia('(pointer: fine)').matches) box.current?.focus({ preventScroll: true });
+  }, []);
+
+  /** A long text that came on its own is read right away, and the box stays free for the question. */
+  const bring = ({ page: g, q }: NonNullable<ReturnType<typeof pasted>>) => { setPage(g); if (q) setDraft(q); step('pastein'); };
+  // One that was pasted on the front page.
+  useEffect(() => {
+    const text = takeText();
+    if (!text) return;
+    const got = pasted(text);
+    if (got) bring(got); else setDraft(text);
     grid.current?.scrollIntoView({ block: 'start', behavior: 'auto' });
     if (matchMedia('(pointer: fine)').matches) box.current?.focus({ preventScroll: true });
   }, []);
@@ -687,7 +699,7 @@ export function RealChamber() {
         <div className={s.grid} ref={grid}>
           <div className={s.chatCol} data-empty={!turns.length || undefined}>
             <div className={s.scroll} ref={scroller}>
-              {!turns.length && page && <div className={s.empty}><p className={s.emptyHead}>Ask it about the page</p><p className="note">It is a small open model, so check what matters. Under an answer about one thing you get the line of the page it comes closest to.</p></div>}
+              {!turns.length && page && <div className={s.empty}><p className={s.emptyHead}>{page.host ? 'Ask it about the page' : 'Ask it about your text'}</p><p className="note">It is a small open model, so check what matters. Under an answer about one thing you get the line of {page.host ? 'the page' : 'your text'} it comes closest to.</p></div>}
               {!turns.length && !page && (
                 <div className={s.empty}>
                   <div>
@@ -764,7 +776,7 @@ export function RealChamber() {
               )}
             </div>
             {kept && <p className={`${s.err} ${s.already}`} role="status">That site doesn’t let its words out. Copy the part you mean and paste it here.</p>}
-            {page && <PageBar page={page} read={on?.found ? ahead.read : null} part={!!on?.part} ready={typed.rested && ahead.ready} had={!!had} begun={begun} busy={running || !ready} near={(q) => nearly(q, 0)} onAway={() => setPage(null)} />}
+            {page && <PageBar page={page} read={on?.found ? ahead.read : null} part={!!on?.part} ready={typed.rested && ahead.ready} had={!!had} begun={begun} busy={running || !ready} near={(q) => nearly(q, 0)} onAway={() => setPage(null)} onBack={(t) => { setPage(null); setDraft(t); box.current?.focus(); }} />}
             {ahead.read && !page && !wiki.found && <ReadingAlready read={ahead.read} />}
             {ahead.no && <p className={`${s.err} ${s.already}`} role="status">{ahead.no}</p>}
             <form
@@ -778,13 +790,20 @@ export function RealChamber() {
                 ref={box}
                 value={draft}
                 onChange={(e) => { brought.current = ''; setKept(false); setDraft(e.target.value); }}
+                onPaste={(e) => {
+                  const el = e.currentTarget, got = pasted(e.clipboardData.getData('text/plain'), draft.slice(0, el.selectionStart) + draft.slice(el.selectionEnd));
+                  if (!got) return;
+                  e.preventDefault(); brought.current = ''; setKept(false); bring(got);
+                  // Whatever was marked in the box made way for it.
+                  if (el.selectionEnd > el.selectionStart && !got.q) setDraft(draft.slice(0, el.selectionStart) + draft.slice(el.selectionEnd));
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
                     void askIt(draft);
                   }
                 }}
-                placeholder={ready ? page ? 'Ask about this page' : 'Ask, or paste five pages' : 'The chamber is starting'}
+                placeholder={ready ? page ? page.host ? 'Ask about this page' : 'Ask about your text' : 'Ask, or paste a long read' : 'The chamber is starting'}
                 rows={2}
                 maxLength={60_000}
                 aria-label="Your message"

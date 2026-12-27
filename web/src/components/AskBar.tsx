@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Fragment, useEffect, useRef, useState, type PointerEvent } from 'react';
-import { leaveAsk, leaveSeat } from '@/lib/ask';
+import { A_TEXT, leaveAsk, leaveSeat, leaveText } from '@/lib/ask';
 import { firstAsk, leaveSoon, mayBeginHere, newSoon } from '@/lib/begin';
 import { noteOn } from '@/lib/notes';
 import { newSeed } from '@/lib/again';
@@ -106,7 +106,12 @@ export function AskBar() {
     <form className={s.ask} action="/live/" onSubmit={(e) => { e.preventDefault(); go(q); }}>
       <div className={s.box}>
         <div className={s.bar}>
-          <input value={q} onChange={(e) => { setQ(e.target.value); begin(e.target.value, pauseAfter(e.target.value)); }} onFocus={() => { router.prefetch('/live/'); void mayBeginHere().then(setEarly); }} placeholder={`Try “${OFFER}”`} aria-label="Your question to the live model" aria-describedby="ask-note" maxLength={1200} autoComplete="off" enterKeyHint="send" />
+          <input value={q} onChange={(e) => { setQ(e.target.value); begin(e.target.value, pauseAfter(e.target.value)); }} onPaste={(e) => {
+            // One line has no room for a text, so it goes on to the chamber, which has.
+            const t = e.clipboardData.getData('text/plain');
+            if (t.trim().length < A_TEXT) return;
+            e.preventDefault(); leaveText(q.trim() ? `${q.trim()}\n\n${t}` : t); step('homepaste'); router.push('/live/');
+          }} onFocus={() => { router.prefetch('/live/'); void mayBeginHere().then(setEarly); }} placeholder={`Try “${OFFER}”`} aria-label="Your question to the live model" aria-describedby="ask-note" maxLength={1200} autoComplete="off" enterKeyHint="send" />
           <button type="submit" className="btn btn-primary" {...(q.trim() ? {} : nearly(OFFER))}>Ask</button>
         </div>
         <div className={s.picks} role="group" aria-label="Questions to start with">

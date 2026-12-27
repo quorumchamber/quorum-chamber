@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { along, asksForAll, button, clean, front, given, HEAD, leadFor, lineFor, NOTHING, opening, read, sure, typeOn, words, type Grabbed, type Had, type Typed } from '../../web/src/lib/grab.ts';
+import { along, asksForAll, button, clean, front, given, HEAD, isLong, leadFor, lettersFor, lineFor, NOTHING, opening, pasted, read, sure, typeOn, words, type Grabbed, type Had, type Typed } from '../../web/src/lib/grab.ts';
 
 const para = (n: number) => `Paragraph ${n} says that a ship left the harbour of town number ${n} with a load of salt, and that nobody aboard knew how long the crossing would take them.`;
 const long = Array.from({ length: 90 }, (_, i) => (i === 70 ? 'The captain of the third ship was Ada Example, who had sailed since she was eleven years old.' : para(i))).join('\n');
@@ -131,4 +131,40 @@ test('a word counts once it is finished, and a corrected one is not taken back',
   assert.equal(sure('', 'How'), ''); assert.equal(sure('', 'How many '), 'How many '); assert.equal(sure('How many ', 'How many to'), 'How many ');
   assert.equal(sure('How many tok', 'How many toke'), 'How many tok'); assert.equal(sure('How many tokens', 'How many token'), 'How many tokens');
   assert.equal(sure('How many tokens', 'Who wrote '), 'Who wrote ');
+});
+
+const told = 'The council met on Tuesday to decide what happens to the old ferry terminal, which has stood empty since the bridge opened. ';
+test('a long text pasted on its own is something to ask about, and a message with its own question stays a message', () => {
+  const text = `The old terminal\n\n${told.repeat(6)}\n\nPaula Reyes put the repair at 2.1 million.\n\n${told.repeat(6)}`, got = pasted(text)!;
+  assert.equal(got.page.title, 'The old terminal'); assert.equal(got.page.host, ''); assert.equal(got.q, ''); assert.equal(got.page.all, text);
+  assert.ok(!got.page.text.startsWith('The old terminal') && got.page.text.includes('Paula Reyes'), 'its heading is its name, and short lines stay');
+  assert.equal(pasted(told.repeat(12))!.page.title, 'Your text');
+  const huge = pasted(told.repeat(1200))!.page;
+  assert.ok(huge.cut && huge.all.length === 120_000 && !got.page.cut, 'about forty pages are taken, and it says so');
+  assert.equal(pasted('Is this true?'), null); assert.equal(pasted(told.repeat(5)), null, 'a paragraph is a message');
+  for (const own of [`${text}\n\nWho is Paula Reyes?`, `Summarize this:\n\n${text}`, `${text}\n\nTranslate it into Spanish`]) assert.equal(pasted(own), null, own.slice(-30));
+  assert.equal(pasted(text, 'Who wrote this?'), null, 'and so is one that lands beside a question');
+  assert.equal(pasted(Array.from({ length: 60 }, (_, i) => `const row${i} = read(${i}); // the row\nif (!row${i}) {\n  return null;\n}`).join('\n')), null, 'code goes in as it is');
+});
+
+test('a pasted text of a few pages is read whole, and a longer one is looked through', () => {
+  const few = pasted(told.repeat(70))!.page, sum = given(few, 'Sum it up in three sentences.', '')!;
+  assert.ok(few.text.length > 2 * HEAD && !isLong(few)); assert.equal(sum.text.length, few.text.length + 'Your text\n'.length);
+  assert.ok(front(sum).startsWith('From a text:\n\nYour text\nThe council'));
+  const book = `${long}\n${long.replace(/Ada Example/g, 'Bo Example').replace(/town number/g, 'village number')}`, many = pasted(`${book}\n\nWho was the captain of the third ship?`)!;
+  assert.equal(many.q, 'Who was the captain of the third ship?', 'its question goes into the box when both are too long for one message');
+  assert.ok(isLong(many.page)); assert.equal(pasted(book, 'Who?')!.q, '');
+  const one = given(many.page, many.q, '')!;
+  assert.ok(one.text.includes('Example') && one.text.length < 4600);
+  // The floor takes a message of 1,200 letters for a text, so none that opens one may be shorter.
+  assert.ok(`From a text:\n\n${one.stays}`.length >= 1200);
+  assert.ok(front(given(many.page, 'Sum it up.', '')!).length < 12_500);
+});
+
+test('the count of tokens is near enough to stay under what the floor takes', () => {
+  assert.equal(lettersFor('a few words', 100), 11);
+  for (const [t, most] of [['\uc2dc\uc758\ud68c\ub294 \ud654\uc694\uc77c\uc5d0 \ubaa8\uc5ec \uc774\uc57c\uae30\ud588\ub2e4. ', 2200], ['0x8f3a91c2 7731, 99.4%; ', 6000], [told, 13_500]] as const) {
+    const at = lettersFor(t.repeat(2000), 2500);
+    assert.ok(at < most && at > most / 2, `${t}: ${at}`);
+  }
 });

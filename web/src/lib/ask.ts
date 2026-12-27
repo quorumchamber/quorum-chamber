@@ -7,6 +7,13 @@ export function leaveAsk(q: string) {
   try { sessionStorage.setItem(KEY, q); } catch {}
 }
 
+/** Letters from which a pasted text is something to ask about, and no message by itself. */
+export const A_TEXT = 1_200;
+// A long text pasted into the front page's one line. It is kept nowhere but in this tab's memory.
+let text = '';
+export const leaveText = (t: string) => { text = t; };
+export const takeText = () => { const t = text; text = ''; return t; };
+
 // A seat picked on another page: its "Take seat" is the press, so the seat's page doesn't ask for a second one.
 const SEAT = 'quorum:seat';
 export function leaveSeat(id: number) { try { sessionStorage.setItem(SEAT, String(id)); } catch {} }
