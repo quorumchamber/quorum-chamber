@@ -5,12 +5,15 @@ import { useState } from 'react';
 import { API } from '@/lib/floor';
 import answer from '@/data/termAnswer.json';
 import novel from '@/data/fileAnswer.json';
+import manual from '@/data/manualAnswer.json';
 import s from './CallIt.module.css';
 
 const MODEL = 'OLMoE-1B-7B-0125-Instruct', ASK = 'Why do open models matter?';
 const CODE: Record<string, string> = {
   Terminal: `curl -N https://quorumchamber.com/ask/${answer.asked}`,
   File: `curl -s ${novel.from} | curl -T - https://quorumchamber.com/ask/${novel.asked}`,
+  Manual: `how() { local IFS=+; man $1 | col -bx | curl -sT - "https://quorumchamber.com/ask/$*"; }
+how ${manual.asked}`,
   Python: `from openai import OpenAI
 
 quorum = OpenAI(
@@ -80,6 +83,17 @@ function Printed() {
 /** What it said when we handed it a whole novel. */
 const Read = () => <div className={s.printed}><p>{novel.said}</p><p>Closest line: “{novel.line}”</p><p className={s.quiet}>{novel.facts.map((l) => <span key={l}>{l}</span>)}</p></div>;
 
+/** What came back for tar's manual: its own words. */
+const Found = () => (
+  <div className={s.printed}>
+    {manual.lines.join('\n').split('\n\n').map((part) => {
+      const [head, ...text] = part.split('\n'), under = text.length > 0 && text.every((l) => l.startsWith('    '));
+      return <p key={part} className={under ? undefined : s.quiet}>{under ? <>{head}<span className={s.under}>{text.map((l) => l.trim()).join(' ')}</span></> : [head, ...text].join(' ')}</p>;
+    })}
+  </div>
+);
+const SHELL: Record<string, (() => React.JSX.Element) | undefined> = { Terminal: Printed, File: Read, Manual: Found };
+
 /** The same chamber from somebody's own program: the address, and code that runs as it stands. */
 export function CallIt() {
   const [lang, setLang] = useState('Terminal'), [copied, setCopied] = useState(false);
@@ -92,6 +106,7 @@ export function CallIt() {
       setCopied(false);
     }
   };
+  const Shown = SHELL[lang];
   return (
     <section className={s.call} id="api">
       <div className={s.box}>
@@ -99,10 +114,10 @@ export function CallIt() {
           {Object.keys(CODE).map((k) => (
             <button key={k} type="button" className={s.tab} aria-pressed={k === lang} onClick={() => { setLang(k); setCopied(false); }}>{k}</button>
           ))}
-          <button type="button" className={s.copy} onClick={copy} aria-label={lang === 'Terminal' || lang === 'File' ? 'Copy the command' : `Copy the ${lang} code`}>{copied ? 'Copied' : 'Copy'}</button>
+          <button type="button" className={s.copy} onClick={copy} aria-label={Shown ? 'Copy the command' : `Copy the ${lang} code`}>{copied ? 'Copied' : 'Copy'}</button>
         </div>
-        {lang === 'Terminal' || lang === 'File'
-          ? <div className={`${s.code} ${s.shell}`}><code>{CODE[lang]}</code>{lang === 'File' ? <Read /> : <Printed />}</div>
+        {Shown
+          ? <div className={`${s.code} ${s.shell}`}><code>{CODE[lang]}</code><Shown /></div>
           : <pre className={s.code} tabIndex={0}><code>{CODE[lang]}</code></pre>}
       </div>
       <div>

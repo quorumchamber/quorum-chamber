@@ -9,8 +9,9 @@
 .code { margin: 0; padding: var(--s5); min-height: 412px; font-size: 14px; line-height: 1.7; color: var(--text-2); overflow-x: auto; white-space: pre; }
 /* The command, and under it what it printed for us. */
 .shell { font-family: var(--mono); white-space: normal; color: var(--text); }
-.shell code { display: block; overflow-wrap: anywhere; }
+.shell code { display: block; overflow-wrap: anywhere; white-space: pre-wrap; }
 .printed { margin-top: var(--s4); max-width: 560px; }
+.under { display: block; padding-left: 4ch; color: var(--text-2); }
 .printed svg { display: block; width: 100%; height: auto; shape-rendering: crispEdges; }
 .printed p { margin: var(--s4) 0 0; }
 .printed .quiet { color: var(--text-2); }
@@ -26,7 +27,8 @@
 @media (max-width: 640px) {
   .facts li { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
   .code { padding: var(--s4); font-size: 13px; }
-  .bar { gap: 0; padding: var(--s2); }
+  .bar { gap: 0; padding: var(--s2); overflow-x: auto; scrollbar-width: none; }
   .tab, .copy { padding: 8px; font-size: 13px; min-height: 36px; }
-  .copy { min-width: 0; }
+  .tab { flex: none; }
+  .copy { min-width: 0; position: sticky; right: calc(var(--s2) * -1); background: var(--deck-2); }
 }
