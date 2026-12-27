@@ -29,6 +29,7 @@ It is a small demo model. Don't rely on it for facts, and don't send it anything
 - [Follow a word to Solana](https://quorumchamber.com/word/): press a word of an answer and check the experts behind it against the number on Solana
 - [Run an answer again](https://quorumchamber.com/again/): a link that makes the model write the same answer a second time, word for word
 - [Sit inside an AI](https://quorumchamber.com/sit/): lend one browser tab to the demo for a minute, with no wallet
+- [How much of GLM-5.2 your computers could hold](https://quorumchamber.com/together/): add up the memory of a few computers. In a terminal: `curl https://quorumchamber.com/fits/16`
 - [Group chat inside an AI](https://quorumchamber.com/room/): share one link, ask the demo together, and see which friend's browser worked on which word
 - [Your chip against GLM-5.2](https://quorumchamber.com/fast/): how long a computer or phone needs for the 600 expert calls of one GLM-5.2 word, timed in the browser in three seconds on a made-up expert of the same size
 - [Ask the page you're on](https://quorumchamber.com/page/): a button for the bookmarks bar that takes the words of any web page to the live open model, to sum up or to ask about, with the line of the page an answer comes closest to; nothing to install

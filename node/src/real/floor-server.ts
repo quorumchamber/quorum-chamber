@@ -37,6 +37,7 @@ import { Telegram, type TgRoom } from './telegram.ts';
 import type { Till, TillCount } from './till.ts';
 import { askAll, askOf, COLUMN, csv, LONGEST, MOST_COLUMNS, named, over, partsOf, tableOf, type Part } from './table.ts';
 import { grid, HOW, MOST_WORDS, plain, questionIn, termOut } from './term.ts';
+import { fitsSays, HOW_FITS, sizesIn } from '../fits.ts';
 import { Tokenizer } from './tokenizer.ts';
 import { EXPERTS, LAYERS, pick } from './which.ts';
 import { noMadeUp } from './madeUp.ts';
@@ -766,6 +767,7 @@ export class FloorServer {
     if ((req.method === 'PUT' || req.method === 'POST') && url.pathname === '/ask/typos') return this.enqueueMend(req, res, 0, url.searchParams);
     if ((req.method === 'PUT' || req.method === 'POST') && /^\/ask\/table(\/|$)/.test(url.pathname)) return this.tableFile(req, res, url);
     if ((req.method === 'PUT' || req.method === 'POST') && /^\/ask(\/|$)/.test(url.pathname)) return this.askFile(req, res, url);
+    if (req.method === 'GET' && /^\/fits(\/|$)/.test(url.pathname)) return this.fitsHere(req, res, url);
     if (req.method === 'POST' && url.pathname === '/v1/sort') return this.enqueueSort(req, res, bySite ? SITE_BLOCK : 0);
     if (req.method === 'POST' && url.pathname === '/v1/sit') return this.sitDown(req, res);
     if (req.method === 'POST' && url.pathname === '/v1/sat') return this.worked(req, res);
@@ -845,6 +847,18 @@ export class FloorServer {
       },
       held: () => this.heldSeats(),
     }, '1.0.0');
+  }
+
+  /** `curl https://…/fits/16`: how much of GLM-5.2 so much memory could hold, drawn (fits.ts). Somebody who opens it goes to the page that adds friends. */
+  private fitsHere(req: IncomingMessage, res: ServerResponse, url: URL) {
+    let said = '';
+    try { said = decodeURIComponent(url.pathname.slice('/fits'.length).replace(/^\/|\/$/g, '')); } catch { /* said wrong: how to say it */ }
+    const gb = sizesIn(said);
+    if (req.headers['sec-fetch-mode'] || req.headers.accept?.includes('text/html')) {
+      res.writeHead(302, { location: `https://quorumchamber.com/together/${gb ? `#${gb.map(Math.round).join('~')}` : ''}`, 'cache-control': 'no-store' });
+      return void res.end();
+    }
+    asText(res, said && !gb ? 400 : 200, gb ? `${fitsSays(gb)}\n` : HOW_FITS);
   }
 
   /** A question from somebody's terminal, answered as a drawing. Browsers and whatever follows links for them go to the page instead. */

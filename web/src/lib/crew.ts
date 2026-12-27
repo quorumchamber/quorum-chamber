@@ -1,4 +1,4 @@
-import { GLM_52, fits, type Big } from './fits.ts';
+import { GLM_52, fits, roomIn, type Big } from './fits.ts';
 
 /** One computer somebody added: its memory, and what they call it. */
 export type One = { gb: number; name: string };
@@ -22,7 +22,7 @@ export function crewOf(hash: string, sizes: readonly number[]): One[] {
 /** What a crew could hold of a model if all of that memory were free, and how many more computers of a size would finish it. */
 export function held(crew: One[], size = 16, m: Big = GLM_52) {
   const gb = crew.reduce((n, c) => n + c.gb, 0), { alone, seats, share } = fits(gb, m);
-  return { gb, whole: alone, seats, share, more: alone ? 0 : Math.ceil((m.wholeGB - gb) / size) };
+  return { gb, whole: alone, seats, share, more: alone ? 0 : Math.ceil((m.wholeGB - roomIn(gb)) / roomIn(size)) };
 }
 
 /** Whose computer each part of the wheel is, in the order they came. With room to spare they share the seats by memory. */

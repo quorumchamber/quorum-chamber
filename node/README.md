@@ -227,12 +227,22 @@ npx quorumchamber how npm install as a dev dependency
 
 The manual and your question go to the live model, and nothing else does. The model may only pick one of the options, so it cannot make one up: what you read is the manual's own words, from the version you have installed. It can still pick the wrong one, which is why the next closest option stands under it. A tool without a manual is asked for its `--help`.
 
+## How much of GLM-5.2 could this computer hold?
+
+```bash
+npx quorumchamber fits
+npx quorumchamber fits 16,24,64
+```
+
+It draws all 19,200 experts of GLM-5.2, a dot for each, with this computer's share lit, and says how many like it could hold the whole model. It is a sum over the size of your memory, counted as if all of it were free. Nothing is read, run or sent, and GLM-5.2's seats aren't open yet.
+
 ## Commands
 
 | Command | Does |
 |---|---|
 | `quorum sit` | work inside the live model with no wallet (`--seats 8` for more than one, `--seat 402` for a certain one) |
 | `quorum how <tool> <question>` | ask this computer's own manual of a tool, and get the option you need in the manual's words |
+| `quorum fits [16,24]` | how much of GLM-5.2 this computer's memory could hold, or a few computers with so many GB |
 | `quorum atlas` | every node, the seats it holds, the front bench and how much of the model is covered |
 | `quorum join` | wait for a browser wallet to claim seats for this machine, then serve them (`--authority` names the wallet) |
 | `quorum claim` | register a node and claim seats (`--seats 0-7`, `--model`, `--wallet`, `--node-key`, `--endpoint` or `--relay`) |

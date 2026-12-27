@@ -1,5 +1,5 @@
 import data from '../data/open-models.json';
-import { EXPERTS_GB, WHOLE_GB } from './fits.ts';
+import { EXPERTS_GB, WHOLE_GB, roomIn } from './fits.ts';
 
 /** An open model as a room of seats: `rows` layers that carry experts, `per` experts in each, `topK` of them called for a word. */
 export type Room = { id: string; name: string; rows: number; per: number; topK: number; seats: number; opened: string; params: number };
@@ -31,8 +31,8 @@ const PACKED = ROOMS.find((r) => r.id === 'zai-org/GLM-5.2')!.params;
 
 /** What a computer with this much memory could keep of a model if all of it were free. GLM-5.2 is the one we packed to 4 bits ourselves; the others take its size for each parameter. */
 export function roomFits(room: Room, gb: number) {
-  const scale = room.params / PACKED, whole = WHOLE_GB * scale, alone = gb >= whole;
-  return { alone, share: alone ? 1 : Math.min(0.99, gb / (EXPERTS_GB * scale)), computers: Math.ceil(whole / gb) };
+  const experts = room.rows * room.per, scale = room.params / PACKED, whole = WHOLE_GB * scale, has = roomIn(gb), alone = has >= whole;
+  return { alone, share: alone ? 1 : Math.min(0.99, Math.floor((has * experts) / (EXPERTS_GB * scale)) / experts), computers: Math.ceil(whole / has) };
 }
 
 /** How many experts wide a shelf is: the widest room and a GLM-5.2 beside it. */

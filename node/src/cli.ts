@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline/promises';
 import { Connection, Keypair, PublicKey } from '@solana/web3.js';
 import { CLI, HOME_DIR, NAME, VERSION } from './brand.ts';
 import { askLive, piped } from './asking.ts';
+import { fitsSays, sizesIn, sold } from './fits.ts';
 import { how } from './how.ts';
 import { keypairFor, loadKeypair, ownKeypair, signer } from './keys.ts';
 import { bitmapLen, bitsOf, hasBit, ins, pda, seatCount, type ConfigAccount, type ModelAccount, type NodeAccount } from './chain/program.ts';
@@ -111,6 +112,7 @@ const HELP = `${NAME} ${VERSION}: one mixture-of-experts model, held seat by sea
   ${CLI} expert [seat]           make one real GLM-5.2 expert into a seat here, and check it on Solana
   ${CLI} ask "<question>"        ask the live model from here, or about a file: ${CLI} ask "who signed it" < contract.txt
   ${CLI} how <tool> <question>   ask this computer's own manuals: ${CLI} how tar extract into another folder
+  ${CLI} fits [16,24]            how much of GLM-5.2 this computer could hold, or a few with so many GB
 
   ${CLI} claim  --seats 0-7 [--wallet <keypair.json>] [--node-key <keypair.json>] [--endpoint https://… | --relay https://…]
   ${CLI} seat   [--authority <wallet address>] [--node-key <keypair.json>] [--redeem-every 600] [--rpc-budget 60] [--let-sleep]
@@ -489,6 +491,13 @@ async function front(f: Flags) {
   process.exit(0);
 }
 
+/** Nothing leaves this computer for it, and nothing comes: its memory's size is all that is read. */
+function fits(said: string) {
+  const gb = said ? sizesIn(said) : [sold(totalmem())];
+  if (!gb) throw new Error(`say memory in GB: ${CLI} fits 16, or a few computers: ${CLI} fits 16,24,64`);
+  console.log(fitsSays(gb, !said));
+}
+
 async function runRelay(f: Flags) {
   const r = new Relay({ host: str(f, 'host', '127.0.0.1'), port: Number(str(f, 'port', process.env.PORT ?? '7400')) });
   console.log(`relay listening at ${await r.listen()}`);
@@ -515,6 +524,7 @@ async function main() {
     case 'ask': return ask(flags, cmd.slice(1).join(' '));
     case 'relay': return runRelay(flags);
     case 'expert': return expert(flags, cmd[1]);
+    case 'fits': return fits(cmd.slice(1).join(','));
     case 'version': return console.log(VERSION);
     default: console.log(HELP);
   }

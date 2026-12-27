@@ -64,6 +64,7 @@ function Wheel({ crew, m, ran }: { crew: One[]; m: typeof LING; ran: Place[] }) 
 /** `of`: the model a group adds itself up for. */
 export function Together({ of = 'glm', children }: { of?: 'glm' | 'ling'; children?: ReactNode }) {
   const ling = of === 'ling', m = ling ? LING : GLM_52, other = ling ? GLM_52 : LING;
+  const mb = Number((m.expertBytes / 1e6).toPrecision(2));
   const [crew, setCrew] = useState<One[]>([]), [name, setName] = useState(''), [before, setBefore] = useState(0), [copied, setCopied] = useState(false), [ran, setRan] = useState<Place[]>([]);
   const all = held(crew, 16, m), link = `${brand.site}${m.path}#${written(crew)}`, full = crew.length >= MOST, mine = crew.length > before;
 
@@ -92,7 +93,7 @@ export function Together({ of = 'glm', children }: { of?: 'glm' | 'ling'; childr
           <div className={s.top}>
             <div className={s.left}>
               <h1 className="display" data-r=""><Words>{ling ? 'Could your group chat hold' : 'How much AI is in'}</Words><br /><span className="lit"><Words>{ling ? 'Ling-3.3-flash?' : 'your group chat?'}</Words></span></h1>
-              <p className="lede">{before ? `${listed(crew.slice(0, before))} in already. Add your computer, then send the link back so the next one can.` : ling ? `It came out for Christmas, it’s free to download, and its makers’ guide asks for eight data center GPUs. It also comes apart into ${n(m.seats)} experts of ${m.expertMB} MB each. Add your computer, then send the link to the group.` : `${m.name} is free to download and takes about 404 GB of memory. Almost nobody has that. A group chat might. Add your computer, then send the link to the group.`}</p>
+              <p className="lede">{before ? `${listed(crew.slice(0, before))} in already. Add your computer, then send the link back so the next one can.` : ling ? `It came out for Christmas, it’s free to download, and its makers’ guide asks for eight data center GPUs. It also comes apart into ${n(m.seats)} experts of ${mb} MB each. Add your computer, then send the link to the group.` : `${m.name} is free to download and takes about 404 GB of memory. Almost nobody has that. A group chat might. Add your computer, then send the link to the group.`}</p>
               <p className={s.other}>{ling ? 'Or see how much of ' : 'New this week: see how much of '}<a className="link" href={`${other.path}${crew.length ? `#${written(crew)}` : ''}`}>{other.name}</a> {ling ? <>it would hold, or <button type="button" className={`link ${s.jump}`} onClick={() => document.getElementById('one')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}>run one expert right now</button>.</> : 'your group could hold.'}</p>
               <div className={s.add}>
                 <label htmlFor="crew-name">Whose computer? <span>You can leave this empty</span></label>
@@ -131,7 +132,7 @@ export function Together({ of = 'glm', children }: { of?: 'glm' | 'ling'; childr
             </div>
           </div>
           {ling && <OneLing ran={ran} onRan={(p) => setRan((all) => [...all.filter((q) => q.row !== p.row || q.expert !== p.expert), p])} />}
-          <p className={s.how}>If all of that memory were free, with the model packed to 4 bits: {n(m.seats)} experts of about {m.expertMB} MB, and {ling ? 'about ' : ''}{m.floorGB} GB that every word goes through. {ling && 'We worked that out from the shapes its makers published, and haven’t packed the whole of it ourselves. '}The names and sizes live in the link itself and are never sent to us. {ling ? `${m.name} doesn’t run on Quorum today.` : `${m.name}’s seats aren’t open yet.`} A smaller open model already runs split up this way: <Link className="link" href="/live/">ask it something</Link>, or <Link className="link" href="/room/">bring the group chat into it</Link>.</p>
+          <p className={s.how}>If all of that memory were free, with the model packed to 4 bits: {n(m.seats)} experts of about {mb} MB, and {ling ? 'about ' : ''}{m.floorGB} GB that every word goes through. {ling && 'We worked that out from the shapes its makers published, and haven’t packed the whole of it ourselves. '}The names and sizes live in the link itself and are never sent to us. {ling ? `${m.name} doesn’t run on Quorum today.` : `${m.name}’s seats aren’t open yet.`} A smaller open model already runs split up this way: <Link className="link" href="/live/">ask it something</Link>, or <Link className="link" href="/room/">bring the group chat into it</Link>.{!ling && <> In a terminal, <code>curl https://quorumchamber.com/fits/16</code> draws the same thing for 16 GB.</>}</p>
           {children}
         </div>
       </main>
