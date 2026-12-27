@@ -90,7 +90,7 @@ export function agents(room: Room, version: string): Agents {
 
   const look: Tool = {
     name: 'look_at_seat', title: 'Look at a seat',
-    description: `Tells you about one of the ${n(seats)} seats of the live demo's model: how often it is called, what for, and whether somebody holds it. A seat is one expert of the model. Holders of $QRM can take seats, and are paid in USDC for the calls their computer answers.`,
+    description: `Tells you about one of the ${n(seats)} seats of the live demo's model: how often it is called, what for, and whether somebody holds it. A seat is one expert of the model. Holders of $QRM can take seats. Their calls are worth a cent in USDC for every 5,000, paid by the team for now.`,
     inputSchema: { type: 'object', properties: { seat: { type: 'integer', minimum: 0, maximum: seats - 1, description: `The seat's number, 0 to ${seats - 1}.` } }, required: ['seat'], additionalProperties: false },
     async run(args) {
       const s = args.seat;

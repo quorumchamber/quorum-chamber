@@ -2,6 +2,7 @@
 // address for the token among them. Handed our own answer first, it still puts it in words of its own and makes up the rest.
 // So these questions never go to it: the page answers with what stands here, and says that we wrote it. Every line is one the
 // site stands behind (docs/MECHANISM.md).
+import { TODAY } from './today.ts';
 import launch from './launch.json';
 
 export type Note = { says: string; /** Where to go on from here. */ to: [label: string, href: string][]; /** To be copied. */ copy?: string };
@@ -18,7 +19,7 @@ export const NOTES: [RegExp, Note][] = [
   [re(String.raw`(?:do|does|will|would) (?:i|one|you|we) need (?:a |any )?(?:wallet|tokens?|\$?qrm|crypto)(?: to (?:sit|join|start|try(?: it)?|take a seat|use (?:it|this|quorum)|ask))?`, String.raw`can i (?:sit|join|try it|start) without (?:a |any )?(?:wallet|tokens?|\$?qrm)`),
     { says: 'No. You can sit at quorumchamber.com/sit without a wallet and without tokens. You only need a wallet, with 1,000 $QRM for each seat, to claim a seat and be paid for it.', to: [SIT, CLAIM] }],
   [re(String.raw`(?:what|how much) (?:can|do|does|would|will) (?:i|we|you|one seat|a seat|holders|seats) (?:earn|make|get|pay|get paid)(?: (?:with|from|for|per) (?:one |a |my |1 |each )?(?:seats?|quorum|it|this|call|calls|day))?(?: here)?`, String.raw`${DO} (?:earn|make|get)(?: some)? (?:money|paid|usdc|rewards?)(?: (?:here|with quorum|with this|with it|from quorum|from this|with a seat|on quorum))?`, String.raw`${DO} (?:earn|get paid)(?: here| with quorum| on quorum)?`, String.raw`how (?:are|do) (?:seats|holders|we) (?:get )?paid`, String.raw`how much (?:is|does) (?:a|one) (?:seat|call) (?:earn|pay|paid|make)`),
-    { says: 'A claimed seat is paid in USDC on Solana for the calls it answers. On today’s small demo that is little: we pay for the calls ourselves, and 5,000 of them make one cent.', to: [CLAIM, SIT] }],
+    { says: `A claimed seat is owed USDC on Solana for the calls it answers. On today’s small demo that is little: 5,000 of them make one cent. ${TODAY}`, to: [CLAIM, SIT] }],
   [re(String.raw`${DO} (?:take|get|claim|hold|have|open|run|serve|buy|keep) (?:a |my |one |some |the )?(?:seats?|nodes?|experts?)(?: here| in quorum| in it)?`, String.raw`${DO} (?:join|participate|start|get started|sit|sit down|help|take part|contribute|use ${US}|try ${US})(?: here| in quorum| quorum)?`, String.raw`how does (?:sitting|taking a seat|claiming)(?: a seat)? work`, 'what do i (?:do|need to do|have to do)(?: here| now| first)?'),
     { says: 'There are two ways. Without a wallet, press one button at quorumchamber.com/sit and one expert, 13 MB, runs in your browser tab. To keep a seat and be paid for it, hold 1,000 $QRM for each seat and claim it at quorumchamber.com/seat.', to: [SIT, CLAIM] }],
   [re(String.raw`(?:do|will) (?:my )?tokens (?:leave|move|stay)(?: in)?(?: my)?(?: wallet)?`, String.raw`(?:is it|is this|is quorum) (?:safe|a scam|legit|real)`, String.raw`(?:is it safe|what happens) (?:to|when i|if i) (?:claim|sign|connect)(?: a seat| my wallet)?`, 'do i (?:lock|stake|send|spend|lose) (?:my |any |the )?(?:tokens|\\$?qrm)(?: to claim)?'),
