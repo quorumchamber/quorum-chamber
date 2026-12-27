@@ -11,7 +11,7 @@ import { SeatLane } from '../seat/key.ts';
 import { agents, usualCalls } from './agent.ts';
 import { Early, EARLY_ID } from './early.ts';
 import { foresee, MOST_READ, vocabOf, type Vocab } from './foresee.ts';
-import { kindsOf, leanOf, decide, sortingOf, type Kinds, type Lean, type Sorting } from './sort.ts';
+import { asking, decide, KIND, kindsOf, sortingOf, spelledOut, type Kinds } from './sort.ts';
 import { roomFrom, sameRoom } from './gone.ts';
 import { Crowd, crowdDoor } from './crowd.ts';
 import { Pace, paceDoor } from './pace.ts';
@@ -93,8 +93,8 @@ export class Contexts {
 }
 /** One question in line. `read`: a sentence to read one word ahead instead of a question. `app` marks one that came from somebody's program or terminal: it waits behind the people on the page. `empty`: seats the asker sent home. */
 type Job = { /** What the answer has to look like. */ form?: Filled; /** Read from the start, whatever is still in memory, and forgotten afterwards. */ fresh?: boolean; messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; fills?: number; /** Its question is still being read. */ reading?: boolean; /** Tokens its question and what came before may come to, when that is less than usual. */ window?: number; app?: boolean; /** Who goes first with this one: the wallet that holds the seats or a friend it lent them to, and how many seats. */ seat?: string; seats?: number; from?: 'terminal' | 'telegram'; /** Its answer is sold (pay.ts), so whoever checks it is paid out of that. */ paid?: boolean; empty?: Uint8Array; read?: number[]; /** Lines to put into kinds instead of a question. */ sort?: ToSort; /** Seats the asker's own tab holds (own.ts). */ own?: number[]; /** One of our own checks, which says so. */ test?: boolean; /** Under this name its question was being read before it was asked (early.ts). */ early?: string; /** Begun while its asker was still at the keyboard, under this name, and `went` once they pressed Ask. */ soon?: string; went?: boolean; /** Ends with it. */ over?: Promise<void> };
-/** Lines as the model reads them, each with the opening of a name behind it, and the same with nothing in the line. */
-type ToSort = { ids: number[][]; blank: number[]; kinds: Kinds; many: number; lean: number; names: string[] };
+/** Lines as the model reads them, each with the opening of a name behind it, and nothing where there is no text. `start`: what stands before all of them. */
+type ToSort = { start: number[]; lines: (number[] | null)[]; kinds: Kinds; names: string[] };
 const unasked = (j: Job) => !!j.soon && !j.went;
 
 export type FloorOptions = {
@@ -183,8 +183,8 @@ const EARLY_BESIDE = 4;
 /** Room a text gets while it's still being written: for an answer, and for as much again to be put at its end, so that it needn't move to a bigger one in the middle of being read. */
 const EARLY_ROOM = 2 * MAX_NEW;
 const TOP_P = 0.9;
-/** Tokens the name of a kind may take after the ones all of them share. */
-const SPELLED = 48;
+/** Tokens the name of a kind may take after the ones all of them share. Lines of a list read at the same time, and lists that may wait. */
+const SPELLED = 48, SORTERS = 12, MAX_SORTS = 4;
 
 /** What the asker set, kept inside what this floor allows, and the rest filled in. */
 const asked = (most: unknown, temperature: unknown, seed: unknown, form = false) => ({
@@ -672,10 +672,11 @@ export class FloorServer {
     job.out.event('done', { seen, of, calls, seats: seats.size, ms: Math.round(performance.now() - t0), checked: talk.checked, identical: talk.identical });
   }
 
-  /** Puts lines into kinds, a dozen at a time. All of them begin with the same words, which are read once. */
+  /** Puts lines into kinds, a dozen at a time. All of them begin with the same words, which are read once and kept for the next list. */
   private async sort(job: Job, o: ToSort) {
-    const talk = this.chamber!.talk(), t0 = performance.now(), start = Math.min(...[...o.ids, o.blank].map((ids) => Math.min(shared(ids, o.ids[0]), ids.length - 1)));
-    let calls = 0, next = 0, trips = 0, read = start;
+    const c = this.o.c, talk = this.chamber!.talk(), t0 = performance.now(), n = o.start.length, words = o.lines.reduce((sum, l) => sum + (l?.length ?? 0), 0);
+    const kept = this.contexts.take(o.start, n - 1), mind = kept ?? new Session(c, undefined, this.roomy(n));
+    let calls = 0, trips = 0, next = 0;
     const go = async (s: Session, tokens: number[]) => {
       if (job.gone) throw new Error('the asker left');
       const r = await (this.together ? this.together.forward(s, tokens, talk.call) : forward(this.a, this.floor!, s, tokens, talk.call));
@@ -685,20 +686,19 @@ export class FloorServer {
       return r.logits;
     };
     job.reading = false;
-    job.out.event('start', { lines: o.ids.length, kinds: o.names });
-    const mind = new Session(this.o.c, undefined, Math.min(this.longest, Math.max(...[...o.ids, o.blank].map((ids) => ids.length)) + SPELLED));
-    await go(mind, o.ids[0].slice(0, start));
-    const nothing = mind.copy(), had = await go(nothing, o.blank.slice(start)), at = nothing.pos;
-    const lean: Lean = await leanOf(o.kinds.ways, had, (tokens) => { nothing.truncate(at); return go(nothing, tokens); });
-    for (const v of lean.values()) v.forEach((x, i) => { v[i] = x * o.lean; });
-    await Promise.all(Array.from({ length: Math.min(o.many, o.ids.length) }, async () => {
-      for (const s = mind.copy(); next < o.ids.length; s.truncate(start)) {
-        const i = next++, ids = o.ids[i].slice(start), said = await decide(o.kinds.ways, await go(s, ids), (t) => go(s, [t]), lean);
-        read += ids.length;
-        job.out.event('line', { i, kind: said.kind, sure: Math.round(said.sure * 1000) / 1000, raw: said.raw.map((v) => Math.round(v * 1000) / 1000) });
+    job.out.event('start', { lines: o.lines.length, kinds: o.names, promptTokens: words + (kept ? 0 : n) });
+    if (kept) mind.truncate(n); else await go(mind, o.start);
+    const room = n + Math.max(0, ...o.lines.map((l) => l?.length ?? 0)) + SPELLED;
+    await Promise.all(Array.from({ length: Math.min(SORTERS, o.lines.length) }, async () => {
+      for (const s = mind.copy(n, room); next < o.lines.length; s.truncate(n)) {
+        const i = next++, line = o.lines[i];
+        if (!line) { job.out.event('line', { i, kind: null }); continue; }
+        const said = await decide(o.kinds.ways, await go(s, line), (t) => go(s, [t]));
+        job.out.event('line', { i, kind: said.kind, sure: Math.round(said.sure * 1000) / 1000 });
       }
     }));
-    job.out.event('done', { ms: Math.round(performance.now() - t0), calls, trips, read, checked: talk.checked, identical: talk.identical, lean: [...lean.values()][0] });
+    this.contexts.put(mind);
+    job.out.event('done', { ms: Math.round(performance.now() - t0), calls, trips, read: words, checked: talk.checked, identical: talk.identical });
   }
 
   proofCheck(seed: string, fingerprint: string) {
@@ -967,29 +967,48 @@ export class FloorServer {
     res.on('close', () => { if (!res.writableFinished) leave(); });
   }
 
-  /** {kinds, lines}: up to a hundred short texts and the names of the kinds they may be. */
+  /** {kinds, lines}: up to a hundred short texts and the names of the kinds they may be. With `stream: false` everything comes at once, as one piece of JSON. */
   private async enqueueSort(req: IncomingMessage, res: ServerResponse) {
-    const no = this.refusal();
+    const pass = this.lane.known(req.headers.authorization), ahead = !!pass && this.lane.ahead(pass) && !this.lane.full(pass, [...this.active, ...this.queue]), no = this.refusal(ahead);
     if (no) return json(res, no.status, { error: no.message });
-    let o: Sorting | string;
+    let body: { kinds?: unknown; lines?: unknown; stream?: unknown; test?: unknown };
     try {
-      o = sortingOf(JSON.parse((await readBody(req, 256 * 1024)).toString('utf8')) as object);
+      body = JSON.parse((await readBody(req, 256 * 1024)).toString('utf8'));
     } catch {
-      o = 'body must be JSON: {kinds: [names], lines: [texts]}';
+      return json(res, 400, { error: 'body must be JSON: {kinds: [names], lines: [texts]}' });
     }
-    if (typeof o === 'string') return json(res, 400, { error: o });
-    const { words: w, kinds: names } = o, tok = this.tok!, listed = (x: string, line: string) => x.replace('{kinds}', names.join(', ')).replace('{line}', () => line);
+    const asks = sortingOf(body), tok = this.tok!;
+    if (typeof asks === 'string') return json(res, 400, { error: asks });
+    if (this.queue.filter((j) => j.sort).length >= MAX_SORTS) return json(res, 429, { error: 'four lists are waiting already; try again in a moment' });
     let kinds: Kinds;
     try {
-      kinds = kindsOf(names.map((k) => tok.encodeText(w.begin + k + w.end)));
+      kinds = kindsOf(asks.kinds.map((k) => tok.encodeText(spelledOut(k))));
     } catch {
       return json(res, 400, { error: 'two kinds have names this model can’t tell apart' });
     }
-    const idsOf = (line: string) => [...chatIds(tok, this.o.c, [{ role: 'user', content: listed(w.ask, line) }]), ...tok.encodeText(listed(w.reply, line)), ...kinds.lead];
-    const sort = { ids: o.lines.map(idsOf), blank: idsOf(w.blank), kinds, many: w.many, lean: w.lean, names }, longest = Math.max(...sort.ids.map((ids) => ids.length)) + SPELLED;
-    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
-    const leave = this.join({ messages: [], topP: TOP_P, ...asked(1, 0, ''), proof: null, out: sseOut(res), gone: false, sort, fills: (2 + Math.min(w.many, sort.ids.length)) * longest });
+    const { ask, reply } = asking(asks.kinds), head = chatIds(tok, this.o.c, [{ role: 'user', content: ask }]), idsOf = (line: string) => [...head, ...tok.encodeText(reply + line + KIND), ...kinds.lead];
+    // A first word may melt into the blank before it, so what all of them share is looked up and not assumed.
+    const all = asks.lines.map((l) => (l ? idsOf(l) : null)), a = idsOf('A'), start = a.slice(0, Math.min(...[idsOf('9'), ...all].map((ids) => (ids ? shared(a, ids) : a.length))));
+    const sort: ToSort = { start, kinds, names: asks.kinds, lines: all.map((ids) => ids?.slice(start.length) ?? null) }, longest = start.length + Math.max(0, ...sort.lines.map((l) => l?.length ?? 0)) + SPELLED;
+    const whole = body.stream === false, out = whole ? this.atOnceOut(res, asks.kinds) : sseOut(res);
+    if (!whole) res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+    const leave = this.join({ messages: [], topP: TOP_P, ...asked(1, 0, ''), proof: null, out: pass ? this.lane.count(pass, out) : out, gone: false, sort, fills: start.length + Math.min(SORTERS, sort.lines.length) * longest, ...(ahead ? { seat: pass.who, seats: pass.seats } : whole ? { app: true } : {}), ...(body.test === true && { test: true }) });
     res.on('close', () => { if (!res.writableFinished) leave(); });
+  }
+
+  /** The kinds of a list as one answer: {lines: [{kind, sure}]}, in the order the lines came. */
+  private atOnceOut(res: ServerResponse, kinds: string[]): Out {
+    const lines: { kind: string | null; sure?: number }[] = [];
+    let error: string | null = 'this list stopped before its end; please send it again', done: object = {};
+    return {
+      event: (name, data) => {
+        const d = data as { i: number; kind: number | null; sure?: number; message: string };
+        if (name === 'line') lines[d.i] = { kind: d.kind === null ? null : kinds[d.kind], ...(d.sure !== undefined && { sure: d.sure }) };
+        else if (name === 'error') error = d.message;
+        else if (name === 'done') { error = null; done = data as object; }
+      },
+      end: () => (error ? json(res, 503, { error }) : json(res, 200, { model: this.o.c.repo.split('/')[1], lines, ...done })),
+    };
   }
 
   /** {seat?}: reads the book to somebody and sends them the calls of that seat, for as long as they stay. */
