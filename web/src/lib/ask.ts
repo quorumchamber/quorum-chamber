@@ -7,7 +7,7 @@ export function leaveAsk(q: string) {
   try { sessionStorage.setItem(KEY, q); } catch {}
 }
 
-/** Letters from which a pasted text is something to ask about, and no message by itself. */
+/** Letters from which a pasted text is something to ask about, and no message by itself. The same as in grab.ts, which this page has no use for. */
 export const A_TEXT = 1_200;
 // A long text pasted into the front page's one line. It is kept nowhere but in this tab's memory.
 let text = '';

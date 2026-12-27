@@ -1,13 +1,14 @@
 // A button for the bookmarks bar: on any web page it takes the words that are on it to the live chamber, to ask about. Nothing is
 // installed, and nothing is read before the press. The words travel in the new window's name, which only that window can see, so
 // they are in no address, no history and no log.
-import { A_TEXT } from './ask.ts';
 import { keywords, passages, picked, restsOn, type Article, type Found, type Passage } from './lookup.ts';
 
 /** What was on a page: its name, the site it is on, and its words. `part`: only what was marked with the pointer. */
 export type Grabbed = { title: string; /** Empty for a text that was pasted. */ host: string; text: string; /** All of its words, short lines and tables too, for a page short enough to be read whole. */ all: string; part?: boolean; /** Only the first of it: it was longer than what is taken. */ cut?: boolean };
 
 const MARK = 'quorum:', /** Letters taken at most: about forty pages. */ MOST = 120_000;
+/** Letters from which a pasted text is something to ask about, and no message by itself. The box on the front page has the same number (ask.ts). */
+export const A_TEXT = 1_200;
 /** Letters of a page that are read as soon as it lands: about a thousand tokens. */
 export const HEAD = 4200;
 /** Letters looked out for one question on a page that is longer than that. */
@@ -22,12 +23,32 @@ export const carrying = (title: string, host: string, text: string) => MARK + JS
 
 /** The list of what a paper cites, at its end. It is full of names and numbers of other papers, and none of them answer a question about this one. */
 const CITED = /^[ \t]*(?:\d+\.?[ \t]+)?(?:references|bibliography|works cited|literature cited)[ \t]*:?[ \t]*$/gim;
-function own(text: string) {
+export function own(text: string) {
   const from = [...text.matchAll(CITED)].map((m) => m.index).filter((at) => at > text.length * 0.3)[0];
   if (from === undefined) return text;
   // What comes after the list, an appendix for one, is the paper's own again.
   const list = text.slice(from), end = /\n[ \t]*(?:appendix|appendices|supplementa)[^\n]{0,90}\n/i.exec(list.slice(200));
   return text.slice(0, from) + (end ? list.slice(200 + end.index) : '');
+}
+
+const STARTS = /^\s*(?:[-*•–—]|\(?\d{1,3}[.)]|\(?[a-z][.)])\s/i;
+/** Lines that were broken at the width of a page, as in a mail, an old book or the words of a PDF, are paragraphs again. A list, a table, a poem and a log stay as they are: their next line is no middle of a sentence. */
+export function unwrapped(text: string): string {
+  const lines = text.replace(/\r\n?|\f/g, '\n').split('\n').map((l) => l.trimEnd()), full = lines.filter(Boolean), wide = full.map((l) => l.length).sort((a, b) => a - b)[Math.floor(full.length * 0.9)] ?? 0;
+  if (full.length < 8 || wide < 40 || wide > 120) return text;
+  const goesOn = (i: number) => lines[i].length > wide * 0.7 && !!lines[i + 1], open = lines.flatMap((l, i) => (goesOn(i) && !/[.!?:;"”’)]$/.test(l) ? [lines[i + 1]] : []));
+  if (open.length < 4 || open.filter((l) => /^\s*[\p{Ll}\p{Lo}]/u.test(l)).length < open.length * 0.6) return text;
+  // "inter-" and "national" are one word, unless the text writes it with its hyphen somewhere else.
+  const joined = new Set(text.match(/\p{L}+-\p{L}+/gu)), out: string[] = [];
+  // A paragraph may be all of the text, so it is put together piece by piece and looked at one line at a time.
+  lines.forEach((l, i) => {
+    if (!i || !goesOn(i - 1) || STARTS.test(l) || (/^\s{2,}/.test(l) && !/^\s{2,}/.test(lines[i - 1]))) return void out.push(i ? '\n' : '', l);
+    const was = lines[i - 1], next = l.trimStart(), a = /(\p{L}+)-$/u.exec(was)?.[1], b = /^\p{Ll}+/u.exec(next)?.[0];
+    if (!a || !b) out.push(' ');
+    else if (!joined.has(`${a}-${b}`)) out.push(out.pop()!.slice(0, -1));
+    out.push(next);
+  });
+  return out.join('');
 }
 
 /** Lines that say something. Menus, buttons and captions of a word or two are left out. */
@@ -63,16 +84,25 @@ const asks = (line: string) => line.length <= 300 && (/[?:]$/.test(line) || /^(?
 /** Code is no prose: its short lines matter, and nobody wants it in three sentences. */
 const isCode = (lines: string[]) => lines.filter((l) => /[{};]$|^(?:import|const|let|def|class|function|return|#include|<\/?\w+)\b|^\s*(?:\/\/|\*)|=>/.test(l)).length > lines.length * 0.15;
 
+const linesOf = (text: string) => text.replace(/\r/g, '').replace(/[\t\u00a0 ]+/g, ' ').split('\n').map((l) => l.trim()).filter(Boolean);
+/** A text that was pasted, or sent as a file, to be read and asked about. A heading over it is its name. */
+function named(lines: string[], whole: string, fits: boolean, most = MOST): Grabbed {
+  const has = lines.length > 2 && lines[0].length <= 100 && !/[.,;:!?]$/.test(lines[0]), text = (has ? lines.slice(1) : lines).join('\n'), raw = whole.slice(0, most);
+  return { title: has ? lines[0] : 'Your text', host: '', text: fits ? text : own(text), all: raw, ...(raw.length < whole.length && { cut: true }) };
+}
+export function textOf(whole: string, most = MOST): Grabbed {
+  const flat = unwrapped(whole.slice(0, most));
+  return named(linesOf(flat), whole, lettersFor(flat, AT_MOST) === flat.length, most);
+}
+
 /** A long text that lands in the question box on its own: the text, to be read and asked about, and the question that came with it when the two are too long for one message. `null`: a message like any other. `beside`: what the box holds already. */
 export function pasted(whole: string, beside = ''): { page: Grabbed; q: string } | null {
-  const raw = whole.slice(0, MOST), lines = raw.replace(/\r/g, '').replace(/[\t\u00a0 ]+/g, ' ').split('\n').map((l) => l.trim()).filter(Boolean);
-  if (raw.trim().length < A_TEXT || isCode(lines)) return null;
-  const fits = lettersFor(raw, AT_MOST) === raw.length, first = lines.length > 1 && asks(lines[0]), last = lines.length > 1 && asks(lines.at(-1)!);
+  const raw = whole.slice(0, MOST);
+  if (raw.trim().length < A_TEXT || isCode(linesOf(raw))) return null;
+  const lines = linesOf(unwrapped(raw)), fits = lettersFor(raw, AT_MOST) === raw.length, first = lines.length > 1 && asks(lines[0]), last = lines.length > 1 && asks(lines.at(-1)!);
   if (fits && (first || last || beside.trim())) return null;
   const q = beside.trim() ? '' : last ? lines.pop()! : first ? lines.shift()!.replace(/:$/, '.') : '';
-  // A heading over it is its name.
-  const named = lines.length > 2 && lines[0].length <= 100 && !/[.,;:!?]$/.test(lines[0]), title = named ? lines.shift()! : 'Your text', text = lines.join('\n');
-  return { page: { title, host: '', text: fits ? text : own(text), all: raw, ...(raw.length < whole.length && { cut: true }) }, q };
+  return { page: named(lines, whole, fits), q };
 }
 
 /** The first of it, up to the end of a sentence. */

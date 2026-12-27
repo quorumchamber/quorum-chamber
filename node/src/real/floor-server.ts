@@ -10,6 +10,7 @@ import { SITE_BLOCK, openAi, readForm, refusal, Refused, type Ask, type Filled }
 import { SeatLane } from '../seat/key.ts';
 import { agents, usualCalls } from './agent.ts';
 import { Early, EARLY_ID } from './early.ts';
+import { answered, askedOf, beginning, fileOf, isName } from './file.ts';
 import { foresee, MOST_READ, vocabOf, wordsIn, type Vocab } from './foresee.ts';
 import { ASK, crossedOut, inside, mend, mended, MOST_LETTERS as LETTERS, stretches } from './typos.ts';
 import { asking, decide, KIND, kindsOf, sortingOf, spelledOut, type Kinds } from './sort.ts';
@@ -165,12 +166,14 @@ const LONG = 1_200;
 class TooLong extends Error {}
 const MAX_MESSAGES = 40;
 const DROP_STEP = 4;
-/** A message of this many letters is a text to talk about, and so is anything the live page brings from a web page. That one is read while it still grows, and what stands in front of it must not change on the way. */
-const A_TEXT = 1_200, BROUGHT = 'From a web page:';
-const isText = (m: Msg) => m.role === 'user' && (m.content.length >= A_TEXT || m.content.startsWith(BROUGHT));
+/** A message of this many letters is a text to talk about, and so is anything brought along from a web page or a file. That one is read while it still grows, and what stands in front of it must not change on the way. */
+const A_TEXT = 1_200, BROUGHT = /^From a (?:web page|text):/;
+const isText = (m: Msg) => m.role === 'user' && (m.content.length >= A_TEXT || BROUGHT.test(m.content));
 /** What the model is told before a talk about a text. The intro would find its way into the answers: asked who pays the postage, it said the token holders do. */
 const FROM_THE_TEXT: Msg = { role: 'system', content: 'Answer from the text the user gives you. If it is not in the text, say so.' };
 const MAX_NEW = 600;
+/** As much for an answer about a file. */
+const ANSWERS = 200;
 /** A form may be longer: much of it is written without asking the model. */
 const MAX_FORM = 1_200;
 /** How a model begins when it is about to write JSON. It is read as if it had, so that the form comes next. */
@@ -187,7 +190,7 @@ const EARLY_BESIDE = 4;
 const EARLY_ROOM = 2 * MAX_NEW;
 const TOP_P = 0.9;
 /** Tokens the name of a kind may take after the ones all of them share. Lines of a list read at the same time, and lists that may wait. */
-const SPELLED = 48, SORTERS = 12, MAX_SORTS = 4, MAX_TABLES = 2;
+const SPELLED = 48, SORTERS = 12, MAX_SORTS = 4, MAX_TABLES = 2, /** Files somebody asked about, answered or in line. */ MAX_FILES = 8;
 
 /** What the asker set, kept inside what this floor allows, and the rest filled in. */
 const asked = (most: unknown, temperature: unknown, seed: unknown, form = false) => ({
@@ -647,6 +650,7 @@ export class FloorServer {
   private vocab: Vocab | null = null;
   /** Tables being made for files somebody sent. */
   private tables = 0;
+  private files = 0;
   private abc: Alphabet | null = null;
   /** What fills in the form of an answer. Refused when it couldn't be filled in with so few tokens. */
   private penFor(job: Pick<Job, 'form' | 'maxNew' | 'messages'>): Pen | undefined {
@@ -760,6 +764,7 @@ export class FloorServer {
     // `curl -T letter.txt` sends a file as it is, and wants the text back and nothing else.
     if ((req.method === 'PUT' || req.method === 'POST') && url.pathname === '/ask/typos') return this.enqueueMend(req, res, 0, url.searchParams);
     if ((req.method === 'PUT' || req.method === 'POST') && /^\/ask\/table(\/|$)/.test(url.pathname)) return this.tableFile(req, res, url);
+    if ((req.method === 'PUT' || req.method === 'POST') && /^\/ask(\/|$)/.test(url.pathname)) return this.askFile(req, res, url);
     if (req.method === 'POST' && url.pathname === '/v1/sort') return this.enqueueSort(req, res, bySite ? SITE_BLOCK : 0);
     if (req.method === 'POST' && url.pathname === '/v1/sit') return this.sitDown(req, res);
     if (req.method === 'POST' && url.pathname === '/v1/sat') return this.worked(req, res);
@@ -1087,14 +1092,17 @@ export class FloorServer {
       if (gone) return fail(new Error('gone'));
       const { messages, form, maxTokens } = askOf(part.text.trim(), columns, part.rest), broke = { why: 'this table stopped before its end; please send it again' as string | null };
       let leave = () => {};
-      leave = this.join({
+      const out = this.join({
         messages, proof: null, topP: TOP_P, ...asked(maxTokens, 0, undefined, true), form: readForm({ type: 'json_schema', json_schema: { schema: form } }), gone: false, app: true, ...(test && { test }),
         out: {
           event: (name, data) => { if (name === 'token') part.said += (data as { text: string }).text; else if (name === 'error') broke.why = (data as { message: string }).message; else if (name === 'done') broke.why = null; },
           end: () => { leaves.delete(leave); if (broke.why) fail(new Error(broke.why)); else done(); },
         },
       });
+      // One that leaves while it is in line is never told that it is over, so its place is given back here.
+      leave = () => { out(); fail(new Error('gone')); };
       leaves.add(leave);
+      if (gone) leave();
     });
     this.tables++;
     try {
@@ -1108,6 +1116,38 @@ export class FloorServer {
     const rows = tableOf(parts), cells = rows.map((r) => r.cells);
     if (!rows.length) return say(200, 'nothing in this note fits those columns');
     asText(res, 200, file ? csv(columns, cells) : grid(columns, cells, (i, j) => !rows[i].cuts[j]));
+  }
+
+  /** `curl -T report.txt https://…/ask/who+signed+it` answers from the file, however long it is, and without a question says what is in it (file.ts). */
+  private async askFile(req: IncomingMessage, res: ServerResponse, url: URL) {
+    const say = (status: number, s: string) => asText(res, status, `\n${s.split('\n').map((l) => (l ? `  ${l}` : l)).join('\n')}\n\n`), no = this.refusal();
+    if (no) return say(no.status, no.message);
+    if (this.files >= MAX_FILES) return say(429, 'Eight files are being asked about already. Try again in a moment.');
+    this.files++;
+    // One that leaves while it is in line is never told that it is over, so its place is given back here.
+    let gone = false, leave = () => {};
+    res.on('close', () => { if (!res.writableFinished) { gone = true; leave(); } });
+    try {
+      const { body, more } = await beginning(req), page = fileOf(body, more);
+      if (typeof page === 'string') return say(400, page);
+      const { ask, content, read } = askedOf(page, isName(url.pathname) ? '' : questionIn(url.pathname, url.searchParams)), t0 = performance.now(), test = url.searchParams.has('test') || /quorum-check/.test(req.headers['user-agent'] ?? '');
+      const job = { messages: [{ role: 'user' as const, content }], proof: null, topP: TOP_P, ...asked(ANSWERS, 0, undefined) };
+      this.promptFor(job);
+      const said = await new Promise<string>((done, fail) => {
+        let text = '', why: string | null = 'this answer stopped before its end; please ask again';
+        const out = this.join({ ...job, gone: false, app: true, from: 'terminal', ...(test && { test }), out: {
+          event: (name, data) => { if (name === 'token') text += (data as { text: string }).text; else if (name === 'error') why = (data as { message: string }).message; else if (name === 'done') why = null; },
+          end: () => (why ? fail(new Error(why)) : done(text)),
+        } });
+        leave = () => { out(); fail(new Error('gone')); };
+        if (gone) leave();
+      });
+      asText(res, 200, answered(page, ask, read, said || 'It read that and chose to say nothing. Ask it something else.', performance.now() - t0));
+    } catch (e) {
+      if (!gone && !res.headersSent) say(e instanceof TooLong ? 400 : 503, (e as Error).message);
+    } finally {
+      this.files--;
+    }
   }
 
   /** The typos of a text as one answer: {text, fixes: [{from, to, was, now, sure}]}, in the order they stand in the text. */

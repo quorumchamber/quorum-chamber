@@ -119,4 +119,9 @@ ${MARGIN}Ask the live chamber from your terminal, a plus for every space:
 
 ${MARGIN}curl -N https://quorumchamber.com/ask/why+is+the+sky+blue
 
+${MARGIN}Or send a file, a web page or what you copied, and ask about that:
+
+${MARGIN}curl -T report.txt https://quorumchamber.com/ask/who+signed+it
+${MARGIN}curl -s https://example.com | curl -T - https://quorumchamber.com/ask/
+
 `;

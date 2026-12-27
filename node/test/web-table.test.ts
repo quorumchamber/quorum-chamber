@@ -98,7 +98,7 @@ test('in a terminal the columns are as wide as what is in them, and what was not
 });
 
 test('a note sent as a file comes back as a table or as something for a spreadsheet', async () => {
-  const { url, close } = await randomChamber();
+  const { url, close, floor } = await randomChamber();
   try {
     const note = 'Ann owes 40, Bo owes 12.', put = (path: string, body = note, method = 'PUT') => fetch(`${url}/ask/table${path}`, { method, body });
     for (const method of ['PUT', 'POST']) {
@@ -113,6 +113,15 @@ test('a note sent as a file comes back as a table or as something for a spreadsh
     const all = await Promise.all([1, 2, 3].map(() => put('/who?test')));
     assert.deepEqual(all.map((r) => r.status).sort(), [200, 200, 429], 'two at a time');
     assert.equal((await put('/who?test')).status, 200, 'and there is room again afterwards');
+    // Two that leave while they are still in line take no place with them.
+    const usual = floor.atOnce;
+    floor.atOnce = 0;
+    const stop = new AbortController(), left = [1, 2].map(() => fetch(`${url}/ask/table/who?test`, { method: 'PUT', body: note, signal: stop.signal }).catch(() => null));
+    while ((floor as unknown as { tables: number }).tables < 2) await new Promise((r) => setTimeout(r, 5));
+    stop.abort(); await Promise.all(left);
+    for (let i = 0; i < 200 && (floor as unknown as { tables: number }).tables; i++) await new Promise((r) => setTimeout(r, 5));
+    floor.atOnce = usual;
+    assert.equal((await put('/who?test')).status, 200, 'nor afterwards');
     for (const [path, body, why] of [['', note, /name the columns/], ['/', note, /name the columns/], ['/a,b,c,d,e,f,g', note, /up to 6 columns, and this one has 7/], ['/a', ' \n', /curl -T note.txt/], ['/a', 'x '.repeat(700), /up to 1200 letters, and this one has 1400/], ['/%E0%A4%A', note, /can't be read/]] as const) {
       const no = await put(path, body), said = await no.text();
       assert.deepEqual([no.status, said.endsWith('\n'), said.startsWith('{')], [400, true, false], said);
