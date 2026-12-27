@@ -91,7 +91,7 @@ const HELP = `${NAME} ${VERSION}: one mixture-of-experts model, held seat by sea
   ${CLI} sit                     work inside the live demo for a while: no wallet, no tokens, nothing to sign
   ${CLI} join                    hold seats from this machine, claimed with a browser wallet such as Phantom
   ${CLI} claim  --seats 0-7      or claim with a wallet file: 1,000 tokens held for each
-  ${CLI} seat                    serve them, and redeem what they earn every 10 minutes
+  ${CLI} seat                    serve them, and redeem what they are owed every 10 minutes, once it comes to a cent
   ${CLI} seats                   your own seats: backed, reachable, and paid so far
   ${CLI} key                     use your seats yourself: a key for any app that takes an OpenAI base URL
   ${CLI} key --friend            a link that lets a friend ask on your seats: 2,000 tokens a day, or --friend 5000
@@ -106,7 +106,10 @@ const HELP = `${NAME} ${VERSION}: one mixture-of-experts model, held seat by sea
 
 sit takes one of the live demo's 1,024 seats, or up to 32 with --seats 8. A seat reads 12.6 MB once and keeps 6.3 MB of it
 in ~/.quorum/olmoe. The demo reads a book out loud, this machine works out its share and the answers have to be the same
-to the byte. Nobody's questions are sent to it. It isn't paid: join is.
+to the byte. Nobody's questions are sent to it, and nothing is paid for it.
+
+The calls the live demo makes to a claimed seat count: a cent for every 5,000. For now we pay for them ourselves, at most
+$1 a day for everybody together.
 
 join prints a link. The wallet opens it anywhere, picks seats and signs once; this machine never sees the wallet's key.
 Run join again after a restart and it goes straight back to serving.

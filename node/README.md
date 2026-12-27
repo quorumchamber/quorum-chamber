@@ -8,14 +8,14 @@
 
 <p align="center">
   The command line for <a href="https://quorumchamber.com">Quorum</a>, AI inference settled on Solana.<br>
-  Sit inside a live AI for a while with nothing at all, or claim its seats, serve them and redeem the USDC every call earns.<br>
+  Sit inside a live AI for a while with nothing at all, or claim its seats on Solana and serve them from your own machine.<br>
   The words stay on the machine that asks. The program keeps no share.
 </p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/quorumchamber"><img src="https://img.shields.io/npm/v/quorumchamber?style=for-the-badge&color=7c6cff&labelColor=05080e&label=npm" alt="npm version"></a>
   <a href="https://explorer.solana.com/address/GhCsXjfVD7nZdTnwYTYBMG2LpvATy7i6Ht1e5NVWr5jK"><img src="https://img.shields.io/badge/Solana-mainnet-3fe0a4?style=for-the-badge&labelColor=05080e" alt="On Solana mainnet"></a>
-  <img src="https://img.shields.io/badge/paid%20in-USDC-4aa3ff?style=for-the-badge&labelColor=05080e" alt="Paid in USDC">
+  <img src="https://img.shields.io/badge/settled%20in-USDC-4aa3ff?style=for-the-badge&labelColor=05080e" alt="Settled in USDC">
   <img src="https://img.shields.io/badge/program%20share-0%25-3fe0a4?style=for-the-badge&labelColor=05080e" alt="The program keeps 0%">
   <img src="https://img.shields.io/badge/license-Apache--2.0-c9d3e6?style=for-the-badge&labelColor=05080e" alt="Apache-2.0">
 </p>
@@ -47,7 +47,7 @@ Press Enter and your computer takes one of the 1,024 seats of OLMoE 7B, an open 
 
 It reads the seat's weights out of the model maker's own files, 12.6 MB, and checks them against the root on Solana. Then the model reads a book out loud. Whenever a word calls your seat, your computer works out the answer, and the word lights up on your screen. Our own machines answer first, so nothing waits for you, and yours has to come to the same bytes.
 
-A strong machine can take more: `npx quorumchamber sit --seats 8`, up to 32. You are only ever sent the book, never what somebody asked. This part isn't paid. The next one is.
+A strong machine can take more: `npx quorumchamber sit --seats 8`, up to 32. You are only ever sent the book, never what somebody asked. Nothing is paid for this part.
 
 ## Install
 
@@ -60,7 +60,9 @@ Works on macOS, Linux and Windows. On Windows, type the commands in Command Prom
 
 ## Take a seat in a minute
 
-Two models are open to claim on Solana mainnet. The one to start with is OLMoE 7B, the model that answers on [the live page](https://quorumchamber.com/live/): 1,024 seats. Our own machines answer first, then a share of the calls goes to holders of the same seats, who have to get the same bytes. We pay for that second look in USDC, up to $1 a day for everybody together.
+Two models are open to claim on Solana mainnet. The one to start with is OLMoE 7B, the model that answers on [the live page](https://quorumchamber.com/live/): 1,024 seats. Our own machines answer first, then a share of the calls goes to holders of the same seats, who have to get the same bytes.
+
+What that is worth today: a cent in USDC for every 5,000 calls. We pay for those calls ourselves, at most $1 a day for everybody together, and as of late December 2026 no holder has been paid yet.
 
 Hold 1,000 $QRM for each seat in your wallet, then run one command on the machine that will stay on:
 
@@ -148,7 +150,7 @@ A real model already runs split across machines at [quorumchamber.com/live](http
 
 - **One signature opens a tab.** `quorum tab open --deposit 1` locks USDC (the minimum is $1 today) in a vault only the program controls and makes a session key that stays on your machine.
 - **Every call is a signed running total.** The session key signs a 120-byte tally for each node it uses: the tab, the node, the total owed so far and a hash of the usage. A seat answers a little credit ahead of the last tally, then waits for the next.
-- **Seats redeem when they like.** Every 10 minutes by default, the node sends its highest tally. The program checks the signature and the node's holdings, then pays the difference since the last redeem.
+- **Seats redeem when they like.** Every 10 minutes by default, once at least a cent is owed, the node sends its highest tally. The program checks the signature and the node's holdings, then pays the difference since the last redeem.
 - **A tally pays one node from one tab.** It cannot draw on another tab or pay another node, and an old session key's tallies never pay twice.
 - **The rest comes back.** `quorum tab close --id <n> --wallet id.json` starts a one-hour grace for seats to redeem their last tallies; run it again after that, and what is left returns to your wallet.
 
@@ -166,17 +168,17 @@ A seat is a share of the live model's day, and it is yours to use. `quorum key` 
 quorum key
 ```
 
-Put both into any app that takes an OpenAI base URL. Eight of the 1,024 seats are 6,750 tokens a day, and your apps go ahead of everybody without a seat. Past that they wait in the same line as everyone. The key works while the seats are open and for a day after they close.
+Put both into any app that takes an OpenAI base URL. Chat completions and responses both work, and so do answers that fill in a JSON schema. Eight of the 1,024 seats are 6,750 tokens a day, and your apps go ahead of everybody without a seat. Past that they wait in the same line as everyone. The key works while the seats are open and for a day after they close.
 
 `quorum key --friend` prints a link instead. Whoever opens it asks on the live page ahead of the line, without a wallet, on up to 2,000 tokens a day of your share (`--friend 5000` for more). It lasts a week. The link carries your machine's address, so anyone who has it can look up which wallet holds the seats.
 
-## Hold the token, keep your seats paid
+## What the token does
 
-Until the network token is set on chain, anyone can claim and be paid without it. After that, a wallet holds the token for its seats (1,000 per seat, as set on chain today), and the program checks the balance at every claim and every payout. Sell below your seat count and those seats wait unpaid until you hold enough again. The most-called 5% of seats form the front bench, open to wallets holding 1,000,000 tokens; where several nodes hold one seat, its calls split by holdings.
+A wallet holds $QRM for its seats, 1,000 for each, as set on chain today. The tokens stay in the wallet, and the program checks the balance at every claim and every payout. Sell below your seat count and those seats wait unpaid until you hold enough again. The most-called 5% of seats form the front bench, open to wallets holding 1,000,000 tokens; where several nodes hold one seat, its calls split by holdings.
 
 ## No open port needed
 
-With no `--endpoint`, your seats get an address on the relay and `quorum seat` keeps one connection open out to it, so a laptop behind a home router can serve. The relay passes calls and nothing else: tallies name your node and the program pays your wallet, so it cannot take what your seats earn. A machine with its own HTTPS address can skip it:
+With no `--endpoint`, your seats get an address on the relay and `quorum seat` keeps one connection open out to it, so a laptop behind a home router can serve. The relay passes calls and nothing else: tallies name your node and the program pays your wallet, so it cannot take what your seats are owed. A machine with its own HTTPS address can skip it:
 
 Seats answer only while their computer is awake. While it is plugged in and its lid is open, `join` and `seat` keep a Mac from falling asleep, and stop the moment they end. `--let-sleep` leaves it alone. On Windows and Linux, turn sleep off in the system's power settings.
 

@@ -69,7 +69,8 @@ export function goodbye(seats: number[], t: Tally, ms: number): string {
   return `
   You sat for ${time(ms)}: ${n(t.answered)} ${t.answered === 1 ? 'call' : 'calls'}, ${t.same === t.answered ? 'every one' : n(t.same)} the same to the byte.
 
-  Keep ${seats.length === 1 ? 'the seat' : 'the seats'}. Hold 1,000 $QRM for each and we pay you for calls like these, in USDC on Solana:
+  Keep ${seats.length === 1 ? 'the seat' : 'the seats'}. Hold 1,000 $QRM for each and its calls count: a cent in USDC for every 5,000.
+  For now we pay for them ourselves, at most $1 a day for everybody together.
     npx quorumchamber join
 
   Show somebody where you sat:
