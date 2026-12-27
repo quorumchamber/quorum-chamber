@@ -11,14 +11,20 @@ test('a README as a paragraph a line, its commands next to their sentence', () =
   assert.equal(prose('Title\n=====\n\ntext\n'), '=== Title ===\ntext');
 });
 
+test('reStructuredText: a command stands with the sentence above it, and links read as text', () => {
+  assert.equal(prose('Install Flask\n-------------\n\nUse this to install\nFlask:\n\n.. code-block:: sh\n    :caption: x\n\n    $ pip install Flask\n    $ flask run\n\nSee :doc:`/quickstart` or :doc:`the overview <index>`, or `Click <https://c.x/>`_.\n\n.. _Click: https://c.x/\n\n.. note::\n    Mind the gap.\n\n.. toctree::\n\n    a\n'),
+    '=== Install Flask ===\nUse this to install Flask: $ pip install Flask · $ flask run\nSee /quickstart or the overview, or Click (https://c.x/).\nMind the gap.');
+});
+
 test('long and strange documents take no time', () => {
-  const t = performance.now(); for (const x of ['['.repeat(60_000), '**a'.repeat(30_000), '`'.repeat(60_000), '<a '.repeat(30_000), '![['.repeat(30_000), '_x '.repeat(40_000), '<!--'.repeat(20_000), '| '.repeat(60_000)]) prose(x);
+  const t = performance.now(); for (const x of ['['.repeat(60_000), '**a'.repeat(30_000), '`'.repeat(60_000), '<a '.repeat(30_000), '![['.repeat(30_000), '_x '.repeat(40_000), '<!--'.repeat(20_000), '| '.repeat(60_000), ':a'.repeat(40_000), '`a <'.repeat(30_000), ':doc:`'.repeat(20_000)]) prose(x);
   assert.ok(performance.now() - t < 4_000, String(performance.now() - t));
 });
 
 test('what is read of a project, the likeliest first', () => {
   const f = (path: string, size = 100) => ({ path, size });
-  assert.deepEqual(docs([f('src/a.ts'), f('LICENSE'), f('docs/use.md'), f('README.md'), f('README.zh.md'), f('README_KO.md'), f('CHANGELOG.md'), f('CODE_OF_CONDUCT.md'), f('INSTALL'), f('test/README.md'), f('node_modules/x/README.md'), f('packages/a/README.md'), f('i18n/ko/README.md'), f('empty.md', 0), f('CONTRIBUTING.pt_br.md')]), ['README.md', 'INSTALL', 'docs/use.md', 'packages/a/README.md', 'LICENSE']);
+  assert.deepEqual(docs([f('src/a.ts'), f('LICENSE'), f('docs/use.md'), f('README.md'), f('README.zh.md'), f('README_KO.md'), f('CHANGELOG.md'), f('CODE_OF_CONDUCT.md'), f('INSTALL'), f('test/README.md'), f('node_modules/x/README.md'), f('packages/a/README.md'), f('i18n/ko/README.md'), f('empty.md', 0), f('CONTRIBUTING.pt_br.md')]), ['LICENSE', 'README.md', 'INSTALL', 'docs/use.md', 'packages/a/README.md']);
+  assert.equal(docs([...Array.from({ length: 90 }, (_, i) => f(`docs/${i}.md`)), f('LICENSE-MIT')])[0], 'LICENSE-MIT', 'no pile of documentation comes in its place');
   assert.equal(docs(Array.from({ length: 90 }, (_, i) => f(`docs/${i}.md`))).length, 40);
 });
 
@@ -32,6 +38,12 @@ test('which license it is, by its sentences', () => {
   assert.ok(read > 5, `${read} licenses read`);
   assert.equal(licenseOf('GNU GENERAL PUBLIC LICENSE\n Version 3, 29 June 2007'), 'the GNU GPL, version 3'); assert.equal(licenseOf('Use it as you like, but ask me.'), null);
   assert.equal(licenseOf('Choose the RSALv2, or the Server Side Public License v1, or the GNU Affero General Public License v3'), null);
+});
+
+test('its license is read however long the documentation is, and two are both named', async () => {
+  const mit = 'Permission is hereby granted, free of charge, to any person obtaining a copy', files: Record<string, string> = { 'LICENSE-APACHE': 'Apache License\nVersion 2.0, January 2004', 'LICENSE-MIT': mit, ...Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`docs/${i}.md`, 'It does this and that. '.repeat(400)])) };
+  const t = await told(docs(Object.keys(files).map((path) => ({ path, size: 9 }))), async (p) => files[p]);
+  assert.match(t, /^This project comes with 2 licenses: the Apache License 2\.0, in its file LICENSE-APACHE, and the MIT license, in its file LICENSE-MIT\.\n/);
 });
 
 test('its license stands in front, and a document that fails is left out', async () => {

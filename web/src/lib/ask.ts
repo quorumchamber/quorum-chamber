@@ -1,4 +1,6 @@
 // A question typed on another page, handed to the live chamber once.
+import type { along, Grabbed } from './grab';
+
 const KEY = 'quorum:ask';
 let held = '';
 
@@ -15,7 +17,7 @@ export const leaveText = (t: string) => { text = t; };
 export const takeText = () => { const t = text; text = ''; return t; };
 
 // The documents of a code project, brought from /repo/ to be asked about. In this tab's memory only, like the text above.
-export type Project = { title: string; /** Where they are from, as it is said on the page. */ host: string; text: string };
+export type Project = { page: Grabbed; /** What was looked out in them for the question, */ found?: ReturnType<typeof along> & object; /** and the name it is being read under. */ early?: string };
 let project: Project | null = null;
 export const leaveProject = (p: Project) => { project = p; };
 export const takeProject = () => { const p = project; project = null; return p; };

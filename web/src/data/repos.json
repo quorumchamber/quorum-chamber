@@ -40,11 +40,11 @@
     }
    ],
    "docs": [
+    "LICENSE.TXT",
     "README.TXT",
     "ipx/README",
     "sersrc/README.TXT",
-    "linuxdoom-1.10/TODO",
-    "LICENSE.TXT"
+    "linuxdoom-1.10/TODO"
    ]
   },
   {
@@ -81,16 +81,11 @@
     }
    ],
    "docs": [
+    "LICENSE.md",
     "README.md",
     "CONTRIBUTING.md",
     "Comanche055/README.md",
-    "Luminary099/README.md",
-    "LICENSE.md",
-    "Translations/CONTRIBUTING.hi_in.md",
-    "Translations/CONTRIBUTING.ko_kr.md",
-    "Translations/CONTRIBUTING.pt_br.md",
-    "Translations/CONTRIBUTING.zh_cn.md",
-    "Translations/CONTRIBUTING.zh_tw.md"
+    "Luminary099/README.md"
    ]
   },
   {
@@ -137,6 +132,7 @@
     }
    ],
    "docs": [
+    "LICENSE.txt",
     "README.md",
     "docs/contributing.rst",
     "docs/design.rst",
@@ -165,7 +161,6 @@
     "docs/views.rst",
     "docs/web-security.rst",
     "docs/tutorial/install.rst",
-    "LICENSE.txt",
     "docs/deploying/apache-httpd.rst",
     "docs/deploying/asgi.rst",
     "docs/deploying/eventlet.rst",
@@ -213,9 +208,8 @@
     }
    ],
    "docs": [
-    "Readme.md",
     "LICENSE",
-    "History.md"
+    "Readme.md"
    ]
   },
   {
@@ -267,12 +261,12 @@
     }
    ],
    "docs": [
+    "LICENSE",
     "README.md",
     "CONTRIBUTING.md",
     "SECURITY.md",
     "compiler/README.md",
     "CLAUDE.md",
-    "CODE_OF_CONDUCT.md",
     "packages/dom-event-testing-library/README.md",
     "packages/eslint-plugin-react-hooks/README.md",
     "packages/jest-react/README.md",
@@ -358,12 +352,12 @@
     }
    ],
    "docs": [
+    "LICENSE.txt",
     "README.md",
     "CONTRIBUTING.md",
     "INSTALL",
     "SECURITY.md",
     "modules/README.md",
-    "CODE_OF_CONDUCT.md",
     "REDISCONTRIBUTIONS.txt",
     "TLS.md",
     "modules/vector-sets/README.md",
@@ -371,7 +365,6 @@
     "utils/create-cluster/README",
     "utils/lru/README",
     "utils/srandmember/README.md",
-    "LICENSE.txt",
     "modules/MODULES.md",
     "utils/graphs/commits-over-time/README.md",
     "utils/req-res-validator/requirements.txt"
@@ -426,6 +419,7 @@
     }
    ],
    "docs": [
+    "LICENSE.md",
     "README.md",
     "autoconf/README.txt",
     "autosetup/README.md",
@@ -455,7 +449,6 @@
     "ext/qrf/README.md",
     "ext/rtree/README",
     "ext/wasm/README.md",
-    "LICENSE.md",
     "src/in-operator.md",
     "tool/custom.txt",
     "tool/dbtotxt.md",
@@ -516,11 +509,11 @@
     }
    ],
    "docs": [
+    "COPYING.txt",
     "README.txt",
     "lcc/README",
     "code/jpeg-6/README",
     "libs/jpeg6/README",
-    "COPYING.txt",
     "q3asm/lib.txt",
     "q3asm/notes.txt",
     "q3asm/ops.txt",

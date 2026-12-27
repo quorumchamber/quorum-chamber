@@ -124,7 +124,7 @@ export const asksForAll = (q: string) => ALL_OF_IT.test(q) || !things(q).length;
 
 /** A page is cut into passages once, and the same ones are the same objects from then on. */
 const articles = new WeakMap<Grabbed, Article>();
-const asArticle = (g: Grabbed): Article => { if (!articles.has(g)) articles.set(g, { title: g.title, text: g.text }); return articles.get(g)!; };
+const asArticle = (g: Grabbed): Article => { if (!articles.has(g)) articles.set(g, { title: g.title, text: g.text, ...(g.code && { code: true }) }); return articles.get(g)!; };
 
 /** How a long page begins, up to the end of a passage, and the passages that are in there. It goes in front of every question about one thing: it has been read by then, and says what the page is about. */
 const starts = new WeakMap<Grabbed, { text: string; has: Set<Passage> }>();
@@ -133,9 +133,9 @@ function start(g: Grabbed) {
     const has = new Set<Passage>();
     let end = 0;
     for (const p of passages(asArticle(g))) {
-      const at = g.text.indexOf(p.text, end);
-      if (at < 0 || at > end + 80 || at + p.text.length > (g.host ? START_OF : START_OF + 500)) break;
-      end = at + p.text.length;
+      const says = p.head && p.text.startsWith(`${p.head}: `) ? p.text.slice(p.head.length + 2) : p.text, at = g.text.indexOf(says, end);
+      if (at < 0 || at > end + 80 || at + says.length > (g.host ? START_OF : START_OF + 500)) break;
+      end = at + says.length;
       has.add(p);
     }
     starts.set(g, { text: g.text.slice(0, end), has });
@@ -188,6 +188,10 @@ export const given = (g: Grabbed, q: string, had: Had, best?: number) => along(g
 
 /** How the model gets it. The question comes last, so everything before it can be read ahead. */
 export const front = (found: Found & { page?: Grabbed }) => `${from(found.page)}${found.text}\n\nQuestion: `;
+/** A question about a project wants one fact. Left alone the model goes on after it, and what it adds is made up: on 42 of our own questions it was right as often with half the words. */
+const SHORT = ' Answer in one to three sentences', /** Somebody who wants to do something needs what to type. Asked for with every question, it made commands up. */ TYPE = ', with the exact command if the text gives one', /** Unless it is asked for more. */ MORE = /\b(list|steps?|detail(s|ed)?|explain|examples?|show|write|sentences?|words|paragraphs?|table|everything|all)\b/i;
+/** And with the question behind it. */
+export const sentAbout = (q: string, found: Found & { page?: Grabbed }) => front(found) + q + (found.page?.code && !MORE.test(q) ? `${SHORT}${/^how (do|can|to|would|should)\b/i.test(q) ? TYPE : ''}.` : '');
 /** The floor knows the first of these as a text that is still growing, and any message of 1,200 letters as a text. What opens a pasted one is always longer than that. */
 const from = (g?: Grabbed) => (g && !g.host ? 'From a text:\n\n' : 'From a web page:\n\n');
 /** What can be read before that question is finished: how the page begins, as much of that as every question needs once people have talked about it, and the passages its words have brought so far. */
@@ -204,6 +208,8 @@ export function lineFor(g: Grabbed, q: string, says: string): string | null {
   const answer = says.replace(/^\W*(?:yes|no)\b[,.]?\s*/i, '').replace(/^\W*(?:answer:|(?:from|according to|based on) the text(?: you (?:provided|gave me))?,?|the text (?:you provided )?(?:states|says|mentions) that)\s*/i, '');
   if (asksForAll(q) || /\b(?:not|n['’]t)\b[^.]{0,30}\b(?:say|state|mention|provide|contain|specify|give|in the text)\b/i.test(answer)) return null;
   const text = passages(asArticle(g)).map((p) => p.text).join('\n');
+  // An answer with a command in it leans on the line that has the same one.
+  if (g.code) for (const [, c] of answer.matchAll(/`+([^`\n]{4,120})`+/g)) { const want = c.replace(/^\$\s*/, '').trim().toLowerCase(), line = /\s/.test(want) && text.split('\n').find((l) => l.toLowerCase().includes(want)); if (line) return line.length <= 400 ? line : line.slice(Math.max(0, line.toLowerCase().indexOf(want) - 160)).slice(0, 400); }
   return restsOn(q, answer, { from: [], text: `${g.title}\n${text}` })?.sentence ?? sharesMost(q, answer, text);
 }
 

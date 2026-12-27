@@ -25,8 +25,8 @@ const pieces = (t: string): string[] => {
   return out;
 };
 const sentencesOf = (t: string) => t.split(/\n+/).flatMap(pieces).map((x) => x.trim()).filter(Boolean);
-export type Article = { title: string; text: string };
-export type Passage = { title: string; /** Where in its article it stands. */ at: number; text: string; words: string[]; /** The words of each of its sentences. */ lines: string[][] };
+export type Article = { title: string; text: string; /** The documents of a code project: many short parts, each under a heading that says what it is for. */ code?: boolean };
+export type Passage = { title: string; /** Where in its article it stands. */ at: number; text: string; words: string[]; /** The words of each of its sentences. */ lines: string[][]; /** The heading it stands under, in a code project. */ head?: string };
 export type Found = { text: string; from: { title: string; url: string }[] };
 export const urlOf = (title: string) => `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, '_')).replace(/%2C/g, ',').replace(/%3A/g, ':')}`;
 
@@ -35,7 +35,7 @@ const known = new WeakMap<Article, Passage[]>();
 export function passages(article: Article): Passage[] {
   if (known.has(article)) return known.get(article)!;
   const { title, text } = article, all: Omit<Passage, 'words' | 'lines'>[] = [];
-  let head = '';
+  let head = '', under = '';
   for (const line of text.split('\n')) {
     const h = /^(=+)\s*(.*?)\s*\1$/.exec(line.trim());
     if (h) { if (/^(references|see also|external links|further reading|notes|sources|bibliography)$/i.test(h[2]) && h[1].length === 2) break; head = h[2]; continue; }
@@ -48,8 +48,9 @@ export function passages(article: Article): Passage[] {
     }
     const last = all.at(-1);
     // A line of a list is short: neighbours go together.
-    if (last && last.text.length + part.length < 420 && last.at > 0 && part.trim()) last.text += `\n${part.trim()}`;
-    else if (part.trim()) all.push({ title, at: all.length, text: (head && part.length < 200 ? `${head}: ` : '') + part.trim() });
+    if (last && last.text.length + part.length < 420 && last.at > 0 && part.trim() && (!article.code || under === head)) last.text += `\n${part.trim()}`;
+    else if (part.trim()) all.push({ title, at: all.length, text: (head && part.length < 200 ? `${head}: ` : '') + part.trim(), ...(article.code && head && { head }) });
+    under = head;
   }
   const whole = all.map((p) => { const lines = sentencesOf(p.text).map(stems); return { ...p, words: lines.flat(), lines }; });
   known.set(article, whole);
@@ -77,6 +78,8 @@ export function rank(q: string, all: readonly Passage[]): { p: Passage; score: n
       // A year in the title is what tells one prize or cup from the next.
       if (/^\d{4}$/.test(w) && heads[i].has(w)) score += 4;
     }
+    // What it's for stands in its heading: "Install Flask".
+    if (p.head) { const h = stems(p.head); score += 3 * want.reduce((n, w) => n + (h.includes(w) ? idf.get(w)! : 0), 0) / whole; }
     // A plain fact usually stands where an article opens.
     score += p.at === 0 ? 1.6 : p.at < 4 ? 0.3 : 0;
     // One sentence with all of it in says more than a paragraph that has it here and there.

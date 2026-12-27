@@ -6,6 +6,7 @@ const bare = (t: string) => t
   .replace(/\[!\[[^\]]{0,300}\]\([^)]{0,900}\)\]\([^)]{0,900}\)|\[!\[[^\]]{0,300}\]\[[^\]]{0,300}\]\](?:\[[^\]]{0,300}\]|\([^)]{0,900}\))|!\[[^\]]{0,300}\](?:\([^)]{0,900}\)|\[[^\]]{0,300}\])/g, ' ')
   .replace(/\[([^\][]{1,400})\]\((https?:\/\/[^)\s]{1,900})[^)]{0,300}\)/g, (_, says: string, to: string) => (to.includes(says) || says.includes(to) ? to : `${says} (${to})`))
   .replace(/\[([^\][]{1,400})\](?:\([^)]{0,900}\)|\[[^\]]{0,300}\])/g, '$1')
+  .replace(/:[a-z:]{2,20}:`([^`<]{1,200}?)\s*(?:<[^`>]{0,200}>)?`/g, '$1').replace(/`([^`<]{1,200}?)\s*<(https?:\/\/[^`>\s]{1,900})>`_{1,2}/g, '$1 ($2)')
   .replace(/<(https?:\/\/[^>\s]{1,900})>/g, '$1').replace(/<\/?[a-z][^>]{0,900}>/gi, ' ')
   .replace(/(\*\*|__)(?=\S)(.{0,400}?\S)\1/g, '$2').replace(/(^|\s)[*_](?=\S)([^*_]{0,400}\S)[*_](?=[\s.,;:!?)]|$)/g, '$1$2').replace(/``?([^`]{1,400})``?/g, '$1').replace(/\\([\\`*_{}[\]()#+.!&|<>-])/g, '$1')
   .replace(/&nbsp;|&middot;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/[\t ]+/g, ' ').trim();
@@ -24,13 +25,17 @@ export function prose(source: string): string {
     if (code) { if (f && t.startsWith(fence) && !t.slice(fence.length).trim()) { put(code); code = null; } else code.push(l); continue; }
     if (f) { flush(); code = []; fence = f[1]; continue; }
     if (!t) { flush(); continue; }
+    // reStructuredText: code stands indented under a line that says so, its links are listed under the text, and a note begins with its kind.
+    if (/^\.\. (?:code-block|code|sourcecode|parsed-literal|prompt)::/.test(t) || /^::$/.test(t)) { flush(); const deep = l.search(/\S/), c: string[] = []; while (i + 1 < lines.length && (!lines[i + 1].trim() || lines[i + 1].search(/\S/) > deep)) c.push(lines[++i]); put(c.filter((x) => !/^\s*:[a-z-]+:/.test(x))); continue; }
+    if (/^\.\. (?:_[^:]{1,120}:|(?:image|figure|toctree|index|highlight|module|currentmodule|include|contents|raw)::)/.test(t)) { flush(); const deep = l.search(/\S/); while (i + 1 < lines.length && (!lines[i + 1].trim() || lines[i + 1].search(/\S/) > deep)) i++; continue; }
+    const kind = /^\.\. [a-z-]{3,30}::\s*(.*)$/.exec(t); if (kind) { flush(); if (kind[1]) part.push(kind[1]); continue; }
     if (!part.length && /^(?: {4}|\t)/.test(l) && !/^\s*(?:[-*+]|\d+[.)])\s/.test(l) && (!i || !lines[i - 1].trim())) { const c: string[] = []; while (i < lines.length && (/^(?: {4}|\t)/.test(lines[i]) || !lines[i].trim())) c.push(lines[i++]); i--; put(c); continue; }
     const h = /^#{1,6}\s+(.+)/.exec(t) ?? /^<h[1-6][^>]*>(.+)<\/h[1-6]>$/i.exec(t); if (h) { head(h[1]); continue; }
     // A table of contents only says every heading twice.
     if (/^(?:[-*+•]|\d{1,3}[.)])\s+\[.+\]\(#[^)]*\)$/.test(t)) { flush(); continue; }
     // A line with a rule of signs under it is a heading too.
     if (!part.length && /^([=\-~^"*+#])\1{2,}$/.test(lines[i + 1]?.trim() ?? '') && t.length < 90 && lines[i + 1].trim().length >= Math.min(t.length, 8) - 2) { head(t); i++; continue; }
-    if (/^([=\-~^*_+#])(?:\s*\1){2,}$/.test(t) || /^\[[^\]]+\]:\s/.test(t) || /^\|?[\s:|-]+\|[\s:|-]*$/.test(t)) { flush(); continue; }
+    if (/^([=\-~^*_+#])(?:\s*\1){2,}$/.test(t) || /^\[[^\]]+\]:\s*\S/.test(t) || /^\|?[\s:|-]+\|[\s:|-]*$/.test(t)) { flush(); continue; }
     if (/^(?:[-*+•]|\d{1,3}[.)])\s/.test(t) || t.startsWith('|')) { flush(); part.push(t.replace(/^[*+•]\s/, '- ').replace(/^\||\|$/g, '').replace(/\s*\|\s*/g, ', ')); continue; }
     part.push(t.replace(/^>\s?/, ''));
   }
@@ -39,9 +44,9 @@ export function prose(source: string): string {
 }
 
 const NAMED = ['readme', 'install', 'installation', 'building', 'build', 'usage', 'faq', 'contributing', 'security', 'architecture', 'design', 'todo'];
-const isDoc = (path: string) => /\.(md|mdx|markdown|rst|txt|adoc)$/i.test(path) || /^(readme|install|building|contributing|license|copying|notice|authors|faq|todo|history|changes)$/i.test(path.slice(path.lastIndexOf('/') + 1));
+const isDoc = (path: string) => /\.(md|mdx|markdown|rst|txt|adoc)$/i.test(path) || /^(readme|install|building|contributing|(un)?licen[sc]e([-_.][\w.-]{1,20})?|copying|notice|authors|faq|todo|history|changes)$/i.test(path.slice(path.lastIndexOf('/') + 1));
 /** The name and the first lines of a license say which one it is. */
-export const isLicense = (path: string) => /^(license|licence|copying|notice)/i.test(path.slice(path.lastIndexOf('/') + 1));
+export const isLicense = (path: string) => /^((un)?licen[sc]e|copying|notice)/i.test(path.slice(path.lastIndexOf('/') + 1));
 /** Which license a file holds, by the sentences every copy of it has. Most of them never say their own name. */
 export function licenseOf(text: string): string | null {
   const t = text.replace(/[^\p{L}\p{N}]+/gu, ' ').toLowerCase().trim(), has = (x: string) => t.includes(x), opens = (x: string) => t.slice(0, 500).includes(x), version = /version (\d(?: \d(?!\d))?)/.exec(t)?.[1].replace(' ', '.') ?? '';
@@ -63,7 +68,9 @@ export function docs(files: { path: string; size: number }[], most = 40): string
     if (/(^|\/)(tests?|fixtures?|node_modules|vendor|third[_-]?party|examples?|\.github|deps|translations?|i18n|locales?)\//.test(dir) || /readme[._-](?!en)[a-z]{2}([._-][a-z]{2,4})?\.(md|rst|txt)$|\.[a-z]{2}([-_][a-z]{2,4})?\.md$/.test(dir) && !/\.en\.md$/.test(dir)) return Infinity;
     // What changed in every version since the start is about the old ones, and how people behave is no part of the code.
     if (/^(changelog|changes|history|news|releases?|code[_-]of[_-]conduct)\b/.test(name)) return Infinity;
-    if (/^(license|copying|notice|authors)/.test(name)) return deep ? Infinity : 30;
+    // The license is read before anything else, so that no pile of documentation comes in its place.
+    if (isLicense(path)) return deep ? Infinity : -99;
+    if (/^(notice|authors)/.test(name)) return deep ? Infinity : 30;
     return (k === 0 ? 0 : k > 0 ? 10 : 20) + deep * 12 - (/^(docs?|documentation)\//.test(dir) ? 9 : 0);
   };
   return files.filter((f) => isDoc(f.path) && f.size > 0 && f.size < 600_000).map((f) => ({ f, r: rank(f) })).filter((x) => x.r < 60).sort((a, b) => a.r - b.r || a.f.path.localeCompare(b.f.path)).slice(0, most).map((x) => x.f.path);
@@ -77,6 +84,8 @@ export async function told(paths: string[], get: (path: string) => Promise<strin
   const enough = () => { let n = 0; for (const t of got) { if (t === undefined) return false; if ((n += t.length) >= MOST) return true; } return false; };
   await Promise.all(Array.from({ length: 8 }, async () => { while (at < paths.length && !enough()) { const i = at++, t = whole[i] = await get(paths[i]).catch(() => ''); got[i] = !t ? '' : isLicense(paths[i]) ? `The license, from the file ${paths[i]}: ${prose(t).replace(/^=== | ===$/gm, '').replace(/\s+/g, ' ').slice(0, LICENSE)}` : prose(t); } }));
   // Which license it is goes first: what a text begins with is in front of the model with every question.
-  const file = paths.findIndex((p, i) => isLicense(p) && got[i]), named = file < 0 ? null : licenseOf(whole[file]), own = (named ? [`This project is under ${named}. That is what its file ${paths[file]} says.`] : got.filter((t, i) => t && isLicense(paths[i]))).join('\n'), rest = got.filter((t, i) => t && !isLicense(paths[i])).join('\n');
+  const each = new Map<string, string>(); paths.forEach((p, i) => { const l = isLicense(p) && got[i] ? licenseOf(whole[i]) : null; if (l && !each.has(l)) each.set(l, p); });
+  const named = [...each], own = named.length > 1 ? `This project comes with ${named.length} licenses: ${named.map(([l, p]) => `${l}, in its file ${p}`).join(', and ')}.`
+    : named.length ? `This project is under ${named[0][0]}. That is what its file ${named[0][1]} says.` : got.filter((t, i) => t && isLicense(paths[i])).join('\n'), rest = got.filter((t, i) => t && !isLicense(paths[i])).join('\n');
   return [own, rest.slice(0, MOST - own.length)].filter(Boolean).join('\n');
 }

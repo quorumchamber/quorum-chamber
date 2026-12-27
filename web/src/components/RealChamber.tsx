@@ -6,8 +6,8 @@ import REF from '@/data/reference.json';
 import { linkOf, marksOf, MOST, newSeed, rulerOf, toldFor } from '@/lib/again';
 import { brand } from '@/lib/brand';
 import { leaveTold } from '@/lib/carry';
-import { takeAsk, takeProject, takeText } from '@/lib/ask';
-import { A_PAGE, newSoon, takeSoon } from '@/lib/begin';
+import { takeAsk, takeProject, takeText, type Project } from '@/lib/ask';
+import { A_PAGE, newSoon, seenHere, takeSoon } from '@/lib/begin';
 import { aboutPage, STARTERS } from '@/lib/questions';
 import { chat, FLOOR, getStatus, short, usd, verifyVoucher, type DoneEv, type Handlers, type StartEv, type Status, type TokenEv, type VoucherEv } from '@/lib/floor';
 import { SEAT_PASS } from '@/lib/friendPass';
@@ -25,7 +25,7 @@ import { LineOn, PageAsked, PageBar } from './PageBar';
 import { Unsaid } from './Unsaid';
 import { Roll } from './Roll';
 import { fenced, together } from '@/lib/answer';
-import { along, front, isLong, leadFor, NOTHING, pasted, read as readName, typeOn, type Grabbed, type Had, type Typed } from '@/lib/grab';
+import { along, front, isLong, leadFor, NOTHING, pasted, read as readName, sentAbout, typeOn, type Grabbed, type Had, type Typed } from '@/lib/grab';
 import { markedToks, marksIn, type Mark } from '@/lib/unsaid';
 import { useEarly, type EarlyRead } from '@/lib/readEarly';
 import { noteOn, type Note } from '@/lib/notes';
@@ -71,7 +71,7 @@ const SEAT = 'How do I take a seat?';
 /** The talk has gone somewhere else than Quorum. */
 const elsewhere = (turns: readonly Turn[]) => { const last = turns.at(-1); return last?.role === 'assistant' && !last.ours; };
 const lastWork = (turns: readonly Turn[]) => turns.filter((t): t is UserTurn => t.role === 'user' && !t.gone).at(-1)?.work;
-const sentAs = (q: string, found: Along) => (found.page ? front(found) + q : withText(q, found));
+const sentAs = (q: string, found: Along) => (found.page ? sentAbout(q, found) : withText(q, found));
 /** A question this long has a text in it to compare the answer with. */
 const PASTED = 600, NONE: readonly Mark[] = [];
 type Brought = { marks: readonly Mark[]; answer: string; where: string };
@@ -441,7 +441,9 @@ export function RealChamber() {
   // With the switch on, what Wikipedia has on a question is read while the question is still in the box.
   const wiki = useLookFirst(draft, !page && !running && !share && status?.phase === 'ready', turns.filter((t): t is UserTurn => t.role === 'user' && !t.gone).at(-1)?.text), [waiting, setWaiting] = useState(false);
   const lead = on ? on.lead : wiki.found ? wikiFront(wiki.found) : undefined;
-  const ahead = useEarly(page && !typed.rested ? '' : draft, !!status?.early && status.phase === 'ready' && !running && !share, A_PAGE, () => soFar(turns, page ? typed.one || !typed.rested || !typed.typed : !!wiki.found), (d, first) => {
+  /** What came with a question about a project. It was begun on the page it was asked on, so nothing is read here before it has gone. */
+  const handed = useRef<Pick<Project, 'found' | 'early'> | null>(null);
+  const ahead = useEarly(page && !typed.rested ? '' : draft, !!status?.early && status.phase === 'ready' && !running && !share && !handed.current, A_PAGE, () => soFar(turns, page ? typed.one || !typed.rested || !typed.typed : !!wiki.found), (d, first) => {
     // Going over the talk once more is no news to anybody, and the answer above keeps its colors.
     if (page && !on?.found) return;
     if (first) { map.current.heat = new Float32Array(LAYERS * EXPERTS); map.current.recent = []; setPin(null); }
@@ -501,7 +503,8 @@ export function RealChamber() {
     }
     const work = found || about ? null : workOut(q, undefined, lastWork(turns));
     if (work) { step('worked'); temperature = 0; }
-    const history = soFar(instead ? turns.slice(0, -2) : turns, !!found && !found.keep && !instead), read = instead ? undefined : ahead.taken(), early = home() ? undefined : read;
+    const history = soFar(instead ? turns.slice(0, -2) : turns, !!found && !found.keep && !instead), read = instead ? undefined : ahead.taken() ?? handed.current?.early, early = home() ? undefined : read;
+    handed.current = null;
     clearTimeout(pause.current);
     const at = turns.length + 1, gone = home(), mine = gone || !status?.own ? [] : own.seats, had = gone || mine.length || instead || (!about && !found && early) ? null : soon.current?.take(wants(q, temperature, found)), seed = had?.seed ?? newSeed();
     if (!had) soon.current?.drop();
@@ -604,7 +607,7 @@ export function RealChamber() {
   /** A long text that came on its own is read right away, and the box stays free for the question. */
   const bring = ({ page: g, q }: NonNullable<ReturnType<typeof pasted>>) => { setPage(g); if (q) setDraft(q); step('pastein'); };
   // The README and documents of a project, with a question about it right behind.
-  useEffect(() => { const p = takeProject(); if (p) setPage({ ...p, all: p.text, code: true }); }, []);
+  useEffect(() => { const p = takeProject(); if (p) { handed.current = p; setPage(p.page); } }, []);
   // One that was pasted on the front page.
   useEffect(() => {
     const text = takeText();
@@ -621,13 +624,14 @@ export function RealChamber() {
     if (!q) return;
     const from = takeSoon();
     brought.current = q; soon.current = from?.soon ?? null; setDraft(q);
-    if (from?.status) known(from.status);
+    const seen = from?.status ?? (handed.current ? seenHere() : null);
+    if (seen) known(seen);
   }, []);
   useEffect(() => {
     if (status?.phase !== 'ready' || !brought.current) return;
     const q = brought.current;
     brought.current = '';
-    if (page) void askIt(q); else ask(q);
+    if (page && handed.current?.found) { step('grabask'); ask(q, 0, handed.current.found, false, page); } else if (page) void askIt(q); else ask(q);
     grid.current?.scrollIntoView({ block: 'start', behavior: reduced() ? 'auto' : 'smooth' });
   }, [status?.phase]);
 

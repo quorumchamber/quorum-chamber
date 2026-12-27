@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { along, asksForAll, button, clean, front, given, HEAD, isLong, leadFor, lettersFor, lineFor, NOTHING, opening, pasted, read, sure, typeOn, words, type Grabbed, type Had, type Typed } from '../../web/src/lib/grab.ts';
+import { along, asksForAll, button, clean, front, given, HEAD, isLong, leadFor, lettersFor, lineFor, NOTHING, opening, pasted, read, sentAbout, sure, typeOn, words, type Grabbed, type Had, type Typed } from '../../web/src/lib/grab.ts';
 
 const para = (n: number) => `Paragraph ${n} says that a ship left the harbour of town number ${n} with a load of salt, and that nobody aboard knew how long the crossing would take them.`;
 const long = Array.from({ length: 90 }, (_, i) => (i === 70 ? 'The captain of the third ship was Ada Example, who had sailed since she was eleven years old.' : para(i))).join('\n');
@@ -77,6 +77,16 @@ const books = (() => {
   const line = (i: number) => `Shelf ${i} of the library holds ${i % 7 ? 'maps' : 'letters'} from the years when ${['wool', 'salt', 'tin', 'silk', 'grain'][i % 5]} was carried over the ${['northern', 'eastern', 'western'][i % 3]} road, and ${i % 11 ? 'nobody' : 'a clerk'} has counted them since the ${['flood', 'fire', 'war', 'frost'][i % 4]}.`;
   return read(press({ title: 'The library', parts: [Array.from({ length: 120 }, (_, i) => (i === 83 ? 'The clerk who counted the silk letters after the fire was Bela Example, and he found four hundred and twelve of them.' : line(i))).join('\n')] }).name!)!;
 })();
+
+test('a code project: the part whose heading says what it is for, one short answer, and the line that has its command', () => {
+  const filler = Array.from({ length: 60 }, (_, i) => `=== Part ${i} ===\nAfter you install the extra number ${i}, it installs more of what the installed parts of it want installed.`).join('\n');
+  const text = `The tool helps you.\n${filler}\n=== Install Tool ===\nUse this in the folder of your own: $ pip install Tool\n=== Later ===\nMore of this and that stands here, with a number 7.`, g = { title: 'Tool', host: 'github.com', text, all: text, code: true } as Grabbed;
+  const q = 'How do I install it?', found = given(g, q, '')!; assert.match(found.text, /Install Tool: Use this in the folder of your own: \$ pip install Tool/);
+  assert.ok(sentAbout(q, found).startsWith(front(found)) && sentAbout(q, found).endsWith(`${q} Answer in one to three sentences, with the exact command if the text gives one.`));
+  assert.ok(sentAbout('What is it for?', found).endsWith('for? Answer in one to three sentences.')); assert.ok(sentAbout('List every part of it', found).endsWith('part of it'));
+  assert.ok(sentAbout(q, { ...found, page: { ...g, code: undefined } }).endsWith(q), 'a web page is asked about the way it was');
+  assert.equal(lineFor(g, q, 'Run `pip install tool` in your terminal.'), 'Install Tool: Use this in the folder of your own: $ pip install Tool');
+});
 
 test('while a question is typed, what was read of the page stays in front and the next passages go after it', () => {
   const q = 'How many silk letters did the clerk find after the fire?', { t, leads } = type(books, q);

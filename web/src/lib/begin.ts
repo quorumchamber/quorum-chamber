@@ -18,6 +18,9 @@ export function leaveSoon(s: Soon) { left = s; }
 /** With what the floor said of itself on the page before, so nothing has to be asked again first. */
 export function takeSoon(): { soon: Soon; status: Status | null } | null { const s = left; left = null; return s && { soon: s, status: seen }; }
 
+/** The same without one. */
+export const seenHere = () => seen;
+
 let can: Promise<boolean> | null = null;
 /** Whether the floor begins answers early. Whoever has a seat goes first with every question, and it counts for the seat, so theirs waits for Ask. */
 export const mayBeginHere = () => (can ??= Promise.all([getStatus(), askingPass()]).then(([st, pass]) => { seen = st; return !!st.soon && st.phase === 'ready' && !pass; }, () => { can = null; return false; }));

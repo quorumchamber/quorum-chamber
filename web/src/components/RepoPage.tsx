@@ -2,10 +2,12 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent } from 'react';
 import data from '@/data/repos.json';
 import { leaveAsk, leaveProject } from '@/lib/ask';
+import { useAskAhead } from '@/lib/askAhead';
 import { brand } from '@/lib/brand';
+import type { Grabbed } from '@/lib/grab';
 import { canPick, dropped, fromFolder, fromGitHub, listed, pickFolder, Sorry, toldOf, words, type Count } from '@/lib/readRepo';
 import { CALLS, parts, repoOf, round, spelled, verdict, WHOLE, type Part } from '@/lib/repo';
 import { drawRepo } from '@/lib/picture';
@@ -52,19 +54,31 @@ function Square({ parts: ps, all }: { parts: Part[]; all: number }) {
 
 /** A question about the project, taken to the live chamber with its README and documents. */
 function AskIt({ shown, busy }: { shown: Shown; busy: boolean }) {
-  const [q, setQ] = useState(''), [at, setAt] = useState<'' | 'reading' | 'none'>(''), router = useRouter(), now = useRef(shown); now.current = shown;
-  useEffect(() => setAt(''), [shown]);
+  const [q, setQ] = useState(''), [near, setNear] = useState(''), [at, setAt] = useState<'' | 'reading' | 'none'>(''), [page, setPage] = useState<Grabbed | null>(null), router = useRouter(), now = useRef(shown), box = useRef<HTMLElement>(null); now.current = shown;
+  const ahead = useAskAhead(busy ? null : page, near || q), latest = useRef(ahead); latest.current = ahead;
+  /** Its documents, fetched once for each project. */
+  const got = useRef<{ of: Shown; page: Promise<Grabbed | null> } | null>(null);
+  const read = (of: Shown) => (got.current?.of === of ? got.current : (got.current = { of, page: of.told().catch(() => '').then((text) => (text.length < 200 ? null : { title: of.name, host: of.repo ? 'github.com' : 'your folder', text, all: text, code: true })) })).page;
+  // Somebody who stays at the question box has them read already when the question comes.
+  useEffect(() => {
+    setAt(''); setPage(null); if (busy) return; let wait: ReturnType<typeof setTimeout> | undefined, gone = false; router.prefetch('/live/');
+    const look = new IntersectionObserver(([e]) => { clearTimeout(wait); if (e.isIntersecting) wait = setTimeout(() => { look.disconnect(); void read(shown).then((p) => { if (!gone) setPage(p); }); }, 600); }, { threshold: 0.4 });
+    look.observe(box.current!); return () => { gone = true; clearTimeout(wait); look.disconnect(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown, busy]);
   const go = async (text: string) => {
-    if (!text.trim() || at === 'reading' || busy) return; setAt('reading'); const of = shown, says = await of.told().catch(() => ''); if (now.current !== of) return;
-    if (says.length < 200) return setAt('none');
-    step('repoask'); leaveProject({ title: of.name, host: of.repo ? 'github.com' : 'your folder', text: says }); leaveAsk(text.trim()); router.push(`/live/${new URLSearchParams(window.location.search).has('test') ? '?test' : ''}`);
+    if (!text.trim() || at === 'reading' || busy) return; const of = shown; let p = page;
+    if (!p) { setAt('reading'); p = await read(of); if (now.current !== of) return; if (!p) return setAt('none'); }
+    step('repoask'); leaveProject({ page: p, ...(page ? latest.current.press(text) : {}) }); leaveAsk(text.trim()); router.push(`/live/${new URLSearchParams(window.location.search).has('test') ? '?test' : ''}`);
   };
+  /** A question to press is taken for the one that comes as soon as the pointer rests on it, or a finger is down. */
+  const nearly = (x: string) => ({ onPointerEnter: (e: PointerEvent) => { if (e.pointerType === 'mouse') setNear(x); }, onPointerLeave: (e: PointerEvent) => { if (e.pointerType === 'mouse') setNear(''); }, onPointerDown: () => setNear(x), onFocus: () => setNear(x), onBlur: () => setNear('') });
   return (
-    <section className={s.it} aria-labelledby="it-h">
+    <section className={s.it} ref={box} aria-labelledby="it-h">
       <h2 id="it-h">Ask {shown.name} something</h2>
       <div>
         <form onSubmit={(e) => { e.preventDefault(); void go(q); }}><input value={q} onChange={(e) => setQ(e.target.value)} aria-label={`A question about ${shown.name}`} placeholder="How do I build it?" maxLength={300} enterKeyHint="go" /><button type="submit" className="btn btn-primary" disabled={at === 'reading' || busy}>Ask</button></form>
-        <ul>{OF_CODE.map((x) => <li key={x}><button type="button" className="btn btn-ghost" disabled={at === 'reading' || busy} onClick={() => void go(x)}>{x}</button></li>)}</ul>
+        <ul>{OF_CODE.map((x) => <li key={x}><button type="button" className="btn btn-ghost" disabled={at === 'reading' || busy} {...nearly(x)} onClick={() => void go(x)}>{x}</button></li>)}</ul>
         <p role="status">{at === 'reading' ? 'Reading its README and docs' : at === 'none' ? 'There’s no README or other documentation in there to answer from.' : `GLM-5.2’s seats aren’t open yet, so a smaller open model on Quorum answers. ${shown.repo ? 'It looks your question up in the README and docs, and shows the line its answer is closest to.' : 'Your question goes to our server with the few passages of the README and docs that fit it. The rest of the folder stays here.'}`}</p>
       </div>
     </section>
