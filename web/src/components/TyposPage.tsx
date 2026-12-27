@@ -3,9 +3,11 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import kept from '@/data/typos.json';
+import { brand } from '@/lib/brand';
 import { told } from '@/lib/floor';
+import { backTo, brought, MOST_TAKEN, penButton, type Brought } from '@/lib/pen';
 import { step } from '@/lib/step';
-import { CODE, isOpen, mended, MOST_LETTERS, readAll, sentencesOf, TRIES, type Fix } from '@/lib/typos';
+import { CODE, isOpen, mended, readAll, sentencesOf, TRIES, type Fix } from '@/lib/typos';
 import { Footer } from './Footer';
 import { Nav } from './Nav';
 import { Words } from './Words';
@@ -20,10 +22,21 @@ type Mark = Fix & { key: string; was: string };
 
 export function TyposPage() {
   const [text, setText] = useState(TRIES[0].text), [known, setKnown] = useState<ReadonlyMap<string, readonly Fix[]>>(FIRST), [mine, setMine] = useState<ReadonlySet<string>>(new Set()), [reading, setReading] = useState(false), [failed, setFailed] = useState(false), [copied, setCopied] = useState(''), [lang, setLang] = useState('Mac terminal');
+  const [back, setBack] = useState<Brought | null>(null), [apart, setApart] = useState(false), [pulled, setPulled] = useState(false), [mac, setMac] = useState(false), pen = useRef<HTMLAnchorElement>(null);
   const ac = useRef<AbortController | null>(null), quiet = useRef(false), area = useRef<HTMLTextAreaElement>(null), have = useRef(new Map(FIRST)), own = useRef(false);
   useEffect(() => {
-    quiet.current = new URLSearchParams(window.location.search).has('test');
+    const asked = new URLSearchParams(window.location.search), got = brought(window.name);
+    quiet.current = asked.has('test');
     if (!quiet.current) step(matchMedia('(pointer: coarse)').matches ? 'typos-phone' : 'typos');
+    window.name = '';
+    if (got) {
+      own.current = true; setText(got.text);
+      if (window.opener && got.id) setBack(got);
+      if (!quiet.current) step('typofrom');
+    } else if (asked.has('from')) { own.current = true; setText(''); setApart(true); }
+    setMac(/Mac/.test(navigator.platform));
+    // React doesn't write such an address itself.
+    pen.current?.setAttribute('href', penButton(location.hostname === 'localhost' || location.hostname === '127.0.0.1' ? location.origin : brand.site));
     return () => ac.current?.abort();
   }, []);
 
@@ -49,7 +62,7 @@ export function TyposPage() {
   const on = marks.filter((m) => !mine.has(m.key)), words = text.match(/\S+/g)?.length ?? 0, touched = on.reduce((n, m) => n + (m.was ? m.was.split(/\s+/).length : 0), 0);
   const change = (v: string, theirs = true) => {
     if (theirs && !own.current) { own.current = true; if (!quiet.current) { step('typoed'); step('typoown'); } }
-    setText(v); setFailed(false); setCopied('');
+    setText(v); setFailed(false); setApart(false); setBack(null); setCopied('');
   };
   const pick = (t: string) => { own.current = false; if (!quiet.current) step('typoed'); change(t, false); };
   const clear = () => { change('', false); area.current?.focus(); };
@@ -57,7 +70,17 @@ export function TyposPage() {
   const copy = async (what: string, as: string) => {
     try { await navigator.clipboard.writeText(what); setCopied(as); window.setTimeout(() => setCopied(''), 1600); if (as === 'text' && !quiet.current) step('typotake'); } catch { setCopied(''); }
   };
-  const status = failed ? 'The live demo didn’t answer. Give it a minute, then change a letter.' : reading || missing.length ? 'Reading…' : !words ? '' : on.length ? `${many(on.length, 'typo')}. The other ${many(words - touched, 'word')} stay as they are.` : `No typos in ${many(words, 'word')}.`;
+  /** Into the box it came from. That page says it has them, and this window is not needed any more. */
+  const put = () => {
+    const to = window.opener as Window | null;
+    if (!back || !to) return setBack(null);
+    const heard = (m: MessageEvent) => { if (m.source === to && m.data?.typos === back.id) { window.removeEventListener('message', heard); window.close(); } };
+    window.addEventListener('message', heard);
+    to.postMessage({ typos: back.id, back: backTo(back.text, on) }, back.origin);
+    if (!quiet.current) step('typoback');
+    window.setTimeout(() => { window.removeEventListener('message', heard); setBack(null); setCopied('gone'); }, 1500);
+  };
+  const status = apart ? 'That site keeps its windows apart. Copy your text there and paste it here.' : copied === 'gone' ? 'That page didn’t answer. Copy the text instead.' : failed ? 'The live demo didn’t answer. Give it a minute, then change a letter.' : reading || missing.length ? 'Reading…' : !words ? '' : on.length ? `${many(on.length, 'typo')}. The other ${many(words - touched, 'word')} stay as they are.` : `No typos in ${many(words, 'word')}.`;
 
   return (
     <>
@@ -74,9 +97,9 @@ export function TyposPage() {
               <p className={s.tries}>{TRIES.map((t) => <button key={t.name} type="button" aria-pressed={t.text === text} onClick={() => pick(t.text)}>{t.name}</button>)}<button type="button" aria-pressed={!TRIES.some((t) => t.text === text)} onClick={clear}>Your own</button></p>
               <div className={s.paper}>
                 <Marked text={text} marks={marks} mine={mine} unread={reading ? missing : []} />
-                <textarea ref={area} value={text} maxLength={MOST_LETTERS} spellCheck={false} autoCorrect="off" aria-label="Your text" placeholder="Write or paste something here" onChange={(e) => change(e.target.value)} />
+                <textarea ref={area} value={text} maxLength={MOST_TAKEN} readOnly={!!back} spellCheck={false} autoCorrect="off" aria-label="Your text" placeholder="Write or paste something here" onChange={(e) => change(e.target.value)} />
               </div>
-              <p className={s.where}>Each sentence goes to our demo as soon as you finish it.</p>
+              <p className={s.where}>{back ? `From ${back.origin.replace(/^https?:\/\/(www\.)?/, '')}. Take back what you don’t want changed, then send the rest.` : 'Each sentence goes to our demo as soon as you finish it.'}</p>
             </div>
 
             <div className={s.side}>
@@ -89,9 +112,22 @@ export function TyposPage() {
                   </li>
                 ))}
               </ul>
-              {words > 0 && <button type="button" className={`btn btn-primary ${s.copy}`} disabled={!!missing.length && !failed} onClick={() => void copy(mended(text, on), 'text')}>{copied === 'text' ? 'Copied' : on.length ? 'Copy it without the typos' : 'Copy it'}</button>}
+              {back && <button type="button" className={`btn btn-primary ${s.copy}`} disabled={!!missing.length || !on.length} onClick={put}>Put it right where I wrote it</button>}
+              {words > 0 && <button type="button" className={`btn ${back ? 'btn-ghost' : 'btn-primary'} ${s.copy}`} disabled={!!missing.length && !failed} onClick={() => void copy(mended(text, on), 'text')}>{copied === 'text' ? 'Copied' : on.length ? 'Copy it without the typos' : 'Copy it'}</button>}
             </div>
           </div>
+
+          <section className={s.button} aria-labelledby="button">
+            <div>
+              <h2 id="button">Fix it where you write it</h2>
+              <p>Drag this up to your bookmarks bar, once. While you’re writing on a web page, press it. Your text opens here with the typos marked, and one more press puts them right in the box you came from.</p>
+            </div>
+            <div className={s.pull}>
+              {/* The real thing: dragged up, it is the bookmark. */}
+              <a ref={pen} className={s.grab} draggable onClick={(e) => { e.preventDefault(); setPulled(true); }}><i aria-hidden="true" />Fix my typos</a>
+              <p role="status">{pulled ? 'Here it does nothing. Drag it up to the bar, then press it while you write somewhere.' : `No bar up there? Press ${mac ? '⌘ Shift B' : 'Ctrl Shift B'}.`}</p>
+            </div>
+          </section>
 
           <section className={s.same} aria-labelledby="same">
             <div>
@@ -133,8 +169,8 @@ export function TyposPage() {
 
           <section className={s.code} aria-labelledby="code">
             <div>
-              <h2 id="code">Fix what you just copied</h2>
-              <p>On a Mac it’s one command: copy an email, run it, paste the email back. Put it on a shortcut and it works in every app you have.</p>
+              <h2 id="code">Whatever you just copied</h2>
+              <p>On a Mac it’s one command: copy a text, run it, paste it back. Put it on a shortcut and it works in every app you have.</p>
               <p>From a program you get the text put right and a list of what was wrong. No key.</p>
             </div>
             <div className={s.box}>
@@ -149,7 +185,8 @@ export function TyposPage() {
           <dl className={s.asked}>
             <div><dt>What does it miss?</dt><dd>About one typo in twelve in our own test, mostly a good word in the wrong place, like “caring” for “carrying”. Read important things once more yourself.</dd></div>
             <div><dt>Does it know British spelling?</dt><dd>“Colour”, “organise” and “neighbours” pass. So do names, numbers, links, “thx” and “gonna”. Other languages it doesn’t know well enough: use it for English.</dd></div>
-            <div><dt>Where does my text go?</dt><dd>To the machines that run our public demo, sentence by sentence. They forget each one when it has been read. Leave out passwords and other people’s secrets.</dd></div>
+            <div><dt>Where does my text go?</dt><dd>To the machines that run our public demo, sentence by sentence. They forget each one when it has been read. This is a public demo, and holders who check its work get numbers from inside the model that can give parts of a text away. So use it for what others will read anyway, and leave passwords and secrets out.</dd></div>
+            <div><dt>Where does the button work?</dt><dd>In text boxes on most sites, and in the editors with bold and lists that many of them have. A few sites keep their pages closed to other windows, and online documents draw their text themselves. There you copy and paste.</dd></div>
             <div><dt>Who does the reading?</dt><dd>OLMoE, a small open model cut into 1,024 seats on six machines of ours. Whoever <Link className="link" href="/seat/">holds seats</Link> looks over part of the work. Quorum is built to do the same with GLM-5.2, which isn’t running here yet.</dd></div>
           </dl>
         </div>

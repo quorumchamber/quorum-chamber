@@ -52,6 +52,18 @@
 .fixes button:hover { color: var(--text); text-decoration-color: currentColor; }
 .copy { width: 100%; }
 
+.copy + .copy { margin-top: var(--s3); }
+
+.button { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: var(--s5) var(--s7); align-items: center; margin-top: var(--s8); padding: var(--s6) var(--s7); border: 1px solid var(--line-2); border-radius: 16px; background: var(--deck); }
+.button h2 { margin: 0 0 var(--s4); font-size: clamp(28px, 3vw, 42px); font-weight: 500; line-height: 1.08; letter-spacing: -0.035em; text-wrap: balance; }
+.button p { max-width: 58ch; margin: 0; font-size: 17px; line-height: 1.65; color: var(--text-2); text-wrap: pretty; }
+.pull { display: grid; justify-items: center; gap: var(--s4); text-align: center; }
+.grab { display: inline-flex; align-items: center; gap: var(--s3); height: 72px; padding: 0 var(--s6) 0 var(--s5); border-radius: 14px; background: #f4f1ea; color: #23201b; font-size: 26px; font-weight: 500; letter-spacing: -0.025em; text-decoration: none; cursor: grab; }
+.grab:hover { background: #fff; color: #23201b; }
+.grab:active { cursor: grabbing; }
+.grab:focus-visible { outline: 2px solid var(--air); outline-offset: 3px; }
+.grab i { width: 26px; height: 3px; border-radius: 2px; background: #d3261a; }
+
 .same, .how, .code { margin-top: var(--s9); }
 .same h2, .how h2, .code h2 { margin: 0 0 var(--s4); font-size: clamp(30px, 3.4vw, 48px); font-weight: 500; line-height: 1.08; letter-spacing: -0.035em; text-wrap: balance; }
 .same > div:first-child { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 0 var(--s7); }
@@ -91,7 +103,10 @@
 .asked dt { font-size: 19px; font-weight: 500; letter-spacing: -0.015em; }
 .asked dd { max-width: 62ch; margin: 0; font-size: 17px; line-height: 1.65; color: var(--text-2); text-wrap: pretty; }
 
+@media (pointer: coarse) { .button { display: none; } }
 @media (max-width: 1023px) {
+  .button { grid-template-columns: minmax(0, 1fr); padding: var(--s5); }
+  .pull { justify-items: start; text-align: left; }
   .head h1 { font-size: clamp(44px, 10.4vw, 96px); }
   .head h1 > * { display: block; }
   .desk, .how, .code, .asked > div, .same > div:first-child { grid-template-columns: minmax(0, 1fr); }
