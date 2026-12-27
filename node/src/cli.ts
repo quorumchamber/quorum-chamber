@@ -26,6 +26,7 @@ import { redeemAll } from './seat/redeem.ts';
 import { seatsReport } from './seat/report.ts';
 import { opening } from './seat/guest-screen.ts';
 import { lookAhead, sit, type Ahead } from './seat/sit.ts';
+import { repo } from './repo.ts';
 import { Swarm, discover } from './floor/swarm.ts';
 import { callCounts, resumeCalls, type CallCounts } from './floor/carry.ts';
 import { Checkpoint, FIRST, LAYERS, PER } from './glm/checkpoint.ts';
@@ -113,6 +114,7 @@ const HELP = `${NAME} ${VERSION}: one mixture-of-experts model, held seat by sea
   ${CLI} ask "<question>"        ask the live model from here, or about a file: ${CLI} ask "who signed it" < contract.txt
   ${CLI} how <tool> <question>   ask this computer's own manuals: ${CLI} how tar extract into another folder
   ${CLI} fits [16,24]            how much of GLM-5.2 this computer could hold, or a few with so many GB
+  ${CLI} repo [folder]           could GLM-5.2 read all of this code at once? Counted here. Or ask: ${CLI} repo "how do I build it"
 
   ${CLI} claim  --seats 0-7 [--wallet <keypair.json>] [--node-key <keypair.json>] [--endpoint https://… | --relay https://…]
   ${CLI} seat   [--authority <wallet address>] [--node-key <keypair.json>] [--redeem-every 600] [--rpc-budget 60] [--let-sleep]
@@ -145,6 +147,9 @@ for sending in bulk. The node key pays the fee for each redeem, so give it a lit
 
 how sends the manual of that tool and your question to the live demo, and nothing else. A small open model picks the option,
 and what you read is the manual's own words. A tool without a manual is asked for its --help.
+
+repo counts a project in GLM-5.2's own tokens on this computer and sends nothing. With a question it sends the README and
+docs, not the code, to the live demo, where a small open model answers and shows the line it went by.
 
 expert reads about 75 MB of GLM-5.2 from the model's own published files, packs it to 20 MB, checks it against the number
 on Solana for all 19,200 seats and compares its answers with the original's. It needs no wallet and signs nothing.
@@ -507,6 +512,7 @@ async function main() {
   const raw = process.argv.slice(2), { cmd, flags } = parse(raw);
   // A question about a tool may have options in it: how rsync what does --delete do
   if (raw[0] === 'how' && raw.length > 3 && !raw[1].startsWith('-')) return how(raw.slice(1));
+  if (raw[0] === 'repo' && raw.length > 2 && !raw[1].startsWith('-') && !['--help', '-h'].includes(raw.at(-1)!)) return repo(raw.slice(1));
   // Asked about, a command isn't run: claim signs, and sit starts working.
   if (flags.help !== undefined || cmd.includes('-h')) return console.log(HELP);
   if (flags.version !== undefined) return console.log(VERSION);
@@ -525,6 +531,7 @@ async function main() {
     case 'relay': return runRelay(flags);
     case 'expert': return expert(flags, cmd[1]);
     case 'fits': return fits(cmd.slice(1).join(','));
+    case 'repo': return repo(cmd.slice(1));
     case 'version': return console.log(VERSION);
     default: console.log(HELP);
   }

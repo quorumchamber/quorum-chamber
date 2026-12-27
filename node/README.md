@@ -236,6 +236,18 @@ npx quorumchamber fits 16,24,64
 
 It draws all 19,200 experts of GLM-5.2, a dot for each, with this computer's share lit, and says how many like it could hold the whole model. It is a sum over the size of your memory, counted as if all of it were free. Nothing is read, run or sent, and GLM-5.2's seats aren't open yet.
 
+## Could GLM-5.2 read your whole project at once?
+
+```bash
+cd your-project
+npx quorumchamber repo
+npx quorumchamber repo "how do I build it"
+```
+
+The first line counts every file git keeps in GLM-5.2's own tokens and draws them, folder by folder, inside the 1,048,576 it can read at once. The counting happens on your computer and sends nothing. It reads GLM's published list of tokens once, 0.7 MB, and keeps it in `~/.quorum`.
+
+The second sends the README and the docs, not the code, to the live model, and shows the closest line next to the answer. The model that answers is a small one, not GLM-5.2, and it gets things wrong, so check what matters.
+
 ## Commands
 
 | Command | Does |
@@ -243,6 +255,7 @@ It draws all 19,200 experts of GLM-5.2, a dot for each, with this computer's sha
 | `quorum sit` | work inside the live model with no wallet (`--seats 8` for more than one, `--seat 402` for a certain one) |
 | `quorum how <tool> <question>` | ask this computer's own manual of a tool, and get the option you need in the manual's words |
 | `quorum fits [16,24]` | how much of GLM-5.2 this computer's memory could hold, or a few computers with so many GB |
+| `quorum repo [folder] [question]` | how much of what GLM-5.2 can read at once a folder of code takes, or an answer from its README and docs |
 | `quorum atlas` | every node, the seats it holds, the front bench and how much of the model is covered |
 | `quorum join` | wait for a browser wallet to claim seats for this machine, then serve them (`--authority` names the wallet) |
 | `quorum claim` | register a node and claim seats (`--seats 0-7`, `--model`, `--wallet`, `--node-key`, `--endpoint` or `--relay`) |

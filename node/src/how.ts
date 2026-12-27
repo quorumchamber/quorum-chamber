@@ -1,7 +1,7 @@
 // `quorum how tar extract into another folder`: this computer's own manual of a tool goes to the live demo with the question, and
 // the option it is about comes back in the manual's words. A tool without a manual is asked for its --help instead.
 import { execFile } from 'node:child_process';
-import { CALLER } from './asking.ts';
+import { CALLER, stopped } from './asking.ts';
 import { CLI } from './brand.ts';
 import { FLOOR_URL } from './seat/guest.ts';
 
@@ -82,6 +82,6 @@ export async function how(words: string[], out: NodeJS.WriteStream = process.std
     .catch(() => { clear(); throw new Error('the live demo cannot be reached right now'); });
   const said = await res.text();
   clear();
-  if (!res.ok) throw new Error(said.trim());
+  if (!res.ok) throw new Error(stopped(res, said) ?? said.trim());
   out.write(said);
 }

@@ -148,7 +148,8 @@ export const post = (path: string, body: unknown, o: { signal?: AbortSignal; key
 export async function told(path: 'chat' | 'early' | 'foresee' | 'sit' | 'sort' | 'typos' | 'watch', body: unknown, on: object, signal?: AbortSignal, seatKey?: string): Promise<void> {
   const res = await post(`${path === 'watch' ? '/pay' : ''}/v1/${path}`, body, { signal, key: seatKey });
   if (!res.ok || !res.body) {
-    let msg = `the floor answered ${res.status}`;
+    // What stands in front of our server takes some texts for an attack, a piece of SQL above all, and answers with a page of its own.
+    let msg = res.status === 403 ? 'the network in front of our server took that text for an attack and stopped it. It does that with some pieces of SQL. Ask in other words' : `the floor answered ${res.status}`;
     try {
       const { error } = (await res.json()) as { error?: string | { message: string } };
       msg = (typeof error === 'string' ? error : error?.message) ?? msg;
