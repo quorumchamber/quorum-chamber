@@ -99,7 +99,7 @@ export function termOut(res: ServerResponse, c: { name: string; layers: number; 
         if (!words) return write(`${MARGIN}${dim(`It read that and chose to say nothing. Ask it something else${ours ? '' : ' after /ask/'}`)}\n\n`);
         write(`\n\n${[
           `${n(words)} tokens, ${n(calls.reduce((a, b) => a + b, 0))} calls to the ${n(used)} seats lit above, ${d.tokPerSec.toFixed(1)} tokens a second`,
-          `${n(d.checked)} answers worked out again here, ${d.checked === d.identical ? 'every one' : n(d.identical)} the same`,
+          `${n(d.checked)} answers worked out again by our server, ${d.checked === d.identical ? 'every one' : n(d.identical)} the same`,
           ...(ours ? [] : ['Ask it something else after /ask/, or hold a seat: quorumchamber.com/seat']),
         ].map((l) => MARGIN + dim(l)).join('\n')}\n\n`);
       }
