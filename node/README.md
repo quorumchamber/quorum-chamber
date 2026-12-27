@@ -206,11 +206,24 @@ quorum ask "hello" --model 2 --tab <n> --wallet id.json --tokens 32
 
 It prints the tokens, then each node that answered, how many calls it served, what it is owed and whether it was dropped.
 
+## Ask your own manuals
+
+The option you need is in a manual on this computer already. Name the tool and say what you want from it:
+
+```bash
+npx quorumchamber how tar extract into another folder
+npx quorumchamber how git rebase keep merges
+npx quorumchamber how docker run remove it when it exits
+```
+
+The manual and your question go to the live model, and nothing else does. The model may only pick one of the options, so it cannot make one up: what you read is the manual's own words, from the version you have installed. It can still pick the wrong one, which is why the next closest option stands under it. A tool without a manual is asked for its `--help`.
+
 ## Commands
 
 | Command | Does |
 |---|---|
 | `quorum sit` | work inside the live model with no wallet (`--seats 8` for more than one, `--seat 402` for a certain one) |
+| `quorum how <tool> <question>` | ask this computer's own manual of a tool, and get the option you need in the manual's words |
 | `quorum atlas` | every node, the seats it holds, the front bench and how much of the model is covered |
 | `quorum join` | wait for a browser wallet to claim seats for this machine, then serve them (`--authority` names the wallet) |
 | `quorum claim` | register a node and claim seats (`--seats 0-7`, `--model`, `--wallet`, `--node-key`, `--endpoint` or `--relay`) |

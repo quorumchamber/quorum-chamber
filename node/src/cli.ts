@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { Connection, Keypair, PublicKey } from '@solana/web3.js';
 import { CLI, HOME_DIR, NAME, VERSION } from './brand.ts';
+import { how } from './how.ts';
 import { keypairFor, loadKeypair, ownKeypair, signer } from './keys.ts';
 import { bitmapLen, bitsOf, hasBit, ins, pda, seatCount, type ConfigAccount, type ModelAccount, type NodeAccount } from './chain/program.ts';
 import { ChainReader, maskRpc } from './chain/reader.ts';
@@ -107,6 +108,7 @@ const HELP = `${NAME} ${VERSION}: one mixture-of-experts model, held seat by sea
   ${CLI} key --friend            a link that lets a friend ask on your seats: 2,000 tokens a day, or --friend 5000
   ${CLI} atlas                   who holds which seats, and the front bench
   ${CLI} expert [seat]           make one real GLM-5.2 expert into a seat here, and check it on Solana
+  ${CLI} how <tool> <question>   ask this computer's own manuals: ${CLI} how tar extract into another folder
 
   ${CLI} claim  --seats 0-7 [--wallet <keypair.json>] [--node-key <keypair.json>] [--endpoint https://… | --relay https://…]
   ${CLI} seat   [--authority <wallet address>] [--node-key <keypair.json>] [--redeem-every 600] [--rpc-budget 60] [--let-sleep]
@@ -136,6 +138,9 @@ seat connects out to it, so a machine behind a home router can hold seats. With 
 
 Every command reads --rpc (or QUORUM_RPC), else the public mainnet endpoint, which is fine for a seat or two and slow
 for sending in bulk. The node key pays the fee for each redeem, so give it a little SOL.
+
+how sends the manual of that tool and your question to the live demo, and nothing else. A small open model picks the option,
+and what you read is the manual's own words. A tool without a manual is asked for its --help.
 
 expert reads about 75 MB of GLM-5.2 from the model's own published files, packs it to 20 MB, checks it against the number
 on Solana for all 19,200 seats and compares its answers with the original's. It needs no wallet and signs nothing.
@@ -475,12 +480,15 @@ async function runRelay(f: Flags) {
 }
 
 async function main() {
-  const { cmd, flags } = parse(process.argv.slice(2));
+  const raw = process.argv.slice(2), { cmd, flags } = parse(raw);
+  // A question about a tool may have options in it: how rsync what does --delete do
+  if (raw[0] === 'how' && raw.length > 3 && !raw[1].startsWith('-')) return how(raw.slice(1));
   // Asked about, a command isn't run: claim signs, and sit starts working.
   if (flags.help !== undefined || cmd.includes('-h')) return console.log(HELP);
   if (flags.version !== undefined) return console.log(VERSION);
   switch (cmd[0]) {
     case undefined: return front(flags);
+    case 'how': return cmd.length > 2 ? how(raw.slice(1)) : console.log(`Name a tool and say what you want from it: ${CLI} how tar extract into another folder`);
     case 'sit': return sitDown(flags);
     case 'atlas': return atlas(flags);
     case 'claim': return claim(flags);

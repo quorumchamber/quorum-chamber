@@ -6,9 +6,9 @@
 import { plain, wrap } from './term.ts';
 
 export type Entry = { /** The options it is about, or nothing for a paragraph. */ head: string; text: string; section: string };
-export type Manual = { name: string; /** The `1` in tar(1). */ part: string; entries: Entry[]; words: number; does: string };
+export type Manual = { name: string; /** The `1` in tar(1), or `help`: what `docker run --help` printed, sent as docker:run(help) by src/how.ts. */ part: string; entries: Entry[]; words: number; does: string };
 
-const TOP = /^\s*([\w.+:@-]+)\((\d\w{0,4})\)(?:\s.*)?$/;
+const TOP = /^\s*([\w.+:@-]+)\((\d\w{0,4}|help)\)(?:\s.*)?$/;
 const indent = (l: string) => l.length - l.trimStart().length;
 
 /** What was sent, if it is a manual page: its first line names it, and it has a NAME of its own. */
@@ -58,7 +58,7 @@ const DULL = new Set('a an and are as at be by can do does for from how i if in 
 const SAID: Record<string, string> = {
   folder: 'directory', folders: 'directory', delete: 'remove', deleted: 'remove', erase: 'remove', bigger: 'larger size', big: 'size large', smaller: 'less size', newest: 'recently modified time sort', oldest: 'modification time sort reverse', latest: 'recently modified time', changed: 'modified modification', human: 'human-readable', people: 'human', readable: 'human', hidden: 'dot all', skip: 'exclude ignore', leave: 'exclude', without: 'exclude', uppercase: 'case', lowercase: 'case', upper: 'case', lower: 'case', several: 'parallel maxprocs', once: 'parallel simultaneously', parallel: 'maxprocs', undo: 'abort', cancel: 'abort', stop: 'abort', quit: 'abort', duplicates: 'unique repeated', replaced: 'renamed rotated', numbers: 'numeric', number: 'numeric line', everything: 'recursive all', every: 'recursive all', inside: 'recursive', names: 'filenames name', headers: 'header head', redirect: 'location redirects', redirects: 'location', password: 'encrypt password', symbolic: 'symlink symbolic', symlink: 'symbolic', shortcut: 'symbolic', total: 'summarize total', around: 'context', near: 'context', recursive: 'recursively', pretend: 'dry-run', test: 'dry-run', happen: 'dry-run would', doing: 'dry-run', watch: 'follow', key: 'identity', port: 'port',
 };
-const stem = (w: string) => w.toLowerCase().replace(/(?:ies)$/, 'y').replace(/(?:ing|ed|es|s)$/, '');
+const stem = (w: string) => w.toLowerCase().replace(/(?:ies)$/, 'y').replace(/(?:ations?|ing|ed|es|s)$/, '');
 const stems = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}-]+/u).flatMap((w) => [w, ...(w.replace(/^-+/, '').includes('-') ? w.split('-') : [])]).map((w) => w.replace(/^-+|-+$/g, '')).filter((w) => w.length > 1 && !DULL.has(w)).map(stem);
 
 /** The options that have the words of the question, or the manual's words for them, the best first. */
@@ -101,7 +101,7 @@ export function pickedIn(near: readonly Entry[], said: string): Entry | null {
 
 /** The question as it is typed behind `how`: the manual's own name stands in front of it. */
 export const taskIn = (m: Manual, q: string) => {
-  const names = [m.name, m.name.replace(/-/g, ' ')];
+  const names = [m.name, m.name.replace(/[-:]/g, ' ')];
   let t = q.trim().replace(/[?.!]+$/, '').replace(/^how\s+(?=\S)/i, '');
   for (const name of names) if (t.toLowerCase().startsWith(`${name} `)) t = t.slice(name.length + 1);
   return t.replace(/^(?:how )?(?:(?:do|can|would) (?:i|you)|to)\s+(?=\S)/i, '').trim();
@@ -110,8 +110,9 @@ export const taskIn = (m: Manual, q: string) => {
 const shown = (e: Entry, most: number) => [...wrap(plain(e.head), 76), ...wrap(plain(short(e.text, most)), 70).map((l) => `    ${l}`), ''];
 /** The answer on a terminal. `near[0]` had the most of the question's words, so where the model picked another one it is shown too. */
 export function manualSays(m: Manual, near: readonly Entry[], pick: Entry, ms: number): string {
-  const other = near[0] !== pick ? near[0] : near[1], typed = m.name.startsWith('git-') ? m.name.replace('-', ' ') : m.name;
+  const other = near[0] !== pick ? near[0] : near[1], help = m.part === 'help', typed = help ? m.name.replace(':', ' ') : /^(?:git|npm)-/.test(m.name) ? m.name.replace('-', ' ') : m.name;
   const out = ['', `${typed} ${pick.head.split(', ')[0]}`, '', ...shown(pick, 420), ...(other ? ['Also close:', '', ...shown(other, 200)] : [])];
-  out.push(...wrap(`Those are your manual’s own words. A small open model picked them out of ${m.words.toLocaleString('en-US')} in ${m.name}(${m.part}). ${(ms / 1000).toFixed(1)} s`, 76), '');
+  const words = m.words.toLocaleString('en-US');
+  out.push(...wrap(`${help ? `That is what ${typed} --help says on your computer. A small open model picked it out of ${words} words.` : `Those are your manual’s own words. A small open model picked them out of ${words} in ${m.name}(${m.part}).`} ${(ms / 1000).toFixed(1)} s`, 76), '');
   return out.map((l) => (l ? `  ${l}` : l)).join('\n') + '\n';
 }
