@@ -30,5 +30,5 @@
   .bar { gap: 0; padding: var(--s2); overflow-x: auto; scrollbar-width: none; }
   .tab, .copy { padding: 8px; font-size: 13px; min-height: 36px; }
   .tab { flex: none; }
-  .copy { min-width: 0; position: sticky; right: calc(var(--s2) * -1); background: var(--deck-2); }
+  .copy { flex: none; min-width: 62px; position: sticky; right: calc(var(--s2) * -1); background: var(--deck-2); box-shadow: -14px 0 12px var(--deck-2); }
 }
