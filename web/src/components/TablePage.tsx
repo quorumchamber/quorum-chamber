@@ -211,8 +211,8 @@ export function TablePage() {
               <p className={s.legend}><span data-how="1">asked</span> one trip each <span data-how="2">read ahead</span> and agreed <span data-how="0">the form</span> nobody asked</p>
               <div className={s.race} role="group" aria-label="Twenty-four short messy texts, asked two ways">
                 <h3>The same 24 messy texts, asked two ways</h3>
-                <p><i style={{ width: '100%' }} /><b>167.8 seconds</b> “Make a JSON list from the text above.” 217 of 238 cells right</p>
-                <p data-us=""><i style={{ width: `${(61.6 / 167.8) * 100}%` }} /><b>61.6 seconds</b> The columns as a form. 214 of 238 cells right</p>
+                <p><i style={{ width: '100%' }} /><b>163.3 seconds</b> “Make a JSON list from the text above.” 217 of 238 cells right</p>
+                <p data-us=""><i style={{ width: `${(49.6 / 163.3) * 100}%` }} /><b>49.6 seconds</b> The columns as a form. 214 of 238 cells right</p>
               </div>
               <p className={s.small}>Our own texts, one after the other on the live demo on December 27, 2026. A small test of a small model.</p>
             </div>
