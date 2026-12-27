@@ -32,7 +32,7 @@
 npx quorumchamber
 ```
 
-Press Enter and your computer takes one of the 1,024 seats of OLMoE 7B, an open model that runs live at [quorumchamber.com/live](https://quorumchamber.com/live/). No wallet, no tokens, nothing to sign.
+It's one small package, about 280 KB, and nothing else comes along with it. Press Enter and your computer takes one of the 1,024 seats of OLMoE 7B, an open model that runs live at [quorumchamber.com/live](https://quorumchamber.com/live/). No wallet, no tokens, nothing to sign.
 
 ```
   Seat 402 of 1,024
@@ -253,4 +253,4 @@ Program `GhCsXjfVD7nZdTnwYTYBMG2LpvATy7i6Ht1e5NVWr5jK` (Anchor 1.2, SBPF v3). It
 
 ## License
 
-Apache-2.0
+Apache-2.0. The parts of other people's packages that Quorum uses are in `dist/vendor`, with their licenses beside them.

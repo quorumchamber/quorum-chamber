@@ -2,6 +2,7 @@
 // practice model, then `quorum seat`, which finds by itself which model the wallet holds. Somebody opens a tab and asks, and the holder's wallet has to end up with USDC.
 //
 //   npx tsx devtools/quickstart.ts      (needs `anchor build --arch v2` in ../program first; about a minute)
+//   CLI=<folder>/node_modules/quorumchamber/dist/cli.js npx tsx devtools/quickstart.ts      the same with an installed package
 import { spawn, type ChildProcess } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -33,6 +34,7 @@ const home = () => {
 const start = (dir: string, args: string[]) => {
   const env = { ...process.env, HOME: dir, QUORUM_RPC: RPC, QUORUM_HOME: '' };
   delete (env as Record<string, string | undefined>).QUORUM_HOME;
+  if (process.env.CLI) return spawn(process.execPath, [process.env.CLI, ...args], { env });
   return spawn(join(here, '../node_modules/.bin/tsx'), [join(here, '../src/cli.ts'), ...args], { env });
 };
 
