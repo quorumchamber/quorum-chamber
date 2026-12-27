@@ -5,11 +5,13 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { Keypair, PublicKey } from '@solana/web3.js';
 import { signer } from '../src/keys.ts';
+import { Alphabet, Pen, Source, askedFor, formOf } from '../src/form.ts';
 import { makeKey } from '../src/seat/key.ts';
 import type { Replica } from '../src/floor/pool.ts';
 import { Checkpoint } from '../src/glm/checkpoint.ts';
 import { GLM54, chatTokens, introTokens, type Turn, type Words } from '../src/glm/chat.ts';
 import type { FloorShape } from '../src/glm/floor.ts';
+import { Filling } from '../src/glm/filling.ts';
 import { LiveGlm, READ } from '../src/glm/live.ts';
 import { packed } from '../src/glm/packed.ts';
 import { packExpert, seatBytes } from '../src/glm/q4.ts';
@@ -421,4 +423,87 @@ test('a holder\'s app goes before the others and may ask for longer answers, unt
   assert.equal((await left()).day.left, 0);
   assert.equal((await ask('holder', 400, key)).body.usage.completion_tokens, 160, 'after the share it is an app like any other');
   await idle(server);
+});
+
+// Ninety letters of which JSON can be made, one a token. The small model has no idea of forms, so all that is right about its answers the form does.
+const LETTERS = '{}"[]:,.-?\\ \n\'/()_+@#!$%&*=;' + '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ', DONE = 90, idOf = (c: string) => LETTERS.indexOf(c);
+const spelled = {
+  encode: (t: string) => (t === '</think>' ? [95] : MARKS.includes(t) ? [90 + MARKS.indexOf(t)] : [...t].map(idOf)), encodeText: (t: string) => [...t].map((c) => Math.max(0, idOf(c))),
+  stream: () => (i: number) => LETTERS[i] ?? '', bytesOf: (i: number) => Buffer.from(LETTERS[i] ?? ''), size: 96, marks: [90, 91, 92, 93, 94, 95],
+};
+const FORM = { type: 'array', minItems: 2, items: { type: 'object', properties: { who: { type: 'string', maxLength: 6 }, owes: { type: 'integer' }, paid: { enum: ['yes', 'not yet'] } } } };
+const FILL = { prompt: 'Ana owes 1,280 and Bo paid 40 yesterday.', form: FORM, maxTokens: 150 }, filling = { words: spelled, stops: [DONE] };
+/** The same answer with one question to the model a token: every time the whole of it is read again, and one more is asked for. */
+async function oneByOne(prompt: number[], about: string, n: number, pool: Parameters<typeof live.say>[2]) {
+  const abc = new Alphabet(spelled, [DONE]);
+  let pen = new Pen(formOf(FORM), abc, new Source(about));
+  const said: number[] = [];
+  while (said.length < n) {
+    const f = new Filling(pen, n - said.length, [DONE]), { tokens: [next] } = await live.say([...prompt, ...said], 1, pool, undefined, [DONE], undefined, undefined, { form: f });
+    if (next === DONE) break;
+    said.push(next); pen = (f as unknown as { at: { pen: Pen }[] }).at[1].pen;
+  }
+  return said.map((i) => LETTERS[i]).join('');
+}
+const asForm = [{ role: 'user' as const, content: `${FILL.prompt}\n\n${askedFor(FORM)}` }];
+
+test('a form is filled in with the words of asking a token at a time, in fewer trips', async (t) => {
+  const plan: [string, number[]][] = [['north', ALL.filter((i) => i % 2 === 0)], ['south', ALL.filter((i) => i % 2 === 1)]];
+  const c = await serve(plan, {}, filling, 0), es = await chat(c.url, FILL), rows = JSON.parse(page(es)), { data: done } = es.at(-1)!, said = es.filter((e) => e.event === 'word');
+  assert.ok(rows.length >= 2);
+  for (const r of rows) { assert.deepEqual(Object.keys(r), ['who', 'owes', 'paid']); assert.ok([...r.who].length <= 6 && Number.isInteger(r.owes) && ['yes', 'not yet'].includes(r.paid)); }
+  assert.equal(page(es), await oneByOne(chatTokens(spelled, asForm), FILL.prompt, 150, (await serve()).server.pool));
+  t.diagnostic(`${done.words} tokens, ${done.given} of them the form's, in ${done.passes} trips; ${done.right} of ${done.tried} guesses right`);
+  assert.equal(said.filter((e) => e.data.given && !e.data.stop).length, done.given);
+  assert.ok(done.given > done.words / 2 && done.passes < done.words - done.given + 2, 'what the form knows costs no trip');
+  await idle(c.server);
+  // The question is counted without the beginning of the answer, and nothing is worked out that isn't billed.
+  assert.equal(es.find((e) => e.event === 'start')!.data.read, chatTokens(spelled, asForm).length);
+  billed(c);
+});
+
+test('a machine caught in a form takes the form back with it, and the answer is the same', async () => {
+  const right = page(await chat((await serve([], {}, filling)).url, FILL)), per = s.called * (s.layers - s.dense);
+  let undone = 0;
+  for (const word of [2, 70, 100, 130, 160]) for (const rate of [1, 0.3]) {
+    const es = await chat((await serve([['b', ALL]], { b: word * per }, filling, rate)).url, FILL);
+    assert.equal(page(es), right);
+    undone += es.filter((e) => e.event === 'back' && e.data.words > 0).length;
+    assert.equal(es.at(-1)!.data.given, es.filter((e) => e.event === 'word' && e.data.given && !e.data.stop).length - gone(es));
+  }
+  assert.ok(undone > 0, 'some went back into the middle of the answer');
+});
+/** Given tokens that were taken back again. */
+const gone = (es: Event[]) => { let n = 0; const has: boolean[] = []; for (const e of es) { if (e.event === 'word' && !e.data.stop) has.push(!!e.data.given); if (e.event === 'back') n += has.splice(e.data.words).filter(Boolean).length; } return n; };
+
+test('a form is closed when the answer has no more room, and an app is told', async () => {
+  const c = await serve([], {}, filling), ask = async (url: string, max_tokens: number, more = {}) => {
+    const r = await fetch(`${url}/v1/chat/completions`, { method: 'POST', body: JSON.stringify({ model: 'glm-5.2', messages: [{ role: 'user', content: FILL.prompt }], max_tokens, response_format: { type: 'json_schema', json_schema: { name: 'owed', schema: { ...FORM, minItems: 0 } } }, ...more }) });
+    return { status: r.status, body: await r.json() };
+  };
+  let long = 0;
+  for (const n of [90, 120, 200, 480]) {
+    const { body } = await ask(c.url, n), [{ message, finish_reason }] = body.choices;
+    assert.ok(Array.isArray(JSON.parse(message.content)), message.content);
+    assert.ok(body.usage.completion_tokens <= n && body.quorum.given > 0);
+    if (finish_reason === 'length') long++;
+  }
+  assert.ok(long > 0, 'one of them had no room for all it wanted to say');
+  const little = await ask(c.url, 5);
+  assert.deepEqual([little.status, little.body.error.param], [400, 'max_tokens']); assert.match(little.body.error.message, /at least \d+ tokens/);
+  const odd = await ask(c.url, 90, { response_format: { type: 'json_schema', json_schema: { schema: { type: 'string', pattern: 'a+' } } } });
+  assert.deepEqual([odd.status, odd.body.error.code], [400, 'invalid_schema']);
+  // A tokenizer that can't tell what its tokens are made of can't fill anything in.
+  assert.equal((await ask((await serve()).url, 90)).body.error.code, 'unsupported_parameter');
+});
+
+test('a model that thinks first fills in the form after that, and thinks no longer than there is room for', async () => {
+  for (const [name, lie] of [['north', {}], ['b', { b: 300 }]] as const) for (const maxTokens of [400, 280]) {
+    const es = await chat((await serve([[name, ALL]], lie, { ...filling, speech: GLM54 }, 0.5)).url, { ...FILL, maxTokens }), answer = es.reduce((t, e) => (e.event === 'back' ? e.data.text : e.event === 'word' && !e.data.thinking ? t + e.data.text : t), '');
+    const rows = JSON.parse(answer);
+    assert.ok(rows.length >= 2 && Object.keys(rows[0]).join() === 'who,owes,paid', answer);
+    const thinking = es.filter((e) => e.event === 'word' && e.data.thinking).length;
+    assert.ok(thinking > 0);
+    if (name === 'north') assert.ok(thinking <= maxTokens / 2 + 1);
+  }
 });

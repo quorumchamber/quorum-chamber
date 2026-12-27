@@ -9,6 +9,7 @@ import { SeatPool, type PoolOptions } from '../floor/pool.ts';
 import { WORTH, type Ahead } from '../ahead.ts';
 import { FloorLayer, GLM_FLOOR, HEAD_STEP, LapGate, asPublished, chances, embed, goOn, keeps, nextToken, reading, thoughts, wanted, way, type FloorShape, type Mats, type Reading, type Source, type Stop } from './floor.ts';
 import { keepsTable, tableBytes } from './delta.ts';
+import type { Filling } from './filling.ts';
 import type { Home } from './guess.ts';
 import { indexBytes, keepsIndex, type Picked } from './seek.ts';
 import { GlmRuntime, decodeOutput, encodeInput, vectorBytes } from './runtime.ts';
@@ -37,9 +38,10 @@ export const glmWire = (hidden: number): Wire<GlmRuntime> => {
 export type SeatPick = { layer: number; seats: number[] };
 /**
  * One pass through the model: the tokens it read, the seats each layer called for them, and the word it wants next. When
- * a pass gave several words, the first has every call and the others have none.
+ * a pass gave several words, the first has every call and the others have none. `given`: a form put it there, not the model.
+ * `then`: the rest of a form that has nothing left to ask, and the end of the answer.
  */
-export type Said = { read: number[]; next: number; chance: number; calls: SeatPick[] };
+export type Said = { read: number[]; next: number; chance: number; calls: SeatPick[]; given?: true; then?: Said[] };
 
 /** Whether a prompt goes on after these tokens. */
 export const startsWith = (prompt: number[], tokens: number[]) => prompt.length > tokens.length && tokens.every((t, i) => prompt[i] === t);
@@ -94,10 +96,11 @@ export class LiveGlm {
    * Reads the prompt, many tokens at a time, then writes `n` tokens, calling the pool's seats for every expert the gates pick.
    * A prompt that starts with `begun`, or with its first `count` tokens, goes on from there; with `last` nobody else will. With
    * `ahead`, words the conversation has said before are tried early, or what the model's own guesser thinks comes next when it is at home here. `keep` gets what was read, and closes it when it is done with it.
+   * With `form` the answer is written into one, from the first word or after the model's thinking.
    */
   say(
     prompt: number[], n: number, pool: SeatPool<GlmRuntime>, onToken?: (t: Said, i: number, ms: number) => void, stops: number[] = [],
-    begun?: Begun, ahead?: Ahead, { count = begun?.tokens.length ?? 0, last = false, keep }: { count?: number; last?: boolean; keep?: (read: Begun) => void } = {},
+    begun?: Begun, ahead?: Ahead, { count = begun?.tokens.length ?? 0, last = false, keep, form }: { count?: number; last?: boolean; keep?: (read: Begun) => void; form?: Filling } = {},
   ) {
     if (!prompt.length || n < 1) throw new Error('nothing to say');
     if (prompt.length + n - 1 > this.s.window) throw new Error(`this floor reads ${this.s.window} tokens at most`);
@@ -140,6 +143,16 @@ export class LiveGlm {
     };
     const follow = async (xs: Float64Array[]) => { if (home) trail.push(...await thoughts(this.from, xs, this.s)); };
     const wants = async (xs: Float64Array[]) => (await nextToken(this.from, xs, this.s, HEAD_STEP, this.head)).map((l) => chances(l, 1)[0]);
+    /** What a form makes of a pass: what comes after each word, up to the first that isn't the one that went along. */
+    const fill = async (f: Filling, read: number[], xs: Float64Array[], calls: SeatPick[]): Promise<Said[]> => {
+      const said = has.length - prompt.length - read.length + 1, asked = read.flatMap((_, k) => (f.asked(k) ? [k] : []));
+      const got = asked.length ? await nextToken(this.from, asked.map((k) => xs[k]), this.s, HEAD_STEP, this.head) : [], out: Said[] = [];
+      for (let k = 0, right = true; k < read.length; k++) {
+        out.push({ read: [read[k]], calls: k ? [] : calls, ...(right ? f.draw(said + k, got[asked.indexOf(k)]) : { next: -1, chance: 0 }) });
+        if (right && out[k].next !== read[k + 1]) { right = false; out[k].then = f.rest(said + k + 1, out[k].next).map((d) => ({ read: [], calls: [], ...d })); }
+      }
+      return out;
+    };
     return pool.drive(prompt.slice(count), n, {
       most: READ,
       stop: (next) => stops.includes(next),
@@ -149,18 +162,21 @@ export class LiveGlm {
         const { xs, calls } = await pass(read);
         await follow(xs);
         if (!answers) return { read, next: -1, chance: 0, calls };
+        form?.alone();
+        if (form) return { ...(await fill(form, [read.at(-1)!], [xs.at(-1)!], calls))[0], read };
         const [best] = await wants([xs.at(-1)!]);
         return { read, next: best.token, chance: best.chance, calls };
       },
-      ahead: ahead && {
-        guess: (said, left) => (home ? guess(said, left) : ahead.guess([...prompt, ...said], left)),
+      ahead: (ahead || form) && {
+        guess: (said, left) => (form ? form.guess(said, left, ahead, prompt) : home ? guess(said, left) : ahead!.guess([...prompt, ...said], left)),
         step: async (read) => {
           const { xs, calls } = await pass(read);
           await follow(xs);
+          if (form) return fill(form, read, xs, calls);
           return (await wants(xs)).map((best, i) => ({ read: [read[i]], next: best.token, chance: best.chance, calls: i ? [] : calls }));
         },
         keep: (from, tokens) => back(from + tokens),
-        learn: (tried, right) => ahead.learn(tried, right),
+        learn: (tried, right) => ahead?.learn(...(form ? form.tally(right) : [tried, right] as const)),
       },
     }, onToken).then((said) => {
       // The last word was said and not read.

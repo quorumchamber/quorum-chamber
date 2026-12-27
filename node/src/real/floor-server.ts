@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { AHEAD, type Usual } from '../ahead.ts';
 import { asText, cors, json, type Out, readBody, sseOut } from '../http.ts';
 import { mcp, Sorry, type Agents } from '../mcp.ts';
-import { Alphabet, Pen, sketch, Source } from '../form.ts';
+import { Alphabet, Pen, Source, askedFor } from '../form.ts';
 import { SITE_BLOCK, openAi, readForm, refusal, Refused, type Ask, type Filled } from '../openai.ts';
 import { SeatLane } from '../seat/key.ts';
 import { agents, usualCalls } from './agent.ts';
@@ -373,8 +373,8 @@ export class FloorServer {
     const { form } = job;
     if (!form) return this.prompt(job);
     // The form stands at the end of what was asked, where a model minds it most.
-    const begun = this.tok!.encode(BEGUN), last = job.messages.at(-1)!, how = form.schema === undefined ? 'Answer with one JSON object and nothing else.' : `Answer with JSON and nothing else, like this:\n${sketch(form.schema)}`;
-    return [...this.prompt({ ...job, maxNew: (job.maxNew ?? MAX_NEW) + begun.length, messages: [...job.messages.slice(0, -1), { ...last, content: `${last.content}\n\n${how}` }] }), ...begun];
+    const begun = this.tok!.encode(BEGUN), last = job.messages.at(-1)!;
+    return [...this.prompt({ ...job, maxNew: (job.maxNew ?? MAX_NEW) + begun.length, messages: [...job.messages.slice(0, -1), { ...last, content: `${last.content}\n\n${askedFor(form.schema)}` }] }), ...begun];
   }
   private prompt(job: Pick<Job, 'messages' | 'proof' | 'window'> & { maxNew?: number }): number[] {
     const tok = this.tok!, whole = Math.min(job.window ?? this.longest, this.longest - (job.maxNew ?? MAX_NEW));

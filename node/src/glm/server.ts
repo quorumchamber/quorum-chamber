@@ -4,19 +4,22 @@
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { PoolOptions, SeatPool, SwarmEvent } from '../floor/pool.ts';
 import { cors, json, openEarly, readBody, sseOut, type Out } from '../http.ts';
-import { SITE_BLOCK, openAi, refusal, Refused } from '../openai.ts';
+import { Alphabet, Pen, Source, askedFor, type Letters } from '../form.ts';
+import { SITE_BLOCK, openAi, readForm, refusal, Refused, type Filled } from '../openai.ts';
 import type { Rounds } from '../real/second.ts';
 import { SeatLane, type Held } from '../seat/key.ts';
 import { ofUs } from '../real/ofUs.ts';
 import { GLM52, GLM54, GLM_STOPS, chatTokens, introTokens, mark, openers, type Speech, type Turn, type Words } from './chat.ts';
 import { AHEAD, Ahead } from '../ahead.ts';
+import { Filling, GIVEN } from './filling.ts';
 import { Kept } from './kept.ts';
 import { READ, startsWith, talkBytes, tokenBytes, type Begun, type LiveGlm } from './live.ts';
 import type { GlmRuntime } from './runtime.ts';
 
 export type GlmServerOptions = {
   live: LiveGlm;
-  words: Words;
+  /** Its tokenizer. One that knows the letters of every token can fill in forms. */
+  words: Words & Partial<Letters>;
   pool: Omit<PoolOptions<GlmRuntime>, 'wire' | 'onEvent'>;
   /** The pool's machines are all our own, so the intro may be read with their seats too. */
   ours?: boolean;
@@ -58,11 +61,15 @@ type Job = {
   pool: SeatPool<GlmRuntime>; heard: Heard[];
   /** Turns the words of the answer into text. */
   text: (id: number) => string;
+  /** The form its answer is written into, and the first tokens of that, which are read with the question. */
+  form?: Filling; lead: number[];
   /** The wallet whose seats let this one go first. */
   seat?: string;
 };
 
-const ROLES = ['system', 'user', 'assistant'], NEW = 160, THOUGHT = 480, AT_ONCE = 4;
+const ROLES = ['system', 'user', 'assistant'], AT_ONCE = 4;
+/** The longest answers, in tokens. Much of a form is written without asking the model, so it may be longer. */
+const NEW = 160, FORM = 480, THOUGHT = 480;
 /** The longest answer for a holder's app, in tokens. */
 const HOLDER_NEW = 1024;
 
@@ -82,6 +89,7 @@ export class GlmServer {
   /** The token that ends the thinking, for a model that writes it down. */
   private readonly thought: number;
   private readonly lane: SeatLane | null;
+  private letters: Alphabet | undefined;
 
   constructor(readonly o: GlmServerOptions) {
     this.pool = o.live.pool(o.pool);
@@ -104,7 +112,7 @@ export class GlmServer {
   /** A machine was caught, and the words from pass `to` on are worked out again without it: the asker's page drops them. */
   private back(job: Job, to: number) {
     job.heard = [];
-    job.said.length = Math.min(job.said.length, Math.max(0, to + 1 - Math.ceil((job.ids.length - job.known) / READ)));
+    job.said.length = Math.min(job.said.length, job.lead.length + Math.max(0, to + 1 - Math.ceil((job.ids.length - job.known) / READ)));
     const read = (ids: number[]) => { job.text = this.o.words.stream(); return ids.map((i) => job.text(i)).join(''); };
     if (!this.speech.thinks) return job.out.event('back', { words: job.said.length, text: read(job.said) });
     const at = job.said.indexOf(this.thought), thought = read(at < 0 ? job.said : job.said.slice(0, at));
@@ -182,30 +190,33 @@ export class GlmServer {
     let first = 0;
     if (from?.last) job.room = from.begun.pasts[0].room;
     this.served.known += job.known = from?.count ?? intro?.tokens.length ?? 0;
-    out.event('start', { read: ids.length, known: job.known, most });
+    out.event('start', { read: ids.length - job.lead.length, known: job.known, most: most + job.lead.length });
     job.text = words.stream();
+    const word = (id: number, text: string, more: object) => out.event('word', { i: said.length, id, text, ...more });
     await live.say(ids, most, job.pool, (t, _, ms) => {
       if (job.gone) throw new Error('the asker left');
       const seats = this.who(job), own = seats.own.length;
       this.served.spare += own; this.served.held += t.calls.reduce((n, c) => n + c.seats.length, 0) - own;
       if (t.next < 0) return out.event('read', { tokens: t.read.length, ms: Math.round(ms), ...seats });
       first ||= performance.now() - began;
+      // The beginning of a form was read with the question.
+      if (!said.length) for (const id of job.lead) { said.push(id); word(id, job.text(id), { stop: false, chance: 1, given: true, ms: 0, calls: [], by: {}, own: [] }); }
       const stop = stops.includes(t.next), thinking = this.speech.thinks && !said.includes(this.thought), done = thinking && t.next === this.thought;
       if (!stop) said.push(t.next);
       const text = stop || done ? '' : job.text(t.next);
       if (done) job.text = words.stream();
-      out.event('word', { i: said.length, id: t.next, stop, text, ...(thinking && { thinking }), chance: t.chance, ms: Math.round(ms), calls: t.calls, ...seats });
-    }, stops, from?.begun ?? intro, ahead, { ...from, ...(this.kept && { keep: (read: Begun) => this.keep(job, read) }) }).finally(() => { for (const k of ['passes', 'tried', 'right'] as const) this.served[k] += ahead.tally[k]; });
+      word(t.next, text, { stop, ...(thinking && { thinking }), ...(t.given && { given: true }), chance: t.chance, ms: Math.round(ms), calls: t.calls, ...seats });
+    }, stops, from?.begun ?? intro, ahead, { ...from, form: job.form, ...(this.kept && { keep: (read: Begun) => this.keep(job, read) }) }).finally(() => { for (const k of ['passes', 'tried', 'right'] as const) this.served[k] += ahead.tally[k]; });
     const ms = performance.now() - began;
     this.served.chats++; this.served.tokens += said.length; this.served.ms += Math.round(ms);
-    out.event('done', { words: said.length, ms: Math.round(ms), firstMs: Math.round(first) });
+    out.event('done', { words: said.length, ms: Math.round(ms), firstMs: Math.round(first), ...(job.form && { given: job.lead.length + job.form.given, ...ahead.tally, ...(job.form.cut && { cut: true }) }) });
   }
 
   /** Keeps what a conversation read, for the next question. One a holder answered may still be taken back, so nobody goes on from it. */
   private keep(job: Job, read: Begun) {
     if (!job.sure) return;
     job.over = true;
-    this.kept!.put(read, job.ids.length);
+    this.kept!.put(read, job.ids.length - job.lead.length);
   }
 
   async handle(req: IncomingMessage, res: ServerResponse) {
@@ -215,33 +226,34 @@ export class GlmServer {
     if (req.method === 'GET' && pathname === '/v1/status') return json(res, 200, this.status());
     if (this.o.rounds && req.method === 'GET' && pathname === '/v1/holders') return json(res, 200, this.o.rounds.seated(searchParams.get('wallet')));
     if (this.lane && req.method === 'GET' && pathname === '/v1/key') return this.showKey(req, res);
-    if (await openAi(req, res, pathname, { id: this.speech.name, owner: this.speech.owner, since: this.started, take: (ask, key) => { if (ask.form) throw new Refused('response_format is not something this floor does yet', 400, 'unsupported_parameter', 'response_format'); return this.take(ask.turns, ask.most, key); } }, bySite ? SITE_BLOCK : 0)) return;
+    if (await openAi(req, res, pathname, { id: this.speech.name, owner: this.speech.owner, since: this.started, take: (ask, key) => this.take(ask.turns, ask.most, key, ask.form) }, bySite ? SITE_BLOCK : 0)) return;
     if (req.method !== 'POST' || pathname !== '/v1/chat') return json(res, 404, { error: 'not found' });
-    let turns: Turn[], most: unknown;
+    let turns: Turn[], most: unknown, schema: unknown;
     try {
-      const body = JSON.parse((await readBody(req, 256 * 1024)).toString('utf8')) as { messages?: unknown; prompt?: unknown; maxTokens?: unknown };
+      const body = JSON.parse((await readBody(req, 256 * 1024)).toString('utf8')) as { messages?: unknown; prompt?: unknown; maxTokens?: unknown; form?: unknown };
       turns = Array.isArray(body.messages) ? (body.messages as Turn[]) : [{ role: 'user', content: body.prompt as string }];
-      most = body.maxTokens;
+      most = body.maxTokens; schema = body.form;
     } catch { return json(res, 400, { error: 'body must be JSON: {messages:[{role,content}]} or {prompt}' }); }
     if (!turns.length || turns.at(-1)?.role !== 'user' || turns.some((t) => !ROLES.includes(t?.role) || typeof t.content !== 'string' || !t.content)) return json(res, 400, { error: 'messages need a role and some text, and the last one is the user\'s' });
     let start: ReturnType<GlmServer['take']>;
     // The site sends the key of the seats its browser serves by itself.
-    try { start = this.take(turns, most, this.lane?.known(req.headers.authorization) ? req.headers.authorization : undefined); } catch (e) { if (e instanceof Refused) return json(res, e.status, { error: e.message }); throw e; }
+    try { start = this.take(turns, most, this.lane?.known(req.headers.authorization) ? req.headers.authorization : undefined, schema === undefined ? undefined : readForm({ type: 'json_schema', json_schema: { schema } })); } catch (e) { if (e instanceof Refused) return json(res, e.status, { error: e.message }); throw e; }
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
     res.on('close', start(sseOut(res)));
   }
 
   /** Looks a conversation over, and gives back what puts it in line. That returns what stops its answer. */
-  private take(turns: Turn[], wanted: unknown, key?: string): (out: Out) => () => void {
+  private take(turns: Turn[], wanted: unknown, key?: string, form?: Filled): (out: Out) => () => void {
     const pass = this.lane?.read(key) ?? null, ahead = !!pass && this.lane!.ahead(pass);
     if (ahead && this.lane!.full(pass, [...this.active, ...this.line])) throw new Refused('two of your questions are being answered already; ask again when one is done', 429, 'busy');
     if (!ahead && this.line.length >= (this.o.queue ?? 6)) throw new Refused('many people are asking right now; try again in a minute', 429, 'busy');
-    const { intro, words, live, longest = live.s.window } = this.o, top = (ahead ? HOLDER_NEW : NEW) + (this.speech.thinks ? THOUGHT : 0), most = Math.max(1, Math.min(top, Math.floor(Number(wanted ?? top)) || top));
-    const ids = chatTokens(words, [...(intro && turns[0].role !== 'system' && turns.some((m) => m.role === 'user' && ofUs(m.content)) ? [{ role: 'system' as const, content: intro }] : []), ...turns], this.speech);
+    const { intro, words, live, longest = live.s.window } = this.o, top = (ahead ? HOLDER_NEW : form ? FORM : NEW) + (this.speech.thinks ? THOUGHT : 0), most = Math.max(1, Math.min(top, Math.floor(Number(wanted ?? top)) || top));
+    const ids = chatTokens(words, [...(intro && turns[0].role !== 'system' && turns.some((m) => m.role === 'user' && ofUs(m.content)) ? [{ role: 'system' as const, content: intro }] : []), ...(form ? [...turns.slice(0, -1), { ...turns.at(-1)!, content: `${turns.at(-1)!.content}\n\n${askedFor(form.schema)}` }] : turns)], this.speech);
     if (ids.length + most > longest) throw new Refused(`that is ${ids.length} tokens; this conversation can be ${longest - most} at most`, 400, 'context_length_exceeded', 'messages');
+    const filled = form && this.fill(form, turns.at(-1)!.content, most), lead = filled?.lead ?? [];
     return (to) => {
       const out = pass ? this.lane!.count(pass, to) : to;
-      const job: Job = { ...(ahead && { seat: pass.who }), ids, known: 0, sure: true, most, out, gone: false, said: [], heard: [], text: () => '', pool: this.pool.talk((e) => this.hear(job, e)) };
+      const job: Job = { ...(ahead && { seat: pass.who }), ids: [...ids, ...lead], known: 0, sure: true, most: most - lead.length, form: filled?.form, lead, out, gone: false, said: [], heard: [], text: () => '', pool: this.pool.talk((e) => this.hear(job, e)) };
       // Holders go before the others, in the order they came.
       const at = ahead ? this.line.findIndex((j) => !j.seat) : -1, place = at < 0 ? this.line.length : at;
       this.line.splice(place, 0, job);
@@ -250,6 +262,16 @@ export class GlmServer {
       this.run();
       return () => { job.gone = true; };
     };
+  }
+
+  /** A form ready to be filled in with `most` tokens. A model that thinks first may do that with half of them. */
+  private fill({ form, schema }: Filled, about: string, most: number): { form: Filling; lead: number[] } {
+    const { words, stops = this.speech.stops ?? GLM_STOPS } = this.o, letters = words as Letters;
+    if (!words.bytesOf || !stops.length) throw new Refused('response_format is not something this floor does yet', 400, 'unsupported_parameter', 'response_format');
+    const pen = new Pen(form, (this.letters ??= new Alphabet(letters, stops)), new Source(about)), think = this.speech.thinks ? Math.min(THOUGHT, most >> 1) : 0, lead: number[] = [];
+    if (pen.shortest > most - think - 1) throw new Refused(`this form needs an answer of at least ${pen.shortest + (think ? think + 1 : 0)} tokens`, 400, 'context_length_exceeded', 'max_tokens');
+    if (!think) for (let id; lead.length < GIVEN && !pen.full && (id = pen.next(most - lead.length)) !== undefined;) lead.push(id);
+    return { form: new Filling(pen, most - lead.length, stops, think ? { token: this.thought, by: think } : undefined), lead };
   }
 
   /** Reads the intro once, for every conversation to go on from. */

@@ -300,6 +300,9 @@ export class Source {
   more(at: number) { return (at <= this.asks ? this.asks : this.text.length) - at > 12; }
 }
 
+/** What a model is told about the form, under the question. Without a schema any JSON will do. */
+export const askedFor = (schema?: unknown) => (schema === undefined ? 'Answer with one JSON object and nothing else.' : `Answer with JSON and nothing else, like this:\n${sketch(schema)}`);
+
 /** One answer being written into a form. */
 export class Pen {
   private places: Place[];
@@ -380,8 +383,10 @@ export class Pen {
     if (at) this.read = this.source!.here(at.source, at.at + v.length);
   }
 
-  private copy(): Pen {
+  /** The same form, as far as it is written, to go on with apart from this one. */
+  copy(): Pen {
     const p = new Pen(NOTHING, this.abc, this.source);
+    p.given = this.given;
     p.spare = this.spare; p.shortest = this.shortest; p.places = this.places; p.due = [...this.due]; p.cut = this.cut; p.said = this.said.slice(Math.max(0, this.from)); p.from = this.from < 0 ? -1 : 0; p.read = this.read;
     for (const [k, v] of this.long) p.long.set(k, v);
     return p;

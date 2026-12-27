@@ -449,7 +449,7 @@ export class SeatPool<Copy> {
    * touched and computes from there without it. A step is one token, or as much of the prompt as the model reads at once.
    * Words that were guessed right are steps of their own that took no time.
    */
-  async drive<T extends { next: number }, Mark>(prompt: number[], n: number, m: Machine<T, Mark>, onStep?: (t: T, i: number, ms: number) => void) {
+  async drive<T extends { next: number; /** What follows by itself, without another step. */ then?: T[] }, Mark>(prompt: number[], n: number, m: Machine<T, Mark>, onStep?: (t: T, i: number, ms: number) => void) {
     const most = m.most ?? 1, inputs: number[][] = Array.from({ length: Math.ceil(prompt.length / most) }, (_, k) => prompt.slice(k * most, (k + 1) * most));
     const reads = inputs.length;
     let total = reads + n - 1;
@@ -468,7 +468,7 @@ export class SeatPool<Copy> {
         const ms = performance.now() - t0, wrong = guesses.findIndex((g, k) => g !== said[k].next || m.stop?.(g)), right = wrong < 0 ? guesses.length : wrong;
         if (guesses.length) m.ahead!.keep(before[i], right + 1);
         if (i >= reads) m.ahead?.learn?.(guesses.length, right);
-        for (const [k, t] of said.slice(0, right + 1).entries()) {
+        for (const [k, t] of [...said.slice(0, right + 1), ...(said[right].then ?? [])].entries()) {
           traces[i] = t;
           touched[i] = this.touched;
           if (i + 1 >= reads) { inputs[i + 1] = [t.next]; if (m.stop?.(t.next)) total = i + 1; }

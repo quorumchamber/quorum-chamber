@@ -21,6 +21,7 @@
   },
   "files": [
     "dist",
+    "!dist/glm/filling.js",
     "!dist/glm/floor-threads.js",
     "!dist/glm/guess.js",
     "!dist/glm/hall.js",

@@ -124,9 +124,10 @@ function told(res: ServerResponse, stream: boolean, fill: number, quit: () => vo
       }
       if (name === 'error') fail(STOPPED);
       if (name !== 'done') return;
-      stop ||= d.stopped === true;
+      stop = d.cut !== true && (stop || d.stopped === true);
       for (const m of (d.machines ?? []) as { label: string; thisChat: string }[]) calls[m.label] = Number(m.thisChat);
       if (d.checked !== undefined) extra = { checked: d.checked, identical: d.identical, fingerprint: d.fingerprint, ...(d.given && { given: d.given }) };
+      else if (d.given) extra = { given: d.given };
       over = true;
       say.over({ said, thought, stop, read, known, words, quorum: { seat_calls: calls, ...extra } });
     },
