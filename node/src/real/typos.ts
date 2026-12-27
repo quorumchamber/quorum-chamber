@@ -12,7 +12,9 @@ export type Mind = { pos: () => number; read: (ids: number[]) => Promise<Float64
 
 const groups = (all: string) => all.split(', ').map((g) => new Set(g.split(' ')));
 /** Words that get mistaken for each other, and forms of the same word. */
-const FORMS = groups("is are was were am be been being, has have had, do does did, a an, of have, of off, who how whom which that what, their there they're they, to too two, then than, me i my, not no now know, us our we, our are hour, he his him, she her, your you're you, its it's it, less fewer, accept except, where were we're wear, whose who's, from form, by buy bye, go goes went gone, get gets got, sea see, sum some, son sun, new knew, hole whole, one won, eight ate, for four, right write, hear here, week weak, wait weight, course coarse, quite quiet, piece peace, thing think, say said says, sent send, eat ate eaten");
+const FORMS = groups("is are was were am be been being, has have had, do does did, a an, of have, of off, who how whom which that what, their there they're they, to too two, then than, me i my, not no now know, us our we, our are hour, he his him, she her, your you're, its it's, less fewer, accept except, where were we're wear, whose who's, from form, by buy bye, go goes went gone, get gets got, sea see, sum some, son sun, new knew, hole whole, one won, eight ate, for four, right write, hear here, week weak, wait weight, course coarse, quite quiet, piece peace, thing think, say said says, sent send, eat ate eaten, mist missed, past passed, witch which, brake break, threw through, leek leak, meet meat, tale tail, sale sail, role roll, steal steel, waist waste, allowed aloud, board bored, cell sell, dear deer, die dye, fair fare, flour flower, great grate, hair hare, heal heel, knight night, made maid, mail male, pain pane, pair pear, plain plane, poor pour pore, principal principle, rain reign, road rode, root route, sight site cite, sore soar, stair stare, throne thrown, wander wonder, wood would, loose lose lost, choose chose chosen, breath breathe, desert dessert, later latter, moral morale, lead led, lay lie, sit seat set, bring brought, buy bought, catch caught, teach taught, think thought, tell told, take took taken, come came, see saw seen, write wrote written, speak spoke spoken, break broke broken, run ran, begin began begun")
+/** Written without the apostrophe these are words too, so what the model makes of them is asked first. */
+const APART = new Map([['your', 'you\'re'], ['its', 'it\'s'], ['were', 'we\'re'], ['there', 'they\'re'], ['their', 'they\'re'], ['whose', 'who\'s'], ['lets', 'let\'s'], ['wont', 'won\'t'], ['cant', 'can\'t'], ['ill', 'I\'ll'], ['id', 'I\'d'], ['im', 'I\'m'], ['ive', 'I\'ve']]);;
 /** Forms that are often both right: the model has to be surer. */
 const LOOSE = groups('a an the, this these that those, much many, good well, in on at, for to, will would, can could');
 /** Written with a capital wherever they stand. */
@@ -44,8 +46,8 @@ export function steps(a: string, b: string): number {
 /** The same word the way London and New York write it. */
 const over = (s: string) => s.replace(/(?<=\p{L}{2})our/gu, 'or').replace(/(?<=\p{L}{2})(is|ys)(?=(e|ed|es|er|ers|ing|ation|ations)$)/u, (x) => (x === 'is' ? 'iz' : 'yz')).replace(/(?<=\p{L}{2})tre(s?)$/u, 'ter$1').replace(/ogue(s?)$/, 'og$1').replace(/enc(?=es?$)/, 'ens').replace(/ll(?=(ed|ing|er|ers)$)/, 'l').replace(/mme(s?)$/, 'm$1').replace(/^grey/, 'gray').replace('yoghurt', 'yogurt').replace(/^cheque/, 'check').replace(/^tyre/, 'tire').replace(/^mum/, 'mom').replace(/aeo|ae|oe/, (x) => (x === 'aeo' ? 'eo' : 'e')).replace(/^learnt$|^burnt$|^dreamt$|^spelt$/, (x) => `${x.slice(0, -1)}ed`);
 
-/** How much surer the model has to be of a word that looks alike, one of the same family, one that only starts alike (more when what stands there is a common word itself), and one that isn't there. */
-const NEAR = 1, FORM = 2, FAR = 2.5, KNOWN = 6, MISSING = 5;
+/** How much surer the model has to be of a word that looks alike, one of the same family, one that only starts alike, one that could stand there too, and one that isn't there. */
+const NEAR = 1, FORM = 2, FAR = 2.5, LIKELY = 4, KNOWN = 6, MISSING = 5;
 /** How much surer of `b` than of `a` the model has to be before `b` counts as the same word put right. Infinity: another word. */
 export function bar(a: string, b: string, common = false): number {
   const x = a.toLowerCase(), y = b.toLowerCase(), plain = (s: string) => s.replace(/['\s-]/g, '');
@@ -57,20 +59,20 @@ export function bar(a: string, b: string, common = false): number {
   if (over(x) === over(y)) return Infinity;
   const n = steps(plain(x), plain(y)), long = Math.max(x.length, y.length);
   if (n === 1 && long > 3 || n === 2 && long > 5 || n === 3 && long > 8) return NEAR;
-  if (n === 2 && long > 3) return FORM;
+  if (n === 2 && long > 3 && x[0] === y[0]) return common ? LIKELY : FORM;
   if (n === 1 && long === 3) return common ? KNOWN : NEAR;
-  return x[0] === y[0] && n / long <= 0.75 && long > 3 ? (common ? KNOWN : FAR) : Infinity;
+  return x[0] === y[0] && n / long <= 0.75 && long > 3 && !common ? FAR : Infinity;
 }
 
 const sum = (l: Float64Array, ok?: boolean[]) => { let max = -Infinity, n = 0; for (let i = 0; i < l.length; i++) if ((!ok || ok[i]) && l[i] > max) max = l[i]; for (let i = 0; i < l.length; i++) if (!ok || ok[i]) n += Math.exp(l[i] - max); return max + Math.log(n); };
 const top = (l: Float64Array, ok?: boolean[]) => { let b = -1; for (let i = 0; i < l.length; i++) if ((!ok || ok[i]) && (b < 0 || l[i] > l[b])) b = i; return b; };
 
-export async function* mend(o: { ids: readonly number[]; first: Float64Array; mind: Mind; vocab: Vocab; say: (ids: number[]) => string; spell: (text: string) => number[] }): AsyncGenerator<Mend> {
+export async function* mend(o: { ids: readonly number[]; /** What the model wants before each of them and behind the last: they are read already. */ after: Float64Array[]; mind: Mind; vocab: Vocab; say: (ids: number[]) => string; spell: (text: string) => number[] }): AsyncGenerator<Mend> {
   const { ids, mind, vocab: v, say } = o, words = wordsIn(ids, v), spell = (w: number) => say(ids.slice(...words[w]) as number[]).trim(), goesOn = (id: number) => v.letters[id] && !/^\s/.test(v.text[id]) || /^['’-]\p{L}*$/u.test(v.text[id]);
   /** `put`: the word a missing one was put in front of. It isn't done twice. */
-  let at = 0, put = -1, first = o.first;
+  let at = 0, put = -1, start = 0, base = mind.pos() - ids.length, after = o.after;
   while (at < words.length) {
-    const start = words[at][0], base = mind.pos(), rest = ids.slice(start), after = [first, ...await mind.read(rest)], wants = (k: number) => after[k - start], place = (k: number) => base + k - start;
+    const wants = (k: number) => after[k - start], place = (k: number) => base + k - start;
     /** What the model writes from token `k` on until its word is over, and what it would write behind it. */
     const write = async (k: number, id: number, more = 0) => {
       const read = mind.aside(place(k)), out: number[] = [];
@@ -112,6 +114,14 @@ export async function* mend(o: { ids: readonly number[]; first: Float64Array; mi
       const marks = (many: number) => { const [a] = bare(word), [, , z] = bare(spell(w + many - 1)); return [a, z]; };
       if (twice && prev !== 'that' && prev !== 'had' && own < -2) { set(1, '', []); continue; }
       if (!now) continue;
+      // “your ever in town”: with its apostrophe, if the model finds that likelier.
+      const apart = APART.get(core.toLowerCase());
+      if (apart && miss === from) {
+        const [one, ...more] = o.spell((opens ? ' ' : '') + apart), read = mind.aside(place(from));
+        let odds = l[one] - sum(l, ok), k = one;
+        for (const id of more) { const a = await read(k); odds += a[id] - sum(a); k = id; }
+        if (odds - own > FORM) { const [a, z] = marks(1); set(1, a + (/^\p{Lu}/u.test(core) ? apart[0].toUpperCase() + apart.slice(1) : apart) + z, [one, ...more]); continue; }
+      }
       // “some one”: the model would have written the two in one.
       if (next && low === (core + next).toLowerCase() && margin > 1) { const [a, z] = marks(2); set(2, a + now + z, [...kept, ...wrote.out]); continue; }
       // “alot”: it would have written it in two. “dont”: so it would, but this is not how it was meant.
@@ -138,9 +148,12 @@ export async function* mend(o: { ids: readonly number[]; first: Float64Array; mi
     const fix = did as (Mend & { ids: number[] }) | null;
     if (!fix) return;
     const { ids: tokens, ...said } = fix, from = words[fix.word][0], tail = fix.words ? [...ids.slice(...words[fix.word + fix.words - 1])].slice(-1).filter((id) => fix.now && !v.letters[id]) : [];
+    // What comes behind it is read again, with the word put right in front.
+    const all = [...tokens, ...tail], here = wants(from), next = words[fix.word + fix.words]?.[0] ?? ids.length, rest = ids.slice(next);
     mind.back(place(from));
-    const all = [...tokens, ...tail];
-    first = all.length ? (await mind.read(all)).at(-1)! : wants(from);
+    const got = all.length + rest.length ? await mind.read([...all, ...rest]) : [];
+    after = all.length ? got.slice(all.length - 1) : [here, ...got];
+    [start, base] = [next, mind.pos() - rest.length];
     if (!fix.words) put = fix.word;
     yield said;
     at = fix.word + fix.words;

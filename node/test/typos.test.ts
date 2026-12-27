@@ -7,9 +7,10 @@ import { randomChamber } from './random-moe.ts';
 test('a word put right is told from another word', () => {
   const same = (a: string, b: string) => bar(a, b) < Infinity;
   for (const [a, b] of [['recieved', 'received'], ['dont', 'don\'t'], ['alot', 'a lot'], ['there', 'they\'re'], ['witch', 'which'], ['brake', 'break'], ['teached', 'taught'], ['i', 'I'], ['september', 'September'], ['should', 'shoulder'].reverse(), ['is', 'are']]) assert.ok(same(a, b), `${a} ${b}`);
-  for (const [a, b] of [['brings', 'attracts'], ['fry', 'sauté'], ['Thanks', 'thanks'], ['v2', 'v3'], ['ten', '10'], ['big', 'large']]) assert.ok(!same(a, b), `${a} ${b}`);
+  for (const [a, b] of [['brings', 'attracts'], ['fry', 'sauté'], ['Thanks', 'thanks'], ['v2', 'v3'], ['ten', '10'], ['in', 'find'], ['big', 'large']]) assert.ok(!same(a, b), `${a} ${b}`);
   for (const [a, b] of [['colour', 'color'], ['organise', 'organize'], ['neighbours', 'neighbors'], ['centre', 'center'], ['travelling', 'traveling'], ['yoghurt', 'yogurt'], ['programme', 'program']]) assert.ok(!same(a, b) && !same(b, a), `${a} is as good as ${b}`);
-  assert.ok(bar('recieved', 'received') < bar('teached', 'taught') && bar('teached', 'taught') < bar('mine', 'my', true) && bar('this', 'these') > bar('its', 'it\'s'));
+  assert.ok(bar('recieved', 'received') < bar('teached', 'taught') && bar('this', 'these') > bar('its', 'it\'s'));
+  for (const [a, b] of [['town', 'the'], ['Mine', 'My'], ['this', 'tea']]) assert.equal(bar(a, b, true), Infinity, `${a} is a word as it is`);
   assert.deepEqual([steps('teh', 'the'), steps('kitten', 'sitting'), steps('', 'ab')], [1, 3, 2]);
   assert.deepEqual([bare('“there,”'), bare('don’t'), bare('...')], [['“', 'there', ',”'], ['', 'don’t', ''], ['...', '', '']]);
 });
@@ -35,7 +36,8 @@ async function told(wrong: string, right: string, likes: (word: string) => numbe
   // Where it stands in the right sentence: as far as what it has read agrees with it, word for word or misspelled.
   const wants = (read: number[]) => Float64Array.from({ length: size }, (_, id) => (id === (goal[read.length] ?? size - 1) ? 12 : likes(words[id] ?? '')));
   const fixes: Mend[] = [];
-  for await (const m of mend({ ids: idsOf(wrong), first: wants([]), vocab, say: (t) => t.map((id) => words[id] ?? '\n').join(''), spell: idsOf, mind: {
+  const ids = idsOf(wrong), after = [wants([]), ...ids.map((id) => { had.push(id); return wants(had); })];
+  for await (const m of mend({ ids, after, vocab, say: (t) => t.map((id) => words[id] ?? '\n').join(''), spell: idsOf, mind: {
     pos: () => had.length, back: (n) => { had.length = n; },
     read: async (ids) => { reads.push(ids.length); return ids.map((id) => { had.push(id); return wants(had); }); },
     aside: (at) => { const on = had.slice(0, at); return async (id) => { on.push(id); return wants(on); }; },
@@ -46,8 +48,8 @@ async function told(wrong: string, right: string, likes: (word: string) => numbe
 test('only the wrong words are written, with the marks that stood around them', async () => {
   const { fixes, reads } = await told('We recieved it, thanks too you.', 'We received it, thanks to you.');
   assert.deepEqual(fixes.map((f) => [f.word, f.words, f.now]), [[1, 1, 'received'], [4, 1, 'to']]);
-  // The whole sentence once, then a word put right and what comes after it.
-  assert.deepEqual(reads, [8, 1, 6, 1, 2]);
+  // The word put right and what comes after it, each time.
+  assert.deepEqual(reads, [7, 3]);
   assert.deepEqual((await told('It was broken, again.', 'It was broken again.')).fixes, [], 'its commas are not ours');
 });
 

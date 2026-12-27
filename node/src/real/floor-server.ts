@@ -708,7 +708,7 @@ export class FloorServer {
     const c = this.o.c, tok = this.tok!, talk = this.chamber!.talk(), t0 = performance.now(), n = o.start.length, vocab = (this.vocab ??= vocabOf(tok, c.vocab));
     const kept = this.contexts.take(o.start, n - 1), mind = kept ?? new Session(c, undefined, this.roomy(n));
     let calls = 0, trips = 0, read = 0, next = 0, fixes = 0;
-    const go = async (s: Session, tokens: number[], each: boolean) => {
+    const go = async (s: Session, tokens: number[], each: boolean | number[]) => {
       if (job.gone) throw new Error('the asker left');
       const r = await (this.together ? this.together.forward(s, tokens, talk.call, each) : forward(this.a, this.floor!, s, tokens, talk.call, each));
       countSeatCalls(this.seatCallsFor(), r.routes);
@@ -721,9 +721,9 @@ export class FloorServer {
     if (kept) mind.truncate(n); else await go(mind, o.start, false);
     await Promise.all(Array.from({ length: Math.min(SORTERS, o.parts.length) }, async () => {
       while (next < o.parts.length) {
-        const part = next++, { rest, ids, words } = o.parts[part], s = mind.copy(n, this.roomy(n + rest.length + ids.length * 2 + SPELLED)), first = (await go(s, rest, false)).logits;
+        const part = next++, { rest, ids, words } = o.parts[part], s = mind.copy(n, this.roomy(n + rest.length + ids.length * 2 + SPELLED)), ends = Array.from({ length: ids.length + 1 }, (_, i) => rest.length - 1 + i), all = (await go(s, [...rest, ...ids], ends)).after, after = ends.map((k) => all[k]);
         const at = (pos: number) => { const b = s.copy(pos); return async (id: number) => (await go(b, [id], false)).logits; };
-        for await (const m of mend({ ids, first, vocab, say: (t) => tok.decode(t), spell: (t) => tok.encodeText(t), mind: { pos: () => s.pos, read: async (t) => (await go(s, t, true)).after, back: (pos) => s.truncate(pos), aside: at } })) {
+        for await (const m of mend({ ids, after, vocab, say: (t) => tok.decode(t), spell: (t) => tok.encodeText(t), mind: { pos: () => s.pos, read: async (t) => (await go(s, t, true)).after, back: (pos) => s.truncate(pos), aside: at } })) {
           fixes++;
           job.out.event('fix', { from: words[m.word].from, to: m.words ? words[m.word + m.words - 1].to : words[m.word].from, now: m.now, sure: Math.round(1000 / (1 + Math.exp(-m.margin))) / 1000 });
         }
