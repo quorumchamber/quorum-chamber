@@ -212,8 +212,8 @@ The option you need is in a manual on this computer already. Name the tool and s
 
 ```bash
 npx quorumchamber how tar extract into another folder
-npx quorumchamber how git rebase keep merges
 npx quorumchamber how docker run remove it when it exits
+npx quorumchamber how npm install as a dev dependency
 ```
 
 The manual and your question go to the live model, and nothing else does. The model may only pick one of the options, so it cannot make one up: what you read is the manual's own words, from the version you have installed. It can still pick the wrong one, which is why the next closest option stands under it. A tool without a manual is asked for its `--help`.
