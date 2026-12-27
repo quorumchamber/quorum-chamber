@@ -23,8 +23,8 @@ export type SpareOptions = {
   shape?: ExpertShape;
 };
 /** Seats to answer with, or without a vector, seats to have on disk. */
-/** With `into`, a seat's checked bytes are also written there: src/glm/hall.ts. */
-export type SpareJob = { id: number; seats: number[]; x: Uint8Array | null; into?: Uint8Array };
+/** With `into`, a seat's checked bytes go there and nowhere else: src/glm/hall.ts. */
+export type SpareJob = { id: number; seats: number[]; x: Uint8Array | null; into?: Uint8Array; /** Some thread has checked it since this start. */ sure?: boolean };
 export type SpareDone = { id: number; out: Uint8Array; read: number } | { id: number; error: string };
 export type SpareSetup = Omit<SpareOptions, 'room' | 'threads' | 'shape'> & { shape: ExpertShape; most: number };
 
@@ -38,6 +38,8 @@ export class SpareSeats {
   private readonly shape: ExpertShape;
   private next = 0;
   private closed = false;
+  /** Seats whose bytes were held against their print since this start, by whichever thread. */
+  private readonly checked = new Set<number>();
   /** Answers given, and how many of them had to wait for the disk. */
   readonly served = { calls: 0, read: 0 };
 
@@ -60,10 +62,10 @@ export class SpareSeats {
     });
   }
 
-  private async ask({ w, waiting, gone }: Thread, seats: number[], x: Uint8Array | null, into?: Uint8Array) {
+  private async ask({ w, waiting, gone }: Thread, seats: number[], x: Uint8Array | null, into?: Uint8Array, sure = false) {
     if (gone) throw gone;
     const id = this.next++;
-    return new Promise<Uint8Array>((ok, no) => { waiting.set(id, { ok, no }); w.postMessage({ id, seats, x, into } satisfies SpareJob); });
+    return new Promise<Uint8Array>((ok, no) => { waiting.set(id, { ok, no }); w.postMessage({ id, seats, x, into, sure } satisfies SpareJob); });
   }
 
   private async each(seats: number[], done: (seat: number, out: Uint8Array) => void, into?: (seat: number) => Uint8Array) {
@@ -76,8 +78,14 @@ export class SpareSeats {
   /** Checks that these seats are on disk and packs the ones that aren't, every thread at once. About 6 s a seat on one core. With `into`, each is put there too. */
   async fill(seats: number[], onSeat?: (done: number) => void, into?: (seat: number) => Uint8Array) {
     let done = 0;
-    await this.each(seats, () => onSeat?.(++done), into);
+    await this.each(seats, (seat) => { this.checked.add(seat); onSeat?.(++done); }, into);
   }
+
+  /** One seat's checked bytes, put where they are needed by the thread with the least to do: src/glm/hall.ts. */
+  bring = async (seat: number, into: Uint8Array): Promise<void> => {
+    await this.ask(this.threads.reduce((a, b) => (b.waiting.size < a.waiting.size ? b : a)), [seat], null, into, this.checked.has(seat));
+    this.checked.add(seat);
+  };
 
   /** Packs these seats whatever is on disk, keeps them, and gives the print of each: src/glm/prints.ts. */
   make = (seats: number[], onPrint: (seat: number, print: Uint8Array) => void) => this.each(seats, onPrint);

@@ -7,6 +7,10 @@
 //
 // Questions that come at the same moment, from the tokens of a prompt or from several conversations, are answered together,
 // and those for the same seat read its weights once.
+//
+// A machine with too little memory for all of them has fewer chairs than seats. The seats called lately stay, and one that is
+// called and isn't here is read off the disk straight into the chair of the one nobody has asked for the longest. GLM-5.2
+// calls again more than half of what it called a moment ago, so 40 GB of chairs spare a machine about half of the reading.
 import { quantVec } from '../real/arena.ts';
 import { silu } from '../model/exp.ts';
 import type { FloorThreads } from './floor-threads.ts';
@@ -87,6 +91,10 @@ function asSent(y: Float64Array, at: number, n: number) {
 }
 
 type Ask = { seats: number[]; x: Float64Array; ok: (outs: Float64Array[]) => void; no: (e: Error) => void };
+/** For a machine that can't have every seat in memory: how many it can, and what puts a seat's checked bytes where they go. */
+export type Chairs = { count: number; bring: (seat: number, into: Uint8Array) => Promise<unknown> };
+/** A place in memory with a seat in it: how many questions need it to stay, and when its bytes are there. */
+type Chair = { place: Place; into: Uint8Array; needed: number; here: Promise<unknown> | null };
 
 export class SeatHall {
   readonly served = { calls: 0, read: 0 };
@@ -97,8 +105,13 @@ export class SeatHall {
   private waiting: Ask[] = [];
   private soon: NodeJS.Immediate | null = null;
   private closed = false;
+  /** Who sits where, the seat asked for longest ago first, places nobody sits in, and questions waiting for enough of them. */
+  private readonly sitting = new Map<number, Chair>();
+  private readonly empty: Omit<Chair, 'needed' | 'here'>[] = [];
+  private readonly standing: { seats: number[]; ok: (c: Chair[]) => void; no: (e: Error) => void }[] = [];
+  private built = 0;
 
-  constructor(private readonly on: FloorThreads, readonly shape: ExpertShape) {
+  constructor(private readonly on: FloorThreads, readonly shape: ExpertShape, private readonly chairs?: Chairs) {
     this.desk = { shape, ctl: new SharedArrayBuffer(4 * ctlInts()), page: new SharedArrayBuffer(pageBytes(shape)) };
     on.sit(this.desk);
   }
@@ -114,12 +127,62 @@ export class SeatHall {
   /** The answers of these seats to one vector, in the order asked. */
   answer = (seats: number[], x: Float64Array): Promise<Float64Array[]> => {
     if (this.closed) return Promise.reject(new Error('the seats are closed'));
+    if (x.length !== this.shape.hidden) return Promise.reject(new Error(`a seat takes ${this.shape.hidden} values, got ${x.length}`));
+    if (this.chairs) return this.seated(seats, x);
     const absent = seats.find((s) => !this.at.has(s));
     if (absent !== undefined) return Promise.reject(new Error(`seat ${absent} is not in memory`));
-    if (x.length !== this.shape.hidden) return Promise.reject(new Error(`a seat takes ${this.shape.hidden} values, got ${x.length}`));
+    return this.asked(seats, x);
+  };
+
+  private asked(seats: number[], x: Float64Array): Promise<Float64Array[]> {
     // Not at once: others may ask in the same moment, and the machine has other things to look at between two layers.
     return new Promise((ok, no) => { this.waiting.push({ seats, x, ok, no }); this.soon ??= setImmediate(this.round); });
-  };
+  }
+
+  /** The same after every seat asked has a chair. They all keep it until the answer is there. */
+  private async seated(seats: number[], x: Float64Array): Promise<Float64Array[]> {
+    const own = [...new Set(seats)];
+    if (own.length > this.chairs!.count) throw new Error(`${own.length} seats asked at once and memory for ${this.chairs!.count}`);
+    // All of its chairs at once or none: a question with half of them could wait for one with the other half forever.
+    const mine = (!this.standing.length && this.sit(own)) || await new Promise<Chair[]>((ok, no) => { this.standing.push({ seats: own, ok, no }); });
+    try {
+      await Promise.all(mine.map((c) => c.here));
+      if (this.closed) throw new Error('the seats are closed');
+      return await this.asked(seats, x);
+    } finally { mine.forEach((c) => { c.needed--; }); this.next(); }
+  }
+  private next() {
+    for (let c: Chair[] | null; this.standing.length && (c = this.sit(this.standing[0].seats)); ) this.standing.shift()!.ok(c);
+  }
+
+  /** Gives each of these seats a chair and has the missing ones read, or does nothing when too many chairs are needed by others. */
+  private sit(own: number[]): Chair[] | null {
+    const { count, bring } = this.chairs!, others = new Set(own), leave: number[] = [], all = this.sitting.entries();
+    for (let left = own.filter((s) => !this.sitting.has(s)).length - this.empty.length - (count - this.built); left > 0;) {
+      const e = all.next();
+      if (e.done) return null;
+      const [seat, chair] = e.value;
+      if (!chair.needed && !chair.here && !others.has(seat)) { leave.push(seat); left--; }
+    }
+    for (const s of leave) { this.empty.push(this.sitting.get(s)!); this.forget(s); }
+    return own.map((s) => {
+      const c = this.sitting.get(s) ?? this.fetch(s, bring);
+      this.sitting.delete(s); this.sitting.set(s, c); // the last in the row now
+      c.needed++;
+      return c;
+    });
+  }
+  private fetch(seat: number, bring: Chairs['bring']): Chair {
+    const { place, into } = this.empty.pop() ?? (this.built++, this.on.room(seatBytes(this.shape))), c: Chair = { place, into, needed: 0, here: null };
+    this.at.set(seat, place);
+    if (this.on.job) this.lies.set(seat, this.on.at(into));
+    this.served.read++;
+    // One that can't be read leaves its chair, and is tried again the next time somebody asks it.
+    c.here = bring(seat, into).then(() => { c.here = null; }, (e: Error) => { this.forget(seat); this.empty.push({ place, into }); throw e; });
+    c.here.finally(() => this.next()).catch(() => {});
+    return c;
+  }
+  private forget(seat: number) { this.sitting.delete(seat); this.at.delete(seat); this.lies.delete(seat); }
 
   private round = () => {
     this.soon = null;
@@ -179,6 +242,6 @@ export class SeatHall {
   async close() {
     this.closed = true;
     if (this.soon) clearImmediate(this.soon);
-    this.waiting.splice(0).forEach((a) => a.no(new Error('the seats are closed')));
+    for (const a of [...this.waiting.splice(0), ...this.standing.splice(0)]) a.no(new Error('the seats are closed'));
   }
 }

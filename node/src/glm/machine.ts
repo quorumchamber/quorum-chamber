@@ -100,15 +100,15 @@ export async function prepare(o: MachineOptions) {
   const made = () => merkleRoot(seats.map((i) => Buffer.from(prints.subarray(i * PRINT, (i + 1) * PRINT)))), root = o.root ? Buffer.from(o.root, 'hex') : o.prints ? Buffer.from(GLM_ROOT, 'hex') : made();
   if (!o.prints) log(`the prints made here add up to ${made().toString('hex')}`);
   const spare = new SpareSeats({ dir: join(dir, 'seats'), prints, root, room, threads, base: source.base, shape: expert });
-  // When every seat fits in the memory given, they are kept there once and all threads work on each question. Otherwise each
-  // thread keeps some of them and reads the rest off the disk.
-  const all = seats.length * seatBytes(expert), whole = !o.shares && room >= all;
-  const floor = await FloorThreads.open(threads, widest(shape), floorBytes(shape && o.guess ? { ...shape, layers: shape.layers + 2 } : shape ?? (o.guess ? { ...GLM_FLOOR, layers: GLM_FLOOR.layers + 2 } : undefined), o.passes) + (whole ? all : 0), buildNative(join(dir, 'kernel'), log)), hall = whole ? new SeatHall(floor, expert ?? GLM_EXPERT) : null;
+  // The seats are kept in memory once, as many as fit, and all threads work on each question. When not all of them fit, the
+  // others are read off the disk as they are called.
+  const all = seats.length * seatBytes(expert), whole = !o.shares && room >= all, count = Math.floor(room / seatBytes(expert)), chairs = o.shares || whole ? undefined : { count, bring: spare.bring };
+  const floor = await FloorThreads.open(threads, widest(shape), floorBytes(shape && o.guess ? { ...shape, layers: shape.layers + 2 } : shape ?? (o.guess ? { ...GLM_FLOOR, layers: GLM_FLOOR.layers + 2 } : undefined), o.passes) + (o.shares ? 0 : whole ? all : count * seatBytes(expert)), buildNative(join(dir, 'kernel'), log)), hall = o.shares ? null : new SeatHall(floor, expert ?? GLM_EXPERT, chairs);
   let words: Awaited<ReturnType<typeof withTable>> | undefined;
   const close = async () => { words?.close(); await Promise.all([spare.close(), hall?.close()]); await floor.close(); };
   try {
-    if (!o.shares) await spare.fill(seats, now('on disk'), hall?.room.bind(hall));
-    if (hall) { await spare.close(); log('every seat is in memory'); }
+    if (!o.shares) await spare.fill(seats, now('on disk'), whole ? hall!.room.bind(hall) : undefined);
+    if (whole) { await spare.close(); log('every seat is in memory'); } else if (chairs) log(`memory for ${count.toLocaleString('en-US')} of ${seats.length.toLocaleString('en-US')} seats, the others are read when they are called`);
     words = await withTable(source, join(dir, 'floor', 'words'), shape ?? GLM_FLOOR);
     const passes = o.passes ?? (floor.bytes ? 'bytes' : 2), mats = packed(source, { shape, passes, dir: join(dir, 'floor'), threads: floor }), home = o.guess ? await atHome(words, mats, { source, dir: join(dir, 'guesser'), s: shape ?? GLM_FLOOR }) : undefined;
     if (home) log('the guesser is at home');

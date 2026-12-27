@@ -3,7 +3,7 @@
 //
 // What a seat must be comes from the chain: the model account holds the root over all its fingerprints. The list of
 // fingerprints itself can come from anywhere, because it only counts if it adds up to that root.
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { leafHash, merkleTree } from '../model/merkle.ts';
 import type { Checkpoint } from './checkpoint.ts';
@@ -77,6 +77,18 @@ export class SeatShelf<W> {
       throw e;
     }
   }
+
+  /** One seat, checked, right where it is needed: from the disk without a copy in between, or from the model when it isn't there. `sure`: it was checked before. */
+  into = async (seat: number, to: Uint8Array, sure = false): Promise<void> => {
+    const { make, dir } = this.o;
+    let fd: number | null = null, n = 0;
+    try {
+      fd = openSync(seatFile(dir, seat, make.ending), 'r');
+      if (fstatSync(fd).size === make.bytes) for (let got = 1; n < make.bytes && got; n += got) got = readSync(fd, to, n, make.bytes - n, n);
+    } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; } finally { if (fd !== null) closeSync(fd); }
+    if (n === make.bytes && (sure || this.good.has(seat) || (this.prints[seat] && make.print(seat, to).equals(this.prints[seat])))) { this.good.add(seat); return; }
+    to.set((await this.seat(seat)).bytes);
+  };
 
   private read(seat: number): Promise<W> {
     const weights = this.o.make.read(seat);
