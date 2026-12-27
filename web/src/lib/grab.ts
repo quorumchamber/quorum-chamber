@@ -4,7 +4,7 @@
 import { keywords, passages, picked, restsOn, sharesMost, type Article, type Found, type Passage } from './lookup.ts';
 
 /** What was on a page: its name, the site it is on, and its words. `part`: only what was marked with the pointer. */
-export type Grabbed = { title: string; /** Empty for a text that was pasted. */ host: string; text: string; /** All of its words, short lines and tables too, for a page short enough to be read whole. */ all: string; part?: boolean; /** Only the first of it: it was longer than what is taken. */ cut?: boolean };
+export type Grabbed = { title: string; /** Empty for a text that was pasted. */ host: string; text: string; /** All of its words, short lines and tables too, for a page short enough to be read whole. */ all: string; part?: boolean; /** The README and documents of a code project. */ code?: boolean; /** Only the first of it: it was longer than what is taken. */ cut?: boolean };
 
 const MARK = 'quorum:', /** Letters taken at most: about forty pages. */ MOST = 120_000;
 /** Letters from which a pasted text is something to ask about, and no message by itself. The box on the front page has the same number (ask.ts). */

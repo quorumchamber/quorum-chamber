@@ -1,10 +1,12 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import data from '@/data/repos.json';
+import { leaveAsk, leaveProject } from '@/lib/ask';
 import { brand } from '@/lib/brand';
-import { canPick, dropped, fromFolder, fromGitHub, listed, pickFolder, Sorry, words, type Count } from '@/lib/readRepo';
+import { canPick, dropped, fromFolder, fromGitHub, listed, pickFolder, Sorry, toldOf, words, type Count } from '@/lib/readRepo';
 import { CALLS, parts, repoOf, round, spelled, verdict, WHOLE, type Part } from '@/lib/repo';
 import { spectrumRgba } from '@/lib/spectrum';
 import { step } from '@/lib/step';
@@ -12,14 +14,17 @@ import type { Words as List } from '@/lib/words';
 import { Came } from './Came';
 import { Footer } from './Footer';
 import { Nav } from './Nav';
+import { OF_CODE } from './PageBar';
 import { Words } from './Words';
 import s from './RepoPage.module.css';
 
-type Shown = { name: string; repo: string | null; parts: Part[]; exact: boolean; files: number; left: string | null };
+type Shown = { name: string; repo: string | null; parts: Part[]; exact: boolean; files: number; left: string | null; told: Count['told'] };
+/** 301 million, 11.5 billion. */
+const many = (x: number) => (x < 1e9 ? `${n(x / 1e6)} million` : `${(x / 1e9).toLocaleString('en-US', { maximumFractionDigits: 1 })} billion`);
 const n = (x: number) => Math.round(x).toLocaleString('en-US');
 const tint = (i: number, of: number, a = 1) => spectrumRgba(of < 2 ? 0.5 : (i % 2 ? i + of : i) / (2 * of - 1), a);
-const SHELF = data.repos as { name: string; repo: string; files: number; tokens: number; parts: Part[] }[];
-const kept = (r: (typeof SHELF)[number]): Shown => ({ name: r.name, repo: r.repo, parts: r.parts, exact: true, files: r.files, left: null });
+const SHELF = data.repos as { name: string; repo: string; files: number; tokens: number; parts: Part[]; docs: string[] }[];
+const kept = (r: (typeof SHELF)[number]): Shown => ({ name: r.name, repo: r.repo, parts: r.parts, exact: true, files: r.files, left: null, told: toldOf(r.repo, r.docs) });
 const SAYS: Record<Sorry['why'], string> = {
   missing: 'GitHub shows no public code at that address. If it’s yours, pick its folder on this computer instead.',
   busy: 'GitHub lets one connection look only so often, and that’s used up for now. Try again in a while, or pick a folder on this computer.',
@@ -48,6 +53,27 @@ function Square({ parts: ps, all }: { parts: Part[]; all: number }) {
     return () => { cancelAnimationFrame(frame); watch.disconnect(); };
   }, [ps, all]);
   return <canvas ref={ref} aria-hidden="true" />;
+}
+
+/** A question about the project, taken to the live chamber with its README and documents. */
+function AskIt({ shown, busy }: { shown: Shown; busy: boolean }) {
+  const [q, setQ] = useState(''), [at, setAt] = useState<'' | 'reading' | 'none'>(''), router = useRouter(), now = useRef(shown); now.current = shown;
+  useEffect(() => setAt(''), [shown]);
+  const go = async (text: string) => {
+    if (!text.trim() || at === 'reading' || busy) return; setAt('reading'); const of = shown, says = await of.told().catch(() => ''); if (now.current !== of) return;
+    if (says.length < 200) return setAt('none');
+    step('repoask'); leaveProject({ title: of.name, host: of.repo ? 'github.com' : 'your folder', text: says }); leaveAsk(text.trim()); router.push(`/live/${new URLSearchParams(window.location.search).has('test') ? '?test' : ''}`);
+  };
+  return (
+    <section className={s.it} aria-labelledby="it-h">
+      <h2 id="it-h">Ask {shown.name} something</h2>
+      <div>
+        <form onSubmit={(e) => { e.preventDefault(); void go(q); }}><input value={q} onChange={(e) => setQ(e.target.value)} aria-label={`A question about ${shown.name}`} placeholder="How do I build it?" maxLength={300} enterKeyHint="go" /><button type="submit" className="btn btn-primary" disabled={at === 'reading' || busy}>Ask</button></form>
+        <ul>{OF_CODE.map((x) => <li key={x}><button type="button" className="btn btn-ghost" disabled={at === 'reading' || busy} onClick={() => void go(x)}>{x}</button></li>)}</ul>
+        <p role="status">{at === 'reading' ? 'Reading its README and docs' : at === 'none' ? 'There’s no README or other documentation in there to answer from.' : `GLM-5.2’s seats aren’t open yet, so a smaller open model on Quorum answers. ${shown.repo ? 'It looks your question up in the README and docs, and shows the line its answer is closest to.' : 'Your question goes to our server with the few passages of the README and docs that fit it. The rest of the folder stays here.'}`}</p>
+      </div>
+    </section>
+  );
 }
 
 const LINE = 'for (int i = 0; i < soldiers; i++) wakeUp(soldiers[i]);';
@@ -82,7 +108,7 @@ export function RepoPage() {
     try {
       const c = await count((done, of) => { if (going.current === mine) setBusy({ name, done, of }); }, mine.signal); if (going.current !== mine) return;
       const { lock, other, large } = c.left, out = [lock && `${n(lock)} lock ${lock === 1 ? 'file' : 'files'}`, other && `${n(other)} ${other === 1 ? 'file' : 'files'} that ${other === 1 ? 'isn’t' : 'aren’t'} text`, large && `${n(large)} over 4 MB`].filter(Boolean).join(', ');
-      if (repo) at(repo); show({ name, repo, parts: parts(c.counted), exact: c.exact, files: c.files, left: out || null });
+      if (repo) at(repo); show({ name, repo, parts: parts(c.counted), exact: c.exact, files: c.files, left: out || null, told: c.told });
       down();
     } catch (e) { if (going.current === mine) setWrong(e instanceof Sorry ? SAYS[e.why] : SAYS.away); } finally { if (going.current === mine) { going.current = null; setBusy(null); } }
   };
@@ -98,7 +124,7 @@ export function RepoPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const ask = (e: FormEvent) => { e.preventDefault(); look(typed); };
-  const folder = (got: { name: string; files: { path: string; file: File }[] } | null) => { if (!got) return; step('repofolder'); setTyped(''); history.replaceState(null, '', window.location.pathname); void run(got.name, null, (tell, stop) => fromFolder(got.files, tell, stop)); };
+  const folder = (got: { name: string; files: { path: string; file: File }[] } | null) => { if (!got) return; step('repofolder'); setTyped(''); history.replaceState(null, '', window.location.pathname + window.location.search); void run(got.name, null, (tell, stop) => fromFolder(got.files, tell, stop)); };
   const pick = () => { if (canPick()) void pickFolder(new AbortController().signal).then(folder, () => setWrong(SAYS.away)); else input.current?.click(); };
 
   const link = `${brand.site}/repo/${shown.repo ? `#${shown.repo}` : ''}`, called = shown.repo && SHELF.some((r) => r.repo === shown.repo) ? shown.name : shown.repo ?? 'my project';
@@ -148,16 +174,17 @@ export function RepoPage() {
                 {shown.repo && <button type="button" className="btn btn-ghost" onClick={() => void navigator.clipboard?.writeText(link).then(() => { setCopied(true); step('passed'); }, () => {})}>{copied ? 'Copied' : 'Copy the link'}</button>}
               </div>
             </div>
+            <AskIt shown={shown} busy={!!busy} />
           </div>
           <section className={s.why}>
-            <h2>Reading {called === 'my project' ? 'it' : called} once is {n((all * CALLS) / 1e6)} million calls</h2>
+            <h2>Reading {called === 'my project' ? 'it' : called} once is {many(all * CALLS)} calls</h2>
             <div>
               <p>Every token GLM-5.2 reads goes past 75 layers of experts, and 8 of 256 answer in each. That’s 600 calls a token. Quorum cuts those experts into 19,200 seats, small enough for people’s own computers, with Solana settling the calls.</p>
-              <p>GLM-5.2’s seats aren’t open yet, so it doesn’t answer here today. A smaller open model does, cut up the same way: <Link className="link" href="/live/">ask it something</Link>, or <Link className="link" href="/sit/">take one of its seats</Link>.</p>
+              <p>The smaller model that answers here is cut up the same way, and <Link className="link" href="/sit/">you can take one of its seats</Link>.</p>
             </div>
           </section>
           <Cuts />
-          <p className={s.how}>Counted with GLM-5.2’s own published list of tokens, which GLM-5.4 and GLM-4.7-Flash use as well, and checked against the published library on 7,615 texts. Pictures, lock files and other files that aren’t text are left out, and so are the folders tools fill, like node_modules. A chat adds a few tokens for each message. The projects on the shelf were counted on {new Date(`${data.counted}T00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}, and none of them has anything to do with us. Your browser asks GitHub itself; we never see which project you looked at.</p>
+          <p className={s.how}>Counted with GLM-5.2’s own published list of tokens, which GLM-5.4 and GLM-4.7-Flash use as well, and checked against the published library on 7,615 texts. Pictures, lock files and other files that aren’t text are left out, and so are the folders tools fill, like node_modules. A chat adds a few tokens for each message. The projects on the shelf were counted on {new Date(`${data.counted}T00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}, and none of them has anything to do with us. Your browser asks GitHub itself, so counting tells us nothing about the project. A question goes to our server together with the passages of the docs that fit it.</p>
         </div>
       </main>
       <Footer />

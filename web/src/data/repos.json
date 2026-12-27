@@ -38,6 +38,13 @@
      "tokens": 2530,
      "files": 3
     }
+   ],
+   "docs": [
+    "README.TXT",
+    "ipx/README",
+    "sersrc/README.TXT",
+    "linuxdoom-1.10/TODO",
+    "LICENSE.TXT"
    ]
   },
   {
@@ -72,6 +79,18 @@
      "tokens": 626,
      "files": 8
     }
+   ],
+   "docs": [
+    "README.md",
+    "CONTRIBUTING.md",
+    "Comanche055/README.md",
+    "Luminary099/README.md",
+    "LICENSE.md",
+    "Translations/CONTRIBUTING.hi_in.md",
+    "Translations/CONTRIBUTING.ko_kr.md",
+    "Translations/CONTRIBUTING.pt_br.md",
+    "Translations/CONTRIBUTING.zh_cn.md",
+    "Translations/CONTRIBUTING.zh_tw.md"
    ]
   },
   {
@@ -116,6 +135,48 @@
      "tokens": 162,
      "files": 2
     }
+   ],
+   "docs": [
+    "README.md",
+    "docs/contributing.rst",
+    "docs/design.rst",
+    "docs/installation.rst",
+    "docs/api.rst",
+    "docs/appcontext.rst",
+    "docs/async-await.rst",
+    "docs/blueprints.rst",
+    "docs/cli.rst",
+    "docs/config.rst",
+    "docs/debugging.rst",
+    "docs/errorhandling.rst",
+    "docs/extensiondev.rst",
+    "docs/extensions.rst",
+    "docs/gevent.rst",
+    "docs/index.rst",
+    "docs/lifecycle.rst",
+    "docs/logging.rst",
+    "docs/quickstart.rst",
+    "docs/reqcontext.rst",
+    "docs/server.rst",
+    "docs/shell.rst",
+    "docs/signals.rst",
+    "docs/templating.rst",
+    "docs/testing.rst",
+    "docs/views.rst",
+    "docs/web-security.rst",
+    "docs/tutorial/install.rst",
+    "LICENSE.txt",
+    "docs/deploying/apache-httpd.rst",
+    "docs/deploying/asgi.rst",
+    "docs/deploying/eventlet.rst",
+    "docs/deploying/gevent.rst",
+    "docs/deploying/gunicorn.rst",
+    "docs/deploying/index.rst",
+    "docs/deploying/mod_wsgi.rst",
+    "docs/deploying/nginx.rst",
+    "docs/deploying/proxy_fix.rst",
+    "docs/deploying/uwsgi.rst",
+    "docs/deploying/waitress.rst"
    ]
   },
   {
@@ -150,6 +211,11 @@
      "tokens": 4161,
      "files": 6
     }
+   ],
+   "docs": [
+    "Readme.md",
+    "LICENSE",
+    "History.md"
    ]
   },
   {
@@ -199,6 +265,48 @@
      "tokens": 2795,
      "files": 10
     }
+   ],
+   "docs": [
+    "README.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "compiler/README.md",
+    "CLAUDE.md",
+    "CODE_OF_CONDUCT.md",
+    "packages/dom-event-testing-library/README.md",
+    "packages/eslint-plugin-react-hooks/README.md",
+    "packages/jest-react/README.md",
+    "packages/react-art/README.md",
+    "packages/react-cache/README.md",
+    "packages/react-client/README.md",
+    "packages/react-debug-tools/README.md",
+    "packages/react-devtools-cdt-mcp/README.md",
+    "packages/react-devtools-core/README.md",
+    "packages/react-devtools-extensions/README.md",
+    "packages/react-devtools-facade/README.md",
+    "packages/react-devtools-fusebox/README.md",
+    "packages/react-devtools-inline/README.md",
+    "packages/react-devtools-shared/README.md",
+    "packages/react-devtools-shell/README.md",
+    "packages/react-devtools/README.md",
+    "packages/react-dom/README.md",
+    "packages/react-flight-server-fb/README.md",
+    "packages/react-is/README.md",
+    "packages/react-markup/README.md",
+    "packages/react-noop-renderer/README.md",
+    "packages/react-reconciler/README.md",
+    "packages/react-refresh/README.md",
+    "packages/react-server-dom-esm/README.md",
+    "packages/react-server-dom-parcel/README.md",
+    "packages/react-server-dom-turbopack/README.md",
+    "packages/react-server-dom-unbundled/README.md",
+    "packages/react-server-dom-webpack/README.md",
+    "packages/react-server/README.md",
+    "packages/react-suspense-test-utils/README.md",
+    "packages/react-test-renderer/README.md",
+    "packages/react/README.md",
+    "packages/scheduler/README.md",
+    "packages/use-subscription/README.md"
    ]
   },
   {
@@ -248,6 +356,25 @@
      "tokens": 31220,
      "files": 17
     }
+   ],
+   "docs": [
+    "README.md",
+    "CONTRIBUTING.md",
+    "INSTALL",
+    "SECURITY.md",
+    "modules/README.md",
+    "CODE_OF_CONDUCT.md",
+    "REDISCONTRIBUTIONS.txt",
+    "TLS.md",
+    "modules/vector-sets/README.md",
+    "src/commands/README.md",
+    "utils/create-cluster/README",
+    "utils/lru/README",
+    "utils/srandmember/README.md",
+    "LICENSE.txt",
+    "modules/MODULES.md",
+    "utils/graphs/commits-over-time/README.md",
+    "utils/req-res-validator/requirements.txt"
    ]
   },
   {
@@ -297,6 +424,47 @@
      "tokens": 90071,
      "files": 39
     }
+   ],
+   "docs": [
+    "README.md",
+    "autoconf/README.txt",
+    "autosetup/README.md",
+    "ext/README.md",
+    "AGENTS.md",
+    "magic.txt",
+    "doc/compile-for-unix.md",
+    "doc/compile-for-windows.md",
+    "doc/F2FS.txt",
+    "doc/json-enhancements.md",
+    "doc/jsonb.md",
+    "doc/pager-invariants.txt",
+    "doc/tcl-extension-testing.md",
+    "doc/testrunner.md",
+    "doc/trusted-schema.md",
+    "doc/vdbesort-memory.md",
+    "doc/vfs-shm.txt",
+    "doc/wal-lock.md",
+    "doc/writing-test-cases.md",
+    "autoconf/tea/README.txt",
+    "autosetup/teaish/README.txt",
+    "ext/expert/README.md",
+    "ext/fts3/README.txt",
+    "ext/icu/README.txt",
+    "ext/jni/README.md",
+    "ext/misc/README.md",
+    "ext/qrf/README.md",
+    "ext/rtree/README",
+    "ext/wasm/README.md",
+    "LICENSE.md",
+    "src/in-operator.md",
+    "tool/custom.txt",
+    "tool/dbtotxt.md",
+    "ext/wasm/api/README.md",
+    "ext/qrf/dev-notes.md",
+    "ext/rtree/visual01.txt",
+    "ext/wasm/README-dist.txt",
+    "ext/fts3/unicode/CaseFolding.txt",
+    "ext/wasm/jaccwabyt/jaccwabyt.md"
    ]
   },
   {
@@ -346,6 +514,28 @@
      "tokens": 9420,
      "files": 7
     }
+   ],
+   "docs": [
+    "README.txt",
+    "lcc/README",
+    "code/jpeg-6/README",
+    "libs/jpeg6/README",
+    "COPYING.txt",
+    "q3asm/lib.txt",
+    "q3asm/notes.txt",
+    "q3asm/ops.txt",
+    "ui/hud.txt",
+    "ui/hud2.txt",
+    "ui/ingame.txt",
+    "ui/menus.txt",
+    "lcc/src/alpha.md",
+    "lcc/src/dagcheck.md",
+    "lcc/src/mips.md",
+    "lcc/src/sparc.md",
+    "lcc/src/x86.md",
+    "lcc/src/x86linux.md",
+    "code/unix/LinuxSupport/INSTALL",
+    "code/unix/LinuxSupport/udp_wide_README.txt"
    ]
   }
  ]

@@ -6,7 +6,7 @@ import REF from '@/data/reference.json';
 import { linkOf, marksOf, MOST, newSeed, rulerOf, toldFor } from '@/lib/again';
 import { brand } from '@/lib/brand';
 import { leaveTold } from '@/lib/carry';
-import { takeAsk, takeText } from '@/lib/ask';
+import { takeAsk, takeProject, takeText } from '@/lib/ask';
 import { A_PAGE, newSoon, takeSoon } from '@/lib/begin';
 import { aboutPage, STARTERS } from '@/lib/questions';
 import { chat, FLOOR, getStatus, short, usd, verifyVoucher, type DoneEv, type Handlers, type StartEv, type Status, type TokenEv, type VoucherEv } from '@/lib/floor';
@@ -603,6 +603,8 @@ export function RealChamber() {
 
   /** A long text that came on its own is read right away, and the box stays free for the question. */
   const bring = ({ page: g, q }: NonNullable<ReturnType<typeof pasted>>) => { setPage(g); if (q) setDraft(q); step('pastein'); };
+  // The README and documents of a project, with a question about it right behind.
+  useEffect(() => { const p = takeProject(); if (p) setPage({ ...p, all: p.text, code: true }); }, []);
   // One that was pasted on the front page.
   useEffect(() => {
     const text = takeText();
@@ -625,7 +627,7 @@ export function RealChamber() {
     if (status?.phase !== 'ready' || !brought.current) return;
     const q = brought.current;
     brought.current = '';
-    ask(q);
+    if (page) void askIt(q); else ask(q);
     grid.current?.scrollIntoView({ block: 'start', behavior: reduced() ? 'auto' : 'smooth' });
   }, [status?.phase]);
 

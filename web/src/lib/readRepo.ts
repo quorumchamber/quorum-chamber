@@ -1,4 +1,5 @@
 // Counts a folder of code in GLM-5.2's tokens, in the browser: from GitHub, or from a folder on this computer. Nothing of it is sent anywhere.
+import { docs, told } from './readme';
 import { guessed, isText, filled, leftOut, some, type Entry, type Why } from './repo';
 import { Words } from './words';
 
@@ -9,13 +10,17 @@ export const words = () => list ??= (async () => {
   return new Words(new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()));
 })().catch((e) => { list = null; throw e; });
 
-export type Count = { counted: [path: string, tokens: number][]; exact: boolean; left: Record<Why, number>; files: number };
+export type Count = { counted: [path: string, tokens: number][]; exact: boolean; left: Record<Why, number>; files: number; /** What there is to answer questions from, as plain text. Empty when it has no documents. */ told: () => Promise<string> };
 export type Tell = (done: number, of: number) => void;
 /** What went wrong, in a word the page has a sentence for. */
 export class Sorry extends Error { constructor(readonly why: 'missing' | 'busy' | 'empty' | 'away') { super(why); } }
 
 const breathe = () => new Promise<void>((r) => setTimeout(r));
 const sift = (files: Entry[]) => { const left: Record<Why, number> = { lock: 0, other: 0, large: 0 }, keep = files.filter((f) => { const why = leftOut(f.path, f.size); if (why) left[why]++; return !why; }); return { left, keep }; };
+
+const rawOf = (repo: string, path: string) => `https://raw.githubusercontent.com/${repo}/HEAD/${path.split('/').map(encodeURIComponent).join('/')}`;
+/** The same for a project whose documents are known. */
+export const toldOf = (repo: string, paths: string[]) => () => told(paths, async (p) => { const r = await fetch(rawOf(repo, p), { signal: AbortSignal.timeout(12_000) }); if (!r.ok) throw new Error(String(r.status)); return r.text(); });
 
 export async function fromGitHub(repo: string, tell: Tell, stop: AbortSignal): Promise<Count> {
   const known = words();
@@ -26,7 +31,7 @@ export async function fromGitHub(repo: string, tell: Tell, stop: AbortSignal): P
   const { pick, each } = some(keep), read = new Map<string, [number, number]>(), w = await known; let at = 0, done = 0, whole = each === Infinity && !d.truncated;
   tell(0, pick.length);
   const one = async (f: Entry) => {
-    const a = await fetch(`https://raw.githubusercontent.com/${repo}/HEAD/${f.path.split('/').map(encodeURIComponent).join('/')}`, { signal: stop }); if (!a.ok || !a.body) throw new Error(String(a.status));
+    const a = await fetch(rawOf(repo, f.path), { signal: stop }); if (!a.ok || !a.body) throw new Error(String(a.status));
     const from = a.body.getReader(), bits: Uint8Array[] = []; let n = 0;
     for (;;) { const { done: end, value } = await from.read(); if (end) break; bits.push(value); n += value.length; if (n >= each) { void from.cancel().catch(() => {}); break; } }
     const b = new Uint8Array(n); let i = 0; for (const x of bits) { b.set(x, i); i += x.length; }
@@ -34,7 +39,7 @@ export async function fromGitHub(repo: string, tell: Tell, stop: AbortSignal): P
   };
   await Promise.all(Array.from({ length: 16 }, async () => { while (at < pick.length && !stop.aborted) { const f = pick[at++]; await one(f).catch(() => one(f)).catch(() => { whole = false; }); tell(++done, pick.length); } }));
   if (stop.aborted) throw new Error('stopped'); if (read.size < pick.length * 0.5) throw new Sorry('busy');
-  return { counted: guessed(keep, read), exact: whole, left, files: keep.length };
+  return { counted: guessed(keep, read), exact: whole, left, files: keep.length, told: toldOf(repo, docs(keep)) };
 }
 
 type Dir = { name: string; values(): AsyncIterable<{ kind: 'file' | 'directory'; name: string; getFile(): Promise<File> } & Dir> };
@@ -76,5 +81,5 @@ export async function fromFolder(files: { path: string; file: File }[], tell: Te
     done++; if (performance.now() - since > 24) { tell(done, keep.length); await breathe(); since = performance.now(); }
   }
   if (!counted.length) throw new Sorry('empty');
-  return { counted, exact: true, left, files: counted.length };
+  return { counted, exact: true, left, files: counted.length, told: () => told(docs(keep), (p) => by.get(p)!.text()) };
 }

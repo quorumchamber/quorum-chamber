@@ -6,6 +6,8 @@ import s from './PageBar.module.css';
 
 /** What people ask of a whole page. */
 const FIRST = ['Sum it up in three sentences.', 'What should I remember from it?', 'Explain it to a ten-year-old.'];
+/** And of a project's README and documents (/repo/). */
+export const OF_CODE = ['What does it do?', 'How do I install it?', 'What license is it under?'];
 
 /** Over the question box: the page that was brought here, how far it has been read, and three things to press. */
 export function PageBar({ page, read, part, ready, had, begun, busy, near, onAway, onBack }: { page: Grabbed; read: EarlyRead | null; /** What is read is a part picked for the question in the box. */ part: boolean; /** All of that part has been read, and nothing more is being typed. */ ready: boolean; /** It is part of the talk already. */ had: boolean; /** The answer has been started. */ begun: boolean; busy: boolean; /** What a question to press does. */ near: (q: string) => object; onAway: () => void; /** A pasted text, to be a message after all. */ onBack: (text: string) => void }) {
@@ -17,7 +19,7 @@ export function PageBar({ page, read, part, ready, had, begun, busy, near, onAwa
         <p><b>{page.title}</b><span>{page.part ? 'What you marked, ' : ''}{words(page).toLocaleString('en-US')} words{own ? page.cut ? ', the first of what you pasted' : ' you pasted' : ` from ${page.host}`}</span></p>
         {own && !had ? <button type="button" onClick={() => onBack(page.all)}>Back into the box</button> : <button type="button" onClick={onAway}>Put it away</button>}
       </div>
-      {!had && <div className={s.asks}>{FIRST.map((q) => <button key={q} type="button" disabled={busy} {...near(q)}>{q.replace(/\.$/, '')}</button>)}</div>}
+      {!had && <div className={s.asks}>{(page.code ? OF_CODE : FIRST).map((q) => <button key={q} type="button" disabled={busy} {...near(q)}>{q.replace(/\.$/, '')}</button>)}</div>}
       <p className={s.read} role="status">{now || '\u00a0'}</p>
     </div>
   );

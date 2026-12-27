@@ -14,6 +14,12 @@ let text = '';
 export const leaveText = (t: string) => { text = t; };
 export const takeText = () => { const t = text; text = ''; return t; };
 
+// The documents of a code project, brought from /repo/ to be asked about. In this tab's memory only, like the text above.
+export type Project = { title: string; /** Where they are from, as it is said on the page. */ host: string; text: string };
+let project: Project | null = null;
+export const leaveProject = (p: Project) => { project = p; };
+export const takeProject = () => { const p = project; project = null; return p; };
+
 // A seat picked on another page: its "Take seat" is the press, so the seat's page doesn't ask for a second one.
 const SEAT = 'quorum:seat';
 export function leaveSeat(id: number) { try { sessionStorage.setItem(SEAT, String(id)); } catch {} }
