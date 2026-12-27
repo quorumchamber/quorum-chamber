@@ -197,6 +197,18 @@ const make = {
     await p.waitForTimeout(300);
     await save(p, 'og-sort');
   },
+  async typos() {
+    const p = await open('/typos/?test', 1200, 1000);
+    await p.addStyleTag({ content: '[class*="_side"], [class*="_tries"], [class*="_where"] { display: none !important; } [class*="_desk"] { grid-template-columns: 1fr !important; margin: 0 !important; width: 1104px; } [class*="_sheet"] { padding: 0 52px !important; border-radius: 20px 20px 0 0 !important; overflow: hidden; height: 400px; } [class*="_marks"], textarea { font-size: 31px !important; line-height: 2.08 !important; } [class*="_paper"] { margin-top: -112px; }' });
+    await p.waitForTimeout(300);
+    const src = `data:image/png;base64,${(await p.locator('[class*="_sheet"]').screenshot({ animations: 'disabled' })).toString('base64')}`;
+    await p.setViewportSize({ width: 1200, height: 630 });
+    await p.addStyleTag({ content: `${CSS} #og h1 { top: 74px; transform: none; width: auto; font-size: 82px !important; line-height: 1 !important; white-space: nowrap; }` });
+    await card(p, ['Fix my typos. Don’t rewrite me.'], [{ src, css: 'left:48px;top:214px;width:1104px' }]);
+    await relight(p);
+    await p.waitForTimeout(300);
+    await save(p, 'og-typos');
+  },
   async home() {
     const p = await open('/');
     await p.addStyleTag({ content: CSS });

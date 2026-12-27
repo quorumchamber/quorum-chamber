@@ -29,6 +29,7 @@ export function Footer() {
             <Link href="/page/">Ask any web page</Link>
             <Link href="/table/">Turn a mess into a table</Link>
             <Link href="/sort/">Sort a list</Link>
+            <Link href="/typos/">Fix my typos</Link>
             <Link href="/agents/">Ask your AI</Link>
             <Link href="/models/">Open models</Link>
             <Link href="/600/">Answer for GLM-5.2</Link>
