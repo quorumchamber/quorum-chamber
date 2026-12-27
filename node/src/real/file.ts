@@ -94,8 +94,8 @@ export function fileOf(body: Buffer, more = false): Grabbed | string {
   return more ? { ...page, cut: true } : page;
 }
 
-/** What the model is asked, for a question about a file. No question asks what is in it. */
-export const askedOf = (page: Grabbed, q: string) => { const ask = q || 'Sum it up in three sentences.', found = given(page, ask, '', BEST)!; return { ask, content: front(found) + ask, read: found.text.split(/\s+/).length }; };
+/** What the model is asked, for a question about a file. No question asks what is in it, and a note of a few lines has no three sentences in it. */
+export const askedOf = (page: Grabbed, q: string) => { const ask = q || `Sum it up in ${words(page) < 80 ? 'one sentence' : 'three sentences'}.`, found = given(page, ask, '', BEST)!; return { ask, content: front(found) + ask, read: found.text.split(/\s+/).length }; };
 
 const n = (v: number) => v.toLocaleString('en-US');
 /** The answer under itself: the line it seems to come from, how much of the file it saw, and who wrote it. */

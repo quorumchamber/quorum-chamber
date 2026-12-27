@@ -62,6 +62,7 @@ test('one thing in a whole book is looked out for, and without a question it is 
   assert.ok(words(book) > 25_000 && !book.cut && one.read < 900, `${words(book)} ${one.read}`);
   assert.ok(/fifteen shillings/i.test(one.content) && one.content.startsWith('From a text:\n\n') && one.content.endsWith('Question: How many shillings a week does the clerk get?'));
   assert.ok(askedOf(book, '').content.endsWith('Question: Sum it up in three sentences.'));
+  assert.equal(askedOf(open('Ann signed it.'), '').ask, 'Sum it up in one sentence.');
   assert.ok(open(carol.repeat(5)).cut && open('Ann paid.', true).cut);
   const says = answered(book, one.ask, one.read, 'He earns fifteen shillings a week, says Scrooge.\x1b[2J', 4100);
   assert.match(says, /^\n {2}He earns fifteen shillings a week, says Scrooge\.\[2J\n\n {2}Closest line: “/); assert.match(says, /Looked through 2\d,\d{3} words and read the \d{3} that matter\. 4\.1 s\n {2}A small open model wrote the answer, so check what matters\.\n\n$/);
