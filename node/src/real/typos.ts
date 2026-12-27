@@ -13,6 +13,9 @@ export type Mind = { pos: () => number; read: (ids: number[]) => Promise<Float64
 const FORMS = ['is are was were am be been being', 'has have had', 'do does did', 'a an the', 'of have', 'who how whom which that what', 'their there they’re they', 'to too two', 'then than', 'this these that those', 'me i my', 'not no now know', 'us our we', 'he his him', 'she her', 'your you’re you', 'its it’s it', 'much many', 'less fewer', 'accept except', 'where were we’re wear', 'whose who’s', 'good well', 'from form', 'by buy bye', 'in on at', 'for to', 'will would', 'can could', 'go goes went gone', 'get gets got'].map((s) => new Set(s.replace(/’/g, "'").split(' ')));
 const SMALL = new Set(['a', 'an', 'the', 'to', 'of', 'is', 'are', 'was', 'in', 'on', 'at', 'for', 'and', 'be', 'it', 'have', 'with']);
 
+/** Addresses, names of accounts, code, numbers and words of other alphabets are nobody's typos. */
+const SKIP = /[@#\/\\_<>{}=|~`$\p{N}]|\p{L}\.\p{L}|(?!\p{Script=Latin})\p{L}/u;
+
 /** A word between the marks around it. */
 export function bare(word: string): [front: string, core: string, end: string] {
   const m = /^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}]*)$/su.exec(word)!;
@@ -33,26 +36,29 @@ export function steps(a: string, b: string): number {
 /** The same word the way London and New York write it. */
 const over = (s: string) => s.replace(/(?<=\p{L}{2})our/gu, 'or').replace(/(?<=\p{L}{2})(is|ys)(?=(e|ed|es|er|ers|ing|ation|ations)$)/u, (x) => (x === 'is' ? 'iz' : 'yz')).replace(/(?<=\p{L}{2})tre(s?)$/u, 'ter$1').replace(/ogue(s?)$/, 'og$1').replace(/enc(?=es?$)/, 'ens').replace(/ll(?=(ed|ing|er|ers)$)/, 'l').replace(/mme(s?)$/, 'm$1').replace(/^grey/, 'gray').replace('yoghurt', 'yogurt').replace(/^cheque/, 'check').replace(/^tyre/, 'tire').replace(/^mum/, 'mom').replace(/aeo|ae|oe/, (x) => (x === 'aeo' ? 'eo' : 'e')).replace(/^learnt$|^burnt$|^dreamt$|^spelt$/, (x) => `${x.slice(0, -1)}ed`);
 
+/** How much surer the model has to be of a word that looks alike, one of the same family, one that only starts alike, and one that isn't there. */
+const NEAR = 1, FORM = 2, FAR = 3, MISSING = 5;
 /** How much surer of `b` than of `a` the model has to be before `b` counts as the same word put right. Infinity: another word. */
-export function bar(a: string, b: string, t = { near: 1, form: 2, far: 4 }): number {
+export function bar(a: string, b: string): number {
   const x = a.toLowerCase(), y = b.toLowerCase(), plain = (s: string) => s.replace(/['\s-]/g, '');
   if (/\p{N}/u.test(a + b)) return Infinity;
-  if (x === y) return a === 'i' && b === 'I' ? t.near : Infinity;
-  if (plain(x) === plain(y)) return t.near;
-  if (FORMS.some((f) => f.has(x) && f.has(y))) return t.form;
+  if (x === y) return a === 'i' && b === 'I' ? NEAR : Infinity;
+  if (plain(x) === plain(y)) return NEAR;
+  if (FORMS.some((f) => f.has(x) && f.has(y))) return FORM;
   if (over(x) === over(y)) return Infinity;
   const n = steps(plain(x), plain(y)), long = Math.max(x.length, y.length);
-  if (n === 1 && long > 3 || n === 2 && long > 5 || n === 3 && long > 8) return t.near;
-  if (n === 2 && long > 3) return t.form;
-  return x[0] === y[0] && n / long <= 0.75 && long > 3 ? t.far : Infinity;
+  if (n === 1 && long > 3 || n === 2 && long > 5 || n === 3 && long > 8) return NEAR;
+  if (n === 2 && long > 3) return FORM;
+  return x[0] === y[0] && n / long <= 0.75 && long > 3 ? FAR : Infinity;
 }
 
 const sum = (l: Float64Array, ok?: boolean[]) => { let max = -Infinity, n = 0; for (let i = 0; i < l.length; i++) if ((!ok || ok[i]) && l[i] > max) max = l[i]; for (let i = 0; i < l.length; i++) if (!ok || ok[i]) n += Math.exp(l[i] - max); return max + Math.log(n); };
 const top = (l: Float64Array, ok?: boolean[]) => { let b = -1; for (let i = 0; i < l.length; i++) if ((!ok || ok[i]) && (b < 0 || l[i] > l[b])) b = i; return b; };
 
-export async function* mend(o: { ids: readonly number[]; first: Float64Array; mind: Mind; vocab: Vocab; say: (ids: number[]) => string; bars?: { near: number; form: number; far: number }; trace?: (t: object) => void }): AsyncGenerator<Mend> {
+export async function* mend(o: { ids: readonly number[]; first: Float64Array; mind: Mind; vocab: Vocab; say: (ids: number[]) => string }): AsyncGenerator<Mend> {
   const { ids, mind, vocab: v, say } = o, words = wordsIn(ids, v), spell = (w: number) => say(ids.slice(...words[w]) as number[]).trim(), goesOn = (id: number) => v.letters[id] && !/^\s/.test(v.text[id]) || /^['’-]\p{L}*$/u.test(v.text[id]);
-  let at = 0, first = o.first;
+  /** `put`: the word a missing one was put in front of. It isn't done twice. */
+  let at = 0, put = -1, first = o.first;
   while (at < words.length) {
     const start = words[at][0], base = mind.pos(), rest = ids.slice(start), after = [first, ...await mind.read(rest)], wants = (k: number) => after[k - start], place = (k: number) => base + k - start;
     /** What the model writes from token `k` on until its word is over, and what it would write behind it. */
@@ -70,7 +76,7 @@ export async function* mend(o: { ids: readonly number[]; first: Float64Array; mi
     let did: (Mend & { ids: number[] }) | null = null;
     for (let w = at; w < words.length && !did; w++) {
       const [from, to] = words[w], word = spell(w), [, core] = bare(word), opens = v.opens[ids[from]];
-      if (!core) continue;
+      if (!core || SKIP.test(word)) continue;
       let miss = -1, best = -1;
       for (let k = from; k < to && miss < 0; k++) {
         if (!v.letters[ids[k]]) continue;
@@ -85,12 +91,11 @@ export async function* mend(o: { ids: readonly number[]; first: Float64Array; mi
       for (let k = miss + 1; k < to; k++) if (v.letters[ids[k]]) own += wants(k)[ids[k]] - sum(wants(k));
       const prev = w ? bare(spell(w - 1))[1].toLowerCase() : '', twice = prev === core.toLowerCase();
       // Whatever it goes on to write can only make it less likely.
-      if (!twice && head - own <= (o.bars?.near ?? 1)) continue;
+      if (!twice && head - own <= NEAR) continue;
       const kept = ids.slice(from, miss);
       let wrote = await write(miss, best), now = bare(say([...kept, ...wrote.out]).trim())[1], margin = head + wrote.odds - own;
       const next = w + 1 < words.length ? bare(spell(w + 1))[1] : '';
-      o.trace?.({ word, now, margin: Math.round(margin * 100) / 100, own: Math.round(own * 100) / 100, then: v.text[wrote.next] });
-      const set = (words: number, now: string, tokens: number[]) => { did = { word: w, words, now, margin, ids: tokens }; }, bars = o.bars, low = now.toLowerCase();
+      const set = (words: number, now: string, tokens: number[]) => { did = { word: w, words, now, margin, ids: tokens }; }, low = now.toLowerCase();
       const marks = (many: number) => { const [a] = bare(word), [, , z] = bare(spell(w + many - 1)); return [a, z]; };
       if (twice && prev !== 'that' && prev !== 'had' && own < -2) { set(1, '', []); continue; }
       if (!now) continue;
@@ -102,35 +107,37 @@ export async function* mend(o: { ids: readonly number[]; first: Float64Array; mi
         if (said.replace(/\s/g, '').toLowerCase() === core.toLowerCase() && margin > 1) { const [a, z] = marks(1); set(1, a + said + z, [...kept, ...two.out]); continue; }
       }
       // A small word is missing in front of this one.
-      if (miss === from && SMALL.has(low) && v.low[wrote.next] === v.low[ids[from]] && !SMALL.has(core.toLowerCase()) && margin > (bars?.far ?? 4)) { set(0, now, wrote.out); continue; }
-      if (bar(core, now, bars) === Infinity) for (const id of topIds(l, 24)) {
+      if (miss === from && SMALL.has(low) && v.low[wrote.next] === v.low[ids[from]] && !SMALL.has(core.toLowerCase()) && w !== put && margin > MISSING) { set(0, now, wrote.out); continue; }
+      if (bar(core, now) === Infinity) for (const id of topIds(l, 24)) {
         if (id === best || ok && !ok[id] || !v.letters[id]) continue;
         const odds = l[id] - sum(l, ok) - own;
         if (odds < 1) break;
-        if (bar(core, bare(say([...kept, id]).trim())[1], bars) >= odds) continue;
+        if (bar(core, bare(say([...kept, id]).trim())[1]) >= odds) continue;
         const two = await write(miss, id), word = bare(say([...kept, ...two.out]).trim())[1], m = odds + two.odds;
-        if (m > bar(core, word, bars)) { wrote = two; now = word; margin = m; break; }
+        if (m > bar(core, word)) { wrote = two; now = word; margin = m; break; }
       }
-      if (margin > bar(core, now, bars)) { const [a, z] = marks(1); set(1, a + now + z, [...kept, ...wrote.out]); }
+      if (margin > bar(core, now)) { const [a, z] = marks(1); set(1, a + now + z, [...kept, ...wrote.out]); }
     }
     const fix = did as (Mend & { ids: number[] }) | null;
     if (!fix) return;
     const { ids: tokens, ...said } = fix, from = words[fix.word][0], tail = fix.words ? [...ids.slice(...words[fix.word + fix.words - 1])].slice(-1).filter((id) => fix.now && !v.letters[id]) : [];
     mind.back(place(from));
-    const put = [...tokens, ...tail];
-    first = put.length ? (await mind.read(put)).at(-1)! : wants(from);
+    const all = [...tokens, ...tail];
+    first = all.length ? (await mind.read(all)).at(-1)! : wants(from);
+    if (!fix.words) put = fix.word;
     yield said;
     at = fix.word + fix.words;
   }
 }
 
 export const MOST_LETTERS = 4000;
+/** What is asked of the model, in front of every sentence. */
 export const ASK = 'Fix the typos in this text. Change nothing else.\n\n';
 /** One part of a text that is read by itself: its words, and where each stands in the whole. */
 export type Stretch = { text: string; words: { from: number; to: number }[] };
 
-/** Cuts a text at the ends of its sentences and lines, into parts of at least `about` words. Quotes become the plain ones a model writes. */
-export function stretches(text: string, about = 1): Stretch[] {
+/** Cuts a text at the ends of its sentences and lines. A sentence read by itself keeps the model from drifting, and a dozen go at once. Quotes become the plain ones a model writes. */
+export function stretches(text: string): Stretch[] {
   const all: Stretch[] = [], plain = text.replace(/[’‘]/g, "'").replace(/[“”]/g, '"');
   let now: Stretch['words'] = [];
   const over = () => { if (now.length) all.push({ text: now.map((w) => plain.slice(w.from, w.to)).join(' '), words: now }); now = []; };
@@ -138,8 +145,12 @@ export function stretches(text: string, about = 1): Stretch[] {
     const from = m.index, to = from + m[0].length;
     if (now.length && /\n\s*\n|\n\s*[-*•\d]/.test(plain.slice(now.at(-1)!.to, from) + m[0][0])) over();
     now.push({ from, to });
-    if (now.length >= 80 || (now.length >= about && /[.!?…:]["')\]]*$/.test(m[0]))) over();
+    if (now.length >= 80 || (/[.!?…:]["')\]]*$/.test(m[0]))) over();
   }
   over();
   return all;
 }
+
+/** The text with every typo put right. */
+export const mended = (text: string, fixes: readonly { from: number; to: number; now: string }[]) =>
+  [...fixes].sort((a, b) => b.from - a.from).reduce((t, f) => t.slice(0, f.from) + f.now + (f.from === f.to ? ' ' : '') + t.slice(!f.now && t[f.to] === ' ' ? f.to + 1 : f.to), text);

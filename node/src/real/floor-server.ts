@@ -11,7 +11,7 @@ import { SeatLane } from '../seat/key.ts';
 import { agents, usualCalls } from './agent.ts';
 import { Early, EARLY_ID } from './early.ts';
 import { foresee, MOST_READ, vocabOf, wordsIn, type Vocab } from './foresee.ts';
-import { ASK, mend, MOST_LETTERS as LETTERS, stretches } from './typos.ts';
+import { ASK, mend, mended, MOST_LETTERS as LETTERS, stretches } from './typos.ts';
 import { asking, decide, KIND, kindsOf, sortingOf, spelledOut, type Kinds } from './sort.ts';
 import { roomFrom, sameRoom } from './gone.ts';
 import { Crowd, crowdDoor } from './crowd.ts';
@@ -95,7 +95,7 @@ export class Contexts {
 /** One question in line. `read`: a sentence to read one word ahead instead of a question. `app` marks one that came from somebody's program or terminal: it waits behind the people on the page. `empty`: seats the asker sent home. */
 type Job = { /** A text to find the typos in. */ mend?: ToMend; /** What the answer has to look like. */ form?: Filled; /** Read from the start, whatever is still in memory, and forgotten afterwards. */ fresh?: boolean; messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; fills?: number; /** Its question is still being read. */ reading?: boolean; /** Tokens its question and what came before may come to, when that is less than usual. */ window?: number; app?: boolean; /** Who goes first with this one: the wallet that holds the seats or a friend it lent them to, and how many seats. */ seat?: string; seats?: number; from?: 'terminal' | 'telegram'; /** Its answer is sold (pay.ts), so whoever checks it is paid out of that. */ paid?: boolean; empty?: Uint8Array; read?: number[]; /** Lines to put into kinds instead of a question. */ sort?: ToSort; /** Seats the asker's own tab holds (own.ts). */ own?: number[]; /** One of our own checks, which says so. */ test?: boolean; /** Under this name its question was being read before it was asked (early.ts). */ early?: string; /** Begun while its asker was still at the keyboard, under this name, and `went` once they pressed Ask. */ soon?: string; went?: boolean; /** Ends with it. */ over?: Promise<void> };
 /** Lines as the model reads them, each with the opening of a name behind it, and nothing where there is no text. `start`: what stands before all of them. */
-type ToMend = { start: number[]; parts: { rest: number[]; ids: number[]; words: { from: number; to: number }[] }[]; tune?: { near: number; form: number; far: number } };
+type ToMend = { start: number[]; parts: { rest: number[]; ids: number[]; words: { from: number; to: number }[] }[] };
 type ToSort = { start: number[]; lines: (number[] | null)[]; kinds: Kinds; names: string[] };
 const unasked = (j: Job) => !!j.soon && !j.went;
 
@@ -717,15 +717,15 @@ export class FloorServer {
       return r;
     };
     job.reading = false;
-    job.out.event('start', { parts: o.parts.length });
+    job.out.event('start', { parts: o.parts.length, promptTokens: (kept ? 0 : n) + o.parts.reduce((sum, p) => sum + p.rest.length + p.ids.length, 0) });
     if (kept) mind.truncate(n); else await go(mind, o.start, false);
     await Promise.all(Array.from({ length: Math.min(SORTERS, o.parts.length) }, async () => {
       while (next < o.parts.length) {
         const part = next++, { rest, ids, words } = o.parts[part], s = mind.copy(n, this.roomy(n + rest.length + ids.length * 2 + SPELLED)), first = (await go(s, rest, false)).logits;
         const at = (pos: number) => { const b = s.copy(pos); return async (id: number) => (await go(b, [id], false)).logits; };
-        for await (const m of mend({ ids, first, vocab, say: (t) => tok.decode(t), bars: o.tune, ...(o.tune && { trace: (t) => job.out.event('trace', { part, ...t }) }), mind: { pos: () => s.pos, read: async (t) => (await go(s, t, true)).after, back: (pos) => s.truncate(pos), aside: at } })) {
+        for await (const m of mend({ ids, first, vocab, say: (t) => tok.decode(t), mind: { pos: () => s.pos, read: async (t) => (await go(s, t, true)).after, back: (pos) => s.truncate(pos), aside: at } })) {
           fixes++;
-          job.out.event('fix', { from: words[m.word].from, to: m.words ? words[m.word + m.words - 1].to : words[m.word].from, now: m.now, margin: Math.round(m.margin * 100) / 100 });
+          job.out.event('fix', { from: words[m.word].from, to: m.words ? words[m.word + m.words - 1].to : words[m.word].from, now: m.now, sure: Math.round(1000 / (1 + Math.exp(-m.margin))) / 1000 });
         }
         job.out.event('part', { part, from: words[0].from, to: words.at(-1)!.to });
       }
@@ -1030,11 +1030,11 @@ export class FloorServer {
     res.on('close', () => { if (!res.writableFinished) leave(); });
   }
 
-  /** {text}: says where the typos are and what belongs there. */
+  /** {text}: says where the typos are and what belongs there. With `stream: false` as one piece of JSON, with the text put right. */
   private async enqueueMend(req: IncomingMessage, res: ServerResponse, fill = 0) {
-    const no = this.refusal();
+    const pass = this.lane.known(req.headers.authorization), ahead = !!pass && this.lane.ahead(pass) && !this.lane.full(pass, [...this.active, ...this.queue]), no = this.refusal(ahead);
     if (no) return json(res, no.status, { error: no.message });
-    let body: { text?: unknown; test?: unknown; tune?: ToMend['tune']; ask?: string; about?: number };
+    let body: { text?: unknown; stream?: unknown; test?: unknown };
     try {
       body = JSON.parse((await readBody(req, 64 * 1024)).toString('utf8'));
     } catch {
@@ -1044,12 +1044,28 @@ export class FloorServer {
     if (!text.trim()) return json(res, 400, { error: 'body must be JSON: {text}' });
     if (text.length > LETTERS) return json(res, 400, { error: `a text can be up to ${LETTERS} letters` });
     if (this.queue.filter((j) => j.sort || j.mend).length >= MAX_SORTS) return json(res, 429, { error: 'four are waiting already; try again in a moment' });
-    const idsOf = (t: string) => chatIds(tok, this.o.c, [{ role: 'user', content: (body.ask ?? ASK) + t }]), a = idsOf('A'), start = a.slice(0, Math.min(shared(a, idsOf('9')), ...stretches(text, body.about).map((p) => shared(a, idsOf(p.text)))));
-    // A part whose words the tokens don't show one by one is left as it is.
-    const parts = stretches(text, body.about).map((p) => ({ rest: idsOf(p.text).slice(start.length), ids: tok.encodeText(p.text), words: p.words })).filter((p) => wordsIn(p.ids, vocab).length === p.words.length);
-    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
-    const leave = this.join({ messages: [], topP: TOP_P, ...asked(1, 0, ''), proof: null, out: sseOut(res, fill), gone: false, mend: { start, parts, tune: body.tune }, fills: start.length + Math.min(SORTERS, parts.length) * (start.length + SPELLED + Math.max(0, ...parts.map((p) => p.rest.length + 2 * p.ids.length))), ...(body.test === true && { test: true }) });
+    const idsOf = (t: string) => chatIds(tok, this.o.c, [{ role: 'user', content: ASK + t }]), a = idsOf('A'), some = stretches(text).map((p) => ({ ...p, all: idsOf(p.text) }));
+    const start = a.slice(0, Math.min(shared(a, idsOf('9')), ...some.map((p) => shared(a, p.all))));
+    // A sentence whose words the tokens don't show one by one is left as it is.
+    const parts = some.map((p) => ({ rest: p.all.slice(start.length), ids: tok.encodeText(p.text), words: p.words })).filter((p) => wordsIn(p.ids, vocab).length === p.words.length);
+    const whole = body.stream === false, out = whole ? this.mendedOut(res, text) : sseOut(res, fill), longest = start.length + SPELLED + Math.max(0, ...parts.map((p) => p.rest.length + 2 * p.ids.length));
+    if (!whole) res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+    const leave = this.join({ messages: [], topP: TOP_P, ...asked(1, 0, ''), proof: null, out: pass ? this.lane.count(pass, out) : out, gone: false, mend: { start, parts }, fills: start.length + Math.min(SORTERS, parts.length) * longest, ...(ahead ? { seat: pass.who, seats: pass.seats } : whole ? { app: true } : {}), ...(body.test === true && { test: true }) });
     res.on('close', () => { if (!res.writableFinished) leave(); });
+  }
+
+  /** The typos of a text as one answer: {text, fixes: [{from, to, was, now, sure}]}, in the order they stand in the text. */
+  private mendedOut(res: ServerResponse, text: string): Out {
+    const fixes: { from: number; to: number; now: string; sure: number }[] = [];
+    let error: string | null = 'this text stopped before its end; please send it again', done: object = {};
+    return {
+      event: (name, data) => {
+        if (name === 'fix') fixes.push(data as (typeof fixes)[number]);
+        else if (name === 'error') error = (data as { message: string }).message;
+        else if (name === 'done') { error = null; done = data as object; }
+      },
+      end: () => (error ? json(res, 503, { error }) : json(res, 200, { model: this.o.c.repo.split('/')[1], text: mended(text, fixes), ...done, fixes: fixes.sort((a, b) => a.from - b.from).map(({ from, to, now, sure }) => ({ from, to, was: text.slice(from, to), now, sure })) })),
+    };
   }
 
   /** The kinds of a list as one answer: {lines: [{kind, sure}]}, in the order the lines came. */
