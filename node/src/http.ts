@@ -1,14 +1,16 @@
 // What the servers that stream answers share.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
-export function sse(res: ServerResponse, event: string, data: unknown) {
+/** `fill`: no fewer bytes than this at a time. A comment in front, which every reader skips, carries a short event through a host that waits for a full block. */
+export function sse(res: ServerResponse, event: string, data: unknown, fill = 0) {
   if (res.writableEnded || res.destroyed) return;
-  res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  const line = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`, rest = fill - Buffer.byteLength(line);
+  res.write(rest > 4 ? `:${' '.repeat(rest - 3)}\n\n${line}` : line);
 }
 
 /** Where the events of one answer go: the page that asked, or an app that expects another format. */
 export type Out = { event(name: string, data: unknown): void; end(): void };
-export const sseOut = (res: ServerResponse): Out => ({ event: (name, data) => sse(res, name, data), end: () => void res.end() });
+export const sseOut = (res: ServerResponse, fill = 0): Out => ({ event: (name, data) => sse(res, name, data, fill), end: () => void res.end() });
 
 /** Lets any page call this server. True when the request was only a browser asking whether it may. */
 export function cors(req: IncomingMessage, res: ServerResponse): boolean {

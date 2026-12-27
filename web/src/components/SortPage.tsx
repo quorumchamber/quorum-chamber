@@ -115,6 +115,7 @@ export function SortPage() {
               </div>
               <div className={s.go}>
                 <button type="submit" className={s.make} disabled={!on && !can} onPointerEnter={() => readNames(kinds)} onFocus={() => readNames(kinds)}>{on ? 'Stop' : lines.length ? `Sort ${many(lines.length)}` : 'Sort'}</button>
+                <p role="status">{status}</p>
                 {lines.length >= MOST_LINES && <span>The first {MOST_LINES}, that’s all it takes</span>}
               </div>
             </form>
@@ -142,7 +143,7 @@ export function SortPage() {
                 })}
               </ul>
               <div className={s.foot}>
-                <p role="status">{status}{!on && shown && phase !== 'error' && doubts > 0 && <span className={s.key}><i>Dotted</i> means it was torn between two. Look at {doubts === 1 ? 'that one' : `those ${doubts}`}</span>}</p>
+                <p>{!on && shown && phase !== 'error' && doubts > 0 && <span className={s.key}><i>Dotted</i> means it was torn between two. Look at {doubts === 1 ? 'that one' : `those ${doubts}`}</span>}</p>
                 <div className={s.take}>
                   {!on && kinds.length < MOST_KINDS && <button type="button" onClick={add}>Add a kind</button>}
                   {!on && shown && rows.length > 0 && <><button type="button" onClick={() => void copy()}>{copied ? 'Copied' : 'Copy for Sheets'}</button><button type="button" onClick={save}>Download CSV</button></>}
@@ -185,7 +186,7 @@ export function SortPage() {
           </section>
 
           <dl className={s.asked}>
-            <div><dt>How often is it wrong?</dt><dd>About once in twenty lines in our own test. Names that mean different things help: “late delivery” and “question” get mixed up when somebody asks where their parcel is. Move a line with the arrows next to it before you copy.</dd></div>
+            <div><dt>How often is it wrong?</dt><dd>Six lines in a hundred in our own tests. Names that mean different things help: “late delivery” and “question” get mixed up when somebody asks where their parcel is. Move a line with the arrows next to it before you copy.</dd></div>
             <div><dt>What can I sort?</dt><dd>Anything that fits on a line, up to {MOST_LINES} of them, into two to {MOST_KINDS} kinds. English works best. For a note with everything in one paragraph, <Link className="link" href="/table/">make a table of it</Link>.</dd></div>
             <div><dt>Where do my lines go?</dt><dd>To the machines that run our public demo. They let go of your lines when the list is done, and of the names you gave the kinds after ten minutes at most. Leave out passwords and other people’s details.</dd></div>
             <div><dt>Who does the sorting?</dt><dd>OLMoE, a small open model cut into 1,024 seats on six machines of ours. Whoever <Link className="link" href="/seat/">holds seats</Link> looks over part of the work. Quorum is built to do the same with GLM-5.2, which isn’t running here yet.</dd></div>

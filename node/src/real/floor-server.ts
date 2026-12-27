@@ -719,7 +719,7 @@ export class FloorServer {
     if (req.method === 'POST' && url.pathname === '/v1/early') return this.readEarly(req, res);
     if (req.method === 'POST' && url.pathname === '/v1/go') return this.go(req, res);
     if (req.method === 'POST' && url.pathname === '/v1/foresee') return this.enqueueRead(req, res);
-    if (req.method === 'POST' && url.pathname === '/v1/sort') return this.enqueueSort(req, res);
+    if (req.method === 'POST' && url.pathname === '/v1/sort') return this.enqueueSort(req, res, bySite ? SITE_BLOCK : 0);
     if (req.method === 'POST' && url.pathname === '/v1/sit') return this.sitDown(req, res);
     if (req.method === 'POST' && url.pathname === '/v1/sat') return this.worked(req, res);
     if (req.method === 'GET' && url.pathname === '/v1/book') return this.showBook(res);
@@ -968,7 +968,7 @@ export class FloorServer {
   }
 
   /** {kinds, lines}: up to a hundred short texts and the names of the kinds they may be. With `stream: false` everything comes at once, as one piece of JSON. */
-  private async enqueueSort(req: IncomingMessage, res: ServerResponse) {
+  private async enqueueSort(req: IncomingMessage, res: ServerResponse, fill = 0) {
     const pass = this.lane.known(req.headers.authorization), ahead = !!pass && this.lane.ahead(pass) && !this.lane.full(pass, [...this.active, ...this.queue]), no = this.refusal(ahead);
     if (no) return json(res, no.status, { error: no.message });
     let body: { kinds?: unknown; lines?: unknown; stream?: unknown; test?: unknown };
@@ -990,7 +990,7 @@ export class FloorServer {
     // A first word may melt into the blank before it, so what all of them share is looked up and not assumed.
     const all = asks.lines.map((l) => (l ? idsOf(l) : null)), a = idsOf('A'), start = a.slice(0, Math.min(...[idsOf('9'), ...all].map((ids) => (ids ? shared(a, ids) : a.length))));
     const sort: ToSort = { start, kinds, names: asks.kinds, lines: all.map((ids) => ids?.slice(start.length) ?? null) }, longest = start.length + Math.max(0, ...sort.lines.map((l) => l?.length ?? 0)) + SPELLED;
-    const whole = body.stream === false, out = whole ? this.atOnceOut(res, asks.kinds) : sseOut(res);
+    const whole = body.stream === false, out = whole ? this.atOnceOut(res, asks.kinds) : sseOut(res, fill);
     if (!whole) res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
     const leave = this.join({ messages: [], topP: TOP_P, ...asked(1, 0, ''), proof: null, out: pass ? this.lane.count(pass, out) : out, gone: false, sort, fills: start.length + Math.min(SORTERS, sort.lines.length) * longest, ...(ahead ? { seat: pass.who, seats: pass.seats } : whole ? { app: true } : {}), ...(body.test === true && { test: true }) });
     res.on('close', () => { if (!res.writableFinished) leave(); });

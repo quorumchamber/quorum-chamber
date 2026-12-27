@@ -36,6 +36,7 @@
 .make { height: 52px; padding: 0 var(--s6); border: 0; border-radius: 10px; background: #14120f; color: #f8f6f1; font: inherit; font-size: 18px; font-weight: 500; font-variant-numeric: tabular-nums; transition: background-color 160ms var(--ease); }
 .make:hover:not(:disabled) { background: #3a352c; }
 .make:disabled { background: #cfc8b9; color: #6d6558; }
+.go p { flex: 1 1 150px; margin: 0; font-size: 16px; line-height: 1.4; font-weight: 500; font-variant-numeric: tabular-nums; color: #23201b; }
 
 .side { min-width: 0; }
 .trays { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); margin: 0; padding: 0; list-style: none; }
@@ -49,7 +50,8 @@
 .name input:focus { outline: 2px solid #14120f; outline-offset: -2px; }
 .name b { font-size: 24px; font-weight: 500; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .name button { display: grid; place-items: center; width: 40px; height: 40px; margin-right: -10px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
-.slips { margin: 0; padding: 0; list-style: none; font-size: 15px; line-height: 1.4; }
+/* A long tray is leafed through in place, so that all of them stay on the screen. Half a line at the end says there is more. */
+.slips { max-height: 451px; margin: 0; padding: 0; overflow: hidden auto; list-style: none; font-size: 15px; line-height: 1.4; scrollbar-width: thin; scrollbar-color: rgba(20, 18, 15, 0.35) transparent; }
 .slips li { display: flex; align-items: flex-start; gap: var(--s2); padding: 9px 0 8px; border-top: 1px solid rgba(20, 18, 15, 0.16); animation: land 280ms var(--ease); }
 @keyframes land { from { opacity: 0; transform: translateX(-28px); } }
 .slips span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -60,7 +62,7 @@
 .move select { position: absolute; inset: -9px -12px -8px -8px; opacity: 0; font-size: 16px; cursor: pointer; }
 
 .foot { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--s3) var(--s5); margin-top: var(--s4); font-size: 16px; line-height: 1.5; color: var(--text); }
-.foot p { flex: 1 1 300px; min-height: 44px; margin: 0; padding-top: 10px; font-variant-numeric: tabular-nums; }
+.foot p { flex: 1 1 300px; min-height: 44px; margin: 0; padding-top: 10px; }
 .key { display: block; font-size: 15px; color: var(--text-2); }
 .key i { margin-right: 2px; color: var(--text); }
 .take { display: flex; flex-wrap: wrap; gap: var(--s2); }
@@ -117,7 +119,7 @@
   .make { width: 100%; }
   .trays[data-n] { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .trays > li { min-height: 0; padding: var(--s4) var(--gutter); border-radius: 0; }
-  .slips { font-size: 16px; }
+  .slips { max-height: 424px; font-size: 16px; }
   .foot { padding: 0 var(--gutter); }
   .take { width: 100%; }
   .take button { flex: 1; }

@@ -72,6 +72,11 @@ test('a dozen lines at a time come out as they would one after the other', async
     const whole = await (await send({ kinds: KINDS, lines: LINES, stream: false })).json();
     assert.deepEqual(whole.lines, [...got].sort((x, y) => x.i - y.i).map((l) => (l.kind === null ? { kind: null } : { kind: KINDS[l.kind], sure: l.sure })));
 
+    // Through the site, whose host sends blocks of 4 KB, a line goes out when it is decided.
+    const site = (await (await fetch(`${url}/site/v1/sort`, { method: 'POST', body: JSON.stringify({ kinds: KINDS, lines: LINES }) })).text()).split(/(?<=\ndata: [^\n]*\n\n)/);
+    assert.equal(site.filter((p) => p.includes('event: line')).length, LINES.length);
+    for (const p of site) assert.ok(Buffer.byteLength(p) >= 4096 && /^: +\n\nevent: \w+\ndata: /.test(p), p.slice(0, 40));
+
     const no = await send({ kinds: ['one'], lines: ['x'] });
     assert.equal(no.status, 400);
     assert.match((await no.json()).error, /2 to 8/);
