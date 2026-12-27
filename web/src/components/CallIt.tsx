@@ -4,11 +4,13 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { API } from '@/lib/floor';
 import answer from '@/data/termAnswer.json';
+import novel from '@/data/fileAnswer.json';
 import s from './CallIt.module.css';
 
 const MODEL = 'OLMoE-1B-7B-0125-Instruct', ASK = 'Why do open models matter?';
 const CODE: Record<string, string> = {
   Terminal: `curl -N https://quorumchamber.com/ask/${answer.asked}`,
+  File: `curl -s ${novel.from} | curl -T - https://quorumchamber.com/ask/${novel.asked}`,
   Python: `from openai import OpenAI
 
 quorum = OpenAI(
@@ -75,6 +77,9 @@ function Printed() {
   );
 }
 
+/** What it said when we handed it a whole novel. */
+const Read = () => <div className={s.printed}><p>{novel.said}</p><p>Closest line: “{novel.line}”</p><p className={s.quiet}>{novel.facts.map((l) => <span key={l}>{l}</span>)}</p></div>;
+
 /** The same chamber from somebody's own program: the address, and code that runs as it stands. */
 export function CallIt() {
   const [lang, setLang] = useState('Terminal'), [copied, setCopied] = useState(false);
@@ -94,10 +99,10 @@ export function CallIt() {
           {Object.keys(CODE).map((k) => (
             <button key={k} type="button" className={s.tab} aria-pressed={k === lang} onClick={() => { setLang(k); setCopied(false); }}>{k}</button>
           ))}
-          <button type="button" className={s.copy} onClick={copy} aria-label={lang === 'Terminal' ? 'Copy the command' : `Copy the ${lang} code`}>{copied ? 'Copied' : 'Copy'}</button>
+          <button type="button" className={s.copy} onClick={copy} aria-label={lang === 'Terminal' || lang === 'File' ? 'Copy the command' : `Copy the ${lang} code`}>{copied ? 'Copied' : 'Copy'}</button>
         </div>
-        {lang === 'Terminal'
-          ? <div className={`${s.code} ${s.shell}`}><code>{CODE.Terminal}</code><Printed /></div>
+        {lang === 'Terminal' || lang === 'File'
+          ? <div className={`${s.code} ${s.shell}`}><code>{CODE[lang]}</code>{lang === 'File' ? <Read /> : <Printed />}</div>
           : <pre className={s.code} tabIndex={0}><code>{CODE[lang]}</code></pre>}
       </div>
       <div>
@@ -105,6 +110,7 @@ export function CallIt() {
         <p className="lede">Paste the command and the seats light up in your terminal while the answer comes. For code, OpenAI&rsquo;s own library works as it is, with our address in it. So does nearly any app that lets you change the base URL.</p>
         <ul className={s.facts}>
           <li><b>Terminal</b>Your question goes after /ask/, with a plus for every space. Up to forty people can ask this way at the same time.</li>
+          <li><b>File</b>Any text or web page, up to a whole novel. It looks for the paragraphs your question needs and reads those. For a PDF, send what pdftotext prints.</li>
           <li><b>Address</b><span><span className="mono">{API.replace('https://', '')}</span>, for chat completions and for responses.</span></li>
           <li><b>Agents</b><span><Link className="link" href="/agents/">Add it to Claude, Codex</Link> or any other that speaks MCP.</span></li>
           <li><b>Key</b><span>Any text will do. There are no accounts. <Link className="link" href="/seat/#claim">Hold a seat</Link> and your own key goes first in line.</span></li>

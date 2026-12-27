@@ -27,6 +27,7 @@
 .asked > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); gap: var(--s4) var(--s7); padding: var(--s5) 0; border-top: 1px solid var(--line); }
 .asked dt { font-size: 20px; line-height: 1.35; color: var(--text); }
 .asked dd { max-width: 66ch; margin: 0; font-size: 16px; line-height: 1.65; color: var(--text-2); }
+.asked code { display: block; margin: var(--s2) 0 var(--s4); font-size: 14px; color: var(--text); overflow-wrap: anywhere; }
 
 @media (max-width: 899px) {
   .page { padding-top: var(--s5); }

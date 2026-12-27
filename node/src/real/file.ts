@@ -11,6 +11,8 @@ export const FILE_HOW = 'curl -T report.txt https://quorumchamber.com/ask/who+si
 const KEPT = 2 * 1024 * 1024, HEARD = 16 * 1024 * 1024;
 /** Letters looked through: a novel. */
 const MOST = 600_000;
+/** Letters picked out of a long one for a question. The page takes half as many, because it has read the beginning by then. Of 33 questions about two novels the passage with the answer was among 1,100 letters for 14, among 2,400 for 18, and among 4,800 for 19. */
+const BEST = 2_400;
 
 /** How a big file begins. The rest of it is let through and forgotten, so whoever sent it still gets an answer. */
 export function beginning(req: IncomingMessage, kept = KEPT, heard = HEARD): Promise<{ body: Buffer; more: boolean }> {
@@ -93,12 +95,12 @@ export function fileOf(body: Buffer, more = false): Grabbed | string {
 }
 
 /** What the model is asked, for a question about a file. No question asks what is in it. */
-export const askedOf = (page: Grabbed, q: string) => { const ask = q || 'Sum it up in three sentences.', found = given(page, ask, '')!; return { ask, content: front(found) + ask, read: found.text.split(/\s+/).length }; };
+export const askedOf = (page: Grabbed, q: string) => { const ask = q || 'Sum it up in three sentences.', found = given(page, ask, '', BEST)!; return { ask, content: front(found) + ask, read: found.text.split(/\s+/).length }; };
 
 const n = (v: number) => v.toLocaleString('en-US');
 /** The answer under itself: the line it seems to come from, how much of the file it saw, and who wrote it. */
 export function answered(page: Grabbed, ask: string, read: number, answer: string, ms: number): string {
   const all = words(page), line = lineFor(page, ask, answer), whole = !isLong(page), took = `${(ms / 1000).toFixed(1)} s`;
   const saw = whole ? `Read all ${n(all)} words. ${took}` : asksForAll(ask) ? `Read how it begins, ${n(read)} of ${n(all)} words. ${took}. Ask about one thing in it, and all of it is looked through.` : `Looked through ${n(all)} words and read the ${n(read)} that matter. ${took}`;
-  return ['', ...wrap(plain(answer.trim()), 76), '', ...(line ? [...wrap(`Closest line: “${plain(line).replace(/\s+/g, ' ').slice(0, 400)}”`, 76), ''] : []), ...wrap(saw, 76), ...(page.cut ? [`It goes on after that: only its first ${n(MOST)} letters were taken.`] : []), 'A small open model wrote the answer, so check what matters.', ''].map((l) => (l ? `  ${l}` : l)).join('\n') + '\n';
+  return ['', ...wrap(plain(answer.trim()), 76), '', ...(line ? [...wrap(`Closest line: “${plain(line).replace(/\s+/g, ' ').replace(/^["“”]+|["“”]+$/g, '').slice(0, 400)}”`, 76), ''] : []), ...wrap(saw, 76), ...(page.cut ? [`It goes on after that: only its first ${n(MOST)} letters were taken.`] : []), 'A small open model wrote the answer, so check what matters.', ''].map((l) => (l ? `  ${l}` : l)).join('\n') + '\n';
 }

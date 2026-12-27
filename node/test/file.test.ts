@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { get, request } from 'node:http';
 import { after, before, test } from 'node:test';
 import { answered, askedOf, fileOf, isName } from '../src/real/file.ts';
-import { textOf, unwrapped, words, type Grabbed } from '../src/read/grab.ts';
+import { lineFor, textOf, unwrapped, words, type Grabbed } from '../src/read/grab.ts';
 import { randomChamber } from './random-moe.ts';
 
 const web = new URL('../../web/src/', import.meta.url), here = (f: string) => readFileSync(new URL(f, import.meta.url), 'utf8');
@@ -59,7 +59,7 @@ test('a page gives its words and not its menus, scripts or list of sources', () 
 
 test('one thing in a whole book is looked out for, and without a question it is summed up', () => {
   const book = open(fold(carol, 70)), one = askedOf(book, 'How many shillings a week does the clerk get?');
-  assert.ok(words(book) > 25_000 && !book.cut && one.read < 700, `${words(book)} ${one.read}`);
+  assert.ok(words(book) > 25_000 && !book.cut && one.read < 900, `${words(book)} ${one.read}`);
   assert.ok(/fifteen shillings/i.test(one.content) && one.content.startsWith('From a text:\n\n') && one.content.endsWith('Question: How many shillings a week does the clerk get?'));
   assert.ok(askedOf(book, '').content.endsWith('Question: Sum it up in three sentences.'));
   assert.ok(open(carol.repeat(5)).cut && open('Ann paid.', true).cut);
@@ -68,6 +68,14 @@ test('one thing in a whole book is looked out for, and without a question it is 
   assert.ok(says.split('\n').every((l) => l.length <= 78));
   const note = textOf('Ann paid.'); assert.match(answered(note, 'Who paid?', 2, 'Ann.', 900), /Read all 2 words\. 0\.9 s/);
   assert.match(answered(book, 'Sum it up.', 1700, 'A miser is visited.', 9000), /Read how it begins, 1,700 of 2\d,\d{3} words\./);
+});
+
+test('the line under an answer is found by its words when it has no name or number', () => {
+  const book = open(`Mr. Klipspringer played the piano for the guests until the lamps went out.\n${carol}\nYou always have a green light that burns all night at the end of your dock.\nDoctor T. J. Example watched the road from a billboard over the ashes.`);
+  assert.equal(lineFor(book, 'What color is the light at the end of the dock?', 'The light at the end of the dock is green.'), 'You always have a green light that burns all night at the end of your dock.');
+  assert.equal(lineFor(book, 'What does Klipspringer play?', 'The text states that Mr. Klipspringer plays the piano.'), 'Mr. Klipspringer played the piano for the guests until the lamps went out.', 'and Mr. ends no sentence');
+  assert.match(lineFor(book, 'Who is on the billboard?', 'Answer: Doctor T. J. Example.')!, /^Doctor T\. J\. Example watched/);
+  for (const no of ['The text you provided does not contain the name of the dog.', 'It is not in the text.', 'Yes.']) assert.equal(lineFor(book, 'What was the name of the dog?', no), null, no);
 });
 
 test('the name curl puts behind an address is no question', () => {

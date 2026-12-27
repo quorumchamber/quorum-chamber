@@ -1,7 +1,7 @@
 // A button for the bookmarks bar: on any web page it takes the words that are on it to the live chamber, to ask about. Nothing is
 // installed, and nothing is read before the press. The words travel in the new window's name, which only that window can see, so
 // they are in no address, no history and no log.
-import { keywords, passages, picked, restsOn, type Article, type Found, type Passage } from './lookup.ts';
+import { keywords, passages, picked, restsOn, sharesMost, type Article, type Found, type Passage } from './lookup.ts';
 
 /** What was on a page: its name, the site it is on, and its words. `part`: only what was marked with the pointer. */
 export type Grabbed = { title: string; /** Empty for a text that was pasted. */ host: string; text: string; /** All of its words, short lines and tables too, for a page short enough to be read whole. */ all: string; part?: boolean; /** Only the first of it: it was longer than what is taken. */ cut?: boolean };
@@ -159,13 +159,13 @@ const upTo = (ps: readonly Passage[], left: number) => ps.filter((p, i) => (i ==
 const long = (ps: readonly Passage[]) => ps.reduce((n, p) => n + p.text.length, 0);
 
 /** The next words are here, or the typing has come to `rest`. What was picked before stays where it is and the new passages go after it, so nothing is read twice. */
-export function typeOn(g: Grabbed, was: Typed, draft: string, rest: boolean): Typed {
+export function typeOn(g: Grabbed, was: Typed, draft: string, rest: boolean, best = AT_ONCE): Typed {
   const typed = rest ? draft : sure(was.typed, draft);
   if (!draft.trim()) return was.typed || was.one ? NOTHING : was;
   if (typed === was.typed && (was.rested || !rest)) return was;
   if (!isLong(g) || asksForAll(typed)) return { ...NOTHING, typed, rested: rest };
   const before = was.from && typed.startsWith(was.from) ? was.got : [], has = start(g).has;
-  const want = upTo(picked(typed, [asArticle(g)], FOR_ONE).filter((p) => !has.has(p)), rest ? AT_ONCE : PER_WORD), next = want.filter((p) => !before.includes(p));
+  const want = upTo(picked(typed, [asArticle(g)], Math.max(FOR_ONE, best)).filter((p) => !has.has(p)), rest ? best : PER_WORD), next = want.filter((p) => !before.includes(p));
   // A word that changes nothing: the question is only longer.
   if (was.rested && before.length && !next.length) return { ...was, typed };
   const inOrder = (ps: Passage[]) => ps.sort((a, b) => a.at - b.at), all = [...before, ...inOrder(next)];
@@ -183,8 +183,8 @@ export function along(g: Grabbed, t: Typed, had: Had): Given | null {
   const stays = `${g.title}\n${start(g).text}`;
   return { text: [had ? g.title : stays, ...t.got.map((p) => p.text)].join('\n'), from: [], page: g, ...(!had && { stays }) };
 }
-/** The same for a question that is there all at once. */
-export const given = (g: Grabbed, q: string, had: Had) => along(g, typeOn(g, NOTHING, q, true), had);
+/** The same for a question that is there all at once. `best`: the most letters picked for it. */
+export const given = (g: Grabbed, q: string, had: Had, best?: number) => along(g, typeOn(g, NOTHING, q, true, best), had);
 
 /** How the model gets it. The question comes last, so everything before it can be read ahead. */
 export const front = (found: Found & { page?: Grabbed }) => `${from(found.page)}${found.text}\n\nQuestion: `;
@@ -199,7 +199,12 @@ export function leadFor(g: Grabbed, t: Typed, had: Had, talk: boolean): { lead: 
 }
 
 /** The line of the page an answer to a question about one thing on it seems to come from. */
-export const lineFor = (g: Grabbed, q: string, answer: string): string | null =>
-  asksForAll(q) ? null : restsOn(q, answer, { from: [], text: `${g.title}\n${passages(asArticle(g)).map((p) => p.text).join('\n')}` })?.sentence ?? null;
+export function lineFor(g: Grabbed, q: string, says: string): string | null {
+  // It often says that it is reading, and sometimes that it isn't in there.
+  const answer = says.replace(/^\W*(?:yes|no)\b[,.]?\s*/i, '').replace(/^\W*(?:answer:|(?:from|according to|based on) the text(?: you (?:provided|gave me))?,?|the text (?:you provided )?(?:states|says|mentions) that)\s*/i, '');
+  if (asksForAll(q) || /\b(?:not|n['’]t)\b[^.]{0,30}\b(?:say|state|mention|provide|contain|specify|give|in the text)\b/i.test(answer)) return null;
+  const text = passages(asArticle(g)).map((p) => p.text).join('\n');
+  return restsOn(q, answer, { from: [], text: `${g.title}\n${text}` })?.sentence ?? sharesMost(q, answer, text);
+}
 
 export const words = (g: Grabbed) => g.text.split(/\s+/).filter(Boolean).length;

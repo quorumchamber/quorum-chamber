@@ -19,7 +19,8 @@ const stems = (t: string) => t.split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(stem
 const pieces = (t: string): string[] => {
   const out: string[] = [], end = /[.!?]["”’)\]]*\s+(?=["“(]?[\p{Lu}\d])/gu;
   let from = 0;
-  for (let m = end.exec(t); m; m = end.exec(t)) { out.push(t.slice(from, end.lastIndex)); from = end.lastIndex; }
+  // "Mr. Klipspringer" and "T. J. Eckleburg" go on after their point.
+  for (let m = end.exec(t); m; m = end.exec(t)) { if (t[m.index] === '.' && /(?:^|[^\p{L}])(?:Mrs?|Ms|Dr|St|Prof|Jr|Sr|\p{Lu})$/u.test(t.slice(Math.max(from, m.index - 6), m.index))) continue; out.push(t.slice(from, end.lastIndex)); from = end.lastIndex; }
   if (from < t.length) out.push(t.slice(from));
   return out;
 };
@@ -180,6 +181,7 @@ export function restsOn(q: string, answer: string, found: Found): { title: strin
   for (const block of found.text.split('\n\n')) {
     const [title, ...rest] = block.split('\n');
     for (const sentence of rest.flatMap(sentencesOf)) {
+      if (sentence.length < 14) continue;
       const words = new Set(sentence.replace(/(\d),(?=\d{3}\b)/g, '$1').match(/\d+(?:\.\d+)?|[\p{L}’'-]+/gu)?.map(stem)), hit = [...facts].reduce((n, f) => n + (words.has(f) ? (/^\d/.test(f) ? 1.6 : 1) : 0), 0);
       if (!hit) continue;
       const score = (2 * hit) / Math.sqrt(facts.size) + [...asked].filter((w) => w.length > 2 && !DULL.has(w) && words.has(w)).length * 0.5 - sentence.length / 1200;
@@ -187,6 +189,18 @@ export function restsOn(q: string, answer: string, found: Found): { title: strin
     }
   }
   return best && { title: best.title, sentence: best.sentence };
+}
+
+/** For an answer without a name or a number in it, "The light is green": the sentence that has the most of its words and the question's, and one at least that only the answer has. */
+export function sharesMost(q: string, answer: string, text: string): string | null {
+  if (/\b(not|no|n['’]t)\b/i.test(answer)) return null;
+  const real = (t: string) => new Set(keywords(t).flatMap(stems).filter((w) => w.length > 2)), asked = real(q), told = [...real(answer)].filter((w) => !asked.has(w));
+  let best: { x: string; score: number } | null = null;
+  for (const x of sentencesOf(text)) {
+    const has = new Set(stems(x)), own = told.filter((w) => has.has(w)).length, both = own + [...asked].filter((w) => has.has(w)).length, score = own * 0.5 + both - x.length / 600;
+    if (own && both >= 3 && (!best || score > best.score)) best = { x, score };
+  }
+  return best && best.x;
 }
 
 /** Is this something an encyclopedia could settle? */
