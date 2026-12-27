@@ -40,7 +40,7 @@ test('in the middle of a talk about something else, "it" is that', () => {
 });
 
 test('every answer is one we stand behind', () => {
-  const pages = readFileSync('../web/src/app/sitemap.ts', 'utf8'), launch = JSON.parse(readFileSync('../web/src/lib/launch.json', 'utf8')) as { mint: string };
+  const pages = readFileSync('../web/src/lib/pages.ts', 'utf8'), launch = JSON.parse(readFileSync('../web/src/lib/launch.json', 'utf8')) as { mint: string };
   for (const [, { says, to, copy }] of NOTES) {
     assert.doesNotMatch(says, /decentrali|trustless|audited|encrypted|zero.knowledge|guarantee|profit|the first|the only|APY|passive/i);
     assert.doesNotMatch(says, /[1-9A-HJ-NP-Za-km-z]{32,}/, 'the address is only ever in the box');

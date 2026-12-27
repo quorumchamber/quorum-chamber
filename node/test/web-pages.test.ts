@@ -4,12 +4,28 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 const web = new URL('../../web/src/', import.meta.url);
-const { fits, MEMORY, roomIn, RUN, WHOLE_GB, WORD_GB } = await import(new URL('lib/fits.ts', web).href);
+const { fits, MEMORY, roomIn, RUN, WHOLE_GB, WORD_GB } = await import(new URL('lib/fits.ts', web).href), { CALLED, meant, PAGES } = await import(new URL('lib/pages.ts', web).href) as typeof import('../../web/src/lib/pages.ts');
 
 test('every page is on the list for search engines, and nothing else is', () => {
-  const app = new URL('app/', web), listed = [...readFileSync(new URL('sitemap.ts', app), 'utf8').match(/PAGES = \[(.*)\]/)![1].matchAll(/'([^']*)'/g)].map((m) => m[1]);
+  const app = new URL('app/', web), listed = PAGES;
   const there = readdirSync(app, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('_') && existsSync(new URL(`${d.name}/page.tsx`, app))).map((d) => `${d.name}/`);
   assert.deepEqual([...listed].sort(), ['', ...there].sort());
+});
+
+test('an address read off a picture and typed a little wrong still gets there', () => {
+  const to = (t: string) => meant(t, PAGES, CALLED);
+  for (const [typed, page] of Object.entries({
+    '/run-glm-5.2': 'run-glm-5-2', '/run-glm5-2': 'run-glm-5-2', '/Run-GLM-5.2/': 'run-glm-5-2', '/glm-5.2': 'run-glm-5-2', '/run_glm_5_4': 'run-glm-5-4', '/run-ling-3.3-flash': 'run-ling-3-3-flash',
+    '/Live': 'live', '/LIVE/': 'live', '/live.': 'live', '/live,': 'live', '/lvie': 'live', '/liv': 'live', '/typo': 'typos', '/poems': 'poem', '/seats': 'seat', '/sits': 'sit', '/model': 'models', '/words': 'word', '/togehter': 'together',
+    '/systemprompt': 'system-prompt', '/system%20prompt': 'system-prompt', '/agent': 'agents', '/atlas.html': 'atlas', '/models/16': 'models', '/live/anything': 'live', '/demo': 'live',
+  })) assert.equal(to(typed), `/${page}/`, typed);
+  // Halfway between two pages, or near none of them: say so instead of guessing.
+  for (const t of ['/', '', '//', '/s', '/set', '/zebra', '/wp-admin', '/.env', '/%E0%A4%A', '/a', '/600000']) assert.equal(to(t), null, t);
+  for (const p of PAGES.filter(Boolean)) assert.equal(to(`/${p}`), `/${p}`);
+  for (const [n, p] of Object.entries(CALLED)) { assert.ok(PAGES.includes(`${p}/`), p); assert.ok(!PAGES.includes(`${n}/`), n); assert.equal(to(`/${n}`), `/${p}/`); }
+  // It is written into the page as text, so it has to work with nothing around it.
+  const alone = new Function('typed', 'pages', 'called', `const __name = (f) => f; return (${meant.toString()})(typed, pages, called)`) as typeof meant; // __name is the test runner's own
+  assert.equal(alone('/run-glm-5.2', PAGES, CALLED), '/run-glm-5-2/');
 });
 
 test('what a computer holds of GLM-5.2', () => {
