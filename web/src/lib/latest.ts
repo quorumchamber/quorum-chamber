@@ -4,6 +4,8 @@ export type Latest = { /** When its post goes out, UTC. */ from: string; text: s
 
 /** The newest first. A text has to fit one line of a phone. */
 export const LATEST: readonly Latest[] = [
+  { from: '2026-12-30T16:00Z', text: '29 giants this year. What fits on yours?', href: '/models/' },
+  { from: '2026-12-30T12:00Z', text: 'Paste a list. It sorts itself', href: '/sort/' },
   { from: '2026-12-29T16:00Z', text: 'Fix my typos. Don’t rewrite me', href: '/typos/' },
   { from: '2026-12-29T12:00Z', text: 'How predictable are you? Type a line', href: '/predictable/' },
   { from: '2026-12-28T22:30Z', text: 'Ask how many r’s are in strawberry', href: '/live/' },
