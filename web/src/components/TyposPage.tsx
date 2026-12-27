@@ -101,11 +101,11 @@ export function TyposPage() {
             </div>
             <div className={s.pair}>
               <figure>
-                <figcaption><b>1.5 seconds</b> Marked, as on this page</figcaption>
+                <figcaption><b>1.9 seconds</b> Marked, as on this page</figcaption>
                 <p className={s.said}>I ordered the blue one but you sent me the green one. I <Pen was="dont" now="don’t" /> mind the color, but it’s two sizes <Pen was="to" now="too" /> small. How do I <Pen was="sent" now="send" /> it back?</p>
               </figure>
               <figure data-told="">
-                <figcaption><b>9.5 seconds</b> Asked in words</figcaption>
+                <figcaption><b>11.0 seconds</b> Asked in words</figcaption>
                 <div className={s.said}>{WROTE.map((p) => <p key={p}>{p}</p>)}</div>
               </figure>
             </div>
