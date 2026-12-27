@@ -3,7 +3,8 @@ import { Mark } from './Mark';
 import { Elsewhere } from './Elsewhere';
 import { brand } from '@/lib/brand';
 
-export function Nav({ solid = false }: { solid?: boolean }) {
+/** Its button goes where a seat takes one press and no wallet. On the pages about seats it goes on to `hold`, where a wallet keeps one. */
+export function Nav({ solid = false, hold }: { solid?: boolean; hold?: string }) {
   return (
     <header className={solid ? 'nav nav-solid' : 'nav'}>
       <div className="wrap nav-in">
@@ -20,7 +21,7 @@ export function Nav({ solid = false }: { solid?: boolean }) {
           <Link href="/atlas/">Atlas</Link>
           <Link href="/docs/">Docs</Link>
           <Elsewhere />
-          <Link href="/seat/" className="btn btn-primary">Take a seat</Link>
+          <Link href={hold ?? '/sit/'} className="btn btn-primary">{hold ? 'Hold a seat' : 'Take a seat'}</Link>
           <details className="menu">
             <summary>Menu</summary>
             <div className="menu-list">

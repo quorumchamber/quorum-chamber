@@ -1,3 +1,4 @@
+import { TODAY } from '@/lib/today';
 import Link from 'next/link';
 import { Downloads } from './Downloads';
 import { Photo } from './Photo';
@@ -22,7 +23,7 @@ export function TakeASeat() {
         <p className="kicker">Take a seat</p>
         <div className={s.top}>
           <h2 className="display"><Words>Spare memory</Words><br /><span className="lit"><Words>is a seat in the chamber.</Words></span></h2>
-          <p className="lede">A seat is about 20 MB of weights held in RAM. Point your machine at the seats you can hold, back them with tokens, and they are owed USDC for the calls they answer: today a cent for every 5,000.</p>
+          <p className="lede">A seat is about 20 MB of weights held in RAM. Point your machine at the seats you can hold, back them with tokens, and they are owed USDC for the calls they answer: today a cent for every 5,000. {TODAY}</p>
         </div>
         <div className={s.grid}>
           <div className={s.side}>

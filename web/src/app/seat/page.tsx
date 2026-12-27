@@ -158,7 +158,7 @@ export default function SeatPage() {
   return (
     <>
       <Came to="seat" />
-      <Nav solid />
+      <Nav solid hold={brand.mint ? '#claim' : '#steps'} />
       <main className={s.page}>
         <header className={s.head}>
           <Photo name="dram" className={s.photo} />
