@@ -56,9 +56,15 @@ test('two people share a conversation: both see every word, and each word gets t
     await until(() => ana.of('people').at(-1).every((p: any) => p.on), 'both on');
     const tab = new MoeSeats(S);
     for (const seat of seats) tab.sit(seat, packMoeSeat(await Promise.all((partNames as string[]).map((p) => source.read(tensorOf(S, seat, p)))), C));
-    assert.equal((await post(`${at}/say`, { me: 'benbenbenben', text: 'bbbb aaaa bbbb aaaa' })).status, 200);
-    await until(() => ana.of('end').length === 2, 'the second answer');
-    const turn = ana.of('ask')[1].id, sent = [ana, ben].map((p) => p.of('work').filter((w) => w.id === turn));
+    // The random model may stop at once, or walk past their seats: it is asked until both have had a few words of one answer.
+    let asked = 1, turn = 0, sent: any[][] = [[], []];
+    while (asked < 25 && sent.some((s) => new Set(s.map((w) => w.at)).size < 3)) {
+      assert.equal((await post(`${at}/say`, { me: 'benbenbenben', text: 'bbbb aaaa bbbb aaaa' })).status, 200);
+      asked++;
+      await until(() => ana.of('end').length === asked && ben.of('end').length === asked, 'the next answer');
+      turn = ana.of('ask').at(-1).id;
+      sent = [ana, ben].map((p) => p.of('work').filter((w) => w.id === turn));
+    }
     assert.ok(sent[0].length && sent[1].length, 'both were asked something');
     assert.ok(sent.every((s, i) => s.every((w) => w.calls.every((c: any[]) => c.length === 3 && c[1] === seats[i]))), 'only their own seat, and never the right answer');
     const got = async (w: typeof sent[number]) => (await Promise.all(w.flatMap((x) => x.calls.map(async ([k, seat, v]: [number, number, string]) => [x.id, x.at, k, (await work(tab, seat, [k, 0, v]))[1]]))));
@@ -74,7 +80,7 @@ test('two people share a conversation: both see every word, and each word gets t
     await until(() => ben.of('did').length === 2, 'the colors');
 
     // Whoever comes later finds it all as it was.
-    const cy = await person(at, 'cycycycycycy', ''), found = cy.of('room')[0], last = found.turns[1];
+    const cy = await person(at, 'cycycycycycy', ''), found = cy.of('room')[0], last = found.turns.find((t: any) => t.id === turn);
     assert.equal(found.people[2].name, 'Guest 3');
     assert.ok(!seats.includes(found.people[2].seat));
     assert.equal(last.said.join(''), words(ana, turn));
@@ -87,9 +93,9 @@ test('two people share a conversation: both see every word, and each word gets t
     assert.deepEqual(count[0].slice(1), [mine.length, mine.length - 1]);
 
     // The model is reminded of what was said before.
-    assert.ok(ana.of('end')[1].tokens > 0);
-    assert.deepEqual(floor.status().shared, { open: 1, people: 3, asked: 2, most: 2 });
-    assert.deepEqual(historyOf(JSON.parse(JSON.stringify(floor.status())), null).shared, { asked: 2, most: 2 });
+    assert.ok(ana.of('end').at(-1).tokens > 0);
+    assert.deepEqual(floor.status().shared, { open: 1, people: 3, asked, most: 2 });
+    assert.deepEqual(historyOf(JSON.parse(JSON.stringify(floor.status())), null).shared, { asked, most: 2 });
 
     assert.equal((await post(`${at}/say`, { me: 'nobodynobody', text: 'hi' })).status, 404);
     assert.equal((await post(`${at}/say`, { me: 'anaanaanaana', text: ' \n ' })).status, 400);

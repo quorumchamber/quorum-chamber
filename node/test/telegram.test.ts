@@ -166,7 +166,7 @@ test('it slows down when Telegram asks it to, and the end still arrives', async 
   const [m] = await answered(() => { held = 0; return push(said('why?')); });
   assert.match(m.text, /experts, /);
   // A button Telegram doesn't like costs the buttons and not the answer.
-  refuse = (s) => (s.body.reply_markup && s.method === 'editMessageText' ? { error_code: 400, description: 'Bad Request: BUTTON_URL_INVALID' } : null);
+  refuse = (s) => (s.body.reply_markup ? { error_code: 400, description: 'Bad Request: BUTTON_URL_INVALID' } : null);
   const [k] = await answered(() => push(said('why not?')));
   assert.match(k.text, /experts, /); assert.equal(k.reply_markup, undefined);
 });
