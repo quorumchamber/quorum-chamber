@@ -7,7 +7,7 @@ import { ACCOUNT, bitmapLen, decodeModel } from '../src/chain/program.ts';
 import { merkleTree } from '../src/model/merkle.ts';
 
 const web = new URL('../../web/', import.meta.url), site = (file: string) => import(new URL(`src/lib/${file}`, web).href);
-const { fold, hashAt, hex, readModel, unpackTold, wordsOf, EXPERTS, LAYERS, SEATS } = await site('wordtrace.ts'), { ROOT } = await site('sit.ts');
+const { climb, fold, hashAt, hex, readModel, unpackTold, wordsOf, EXPERTS, LAYERS, SEATS } = await site('wordtrace.ts'), { ROOT } = await site('sit.ts');
 const prints = new Uint8Array(readFileSync(new URL('public/olmoe.prints', web))), told = JSON.parse(readFileSync(new URL('src/data/told.json', web), 'utf8'));
 const leaves = (b: Uint8Array) => Array.from({ length: b.length / 32 }, (_, i) => Buffer.from(b.subarray(i * 32, i * 32 + 32)));
 
@@ -52,6 +52,14 @@ test('GLM-5.2: the 19,200 fingerprints fold, fifteen times, into the number list
   assert.equal(rows[0].length / 32, 19200);
   assert.equal(hex(rows.at(-1)), kept.root);
   assert.equal(kept.root, '47ea548c040d165256b2a8608205b34c2c5dc25743683d01fb6f57e6be33f51a');
+  // One seat's own fingerprint and fifteen neighbors come to the same number, at every edge of the rows too.
+  for (const seat of [0, 1, 7231, 13421, 19198, 19199]) {
+    const own = rows[0].slice(seat * 32, seat * 32 + 32);
+    assert.equal(hex(await climb(own, seat, rows)), kept.root, `seat ${seat}`);
+    const bad = own.slice(); bad[31] ^= 1;
+    assert.notEqual(hex(await climb(bad, seat, rows)), kept.root);
+    assert.notEqual(hex(await climb(own, seat ^ 1, rows)), kept.root, 'the right piece in the wrong seat');
+  }
 });
 
 test('the page reads a model account the way the package does, open or closed', () => {

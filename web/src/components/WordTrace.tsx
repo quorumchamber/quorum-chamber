@@ -50,7 +50,7 @@ function GlmFold() {
       <div>
         <h2 className="display">GLM-5.2 is on Solana too</h2>
         <p>{n(GLM_SEATS)} seats, 386 GB of open weights, and fifteen folds instead of ten. Its number was written on December 27, and the program has no way to edit it.</p>
-        <p>The seats are listed but closed. Nothing answers for GLM-5.2 yet, so they pay nothing today, and they open when there’s a machine ready to call them.</p>
+        <p>The seats are listed but closed. Nothing answers for GLM-5.2 yet, so they pay nothing today, and they open when there’s a machine ready to call them. Until then you can <Link className="link" href="/seat/#real">make one in your browser</Link> and check it against this number.</p>
         <p className={s.go}>
           {same ? <Link className="btn btn-primary" href="/sit/">Sit in the one that answers</Link> : <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void go()}>{busy ? 'Folding' : 'Fold all 19,200 yourself'}</button>}
           <a className="btn btn-ghost" href={account(on?.model ?? 'AEWGGVvcrz3WoTREn2bCWCZf8sph4qR7zbMZj8Ngckqg')} target="_blank" rel="noopener noreferrer">See its account</a>

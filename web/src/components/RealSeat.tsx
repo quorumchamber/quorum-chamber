@@ -58,7 +58,7 @@ export function RealSeat() {
       const got = await makeSeat(seat, (p) => { if (live()) setSt(p); }, crew.current);
       if (!live()) return;
       setMade({ ...got, seat });
-      if (!got.same) return setSt({ at: 'error', why: 'What arrived isn’t the published expert, so it can’t be a seat. Try again.' });
+      if (!got.same) return setSt({ at: 'error', why: 'What arrived isn’t the expert Solana’s number stands for, so it can’t be a seat. Try again.' });
       setSt({ at: 'answer' });
       const speed = await speedOf(got.blob, crew.current);
       if (live()) setSt({ at: 'done', speed });
@@ -79,7 +79,7 @@ export function RealSeat() {
   const step = st.at === 'idle' || st.at === 'error' ? -1 : ORDER.indexOf(st.at);
   const mark = (i: number) => (step > i || st.at === 'done' ? 'done' : step === i || (i === 1 && step === 0) ? 'now' : 'next');
   const at = made ? placeOf(made.seat) : null, shown = placeOf(made?.seat ?? SEAT);
-  const post = made && at && `https://x.com/intent/post?text=${encodeURIComponent(`I just made a real piece of GLM-5.2 in a browser tab: layer ${at.layer}, expert ${at.expert}. Every one has its own portrait.\n\nWhich one did you get? @quorumchamber`)}&url=${encodeURIComponent('https://quorumchamber.com/seat/#real')}`;
+  const post = made && at && `https://x.com/intent/post?text=${encodeURIComponent(`I just made a real piece of GLM-5.2 in a browser tab${made.chain ? ' and it matches the number on Solana' : ''}: layer ${at.layer}, expert ${at.expert}.\n\nWhich one did you get? @quorumchamber`)}&url=${encodeURIComponent('https://quorumchamber.com/seat/#real')}`;
 
   return (
     <div id="real" className={`panel ${s.real}`} aria-busy={busy}>
@@ -92,7 +92,7 @@ export function RealSeat() {
       </figure>
       <div className={s.side}>
         <h3>Make a real one</h3>
-        <p>GLM-5.2 is split into 19,200 experts. Pick one and this tab reads it from the model authors’ own files, packs it into a seat and checks it.</p>
+        <p>GLM-5.2 is split into 19,200 experts. Pick one and this tab reads it from the model authors’ own files, packs it into a seat and checks it against Solana.</p>
         <div className={s.pick}>
           <label htmlFor="real-seat">Seat</label>
           <input id="real-seat" type="number" autoComplete="off" inputMode="numeric" min={0} max={REAL_SEATS - 1} value={seat ?? ''} onChange={(e) => setSeat(e.target.value === '' ? null : Number(e.target.value))} disabled={busy} />
@@ -102,7 +102,7 @@ export function RealSeat() {
         <ol className={s.steps} role="status">
           <li data-at={mark(1)}>Read it<span>{st.at === 'read' ? `${(st.bytes / 1e6).toFixed(0)} of ${mb(READ_BYTES)}` : made ? `${mb(READ_BYTES)} in ${secs(made.readMs)}` : mb(READ_BYTES)}</span></li>
           <li data-at={mark(2)}>Pack it to four bits<span>{made ? `${mb(made.blob.length)} in ${secs(made.packMs)}` : '20.1 MB'}</span></li>
-          <li data-at={mark(3)}>Check its fingerprint<span className={made ? `${s.print} ${made.same ? s.same : s.off}` : undefined}>{made ? `${made.print.slice(0, 8)} ${made.same ? 'matches' : 'differs'}` : 'against ours'}</span></li>
+          <li data-at={mark(3)}>{made && !made.chain ? 'Check its fingerprint' : 'Check it on Solana'}<span className={made ? `${s.print} ${made.same ? s.same : s.off}` : undefined}>{made ? `${made.top.slice(0, 8)} ${made.same ? 'matches' : 'differs'}` : '15 hashes'}</span></li>
           <li data-at={mark(4)}>Answer on one core<span>{st.at === 'done' ? `${n(st.speed)} calls a second` : 'calls a second'}</span></li>
         </ol>
         <div className={s.acts}>
@@ -110,7 +110,7 @@ export function RealSeat() {
           {st.at === 'done' && <button type="button" className="btn btn-ghost" onClick={() => void keep()}>Save its portrait</button>}
           {st.at === 'done' && post && <a className="btn btn-ghost" href={post} target="_blank" rel="noreferrer">Post it</a>}
         </div>
-        {st.at === 'error' ? <p className={s.bad} role="alert">{st.why}</p> : <p className={s.note}>Downloads about 81 MB, so use wifi. GLM-5.2’s seats aren’t open to claim yet, and this one is gone when you close the tab. <a className="link" href="/600/">Give one something to answer</a>.</p>}
+        {st.at === 'error' ? <p className={s.bad} role="alert">{st.why}</p> : <p className={s.note}>{st.at === 'done' && made?.chain ? <>Fifteen hashes took your seat to {made.top.slice(0, 8)}…{made.top.slice(-6)}, <a className="link" href="/word/#glm">the number on Solana</a> for all 19,200. </> : null}Downloads about 81 MB, so use wifi. GLM-5.2’s seats aren’t open to claim yet, and this one is gone when you close the tab. <a className="link" href="/600/">Give one something to answer</a>.</p>}
       </div>
     </div>
   );

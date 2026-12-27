@@ -37,6 +37,22 @@ export function unpackTold(kept: { tokens: string[]; e: string }): Token[] {
   return kept.tokens.map((t, i) => ({ text: t, e: Array.from({ length: LAYERS }, (_, l) => Array.from(b.subarray((i * LAYERS + l) * CALLED, (i * LAYERS + l + 1) * CALLED))) }));
 }
 
+const pair = async (left: Uint8Array, right: Uint8Array) => {
+  const two = new Uint8Array(1 + 2 * HASH);
+  two[0] = 1; two.set(left, 1); two.set(right, 1 + HASH);
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', two));
+};
+/** From one seat's own fingerprint up to the top, with only its neighbors taken from the rows. What comes out is right only if the seat is. */
+export async function climb(leaf: Uint8Array, seat: number, rows: readonly Uint8Array[]): Promise<Uint8Array> {
+  let h = leaf, i = seat;
+  for (const row of rows.slice(0, -1)) {
+    const n = row.length / HASH, at = (k: number) => row.subarray(k * HASH, (k + 1) * HASH);
+    h = i % 2 ? await pair(at(i - 1), h) : await pair(h, i + 1 < n ? at(i + 1) : h);
+    i >>= 1;
+  }
+  return h;
+}
+
 /** Every row of the fold, from the 1,024 fingerprints to the one number. A row is its hashes, one after another. */
 export async function fold(prints: Uint8Array): Promise<Uint8Array[]> {
   if (!prints.length || prints.length % HASH) throw new Error('not a list of fingerprints');

@@ -1,9 +1,10 @@
 // Makes one real GLM-5.2 expert into a seat in this browser: 75.5 MB straight from the model authors' files, packed to
-// 20.1 MB, and held against the fingerprint published for that seat. Nothing passes through a server of ours.
+// 20.1 MB, and taken up fifteen hashes to the number Solana has for all 19,200. Nothing passes through a server of ours.
 import { Checkpoint, FIRST, GLM_REPO, LAYERS, PER } from './checkpoint';
 import { BLOCK, matrixBytes } from './pack4';
 import type { Heard, Piece } from './real.worker';
 import { HIDDEN, INTER } from './trial';
+import { climb, fold, GLM_ID, listed } from './wordtrace';
 
 export const REAL_SEATS = PER * LAYERS;
 export const placeOf = (seat: number) => ({ layer: FIRST + Math.floor(seat / PER), expert: seat % PER });
@@ -11,7 +12,7 @@ const PARTS = [['gate', INTER, HIDDEN], ['up', INTER, HIDDEN], ['down', HIDDEN, 
 /** What has to be read: 16 bits a weight, 37.7 million weights. */
 export const READ_BYTES = PARTS.reduce((n, [, r, c]) => n + r * c * 2, 0);
 
-export type Made = { blob: Uint8Array<ArrayBuffer>; print: string; same: boolean; readMs: number; packMs: number };
+export type Made = { blob: Uint8Array<ArrayBuffer>; print: string; /** Where fifteen hashes took it. */ top: string; /** It adds up to Solana's number, or to the published one when Solana didn't answer. */ same: boolean; chain: { root: string; slot: number } | null; readMs: number; packMs: number };
 export type Progress = { at: 'find' } | { at: 'read'; bytes: number } | { at: 'pack' } | { at: 'check' };
 
 const hex = (b: Uint8Array) => Array.from(b, (v) => v.toString(16).padStart(2, '0')).join('');
@@ -28,7 +29,7 @@ export async function leaf(seat: number, blob: Uint8Array): Promise<Uint8Array> 
 /** Reads, packs and checks a seat. `crew` gets every worker, so that whoever asked can call it off. */
 export async function makeSeat(seat: number, on: (p: Progress) => void, crew: Worker[], base = GLM_REPO): Promise<Made> {
   on({ at: 'find' });
-  const from = new Checkpoint(base), { layer, expert } = placeOf(seat);
+  const from = new Checkpoint(base), { layer, expert } = placeOf(seat), solana = listed(GLM_ID).catch(() => null);
   const [spots, prints] = await Promise.all([
     Promise.all(PARTS.map(([m, rows, cols]) => from.find(`model.layers.${layer}.mlp.experts.${expert}.${m}_proj.weight`).then((e): Piece => {
       if (e.dtype !== 'BF16' || e.shape[0] !== rows || e.shape[1] !== cols) throw new Error('the model file is not laid out as expected');
@@ -59,8 +60,8 @@ export async function makeSeat(seat: number, on: (p: Progress) => void, crew: Wo
   on({ at: 'check' });
   const blob = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   parts.reduce((at, p) => (blob.set(p, at), at + p.length), 0);
-  const got = await leaf(seat, blob), known = prints.subarray(seat * 32, seat * 32 + 32);
-  return { blob, print: hex(got), same: known.length === 32 && got.every((v, i) => v === known[i]), readMs, packMs };
+  const got = await leaf(seat, blob), rows = await fold(prints), top = hex(await climb(got, seat, rows)), book = await solana;
+  return { blob, print: hex(got), top, same: top === (book ? book.root : hex(rows.at(-1)!)), chain: book && { root: book.root, slot: book.slot }, readMs, packMs };
 }
 
 /** A portrait seats an expert's neurons in a half circle, in order from left to right: 26 evenly spaced rows for the 2,048 of GLM-5.2. */
