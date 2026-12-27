@@ -119,7 +119,7 @@ export async function* mend(o: { ids: readonly number[]; first: Float64Array; mi
         const two = wrote.out.length ? await write(miss, best, 1) : await write(miss, wrote.next), said = bare(say([...kept, ...two.out]).trim())[1], short = SHORT.get(said.toLowerCase());
         if (short && short.replace("'", '').toLowerCase() === core.toLowerCase()) { const [a, z] = marks(1), as = /^\p{Lu}/u.test(core) ? short[0].toUpperCase() + short.slice(1) : short; set(1, a + as + z, o.spell((opens ? ' ' : '') + as)); continue; }
         // “allready” falls into two good words too: the one it was meant to be comes first.
-        const one = topIds(wants(from), 24).find((id) => id !== ids[from] && v.letters[id] && bar(core, v.text[id].trim()) === NEAR && wants(from)[id] > wants(from)[top(wants(from))] - 4);
+        const one = common ? undefined : topIds(wants(from), 24).find((id) => id !== ids[from] && v.letters[id] && bar(core, v.text[id].trim()) === NEAR && wants(from)[id] > wants(from)[top(wants(from))] - 4);
         if (one !== undefined) { const [a, z] = marks(1); set(1, a + v.text[one].trim() + z, [one]); continue; }
         if (said.replace(/\s/g, '').toLowerCase() === core.toLowerCase()) { const [a, z] = marks(1); set(1, a + said + z, [...kept, ...two.out]); continue; }
       }
