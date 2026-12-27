@@ -849,7 +849,9 @@ export class FloorServer {
 
   /** A question from somebody's terminal, answered as a drawing. Browsers and whatever follows links for them go to the page instead. */
   private terminal(req: IncomingMessage, res: ServerResponse, url: URL) {
-    if (req.headers['sec-fetch-mode'] || req.headers.accept?.includes('text/html')) {
+    // Our own command is a program too, but Node's fetch says it is a page.
+    const ours = /^quorum\//.test(req.headers['user-agent'] ?? '');
+    if (!ours && (req.headers['sec-fetch-mode'] || req.headers.accept?.includes('text/html'))) {
       res.writeHead(302, { location: 'https://quorumchamber.com/live/', 'cache-control': 'no-store' });
       return void res.end();
     }
@@ -869,7 +871,7 @@ export class FloorServer {
     // It also keeps the first ten kilobytes or so of any answer until they are full, and "2 in line before you" is forty bytes.
     // These say "plain text from here" over and over, which a terminal obeys without showing anything.
     res.write('\x1b[0m'.repeat(4096));
-    const leave = this.join({ ...job, out: termOut(res, this.o.c), gone: false, app: true, from: 'terminal' });
+    const leave = this.join({ ...job, out: termOut(res, this.o.c, ours), gone: false, app: true, from: 'terminal', ...(/quorum-check/.test(req.headers['user-agent'] ?? '') && { test: true }) });
     res.on('close', () => { if (!res.writableFinished) leave(); });
   }
 

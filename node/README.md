@@ -32,7 +32,7 @@
 npx quorumchamber
 ```
 
-It's one small package, about 280 KB, and nothing else comes along with it. Press Enter and your computer takes one of the 1,024 seats of OLMoE 7B, an open model that runs live at [quorumchamber.com/live](https://quorumchamber.com/live/). No wallet, no tokens, nothing to sign.
+It's one small package, under 300 KB, and nothing else comes along with it. Press Enter and your computer takes one of the 1,024 seats of OLMoE 7B, an open model that runs live at [quorumchamber.com/live](https://quorumchamber.com/live/). No wallet, no tokens, nothing to sign.
 
 ```
   Seat 402 of 1,024
@@ -195,7 +195,16 @@ Run `claim` again with a new `--endpoint` or `--relay` to move a node; only the 
 
 Every command reads `--rpc` or `QUORUM_RPC`, else the public mainnet endpoint. A seat reads the chain when it starts and when calls arrive, keeps each answer for 30 seconds or more, reads nothing while idle and spends at most 60 requests a minute (`--rpc-budget`). `GET /v1/seat` on your seat shows how many it has made. Redeeming skips the chain entirely when nothing is owed.
 
-## Ask the chamber
+## Ask it something
+
+```bash
+npx quorumchamber ask "why is the sky blue"
+npx quorumchamber ask "who signed it" < contract.txt
+```
+
+No wallet, no key. On a screen you see which of the 1,024 seats are called for every word. In a script you get the bare answer. A file or a pipe is read for the passages your question needs, up to a whole novel. The model on duty is a small open one, so check what matters.
+
+## Ask from your own tab
 
 The other side of a seat is a floor: the machine that asks. It keeps the words, runs the attention and the routing itself, and sends each seat only the vector at that seat's layer.
 
@@ -231,7 +240,7 @@ The manual and your question go to the live model, and nothing else does. The mo
 | `quorum seats` | your node at a glance: seats held, seated or not, reachable or not, what it has been paid (`--authority`, `--model`) |
 | `quorum key` | your own share of the live model: a base URL and a key for any app that speaks OpenAI's format |
 | `quorum tab open \| close` | lock a USDC deposit for asking (`--deposit`, `--wallet`), or take back what is left (`--id`) |
-| `quorum ask "<prompt>"` | ask the chamber from this machine, paid from a tab |
+| `quorum ask "<question>"` | ask the live model, or about a file with `< file`. With `--tab` and `--wallet` it asks the practice model and pays from your tab |
 | `quorum relay` | run your own relay for seats with no public address |
 
 ## How it fits together

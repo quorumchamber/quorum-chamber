@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { Connection, Keypair, PublicKey } from '@solana/web3.js';
 import { CLI, HOME_DIR, NAME, VERSION } from './brand.ts';
+import { askLive, piped } from './asking.ts';
 import { how } from './how.ts';
 import { keypairFor, loadKeypair, ownKeypair, signer } from './keys.ts';
 import { bitmapLen, bitsOf, hasBit, ins, pda, seatCount, type ConfigAccount, type ModelAccount, type NodeAccount } from './chain/program.ts';
@@ -108,12 +109,13 @@ const HELP = `${NAME} ${VERSION}: one mixture-of-experts model, held seat by sea
   ${CLI} key --friend            a link that lets a friend ask on your seats: 2,000 tokens a day, or --friend 5000
   ${CLI} atlas                   who holds which seats, and the front bench
   ${CLI} expert [seat]           make one real GLM-5.2 expert into a seat here, and check it on Solana
+  ${CLI} ask "<question>"        ask the live model from here, or about a file: ${CLI} ask "who signed it" < contract.txt
   ${CLI} how <tool> <question>   ask this computer's own manuals: ${CLI} how tar extract into another folder
 
   ${CLI} claim  --seats 0-7 [--wallet <keypair.json>] [--node-key <keypair.json>] [--endpoint https://… | --relay https://…]
   ${CLI} seat   [--authority <wallet address>] [--node-key <keypair.json>] [--redeem-every 600] [--rpc-budget 60] [--let-sleep]
   ${CLI} tab    open --deposit 1 --wallet <keypair.json> | close --id <n> --wallet <keypair.json>
-  ${CLI} ask    "prompt" --model 2 --tab <n> --wallet <keypair.json> [--tokens 32]
+  ${CLI} ask    "prompt" --tab <n> --wallet <keypair.json> [--model 2] [--tokens 32]  paid from that tab, to the practice model
   ${CLI} relay  [--host 127.0.0.1] [--port 7400]  pass calls to seats that have no public address
 
 sit takes one of the live demo's 1,024 seats, or up to 32 with --seats 8. A seat reads 12.6 MB once and keeps 6.3 MB of it
@@ -149,7 +151,7 @@ Seats are 0-19199; without one it picks for you.
 Two models have seats open today, and --model picks one:
   3  OLMoE 7B, 1,024 seats, used unless --model says otherwise. It answers on https://quorumchamber.com/live/, and a
      share of its calls goes to holders for a second look. A seat reads 12.6 MB once and keeps 6.3 MB of it.
-  2  ${TOY.name}, 80 very small seats that run the whole path for practice. ask uses this one.
+  2  ${TOY.name}, 80 very small seats that run the whole path for practice. ask uses this one with --tab.
 
 GLM-5.2 is model 1. Its 19,200 seats are on Solana and not open to claim yet. This version can hold them once they are:
 75 MB read for each, 20 MB kept, checked against the chain. More at https://quorumchamber.com/seat/`;
@@ -423,6 +425,14 @@ async function tab(f: Flags, sub: string) {
 }
 
 async function ask(f: Flags, prompt: string) {
+  // Without a tab of your own it is the live demo that answers.
+  if (f.tab === undefined) {
+    // With a dash at the end it waits for as long as what comes through the pipe takes.
+    const dash = / -$/.test(` ${prompt}`), text = await piped(dash ? 3_600_000 : undefined);
+    if (dash) prompt = prompt.replace(/ ?-$/, '');
+    if (!prompt.trim() && text === null) return console.log(`Ask the live model something: ${CLI} ask "why is the sky blue"\nOr about a file:            ${CLI} ask "who signed it" < contract.txt`);
+    return askLive(prompt.trim(), text);
+  }
   const conn = rpc(f);
   const reader = new ChainReader(conn);
   const id = named(f) ?? PRACTICE_MODEL;
@@ -464,13 +474,18 @@ async function sitDown(f: Flags, ahead?: Ahead) {
 /** `npx quorumchamber` and nothing else: one key away from working. Scripts still get the list of commands. */
 async function front(f: Flags) {
   if (!process.stdin.isTTY || !process.stdout.isTTY) return console.log(HELP);
-  console.log(opening(`${NAME} ${VERSION}. An open AI is reading a book out loud right now, and this computer can work inside it.`, [['Enter', 'take a seat: 12.6 MB to read, no wallet, nothing to sign'], ['h', 'every command']], process.stdout.columns));
+  console.log(opening(`${NAME} ${VERSION}. An open AI is reading a book out loud right now, and this computer can work inside it.`, [['Enter', 'take a seat: 12.6 MB to read, no wallet, nothing to sign'], ['or ask', 'type a question and watch its seats light up while it answers'], ['h', 'every command']], process.stdout.columns));
   // While the lines above are read: small things only, no weights before Enter.
   const ahead = lookAhead(demoSeat(f));
-  const ask = createInterface({ input: process.stdin, output: process.stdout }), said = await ask.question('  ').catch(() => 'q');
-  ask.close();
-  if (!said.trim()) return sitDown(f, ahead);
-  if (!/^q/i.test(said.trim())) console.log(HELP);
+  for (;;) {
+    const keys = createInterface({ input: process.stdin, output: process.stdout }), said = (await keys.question('  ').catch(() => 'q')).trim();
+    keys.close();
+    if (!said) return sitDown(f, ahead);
+    if (/^q(?:uit)?$|^exit$/i.test(said)) break;
+    if (/^h(?:elp)?$|^\?$/i.test(said)) { console.log(HELP); break; }
+    await askLive(said, null).catch((e: Error) => console.log(`\n  ${e.message}\n`));
+    console.log('  Ask it something else, or press Enter to take a seat.\n');
+  }
   process.exit(0);
 }
 

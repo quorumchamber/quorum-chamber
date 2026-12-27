@@ -1,7 +1,8 @@
 // `quorum how tar extract into another folder`: this computer's own manual of a tool goes to the live demo with the question, and
 // the option it is about comes back in the manual's words. A tool without a manual is asked for its --help instead.
 import { execFile } from 'node:child_process';
-import { CLI, VERSION } from './brand.ts';
+import { CALLER } from './asking.ts';
+import { CLI } from './brand.ts';
 import { FLOOR_URL } from './seat/guest.ts';
 
 const WINDOWS = process.platform === 'win32';
@@ -77,7 +78,7 @@ export async function how(words: string[], out: NodeJS.WriteStream = process.std
   const page = await pageOf(words), n = page.text.split(/\s+/).filter(Boolean).length;
   if (out.isTTY) out.write(`\n  looking through ${n.toLocaleString('en-US')} words about ${page.name} …`);
   const clear = () => { if (out.isTTY) out.write('\r\x1b[K\x1b[1A'); };
-  const res = await fetch(`${FLOOR_URL}/ask/${encodeURIComponent(page.task)}`, { method: 'PUT', body: page.text, headers: { 'user-agent': process.env.QUORUM_CHECK ? 'quorum-check' : `quorum/${VERSION}`, 'content-type': 'text/plain' }, signal: AbortSignal.timeout(90_000) })
+  const res = await fetch(`${FLOOR_URL}/ask/${encodeURIComponent(page.task)}`, { method: 'PUT', body: page.text, headers: { 'user-agent': CALLER, 'content-type': 'text/plain' }, signal: AbortSignal.timeout(90_000) })
     .catch(() => { clear(); throw new Error('the live demo cannot be reached right now'); });
   const said = await res.text();
   clear();
