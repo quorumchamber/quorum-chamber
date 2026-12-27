@@ -63,9 +63,10 @@ export async function readAll(some: readonly string[], ask: (text: string, on: T
 export const mended = (text: string, fixes: readonly { from: number; to: number; now: string }[]) =>
   [...fixes].sort((a, b) => b.from - a.from).reduce((t, f) => t.slice(0, f.from) + f.now + (f.from === f.to ? ' ' : '') + t.slice(!f.now && t[f.to] === ' ' ? f.to + 1 : f.to), text);
 
-const API = 'https://quorumchamber.com/v1/typos';
+const API = 'https://quorumchamber.com/v1/typos', TERMINAL = 'https://quorumchamber.com/ask/typos';
 export const CODE: Record<string, string> = {
-  'Mac terminal': `# Copy a text anywhere, run this, paste it back without its typos.\npbpaste | jq -Rs '{text: ., stream: false}' \\\n  | curl -s ${API} -d @- | jq -j .text | pbcopy`,
+  'Mac terminal': `# Copy a text, type fix, paste.\n# It goes to our demo: no secrets.\nfix() {\n  t=$(pbpaste | curl -sfT - ${TERMINAL}) &&\n    printf %s "$t" | pbcopy && echo "$t"\n}`,
+  'A file': `# What was wrong crossed out, what is right in green\ncurl -T letter.txt "${TERMINAL}?show"\n\n# Only the text, put right\ncurl -sfT letter.txt ${TERMINAL} > better.txt`,
   Python: `import requests\n\nr = requests.post("${API}", json={\n    "text": "I beleive its bigger then a mouse.",\n    "stream": False,\n}).json()\n\nprint(r["text"])\nfor f in r["fixes"]:\n    print(f["was"], "->", f["now"], f["sure"])`,
   JavaScript: `const r = await fetch("${API}", {\n  method: "POST",\n  body: JSON.stringify({ text: "I beleive its bigger then a mouse.", stream: false }),\n}).then((r) => r.json());\n\nconsole.log(r.text, r.fixes);`,
 };

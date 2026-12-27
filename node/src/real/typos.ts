@@ -202,3 +202,14 @@ export function inside(was: string, now: string): [front: number, now: string, e
 /** The text with every typo put right. */
 export const mended = (text: string, fixes: readonly { from: number; to: number; now: string }[]) =>
   [...fixes].sort((a, b) => b.from - a.from).reduce((t, f) => t.slice(0, f.from) + f.now + (f.from === f.to ? ' ' : '') + t.slice(!f.now && t[f.to] === ' ' ? f.to + 1 : f.to), text);
+
+/** The text for a terminal: what was wrong crossed out in gray, and what it should be behind it in green. */
+export const crossedOut = (text: string, fixes: readonly { from: number; to: number; now: string }[]) => {
+  let out = '', at = 0;
+  for (const f of [...fixes].sort((a, b) => a.from - b.from)) {
+    const was = text.slice(f.from, f.to), said = [was && `\x1b[9;38;5;245m${was}\x1b[0m`, f.now && `\x1b[1;38;5;42m${f.now}\x1b[0m`].filter(Boolean).join(' ');
+    out += text.slice(at, f.from) + said + (was ? '' : ' ');
+    at = f.to;
+  }
+  return out + text.slice(at);
+};

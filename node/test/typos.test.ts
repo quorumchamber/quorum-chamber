@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ASK, bar, bare, inside, mend, mended, steps, stretches, type Mend } from '../src/real/typos.ts';
+import { ASK, bar, bare, crossedOut, inside, mend, mended, steps, stretches, type Mend } from '../src/real/typos.ts';
 import { vocabOf } from '../src/real/foresee.ts';
 import { randomChamber } from './random-moe.ts';
 
@@ -56,6 +56,13 @@ async function told(wrong: string, right: string, likes: (word: string) => numbe
   return { fixes, reads };
 }
 
+test('in a terminal the wrong word is crossed out and the right one stands behind it', () => {
+  const text = 'I dont know a a man too small', fixes = [{ from: 24, to: 24, now: 'who is' }, { from: 2, to: 6, now: 'don\'t' }, { from: 14, to: 15, now: '' }], gray = (s: string) => `\x1b[9;38;5;245m${s}\x1b[0m`, green = (s: string) => `\x1b[1;38;5;42m${s}\x1b[0m`;
+  const said = crossedOut(text, fixes);
+  assert.equal(said, `I ${gray('dont')} ${green('don\'t')} know a ${gray('a')} man too ${green('who is')} small`);
+  assert.equal(crossedOut(text, []), text);
+});
+
 test('only the wrong words are written, with the marks that stood around them', async () => {
   const { fixes, reads } = await told('We recieved it, thanks too you.', 'We received it, thanks to you.');
   assert.deepEqual(fixes.map((f) => [f.word, f.words, f.now]), [[1, 1, 'received'], [4, 1, 'to']]);
@@ -98,6 +105,21 @@ test('the floor says where the typos are, all at once or one by one', async () =
     const whole = await (await send({ text, stream: false })).json();
     assert.equal(whole.text, mended(text, fixes));
     assert.deepEqual(whole.fixes.map((f: { was: string; from: number; to: number }) => f.was), whole.fixes.map((f: { from: number; to: number }) => text.slice(f.from, f.to)));
+    // `curl -T letter.txt`: the file goes up as it is and comes back as text, with everything around the typos where it was.
+    const letter = `\n${text}\n\n`, put = (body: string, how = '', method = 'PUT') => fetch(`${url}/ask/typos${how}`, { method, body });
+    for (const method of ['PUT', 'POST']) {
+      const back = await put(letter, '?test', method);
+      assert.match(back.headers.get('content-type')!, /^text\/plain/);
+      assert.equal(await back.text(), mended(letter, (await (await send({ text: letter, stream: false })).json()).fixes));
+    }
+    const shown = await (await put(text, '?show&test')).text();
+    assert.equal(shown, crossedOut(text, fixes));
+    assert.equal((await fetch(`${url}/ask/typos`, { headers: { accept: 'text/html' }, redirect: 'manual' })).status, 302, 'a question that is only the word still goes to the page');
+    for (const [body, why] of [['  \n', /curl -T letter.txt/], ['x '.repeat(3000), /up to 4000 letters, and this one has 6000/]] as const) {
+      const no = await put(body), said = await no.text();
+      assert.deepEqual([no.status, said.endsWith('\n'), said.startsWith('{')], [400, true, false]);
+      assert.match(said, why);
+    }
     const site = (await (await send({ text }, '/site/v1/typos')).text()).split(/(?<=\ndata: [^\n]*\n\n)/);
     for (const p of site) assert.ok(Buffer.byteLength(p) >= 4096);
     for (const [body, why] of [[{}, /must be JSON/], [{ text: ' ' }, /must be JSON/], [{ text: 'x '.repeat(3000) }, /4000 letters/]] as const) {

@@ -170,7 +170,7 @@ export function TyposPage() {
           <section className={s.code} aria-labelledby="code">
             <div>
               <h2 id="code">Whatever you just copied</h2>
-              <p>On a Mac it’s one command: copy a text, run it, paste it back. Put it on a shortcut and it works in every app you have.</p>
+              <p>Copy a text anywhere, type <code>fix</code>, paste it back. On a Mac that’s four lines, pasted in once. Nothing to install.</p>
               <p>From a program you get the text put right and a list of what was wrong. No key.</p>
             </div>
             <div className={s.box}>

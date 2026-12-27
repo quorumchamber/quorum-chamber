@@ -3,7 +3,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { AHEAD, type Usual } from '../ahead.ts';
-import { cors, json, readBody, sseOut, type Out } from '../http.ts';
+import { asText, cors, json, type Out, readBody, sseOut } from '../http.ts';
 import { mcp, Sorry, type Agents } from '../mcp.ts';
 import { Alphabet, Pen, sketch, Source } from '../form.ts';
 import { SITE_BLOCK, openAi, readForm, refusal, Refused, type Ask, type Filled } from '../openai.ts';
@@ -11,7 +11,7 @@ import { SeatLane } from '../seat/key.ts';
 import { agents, usualCalls } from './agent.ts';
 import { Early, EARLY_ID } from './early.ts';
 import { foresee, MOST_READ, vocabOf, wordsIn, type Vocab } from './foresee.ts';
-import { ASK, inside, mend, mended, MOST_LETTERS as LETTERS, stretches } from './typos.ts';
+import { ASK, crossedOut, inside, mend, mended, MOST_LETTERS as LETTERS, stretches } from './typos.ts';
 import { asking, decide, KIND, kindsOf, sortingOf, spelledOut, type Kinds } from './sort.ts';
 import { roomFrom, sameRoom } from './gone.ts';
 import { Crowd, crowdDoor } from './crowd.ts';
@@ -33,7 +33,7 @@ import { chatIds, forward, generate, LocalExperts, loadFloor, placeOf, prefill, 
 import type { TensorSource } from './source.ts';
 import { Telegram, type TgRoom } from './telegram.ts';
 import type { Till, TillCount } from './till.ts';
-import { HOW, MOST_WORDS, questionIn, termOut } from './term.ts';
+import { HOW, MOST_WORDS, plain, questionIn, termOut } from './term.ts';
 import { Tokenizer } from './tokenizer.ts';
 import { EXPERTS, LAYERS, pick } from './which.ts';
 import { noMadeUp } from './madeUp.ts';
@@ -754,6 +754,8 @@ export class FloorServer {
     if (req.method === 'POST' && url.pathname === '/v1/go') return this.go(req, res);
     if (req.method === 'POST' && url.pathname === '/v1/foresee') return this.enqueueRead(req, res);
     if (req.method === 'POST' && url.pathname === '/v1/typos') return this.enqueueMend(req, res, bySite ? SITE_BLOCK : 0);
+    // `curl -T letter.txt` sends a file as it is, and wants the text back and nothing else.
+    if ((req.method === 'PUT' || req.method === 'POST') && url.pathname === '/ask/typos') return this.enqueueMend(req, res, 0, url.searchParams);
     if (req.method === 'POST' && url.pathname === '/v1/sort') return this.enqueueSort(req, res, bySite ? SITE_BLOCK : 0);
     if (req.method === 'POST' && url.pathname === '/v1/sit') return this.sitDown(req, res);
     if (req.method === 'POST' && url.pathname === '/v1/sat') return this.worked(req, res);
@@ -1032,31 +1034,33 @@ export class FloorServer {
   }
 
   /** {text}: says where the typos are and what belongs there. With `stream: false` as one piece of JSON, with the text put right. */
-  private async enqueueMend(req: IncomingMessage, res: ServerResponse, fill = 0) {
+  private async enqueueMend(req: IncomingMessage, res: ServerResponse, fill = 0, file?: URLSearchParams) {
+    const say = (status: number, error: string) => (file ? asText(res, status, `${error}\n`) : json(res, status, { error }));
     const pass = this.lane.known(req.headers.authorization), ahead = !!pass && this.lane.ahead(pass) && !this.lane.full(pass, [...this.active, ...this.queue]), no = this.refusal(ahead);
-    if (no) return json(res, no.status, { error: no.message });
+    if (no) return say(no.status, no.message);
     let body: { text?: unknown; stream?: unknown; test?: unknown };
     try {
-      body = JSON.parse((await readBody(req, 64 * 1024)).toString('utf8'));
+      const sent = (await readBody(req, 64 * 1024)).toString('utf8');
+      body = file ? { text: sent, stream: false, test: file.has('test') } : JSON.parse(sent);
     } catch {
-      return json(res, 400, { error: 'body must be JSON: {text}' });
+      return say(400, file ? 'a text can be up to 64 KB' : 'body must be JSON: {text}');
     }
     const text = typeof body?.text === 'string' ? body.text : '', tok = this.tok!, vocab = (this.vocab ??= vocabOf(tok, this.o.c.vocab));
-    if (!text.trim()) return json(res, 400, { error: 'body must be JSON: {text}' });
-    if (text.length > LETTERS) return json(res, 400, { error: `a text can be up to ${LETTERS} letters` });
-    if (this.queue.filter((j) => j.sort || j.mend).length >= MAX_SORTS) return json(res, 429, { error: 'four are waiting already; try again in a moment' });
+    if (!text.trim()) return say(400, file ? 'send a text: curl -T letter.txt https://quorumchamber.com/ask/typos' : 'body must be JSON: {text}');
+    if (text.length > LETTERS) return say(400, `a text can be up to ${LETTERS} letters, and this one has ${text.length}`);
+    if (this.queue.filter((j) => j.sort || j.mend).length >= MAX_SORTS) return say(429, 'four are waiting already; try again in a moment');
     const idsOf = (t: string) => chatIds(tok, this.o.c, [{ role: 'user', content: ASK + t }]), a = idsOf('A'), some = stretches(text).map((p) => ({ ...p, all: idsOf(p.text) }));
     const start = a.slice(0, Math.min(shared(a, idsOf('9')), ...some.map((p) => shared(a, p.all))));
     // A sentence whose words the tokens don't show one by one is left as it is.
     const parts = some.map((p) => ({ rest: p.all.slice(start.length), ids: tok.encodeText(p.text), words: p.words })).filter((p) => wordsIn(p.ids, vocab).length === p.words.length);
-    const whole = body.stream === false, out = whole ? this.mendedOut(res, text) : sseOut(res, fill), longest = start.length + SPELLED + Math.max(0, ...parts.map((p) => p.rest.length + 2 * p.ids.length));
+    const whole = body.stream === false, out = whole ? this.mendedOut(res, text, file) : sseOut(res, fill), longest = start.length + SPELLED + Math.max(0, ...parts.map((p) => p.rest.length + 2 * p.ids.length));
     if (!whole) res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
     const leave = this.join({ messages: [], topP: TOP_P, ...asked(1, 0, ''), proof: null, out: pass ? this.lane.count(pass, out) : out, gone: false, mend: { text, start, parts }, fills: start.length + Math.min(SORTERS, parts.length) * longest, ...(ahead ? { seat: pass.who, seats: pass.seats } : whole ? { app: true } : {}), ...(body.test === true && { test: true }) });
     res.on('close', () => { if (!res.writableFinished) leave(); });
   }
 
   /** The typos of a text as one answer: {text, fixes: [{from, to, was, now, sure}]}, in the order they stand in the text. */
-  private mendedOut(res: ServerResponse, text: string): Out {
+  private mendedOut(res: ServerResponse, text: string, file?: URLSearchParams): Out {
     const fixes: { from: number; to: number; now: string; sure: number }[] = [];
     let error: string | null = 'this text stopped before its end; please send it again', done: object = {};
     return {
@@ -1065,7 +1069,11 @@ export class FloorServer {
         else if (name === 'error') error = (data as { message: string }).message;
         else if (name === 'done') { error = null; done = data as object; }
       },
-      end: () => (error ? json(res, 503, { error }) : json(res, 200, { model: this.o.c.repo.split('/')[1], text: mended(text, fixes), ...done, fixes: fixes.sort((a, b) => a.from - b.from).map(({ from, to, now, sure }) => ({ from, to, was: text.slice(from, to), now, sure })) })),
+      end: () => {
+        fixes.sort((a, b) => a.from - b.from);
+        if (file) return error ? asText(res, 503, `${error}\n`) : asText(res, 200, (file.has('show') ? crossedOut : mended)(text, fixes.map((f) => ({ ...f, now: plain(/’/.test(text) ? f.now.replace(/'/g, '’') : f.now) }))));
+        return error ? json(res, 503, { error }) : json(res, 200, { model: this.o.c.repo.split('/')[1], text: mended(text, fixes), ...done, fixes: fixes.map(({ from, to, now, sure }) => ({ from, to, was: text.slice(from, to), now, sure })) });
+      },
     };
   }
 

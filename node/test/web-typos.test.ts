@@ -1,6 +1,10 @@
 // /typos/: the page cuts a text where the floor cuts it, reads every sentence once, and puts right only what was marked.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import * as floor from '../src/real/typos.ts';
 
@@ -43,5 +47,24 @@ test('every sentence is read once, and its marks come back to it wherever it sto
 });
 
 test('the lines to copy ask the right address', () => {
-  for (const c of Object.values(CODE) as string[]) assert.match(c, /https:\/\/quorumchamber\.com\/v1\/typos/);
+  for (const c of Object.values(CODE) as string[]) assert.match(c, /https:\/\/quorumchamber\.com\/(v1|ask)\/typos/);
+});
+
+test('the word “fix” puts the copied text right, and leaves it alone when nobody answers', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'quorum-fix-')), was = 'I “dont” mind,\n\n  100% teh $color `x`.\n';
+  const floor = createServer(async (q, r) => { let s = ''; for await (const c of q) s += c; r.statusCode = s.includes('teh') && q.method === 'PUT' ? 200 : 400; r.end(r.statusCode === 200 ? s.replace('teh', 'the') : 'no\n'); });
+  await new Promise<void>((r) => floor.listen(0, '127.0.0.1', r));
+  const line = CODE['Mac terminal'].replace(/https:\S+?(?=\))/, `http://127.0.0.1:${(floor.address() as { port: number }).port}/ask/typos`);
+  const fix = (copied: string) => new Promise<{ code: number | null; said: string; now: string }>((done) => {
+    writeFileSync(join(dir, 'board'), copied);
+    // A clipboard of its own: nobody's real one is touched.
+    const sh = spawn('bash', ['-c', `pbpaste() { cat board; }\npbcopy() { cat > next; mv next board; }\n${line}\nfix`], { cwd: dir });
+    let said = ''; sh.stdout.on('data', (d) => { said += d; }); sh.on('close', (code) => done({ code, said, now: readFileSync(join(dir, 'board'), 'utf8') }));
+  });
+  try {
+    const right = was.replace('teh', 'the').trimEnd();
+    assert.deepEqual(await fix(was), { code: 0, said: `${right}\n`, now: right });
+    const none = await fix('nothing here');
+    assert.deepEqual([none.code !== 0, none.said, none.now], [true, '', 'nothing here']);
+  } finally { floor.close(); rmSync(dir, { recursive: true }); }
 });

@@ -27,6 +27,13 @@ export function json(res: ServerResponse, status: number, v: unknown) {
   res.end(b);
 }
 
+/** Words and nothing around them, for a terminal or a file. */
+export function asText(res: ServerResponse, status: number, s: string) {
+  const b = Buffer.from(s);
+  res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', 'content-length': b.length, 'cache-control': 'no-store, no-transform' });
+  res.end(b);
+}
+
 export function readBody(req: IncomingMessage, max: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const parts: Buffer[] = [];
