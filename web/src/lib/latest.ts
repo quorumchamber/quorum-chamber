@@ -5,6 +5,7 @@ export type Latest = { /** When its post goes out, UTC. */ from: string; text: s
 /** The newest first. A text has to fit one line of a phone. */
 export const LATEST: readonly Latest[] = [
   { from: '2026-12-29T16:00Z', text: 'Fix my typos. Don’t rewrite me', href: '/typos/' },
+  { from: '2026-12-29T12:00Z', text: 'How predictable are you? Type a line', href: '/predictable/' },
   { from: '2026-12-28T22:30Z', text: 'Ask how many r’s are in strawberry', href: '/live/' },
   { from: '2026-12-28T19:30Z', text: 'Run GLM-5.4 at home: what it takes', href: '/run-glm-5-4/' },
   { from: '2026-12-28T16:00Z', text: 'Does your prompt make the AI dumber?', href: '/system-prompt/' },
@@ -13,7 +14,7 @@ export const LATEST: readonly Latest[] = [
   { from: '2026-12-27T23:20Z', text: 'GLM-5.2 finishes a poem. Watch it write', href: '/poem/' },
   { from: '2026-12-27T19:20Z', text: 'How much of your chat does GLM reread?', href: '/run-glm-5-2/' },
   { from: '2026-12-27T16:00Z', text: 'Paste a mess. Get a table', href: '/table/' },
-  { from: '2026-12-27T12:00Z', text: 'How predictable are you? Type a line', href: '/predictable/' },
+  { from: '2026-12-27T12:00Z', text: '24 laptops could hold GLM-5.2. Yours?', href: '/together/' },
   { from: '2026-12-27T08:10Z', text: 'Take one piece of an AI, 13 MB', href: '/sit/' },
   { from: '2026-12-27T05:00Z', text: '29 big open models. Which fit yours?', href: '/models/' },
   { from: '2026-12-26T23:57Z', text: 'Ask who runs Apple. Then let it look', href: '/live/' },
