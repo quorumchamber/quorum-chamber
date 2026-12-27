@@ -40,13 +40,12 @@ export type SeatFacts = { fingerprint: string; agreement: number };
 
 /** The hash of a packed seat's bytes, and how close its answers came to the original expert's. */
 export async function seatFacts(seat: number): Promise<SeatFacts> {
-  const [prints, close] = await Promise.all([file(String(GLM.dense + Math.floor(seat / PER))), file('agreement')]);
-  const at = (seat % PER) * 32;
-  return {
-    fingerprint: Array.from(new Uint8Array(prints, at, 32), (b) => b.toString(16).padStart(2, '0')).join(''),
-    agreement: new DataView(close).getUint16(seat * 2, true) / 10_000,
-  };
+  const [fingerprint, close] = await Promise.all([fingerprintOf(seat), file('agreement')]);
+  return { fingerprint, agreement: new DataView(close).getUint16(seat * 2, true) / 10_000 };
 }
+/** Only the hash, out of its layer's 8 KB. */
+export const fingerprintOf = async (seat: number): Promise<string> =>
+  Array.from(new Uint8Array(await file(String(GLM.dense + Math.floor(seat / PER))), (seat % PER) * 32, 32), (b) => b.toString(16).padStart(2, '0')).join('');
 
 export type Kin = { own: Uint8Array; other: Uint8Array };
 /** A byte of kin.bin as the cosine it stands for: finer the closer two experts are. */

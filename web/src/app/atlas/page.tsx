@@ -10,7 +10,7 @@ import { preview } from '@/lib/preview';
 export const metadata: Metadata = {
   title: 'Find your seat in GLM-5.2 | Quorum',
   description: 'Pick any of GLM-5.2’s 19,200 seats and see its own face, drawn from the fingerprint of its weights. Check it against Solana, and share it.',
-  ...preview('One huge AI, cut into 19,200 seats.', 'The map of GLM-5.2: every one of its 19,200 experts, the fingerprint of its weights and how closely it matches the original.', '/og-atlas.jpg', 'One huge AI, cut into 19,200 seats. Beside it, all 19,200 drawn as dots in 75 rings.'),
+  ...preview('Which seat of GLM-5.2 is yours?', 'One open AI, cut into 19,200 seats, each with its own face. Pick a number, check it against Solana and show it around.', '/og-face.jpg', 'Which seat of GLM-5.2 is yours? Beside it, the fingerprint of seat 7,231 drawn as a half circle of lights.'),
 };
 
 export default function AtlasPage() {

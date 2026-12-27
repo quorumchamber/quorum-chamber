@@ -8,15 +8,10 @@
 .layer [data-sent] { box-shadow: 0 0 0 2px var(--void), 0 0 0 3px #fff; }
 .layer [data-is='now'] { background: linear-gradient(to top, #fff calc(var(--part) * 100%), rgba(206, 224, 255, 0.16) 0); box-shadow: 0 0 0 2px var(--void), 0 0 0 3px #fff; }
 .layer span { padding-top: 2px; font-size: 11px; line-height: 1; text-align: center; color: var(--text-3); font-variant-numeric: tabular-nums; }
-.strip { grid-template-columns: repeat(75, minmax(0, 1fr)); gap: 0 3px; margin-top: 0; }
-.strip i { height: 18px; border-radius: 2px; }
-.strip i:hover { box-shadow: none; }
 @media (max-width: 899px) { .layer i { font-size: 11px; } }
 @media (max-width: 639px) {
   .board { grid-template-columns: repeat(15, minmax(0, 1fr)); gap: var(--s3) 2px; }
-  .strip { grid-template-columns: repeat(25, minmax(0, 1fr)); gap: var(--s2) 2px; }
   .layer { gap: 2px; }
   .layer i { height: 17px; border-radius: 2px; font-size: 0; }
-  .strip .layer i { height: 10px; }
 }
 @media (prefers-reduced-motion: reduce) { .layer i { transition: none; } }

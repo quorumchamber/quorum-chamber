@@ -1,0 +1,23 @@
+.find { border-top: 1px solid var(--line); }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: var(--s8); align-items: center; }
+.two h2 { font-size: clamp(38px, 5vw, 72px); }
+.two h2 > span { display: block; }
+.two :global(.lede) { margin: var(--s5) 0 0; max-width: 44ch; }
+.form { display: flex; gap: var(--s3); margin-top: var(--s5); }
+.form input { width: 168px; height: 56px; padding: 0 var(--s4); border: 1px solid var(--line-2); border-radius: var(--r); background: var(--void); color: var(--text); font-family: var(--mono); font-size: 24px; }
+.form input::placeholder { color: var(--text-3); }
+.form input:focus { outline: none; border-color: var(--air); }
+.form button { height: 56px; }
+.says { margin: var(--s3) 0 0; min-height: 20px; font-size: 14px; line-height: 20px; color: var(--text-3); }
+.card { margin: 0; }
+.face { display: block; width: 100%; height: auto; }
+.face polygon { transition: fill 0.35s ease; }
+.card figcaption { display: flex; align-items: center; gap: var(--s4); margin-top: var(--s5); font-size: 15px; color: var(--text-2); }
+.card b { font-weight: 500; font-size: 28px; letter-spacing: -0.03em; line-height: 1; color: var(--text); white-space: nowrap; }
+.card a { margin-left: auto; }
+@media (max-width: 899px) {
+  .two { grid-template-columns: minmax(0, 1fr); gap: var(--s6); }
+  .card figcaption { flex-wrap: wrap; gap: var(--s2) var(--s4); }
+  .card a { flex: 1 0 100%; margin: var(--s3) 0 0; }
+}
+@media (prefers-reduced-motion: reduce) { .face polygon { transition: none; } }
