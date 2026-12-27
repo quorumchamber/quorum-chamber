@@ -11,6 +11,7 @@ import { SeatLane } from '../seat/key.ts';
 import { agents, usualCalls } from './agent.ts';
 import { Early, EARLY_ID } from './early.ts';
 import { foresee, MOST_READ, vocabOf, type Vocab } from './foresee.ts';
+import { kindsOf, leanOf, decide, sortingOf, type Kinds, type Lean, type Sorting } from './sort.ts';
 import { roomFrom, sameRoom } from './gone.ts';
 import { Crowd, crowdDoor } from './crowd.ts';
 import { Pace, paceDoor } from './pace.ts';
@@ -91,7 +92,9 @@ export class Contexts {
   }
 }
 /** One question in line. `read`: a sentence to read one word ahead instead of a question. `app` marks one that came from somebody's program or terminal: it waits behind the people on the page. `empty`: seats the asker sent home. */
-type Job = { /** What the answer has to look like. */ form?: Filled; /** Read from the start, whatever is still in memory, and forgotten afterwards. */ fresh?: boolean; messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; fills?: number; /** Its question is still being read. */ reading?: boolean; /** Tokens its question and what came before may come to, when that is less than usual. */ window?: number; app?: boolean; /** Who goes first with this one: the wallet that holds the seats or a friend it lent them to, and how many seats. */ seat?: string; seats?: number; from?: 'terminal' | 'telegram'; /** Its answer is sold (pay.ts), so whoever checks it is paid out of that. */ paid?: boolean; empty?: Uint8Array; read?: number[]; /** Seats the asker's own tab holds (own.ts). */ own?: number[]; /** One of our own checks, which says so. */ test?: boolean; /** Under this name its question was being read before it was asked (early.ts). */ early?: string; /** Begun while its asker was still at the keyboard, under this name, and `went` once they pressed Ask. */ soon?: string; went?: boolean; /** Ends with it. */ over?: Promise<void> };
+type Job = { /** What the answer has to look like. */ form?: Filled; /** Read from the start, whatever is still in memory, and forgotten afterwards. */ fresh?: boolean; messages: Msg[]; maxNew: number; temperature: number; topP: number; seed: string; proof: string | null; out: Out; gone: boolean; fills?: number; /** Its question is still being read. */ reading?: boolean; /** Tokens its question and what came before may come to, when that is less than usual. */ window?: number; app?: boolean; /** Who goes first with this one: the wallet that holds the seats or a friend it lent them to, and how many seats. */ seat?: string; seats?: number; from?: 'terminal' | 'telegram'; /** Its answer is sold (pay.ts), so whoever checks it is paid out of that. */ paid?: boolean; empty?: Uint8Array; read?: number[]; /** Lines to put into kinds instead of a question. */ sort?: ToSort; /** Seats the asker's own tab holds (own.ts). */ own?: number[]; /** One of our own checks, which says so. */ test?: boolean; /** Under this name its question was being read before it was asked (early.ts). */ early?: string; /** Begun while its asker was still at the keyboard, under this name, and `went` once they pressed Ask. */ soon?: string; went?: boolean; /** Ends with it. */ over?: Promise<void> };
+/** Lines as the model reads them, each with the opening of a name behind it, and the same with nothing in the line. */
+type ToSort = { ids: number[][]; blank: number[]; kinds: Kinds; many: number; lean: number; names: string[] };
 const unasked = (j: Job) => !!j.soon && !j.went;
 
 export type FloorOptions = {
@@ -180,6 +183,8 @@ const EARLY_BESIDE = 4;
 /** Room a text gets while it's still being written: for an answer, and for as much again to be put at its end, so that it needn't move to a bigger one in the middle of being read. */
 const EARLY_ROOM = 2 * MAX_NEW;
 const TOP_P = 0.9;
+/** Tokens the name of a kind may take after the ones all of them share. */
+const SPELLED = 48;
 
 /** What the asker set, kept inside what this floor allows, and the rest filled in. */
 const asked = (most: unknown, temperature: unknown, seed: unknown, form = false) => ({
@@ -504,6 +509,7 @@ export class FloorServer {
   }
   /** A long text that would have to wait for another to be read first. */
   private later(job: Job): boolean {
+    if (job.sort) return this.active.some((j) => j.sort);
     return this.fills(job) > LONG && this.active.some((j) => j.reading && this.fills(j) > LONG);
   }
   /** Whether it can start now: there is a place for it, and memory for everything it may say. */
@@ -528,7 +534,7 @@ export class FloorServer {
 
   private async answer(job: Job) {
     try {
-      await (job.read ? this.foresee(job, job.read) : this.chat(job));
+      await (job.sort ? this.sort(job, job.sort) : job.read ? this.foresee(job, job.read) : this.chat(job));
     } catch (e) {
       const plain = e instanceof CaughtLying || e instanceof TooLong;
       if (!plain && !job.gone) console.error('an answer stopped:', (e as Error).message);
@@ -666,6 +672,35 @@ export class FloorServer {
     job.out.event('done', { seen, of, calls, seats: seats.size, ms: Math.round(performance.now() - t0), checked: talk.checked, identical: talk.identical });
   }
 
+  /** Puts lines into kinds, a dozen at a time. All of them begin with the same words, which are read once. */
+  private async sort(job: Job, o: ToSort) {
+    const talk = this.chamber!.talk(), t0 = performance.now(), start = Math.min(...[...o.ids, o.blank].map((ids) => Math.min(shared(ids, o.ids[0]), ids.length - 1)));
+    let calls = 0, next = 0, trips = 0, read = start;
+    const go = async (s: Session, tokens: number[]) => {
+      if (job.gone) throw new Error('the asker left');
+      const r = await (this.together ? this.together.forward(s, tokens, talk.call) : forward(this.a, this.floor!, s, tokens, talk.call));
+      countSeatCalls(this.seatCallsFor(), r.routes);
+      for (const layers of r.routes) for (const l of layers) calls += l.seats.length;
+      trips++;
+      return r.logits;
+    };
+    job.reading = false;
+    job.out.event('start', { lines: o.ids.length, kinds: o.names });
+    const mind = new Session(this.o.c, undefined, Math.min(this.longest, Math.max(...[...o.ids, o.blank].map((ids) => ids.length)) + SPELLED));
+    await go(mind, o.ids[0].slice(0, start));
+    const nothing = mind.copy(), had = await go(nothing, o.blank.slice(start)), at = nothing.pos;
+    const lean: Lean = await leanOf(o.kinds.ways, had, (tokens) => { nothing.truncate(at); return go(nothing, tokens); });
+    for (const v of lean.values()) v.forEach((x, i) => { v[i] = x * o.lean; });
+    await Promise.all(Array.from({ length: Math.min(o.many, o.ids.length) }, async () => {
+      for (const s = mind.copy(); next < o.ids.length; s.truncate(start)) {
+        const i = next++, ids = o.ids[i].slice(start), said = await decide(o.kinds.ways, await go(s, ids), (t) => go(s, [t]), lean);
+        read += ids.length;
+        job.out.event('line', { i, kind: said.kind, sure: Math.round(said.sure * 1000) / 1000, raw: said.raw.map((v) => Math.round(v * 1000) / 1000) });
+      }
+    }));
+    job.out.event('done', { ms: Math.round(performance.now() - t0), calls, trips, read, checked: talk.checked, identical: talk.identical, lean: [...lean.values()][0] });
+  }
+
   proofCheck(seed: string, fingerprint: string) {
     const boot = this.proof.find((p) => p.seed === seed)?.fingerprint ?? null;
     const reference = this.reference?.runs.find((p) => p.seed === seed)?.fingerprint ?? null;
@@ -684,6 +719,7 @@ export class FloorServer {
     if (req.method === 'POST' && url.pathname === '/v1/early') return this.readEarly(req, res);
     if (req.method === 'POST' && url.pathname === '/v1/go') return this.go(req, res);
     if (req.method === 'POST' && url.pathname === '/v1/foresee') return this.enqueueRead(req, res);
+    if (req.method === 'POST' && url.pathname === '/v1/sort') return this.enqueueSort(req, res);
     if (req.method === 'POST' && url.pathname === '/v1/sit') return this.sitDown(req, res);
     if (req.method === 'POST' && url.pathname === '/v1/sat') return this.worked(req, res);
     if (req.method === 'GET' && url.pathname === '/v1/book') return this.showBook(res);
@@ -928,6 +964,31 @@ export class FloorServer {
     if (read.length > MOST_READ) return json(res, 400, { error: `that is ${read.length} tokens; keep it under ${MOST_READ}` });
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
     const leave = this.join({ messages: [], topP: TOP_P, ...asked(1, 0, ''), proof: null, out: sseOut(res), gone: false, read });
+    res.on('close', () => { if (!res.writableFinished) leave(); });
+  }
+
+  /** {kinds, lines}: up to a hundred short texts and the names of the kinds they may be. */
+  private async enqueueSort(req: IncomingMessage, res: ServerResponse) {
+    const no = this.refusal();
+    if (no) return json(res, no.status, { error: no.message });
+    let o: Sorting | string;
+    try {
+      o = sortingOf(JSON.parse((await readBody(req, 256 * 1024)).toString('utf8')) as object);
+    } catch {
+      o = 'body must be JSON: {kinds: [names], lines: [texts]}';
+    }
+    if (typeof o === 'string') return json(res, 400, { error: o });
+    const { words: w, kinds: names } = o, tok = this.tok!, before = w.before.replace('{kinds}', names.join(', '));
+    let kinds: Kinds;
+    try {
+      kinds = kindsOf(names.map((k) => tok.encodeText(w.begin + k + w.end)));
+    } catch {
+      return json(res, 400, { error: 'two kinds have names this model can’t tell apart' });
+    }
+    const idsOf = (line: string) => [...chatIds(tok, this.o.c, [{ role: 'user', content: before + line + w.after }]), ...kinds.lead];
+    const sort = { ids: o.lines.map(idsOf), blank: idsOf(w.blank), kinds, many: w.many, lean: w.lean, names }, longest = Math.max(...sort.ids.map((ids) => ids.length)) + SPELLED;
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+    const leave = this.join({ messages: [], topP: TOP_P, ...asked(1, 0, ''), proof: null, out: sseOut(res), gone: false, sort, fills: (2 + Math.min(w.many, sort.ids.length)) * longest });
     res.on('close', () => { if (!res.writableFinished) leave(); });
   }
 

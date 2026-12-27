@@ -65,6 +65,7 @@
     "!dist/real/seat.js",
     "!dist/real/second.js",
     "!dist/real/serve.js",
+    "!dist/real/sort.js",
     "!dist/real/telegram.js",
     "!dist/real/till.js",
     "!dist/real/which.js",

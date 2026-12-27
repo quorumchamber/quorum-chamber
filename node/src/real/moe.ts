@@ -684,19 +684,27 @@ export async function generate(a: Arena, f: FloorW, prompt: number[], experts: E
     return out.at(-1)!;
   };
   /** What the form says comes next, as much of it as may go through in one pass. */
-  const given = () => {
+  const given = (at = s.pos + 1) => {
     const ids: number[] = [];
     while (pen && !pen.full && ids.length < GIVEN) {
-      const left = Math.min(o.maxNew - out.length, s.room - s.pos - 1 - ids.length), id = left > 0 ? pen.next(left) : undefined;
+      const left = Math.min(o.maxNew - out.length, s.room - at - ids.length), id = left > 0 ? pen.next(left) : undefined;
       if (id === undefined) break;
       gave.add(out.length);
       ids.push(id); out.push(id);
     }
     return ids;
   };
-  const fresh = prompt.slice(reused), began = performance.now();
+  const fresh = prompt.slice(reused), began = performance.now(), lead = given(prompt.length);
   let read: Forward;
-  if (o.together && fresh.length <= Math.min(SHORT, o.chunk ?? SHORT)) {
+  if (lead.length) {
+    // The opening of a form is read with the end of the question, so the first thing the model is asked is what to write.
+    const end = Math.min(fresh.length, SHORT), rest = fresh.slice(0, -end), last = [...fresh.slice(-end), ...lead];
+    if (rest.length) await prefill(a, f, s, rest, experts, o.chunk ?? 64, onStep, undefined, o.pace);
+    const since = performance.now();
+    read = await (o.together ? o.together.forward(s, last, experts) : forward(a, f, s, last, experts));
+    await onStep?.({ index: prompt.length - end, token: prompt.at(-1)!, routes: read.routes.slice(0, end), prefill: true, ms: performance.now() - since });
+    for (const [k, token] of lead.entries()) await onStep?.({ index: prompt.length + k, token, routes: [read.routes[end + k]], prefill: false, ms: 0, place: [k, lead.length], wasted: [], given: true });
+  } else if (o.together && fresh.length <= Math.min(SHORT, o.chunk ?? SHORT)) {
     read = await o.together.forward(s, fresh, experts);
     await onStep?.({ index: reused, token: prompt.at(-1)!, routes: read.routes, prefill: true, ms: performance.now() - began });
   } else read = (await prefill(a, f, s, fresh, experts, o.chunk ?? 64, onStep, undefined, o.pace))!;

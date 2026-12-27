@@ -1,11 +1,12 @@
 // Answers that fill in a form: what may come next, what is given, and that an answer is whole whenever it has to end.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { Alphabet, anyObject, BadForm, formOf, Pen, sketch, Source, type Form } from '../src/form.ts';
 import { Tokenizer } from '../src/real/tokenizer.ts';
 import { Arena } from '../src/real/arena.ts';
-import { generate, loadFloor, LocalExperts, seatCount, seeded } from '../src/real/moe.ts';
+import { forward, generate, loadFloor, LocalExperts, seatCount, seeded, Session, Together } from '../src/real/moe.ts';
 import { C, Random } from './random-moe.ts';
 
 /** Every byte by itself, and some of the longer pieces a model's words are made of. TOKENIZER=<file> tries a real model's. */
@@ -127,6 +128,25 @@ test('a real run comes out the same with guesses and without, to the last number
     tried += with8.ahead.tried;
   }
   assert.ok(tried > 0, 'some guesses were tried');
+});
+
+test('the opening of a form is read with the end of the question, and nothing is asked that it already says', async () => {
+  const a = new Arena(), src = new Random(), f = await loadFloor(a, src, C), all = new LocalExperts(a, C), bytes = new Tokenizer(await src.readJson('tokenizer.json')), letters = new Alphabet(bytes, C.eos);
+  await all.load(src, Array.from({ length: seatCount(C) }, (_, i) => i), 4);
+  const form = formOf({ type: 'array', items: { type: 'object', properties: { name: { type: 'string', maxLength: 6 } } }, minItems: 1, maxItems: 2 }), experts = async (_l: number, x: Parameters<typeof all.answer>[0], jobs: Parameters<typeof all.answer>[1]) => all.answer(x, jobs);
+  for (const [text, together] of [['Who came?', new Together(a, f)], ['Who came? '.repeat(9), undefined], ['Who came? '.repeat(9), new Together(a, f)]] as const) {
+    const prompt = bytes.encode(text), read: number[] = [], said: number[] = [], given: boolean[] = [];
+    const r = await generate(a, f, prompt, experts, { maxNew: 60, temperature: 0, topP: 1, seed: 'x', ahead: 8, together, pen: new Pen(form, letters, new Source(text)) }, (s) => {
+      if (s.prefill) read.push(...s.routes.map((_, k) => s.index + k)); else { said.push(s.token); given.push(!!s.given); assert.equal(s.routes[0].length, C.layers); }
+    });
+    assert.ok(read.length === prompt.length && read.at(-1) === prompt.length - 1);
+    assert.deepEqual(said, r.tokens.slice(0, said.length));
+    assert.equal(bytes.decode(said.slice(0, given.indexOf(false))), '[{"name":"');
+    // Read again from the first letter in one go: the numbers behind every word it was asked for are the ones in the fingerprint.
+    const after = (await forward(a, f, new Session(C), [...prompt, ...r.tokens], experts, true)).after, fp = createHash('sha256');
+    for (const [k] of r.tokens.entries()) if (!given[k] && k < said.length) fp.update(new Uint8Array(after[prompt.length - 1 + k].buffer));
+    assert.equal(r.fingerprint, fp.digest('hex'));
+  }
 });
 
 test('nothing outside the form fits', () => {
