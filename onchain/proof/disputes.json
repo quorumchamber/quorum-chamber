@@ -1,0 +1,50 @@
+{
+ "at": "2026-12-27",
+ "results": [
+  {
+   "lie": "2-bit weights to save memory",
+   "step": 1,
+   "at": 0,
+   "transactions": 28,
+   "judge": 166037,
+   "all": 171908,
+   "verdict": 1
+  },
+  {
+   "lie": "the same, told the other way round",
+   "step": 1,
+   "at": 0,
+   "transactions": 28,
+   "judge": 166039,
+   "all": 171910,
+   "verdict": 2
+  },
+  {
+   "lie": "rounding down instead of to the nearest",
+   "step": 2,
+   "at": 2,
+   "transactions": 23,
+   "judge": 124300,
+   "all": 129116,
+   "verdict": 2
+  },
+  {
+   "lie": "one number of 6,144 nudged in its last digits",
+   "step": 3,
+   "at": 4321,
+   "transactions": 13,
+   "judge": 77172,
+   "all": 79878,
+   "verdict": 1
+  },
+  {
+   "lie": "two machines, both short of bits",
+   "step": 1,
+   "at": 0,
+   "transactions": 28,
+   "judge": 166040,
+   "all": 171911,
+   "verdict": 3
+  }
+ ]
+}

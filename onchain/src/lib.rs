@@ -2,9 +2,12 @@
 //!
 //! A seat multiplies whole numbers (node/src/glm/q4.ts), so a program can do the same sums and get the same integers. This
 //! one reads a seat's 20 MB from read-only accounts exactly as they are packed, and keeps its own work in one account.
-//! It is a bench for a test validator: nothing deploys it, and it has no owner checks beyond the runtime's.
+//! It is a bench for a test validator: nothing deploys it, and it has no owner checks beyond the runtime's. `judge` uses the
+//! same rows to settle a disagreement.
 #![no_std]
 #![cfg_attr(target_os = "solana", feature(asm_experimental_arch))]
+
+mod judge;
 
 const HIDDEN: usize = 6144;
 const INTER: usize = 2048;
@@ -147,6 +150,8 @@ fn whole(v: f64) -> i16 {
 }
 
 struct Account {
+    key: *const u8,
+    signer: bool,
     data: *mut u8,
     len: usize,
 }
@@ -163,7 +168,7 @@ unsafe fn unpack<'a>(input: *mut u8, accounts: &mut [Account; 4]) -> Result<(usi
             return fail(2);
         }
         let len = *(at.add(80) as *const u64) as usize;
-        *a = Account { data: at.add(88), len };
+        *a = Account { key: at.add(8), signer: *at.add(1) == 1, data: at.add(88), len };
         at = at.add(88 + len + 10_240);
         at = at.add(at.align_offset(8) + 8);
     }
@@ -194,8 +199,11 @@ unsafe fn rows(work: *mut u8, m: &Account, height: usize, blocks: usize, out: us
 }
 
 unsafe fn run(input: *mut u8) -> Result<(), u64> {
-    let mut accounts = [const { Account { data: core::ptr::null_mut(), len: 0 } }; 4];
+    let mut accounts = [const { Account { key: core::ptr::null(), signer: false, data: core::ptr::null_mut(), len: 0 } }; 4];
     let (n, ix) = unpack(input, &mut accounts)?;
+    if n > 0 && ix.len() > 3 && accounts[0].len == judge::DISPUTE {
+        return judge::run(&accounts[..n], ix);
+    }
     if n == 0 || ix.len() < 5 || accounts[0].len != WORK {
         return fail(4);
     }

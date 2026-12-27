@@ -2,17 +2,14 @@
 // the call in real transactions, and the answer compared with the kernel a seat runs. Weights are made up, the size is real.
 //   (cd onchain && cargo-build-sbf --arch v2) && cd node && npx tsx devtools/onchain.ts [--row] [--out run.json]
 // --row only says what one row costs; --out writes down what every transaction used.
-import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { ComputeBudgetProgram, Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, TransactionInstruction } from '@solana/web3.js';
+import { writeFileSync } from 'node:fs';
+import { Keypair, LAMPORTS_PER_SOL, SystemProgram, TransactionInstruction } from '@solana/web3.js';
 import { GLM_EXPERT, SeatMemory, answer, matrixBytes, packExpert, seatExpert, sumsJs } from '../src/glm/q4.ts';
 import { quantBatch } from '../src/real/arena.ts';
+import { MOST, benchChain, spans } from './bench-chain.ts';
 
-const here = dirname(fileURLToPath(import.meta.url)), { hidden, inter } = GLM_EXPERT, RPC = 'http://127.0.0.1:28799';
-const MOST = 1_400_000, WORK = Number(process.env.WORK ?? 40 + hidden * 2 + inter * 2 + (128 * 200) + inter * 8 * 3 + hidden * 8 + hidden * 4);
+const { hidden, inter } = GLM_EXPERT;
+const WORK = 40 + hidden * 2 + inter * 2 + 128 * 200 + inter * 8 * 3 + hidden * 8 + hidden * 4;
 
 let state = 20261228;
 const rnd = () => ((state = Math.imul(state ^ (state >>> 15), state | 1) ^ (state + Math.imul(state ^ (state >>> 7), state | 61))) >>> 0) / 2 ** 32;
@@ -33,23 +30,9 @@ const x = quantBatch([Float64Array.from({ length: hidden }, () => bell() * 20)],
 const mem = new SeatMemory(1), seat = seatExpert(mem, blob), t0 = performance.now(), right = answer(mem, seat, x), here1 = performance.now() - t0;
 console.log(`a seat of ${blob.length.toLocaleString('en-US')} bytes, answered here in ${here1.toFixed(2)} ms`);
 
-const dir = mkdtempSync(join(tmpdir(), 'quorum-onchain-')), program = Keypair.generate().publicKey, payer = Keypair.generate(), work = Keypair.generate();
-const one = matrixBytes(inter, hidden), parts = [blob.subarray(0, one), blob.subarray(one, 2 * one), blob.subarray(2 * one)].map((data) => ({ key: Keypair.generate().publicKey, data }));
-const extra = parts.flatMap(({ key, data }, i) => {
-  const file = join(dir, `part-${i}.json`);
-  writeFileSync(file, JSON.stringify({ pubkey: key.toBase58(), account: { lamports: 1_000 * LAMPORTS_PER_SOL, data: [data.toString('base64'), 'base64'], owner: program.toBase58(), executable: false, rentEpoch: 0, space: data.length } }));
-  return ['--account', key.toBase58(), file];
-});
-const chain = spawn(join(homedir(), '.local/share/solana/install/active_release/bin/solana-test-validator'), ['--reset', '--quiet', '--ledger', join(dir, 'ledger'), '--bind-address', '127.0.0.1',
-  '--rpc-port', '28799', '--faucet-port', '28797', '--gossip-port', '28790', '--dynamic-port-range', '28760-28789', '--bpf-program', program.toBase58(), join(here, '../../onchain/target/deploy/quorum_expert.so'), ...extra], { stdio: 'ignore' });
-const stop = () => { chain.kill('SIGTERM'); rmSync(dir, { recursive: true, force: true }); };
-process.on('exit', stop);
-
-const conn = new Connection(RPC, 'confirmed');
-for (let i = 0; ; i++) {
-  try { await conn.getLatestBlockhash(); break; } catch { if (i > 120) throw new Error('the validator did not start'); await new Promise((r) => setTimeout(r, 500)); }
-}
-await conn.confirmTransaction(await conn.requestAirdrop(payer.publicKey, 1_000 * LAMPORTS_PER_SOL), 'confirmed');
+const work = Keypair.generate(), one = matrixBytes(inter, hidden);
+const chain = await benchChain([blob.subarray(0, one), blob.subarray(one, 2 * one), blob.subarray(2 * one)]);
+const { conn, payer, program, held, send, cost } = chain;
 
 const ix = (tag: number, from: number, count: number, reads: number[] = [], more: Uint8Array = Buffer.alloc(0)) => {
   const head = Buffer.alloc(5);
@@ -58,46 +41,12 @@ const ix = (tag: number, from: number, count: number, reads: number[] = [], more
   head.writeUInt16LE(count, 3);
   return new TransactionInstruction({
     programId: program, data: Buffer.concat([head, more]),
-    keys: [{ pubkey: work.publicKey, isSigner: false, isWritable: true }, ...reads.map((i) => ({ pubkey: parts[i].key, isSigner: false, isWritable: false }))],
+    keys: [{ pubkey: work.publicKey, isSigner: false, isWritable: true }, ...reads.map((i) => ({ pubkey: held[i], isSigner: false, isWritable: false }))],
   });
 };
-let used = 0, sent = 0, landed: number[] = [], each: number[] = [];
-const tx = async (i: TransactionInstruction, signers = [payer]) => {
-  const t = new Transaction({ feePayer: payer.publicKey, ...(await conn.getLatestBlockhash()) }).add(ComputeBudgetProgram.setComputeUnitLimit({ units: MOST }), i);
-  t.sign(...signers);
-  return t;
-};
-/** Transactions that may land in any order, all of them before the next step. */
-const send = async (ixs: TransactionInstruction[], signers = [payer]) => {
-  const before = used;
-  const sigs = await Promise.all(ixs.map(async (i) => conn.sendRawTransaction((await tx(i, signers)).serialize(), { skipPreflight: true })));
-  for (let i = 0; ; i++) {
-    const now = (await conn.getSignatureStatuses(sigs)).value;
-    if (now.every((s) => s?.confirmationStatus === 'confirmed' || s?.confirmationStatus === 'finalized')) break;
-    if (i > 600) throw new Error(`${now.filter((s) => !s).length} transactions never landed`);
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  for (const s of sigs) {
-    const got = await conn.getTransaction(s, { commitment: 'confirmed', maxSupportedTransactionVersion: 0 });
-    if (got?.meta?.err) throw new Error(`${JSON.stringify(got.meta.err)}\n${got.meta.logMessages?.join('\n')}`);
-    used += got!.meta!.computeUnitsConsumed!;
-    each.push(got!.meta!.computeUnitsConsumed!);
-    landed.push(got!.slot);
-  }
-  sent += sigs.length;
-  return used - before;
-};
-const cost = async (i: TransactionInstruction) => {
-  const { value } = await conn.simulateTransaction(await tx(i));
-  if (value.err) throw new Error(`${JSON.stringify(value.err)}\n${value.logs?.join('\n')}`);
-  return value.unitsConsumed!;
-};
-const spans = (all: number, at: number) => Array.from({ length: Math.ceil(all / at) }, (_, i) => [i * at, Math.min(at, all - i * at)] as const);
 
 await send([SystemProgram.createAccount({ fromPubkey: payer.publicKey, newAccountPubkey: work.publicKey, lamports: 100 * LAMPORTS_PER_SOL, space: WORK, programId: program })], [payer, work]);
-used = sent = 0;
-landed = [];
-each = [];
+chain.forget();
 const question = (scale: number, q: Int16Array) => {
   const b = Buffer.alloc(40 + hidden * 2);
   b.writeDoubleLE(scale, 0);
@@ -132,12 +81,12 @@ if (!process.argv.includes('--row')) {
   await step('the answer', spans(hidden, 1024).map(([r, n]) => ix(8, r, n, [2])));
   const secs = (performance.now() - began) / 1000;
   const out = process.argv.indexOf('--out');
-  if (out > 0) writeFileSync(process.argv[out + 1], JSON.stringify({ at: new Date().toISOString().slice(0, 10), units: used, steps: steps.map(([name, cu]) => ({ name: name.replace(/ \(\d+\)$/, ''), units: cu, sent: Number(name.match(/\((\d+)\)$/)![1]) })), each }));
+  if (out > 0) writeFileSync(process.argv[out + 1], JSON.stringify({ at: new Date().toISOString().slice(0, 10), units: chain.used(), steps: steps.map(([name, cu]) => ({ name: name.replace(/ \(\d+\)$/, ''), units: cu, sent: Number(name.match(/\((\d+)\)$/)![1]) })), each: chain.each }));
   const kept = (await conn.getAccountInfo(work.publicKey))!.data.subarray(WORK - hidden * 4), said = Buffer.from(right.buffer, right.byteOffset, right.byteLength);
   steps.forEach(([name, cu]) => console.log(`  ${name.padEnd(28)} ${cu.toLocaleString('en-US').padStart(12)}`));
-  console.log(`  ${'all'.padEnd(28)} ${used.toLocaleString('en-US').padStart(12)} compute units in ${sent} transactions, ${secs.toFixed(1)} s, ${new Set(landed).size} blocks`);
+  console.log(`  ${'all'.padEnd(28)} ${chain.used().toLocaleString('en-US').padStart(12)} compute units in ${chain.each.length} transactions, ${secs.toFixed(1)} s, ${new Set(chain.slots).size} blocks`);
   console.log(`${kept.equals(said) ? 'the same' : 'NOT the same'} ${said.length.toLocaleString('en-US')} bytes as a seat's kernel gives`);
-  console.log(`600 calls a word: ${(used * 600 / 1e9).toFixed(1)} billion compute units, ${(used * 600 / 250e6 / 60).toFixed(2)} minutes at 250 million a second`);
+  console.log(`600 calls a word: ${(chain.used() * 600 / 1e9).toFixed(1)} billion compute units, ${(chain.used() * 600 / 250e6 / 60).toFixed(2)} minutes at 250 million a second`);
   process.exitCode = kept.equals(said) ? 0 : 1;
   // Inputs at the edge of what a block can add up in one register, just past it, and at the top of their range.
   const GATE = 40 + hidden * 2 + inter * 2 + 128 * 200;
