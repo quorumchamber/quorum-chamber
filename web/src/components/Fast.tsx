@@ -22,6 +22,8 @@ type Stands = { others: number; slower: number };
 const { calls: CALLS } = RUN['5.2'], TRIPS = CALLS / GLM.topK, COUNTED = 'quorum.fast', n = (v: number) => v.toLocaleString('en-US');
 /** Fewer than this many aren't a picture of anything yet. */
 const ENOUGH = 8, OF_A_KIND = 3;
+/** What one core of our MacBook does a second with the kernel for its matrix unit. */
+const OUR_CORE = 2279;
 const secs = (x: number) => x.toFixed(x < 10 ? 2 : 1);
 const short = (x: number) => (x >= 0.095 ? `${secs(x)} seconds` : x < 0.00995 ? `${(x * 1000).toFixed(1)} ms` : `${Math.round(x * 1000)} ms`);
 
@@ -127,7 +129,8 @@ export function Fast() {
               {st.at === 'error' && <p>This browser couldn’t run it. A current Chrome, Edge, Firefox or Safari can.</p>}
               {through && (
                 <>
-                  <div><h2>{word <= 1 ? 'Fast enough. Not big enough.' : 'Too much for one. Not for all of us.'}</h2><p className={s.place}>{[versus, stands && place(stands)].filter(Boolean).join(' ')}</p></div>
+                  <div><h2>{word <= 1 ? 'Fast enough. Not big enough.' : 'Too much for one. Not for all of us.'}</h2><p className={s.place}>{[versus, stands && place(stands)].filter(Boolean).join(' ')}</p>
+                    <p className={s.rate}>That’s {n(Math.round(CALLS / word))} calls a second{r.cores > 1 ? `, all ${r.cores} cores together` : ''}. One core of our M4 MacBook does {n(OUR_CORE)} on the chip’s matrix unit, which code on a web page can’t reach.</p></div>
                   <div>
                     <p>All of GLM-5.2 takes {Math.round(WHOLE_GB)} GB, even packed to 4 bits. So Quorum cuts it into {n(GLM.seats)} seats and everybody keeps a few. {n(keeps)} of them fit in {phone ? `${((keeps * EXPERT_BYTES) / 1e9).toFixed(1)} GB` : '16 GB'}, {own} of a word’s {CALLS} calls land there, and your {thing} does those in {short(own / r!.rate)}.</p>
                     <p className={s.go}><Link href="/sit/" className="btn btn-primary">Take a seat in the live model</Link></p>
