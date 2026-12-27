@@ -4,13 +4,14 @@ export type Latest = { /** When its post goes out, UTC. */ from: string; text: s
 
 /** The newest first. A text has to fit one line of a phone. */
 export const LATEST: readonly Latest[] = [
+  { from: '2026-12-30T19:30Z', text: 'Fix my typos. Don’t rewrite me', href: '/typos/' },
   { from: '2026-12-30T16:00Z', text: '29 giants this year. What fits on yours?', href: '/models/' },
   { from: '2026-12-30T12:00Z', text: 'Paste a list. It sorts itself', href: '/sort/' },
-  { from: '2026-12-29T19:30Z', text: 'Fix my typos. Don’t rewrite me', href: '/typos/' },
+  { from: '2026-12-29T19:30Z', text: 'Run GLM-5.4 at home: what it takes', href: '/run-glm-5-4/' },
   { from: '2026-12-29T16:00Z', text: 'Hand it a whole novel and ask', href: '/page/' },
   { from: '2026-12-29T12:00Z', text: 'How predictable are you? Type a line', href: '/predictable/' },
   { from: '2026-12-28T22:30Z', text: 'Does your prompt make the AI dumber?', href: '/system-prompt/' },
-  { from: '2026-12-28T19:30Z', text: 'Run GLM-5.4 at home: what it takes', href: '/run-glm-5-4/' },
+  { from: '2026-12-28T19:30Z', text: '95% of GLM-5.2 sleeps. See who wakes up', href: '/600/' },
   { from: '2026-12-28T16:00Z', text: 'No server needed. Sit in one AI together', href: '/sit/' },
   { from: '2026-12-28T12:45Z', text: '19,200 seats, 19,200 faces. Find yours', href: '/atlas/' },
   { from: '2026-12-28T09:30Z', text: 'It starts before you press Ask. Try it', href: '/live/' },
