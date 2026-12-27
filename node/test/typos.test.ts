@@ -72,6 +72,10 @@ test('two words that are one, one that is two, one too many and one too few', as
   assert.deepEqual((await told('He sat in garden today.', 'He sat in the garden today.')).fixes.map((f) => [f.word, f.words, f.now]), [[3, 0, 'the']]);
 });
 
+test('a word like “dont” is put right even where the model would have said the opposite', async () => {
+  for (const likes of [0, 11.5]) assert.deepEqual((await told('The old pump dont start', 'The old pump does start', (w) => (w === ' dont' ? likes : 0), [' don\'t'])).fixes.map((f) => [f.word, f.now]), [[3, 'don\'t']]);
+});
+
 test('another word is not a typo, however much the model would like it', async () => {
   assert.deepEqual((await told('Bread brings rats.', 'Bread attracts rats.')).fixes, []);
   assert.deepEqual((await told('Thx for the ride.', 'Thanks for the ride.')).fixes, [], 'short for something');

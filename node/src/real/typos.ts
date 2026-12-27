@@ -26,7 +26,7 @@ const SMALL = new Set(['a', 'an', 'the', 'to', 'of', 'is', 'are', 'was', 'in', '
 /** How people write to each other, and mean to. */
 const CHAT = new Set('thx tx ty pls plz lol lmao omg idk btw fyi asap imo tbh ngl ok okay yeah yep nah nope gonna wanna gotta kinda sorta dunno cuz cause tho thru til ur u r y\'all ain\'t lemme gimme bro sis hmm haha hey yo'.split(' '));
 /** Says no: “doesn't”, and “doesnt” too. */
-const SAYS = 'do|does|did|is|are|was|were|has|have|had|would|could|should|must|might|need', DENIES = new RegExp(`^(${SAYS}|wo|ca)n'?t$`), GRANTS = new RegExp(`^(${SAYS}|will|can)$`);
+const SAYS = 'do|does|did|is|are|was|were|has|have|had|would|could|should|must|might|need', DENIES = new RegExp(`^(${SAYS}|wo|ca)n'?t$`), GRANTS = new RegExp(`^(${SAYS}|will|can)$`), BARE = new RegExp(`^(${SAYS})nt$`, 'i');
 
 /** Addresses, names of accounts, code, numbers and words of other alphabets are nobody's typos. */
 const SKIP = /[@#\/\\_<>{}=|~`$\p{N}]|\p{L}\.\p{L}|(?!\p{Script=Latin})\p{L}/u;
@@ -100,6 +100,8 @@ export async function* mend(o: { ids: readonly number[]; /** What the model want
       if (!core || SKIP.test(word) || CHAT.has(core.toLowerCase())) continue;
       // Common words are one token, with the blank in front.
       const common = o.spell(` ${core}`).length === 1;
+      // Without its apostrophe “dont” is never right, whatever the model thinks of it.
+      const anyway = () => { if (!BARE.test(core)) return; const [a, , z] = bare(word), now = `${core.slice(0, -1)}'${core.at(-1)}`; did = { word: w, words: 1, now: a + now + z, margin: KNOWN, ids: o.spell((opens ? ' ' : '') + now) }; };
       let miss = -1, best = -1;
       for (let k = from; k < to && miss < 0; k++) {
         if (!v.letters[ids[k]]) continue;
@@ -108,13 +110,13 @@ export async function* mend(o: { ids: readonly number[]; /** What the model want
       }
       // The word is there, and the model would have made it longer.
       if (miss < 0 && v.letters[ids[to - 1]]) { const b = top(wants(to)); if (goesOn(b)) { miss = to; best = b; } }
-      if (miss < 0) continue;
+      if (miss < 0) { anyway(); continue; }
       const ok = miss === from && opens ? v.opens : undefined, l = wants(miss), head = l[best] - sum(l, ok);
       let own = miss < to ? l[ids[miss]] - sum(l, ok) : miss < ids.length ? l[ids[miss]] - sum(l) : 0;
       for (let k = miss + 1; k < to; k++) if (v.letters[ids[k]]) own += wants(k)[ids[k]] - sum(wants(k));
       const prev = w ? bare(spell(w - 1))[1].toLowerCase() : '', twice = prev === core.toLowerCase();
       // Whatever it goes on to write can only make it less likely.
-      if (!twice && head - own <= NEAR) continue;
+      if (!twice && head - own <= NEAR) { anyway(); continue; }
       const kept = ids.slice(from, miss);
       // Its word may be over where this one goes on: “tooked”.
       let wrote = miss > from && !goesOn(best) ? { out: [], odds: 0, next: best } : await write(miss, best), now = bare(say([...kept, ...wrote.out]).trim())[1], margin = head + wrote.odds - own;
@@ -153,6 +155,7 @@ export async function* mend(o: { ids: readonly number[]; /** What the model want
         if (m > bar(core, word, common)) { wrote = two; now = word; margin = m; break; }
       }
       if (margin > bar(core, now, common)) { const [a, z] = marks(1); set(1, a + now + z, [...kept, ...wrote.out]); }
+      else anyway();
     }
     const fix = did as (Mend & { ids: number[] }) | null;
     if (!fix) return;
