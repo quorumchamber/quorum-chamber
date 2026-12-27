@@ -33,6 +33,7 @@
     "!dist/glm/packed.js",
     "!dist/glm/prints.js",
     "!dist/glm/q4.shared.js",
+    "!dist/glm/seat-chip.js",
     "!dist/glm/serve.js",
     "!dist/glm/server.js",
     "!dist/glm/share.js",

@@ -17,20 +17,23 @@ export type Native = RowsKernel & PastKernel & {
   bytes(base: number, w: number, s: number, rows: number, cols: number, x: number, t: number, out: number, fix: number): void;
 };
 
-/** Compiles the kernel into `dir`, or finds it there from last time. Null when this machine can't. `more` goes to the compiler. */
+/** Compiles a C file for this chip into `dir`, or finds it there from last time. Throws when this machine can't. `more` goes to the compiler. */
+export function compiledHere(from: URL, dir: string, more: string[] = []): string {
+  if (!existsSync(from)) throw new Error(`${from.pathname.split('/').at(-1)} is not here`);
+  const chip = `${process.platform} ${process.arch} ${cpus()[0]?.model}`, file = join(resolve(dir), `kernel-${createHash('sha256').update(readFileSync(from)).update([chip, ...more].join(' ')).digest('hex').slice(0, 16)}.node`);
+  if (existsSync(file)) return file;
+  mkdirSync(dir, { recursive: true });
+  const how = ['-O3', '-march=native', '-std=gnu11', '-ffp-contract=off', '-fPIC', '-shared', '-fvisibility=hidden', ...more, ...(process.platform === 'darwin' ? ['-undefined', 'dynamic_lookup'] : [])];
+  const made = spawnSync(process.env.CC ?? 'cc', [...how, '-o', `${file}.part`, from.pathname], { encoding: 'utf8', timeout: 60_000 });
+  if (made.status !== 0) throw new Error((made.stderr || made.error?.message || 'the compiler stopped').trim().split('\n')[0]);
+  renameSync(`${file}.part`, file);
+  return file;
+}
+
+/** Compiles the kernel into `dir`, or finds it there from last time. Null when this machine can't. */
 export function buildNative(dir: string, log: (line: string) => void = () => {}, more: string[] = []): string | null {
-  const from = new URL('./native.c', import.meta.url);
   try {
-    if (!existsSync(from)) throw new Error('native.c is not here');
-    const chip = `${process.platform} ${process.arch} ${cpus()[0]?.model}`, file = join(resolve(dir), `kernel-${createHash('sha256').update(readFileSync(from)).update([chip, ...more].join(' ')).digest('hex').slice(0, 16)}.node`);
-    if (!existsSync(file)) {
-      mkdirSync(dir, { recursive: true });
-      const how = ['-O3', '-march=native', '-std=gnu11', '-ffp-contract=off', '-fPIC', '-shared', '-fvisibility=hidden', ...more, ...(process.platform === 'darwin' ? ['-undefined', 'dynamic_lookup'] : [])];
-      const made = spawnSync(process.env.CC ?? 'cc', [...how, '-o', `${file}.part`, from.pathname], { encoding: 'utf8', timeout: 60_000 });
-      if (made.status !== 0) throw new Error((made.stderr || made.error?.message || 'the compiler stopped').trim().split('\n')[0]);
-      renameSync(`${file}.part`, file);
-    }
-    const kernel = loadNative(file);
+    const file = compiledHere(new URL('./native.c', import.meta.url), dir, more), kernel = loadNative(file);
     if (!agrees(kernel)) throw new Error('it adds up differently');
     log(`kernel compiled for this chip: ${kernel.name}`);
     return file;

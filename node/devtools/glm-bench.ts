@@ -2,6 +2,7 @@
 // The weights are made up here with GLM-5.2's shape, so nothing is downloaded and the answers mean nothing; the work is
 // the same work. Prints ms per call on one core, then calls a second with several cores.
 //   npx tsx devtools/glm-bench.ts [--cores 1,4,8] [--seconds 3]
+//   npx tsx devtools/glm-bench.ts --chip [--cores 1,4] [--seconds 2] [--rounds 3]   # WebAssembly against the kernel compiled for this chip, taking turns
 import { availableParallelism, cpus, totalmem } from 'node:os';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { mkdtempSync } from 'node:fs';
@@ -12,7 +13,8 @@ import { leafHash, merkleProof, merkleRoot } from '../src/model/merkle.ts';
 import { GlmRuntime, encodeInput, vectorBytes } from '../src/glm/runtime.ts';
 import { Seat } from '../src/seat/server.ts';
 import { quantBatch } from '../src/real/arena.ts';
-import { GLM_EXPERT, KERNELS, SeatMemory, answer, kernel, packExpert, seatBytes, seatExpert, type Kernel } from '../src/glm/q4.ts';
+import { GLM_EXPERT, KERNELS, SeatMemory, answer, kernel, packExpert, seatBytes, seatExpert, type Kernel, type SeatChip } from '../src/glm/q4.ts';
+import { buildSeatChip } from '../src/glm/seat-chip.ts';
 
 const flag = (k: string, d: string) => { const i = process.argv.indexOf(`--${k}`); return i >= 0 ? process.argv[i + 1] : d; };
 const { hidden, inter } = GLM_EXPERT;
@@ -24,13 +26,13 @@ const fill = (n: number, seed: number, scale: number) => {
 };
 const input = (t: number, seed: number) => quantBatch(Array.from({ length: t }, (_, k) => fill(hidden, seed + k, 1)), hidden);
 
-function load(blob: Uint8Array, seats: number, k?: Kernel) {
-  const mem = new SeatMemory(16, GLM_EXPERT, k);
+function load(blob: Uint8Array, seats: number, k?: Kernel, chip: SeatChip | null = null) {
+  const mem = new SeatMemory(16, GLM_EXPERT, k, chip);
   // Several copies at different addresses, so a call reads memory the way a node full of seats does, not the cache.
   return { mem, held: Array.from({ length: seats }, () => seatExpert(mem, blob)) };
 }
-function run(blob: Uint8Array, seats: number, t: number, ms: number, k?: Kernel) {
-  const { mem, held } = load(blob, seats, k), x = input(t, 7), took: number[] = [];
+function run(blob: Uint8Array, seats: number, t: number, ms: number, k?: Kernel, chip: SeatChip | null = null) {
+  const { mem, held } = load(blob, seats, k, chip), x = input(t, 7), took: number[] = [];
   answer(mem, held[0], x);
   const end = performance.now() + ms;
   for (let i = 0; performance.now() < end; i++) { const t0 = performance.now(); answer(mem, held[i % seats], x); took.push(performance.now() - t0); }
@@ -39,7 +41,7 @@ function run(blob: Uint8Array, seats: number, t: number, ms: number, k?: Kernel)
 }
 
 if (!isMainThread) {
-  parentPort!.postMessage(run(workerData.blob, 8, 1, workerData.ms));
+  parentPort!.postMessage(run(workerData.blob, 8, workerData.t ?? 1, workerData.ms, undefined, workerData.chipIn ? buildSeatChip(workerData.chipIn) : null));
 } else {
   const t0 = performance.now();
   const blob = new Uint8Array(new SharedArrayBuffer(seatBytes()));
@@ -55,6 +57,18 @@ if (!isMainThread) {
     if (!same) process.exitCode = 1;
   }
   if (process.argv.includes('--kernels')) process.exit();
+  if (process.argv.includes('--chip')) {
+    const chipIn = mkdtempSync(join(tmpdir(), 'quorum-chip-')), chip = buildSeatChip(chipIn, console.log);
+    if (!chip) process.exit(1);
+    const { mem, held } = load(blob, 1, undefined, chip), same = Buffer.from(answer(mem, held[0], x).buffer).equals(right);
+    console.log(`compiled for this chip, against plain JavaScript on a full-size seat: ${same ? 'identical' : 'DIFFERENT'}`);
+    if (!same) process.exitCode = 1;
+    for (const n of flag('cores', '1,4').split(',').map(Number)) for (const t of n === 1 ? [1, 8] : [1]) for (let i = 0; i < Number(flag('rounds', '3')); i++) for (const c of [null, chipIn]) {
+      const rs = await Promise.all(Array.from({ length: n }, () => new Promise<ReturnType<typeof run>>((ok, no) => { const w = new Worker(new URL(import.meta.url), { workerData: { blob, ms, chipIn: c, t }, execArgv: process.execArgv }); w.once('message', ok); w.once('error', no); })));
+      console.log(`${String(n).padStart(2)} core${n > 1 ? 's' : ' '} ${(c ? 'this chip' : 'WebAssembly').padEnd(12)} ${(rs.reduce((a, r) => a + r.median, 0) / n / t).toFixed(3)} ms ${t > 1 ? `a token, ${t} a call` : 'a call'}  ${rs.reduce((a, r) => a + r.calls / r.ms * 1000, 0).toFixed(0).padStart(5)} calls/s`);
+    }
+    process.exit();
+  }
   const one = run(blob, 24, 1, ms), eight = run(blob, 24, 8, ms);
   console.log(`one core, one token a call: ${one.median.toFixed(2)} ms median, ${one.p95.toFixed(2)} ms p95, ${(one.calls / one.ms * 1000).toFixed(0)} calls/s`);
   console.log(`one core, 8 tokens a call: ${(eight.median / 8).toFixed(2)} ms a token, ${(eight.calls / eight.ms * 1000).toFixed(0)} calls/s`);

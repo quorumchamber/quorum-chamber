@@ -5,7 +5,7 @@
 import { leafHash, verifyProof } from '../model/merkle.ts';
 import { quantVec, type QBatch } from '../real/arena.ts';
 import type { Runtime } from '../seat/server.ts';
-import { GLM_EXPERT, SeatMemory, answer, seatBytes, seatExpert, type ExpertShape, type Q4Expert } from './q4.ts';
+import { GLM_EXPERT, SeatMemory, answer, seatBytes, seatExpert, type ExpertShape, type Q4Expert, type SeatChip } from './q4.ts';
 
 const I16 = 32767;
 export const vectorBytes = (n: number = GLM_EXPERT.hidden) => 4 + n * 2;
@@ -56,15 +56,15 @@ export class GlmRuntime implements Runtime {
   private readonly free: { mem: SeatMemory; e: Q4Expert }[] = [];
   private mem: { mem: SeatMemory; seats: number } | null = null;
 
-  constructor(name: string, readonly shape: ExpertShape = GLM_EXPERT, private readonly perBlock = 100) {
+  constructor(name: string, readonly shape: ExpertShape = GLM_EXPERT, private readonly perBlock = 100, private readonly chip: SeatChip | null = null) {
     this.name = name;
     this.vector = vectorBytes(shape.hidden);
     this.expects = `${vectorBytes(shape.hidden)} bytes: a float32 scale and ${shape.hidden} integers of 12 bits`;
   }
 
   /** Fetch seats one by one, check each against the root on chain, and only then sit it. A bad one stops the load. */
-  static async load(o: { name: string; root: Uint8Array; seats: number[]; fetch: (seat: number) => Promise<SeatBlob>; shape?: ExpertShape; perBlock?: number }): Promise<GlmRuntime> {
-    const shape = o.shape ?? GLM_EXPERT, rt = new GlmRuntime(o.name, shape, o.perBlock);
+  static async load(o: { name: string; root: Uint8Array; seats: number[]; fetch: (seat: number) => Promise<SeatBlob>; shape?: ExpertShape; perBlock?: number; /** A kernel compiled for this chip (glm/seat-chip.ts). */ chip?: SeatChip | null }): Promise<GlmRuntime> {
+    const shape = o.shape ?? GLM_EXPERT, rt = new GlmRuntime(o.name, shape, o.perBlock, o.chip);
     for (const seat of new Set(o.seats)) {
       const { bytes, proof } = await o.fetch(seat);
       if (bytes.length !== seatBytes(shape) || !verifyProof(o.root, leafHash(seat, bytes), seat, proof)) throw new Error(`seat ${seat}: the weights do not match the root on chain`);
@@ -76,7 +76,7 @@ export class GlmRuntime implements Runtime {
   /** Puts a seat in memory. Only for bytes somebody has already checked: this doesn't. */
   sit(seat: number, bytes: Uint8Array) {
     const old = this.free.pop();
-    if (!old && (!this.mem || this.mem.seats === this.perBlock)) this.mem = { mem: new SeatMemory(1, this.shape), seats: 0 };
+    if (!old && (!this.mem || this.mem.seats === this.perBlock)) this.mem = { mem: new SeatMemory(1, this.shape, undefined, this.chip), seats: 0 };
     if (!old) this.mem!.seats++;
     const mem = old?.mem ?? this.mem!.mem;
     this.held.set(seat, { mem, e: seatExpert(mem, bytes, old?.e) });

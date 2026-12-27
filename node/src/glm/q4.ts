@@ -71,6 +71,18 @@ export function hardest(k: Kernel): Float64Array {
   return mem.sums({ w, s, unit: new Float32Array(rows), rows, cols }, { q, scale: new Float64Array(t), t, n: cols }, 0, t).slice();
 }
 
+/**
+ * A kernel compiled for the chip a holder has (glm/seat.c). It lays a matrix out its own way when a seat sits down, in the
+ * same place, and gives the same integers. Places are bytes into `memory`.
+ */
+export type SeatChip = {
+  /** Says how the matrix lies from then on; 0 is as it was packed, and WebAssembly's. */
+  lay(memory: Uint8Array, w: number, s: number, rows: number, cols: number): number;
+  sums(memory: Uint8Array, how: number, w: number, s: number, rows: number, cols: number, x: number, t: number, out: number): void;
+};
+/** Rows it takes together. A matrix with some left over stays with the WebAssembly kernel. */
+export const CHIP_ROWS = 4;
+
 /** What one block of memory holds: 2 GiB, about 105 seats. */
 export const BLOCK_BYTES = 2 ** 31 - PAGE;
 
@@ -82,7 +94,7 @@ export class SeatMemory {
   private readonly outPtr: number;
   private readonly fixPtr: number;
 
-  constructor(readonly maxTokens = 64, readonly shape: ExpertShape = GLM_EXPERT, readonly runs: Kernel = kernel()) {
+  constructor(readonly maxTokens = 64, readonly shape: ExpertShape = GLM_EXPERT, readonly runs: Kernel = kernel(), private readonly chip: SeatChip | null = null) {
     this.e = new WebAssembly.Instance(compile(runs)).exports as unknown as Exports;
     const wide = Math.max(shape.hidden, shape.inter);
     this.inPtr = this.alloc(maxTokens * wide * 2);
@@ -108,9 +120,18 @@ export class SeatMemory {
     return new Uint8Array(this.e.mem.buffer, ptr, n);
   }
 
+  /** A matrix has been written down. A kernel of the chip's own lays it out before it is read. */
+  written(m: Q4Matrix) {
+    m.laid = this.chip && m.rows % CHIP_ROWS === 0 ? this.chip.lay(new Uint8Array(this.e.mem.buffer), m.w, m.s, m.rows, m.cols) : 0;
+  }
+
   /** Exact integer row sums for `t` inputs, as float64. */
   sums(m: Q4Matrix, x: QBatch, k0: number, t: number): Float64Array {
     new Int16Array(this.e.mem.buffer, this.inPtr, t * m.cols).set(x.q.subarray(k0 * m.cols, (k0 + t) * m.cols));
+    if (m.laid) {
+      this.chip!.sums(new Uint8Array(this.e.mem.buffer), m.laid, m.w, m.s, m.rows, m.cols, this.inPtr, t, this.outPtr);
+      return new Float64Array(this.e.mem.buffer, this.outPtr, t * m.rows);
+    }
     this.e.split?.(this.inPtr, (t * m.cols) / BLOCK, this.fixPtr);
     this.e.matmul(m.w, m.s, m.rows, m.cols, this.inPtr, t, this.outPtr, this.fixPtr, this.runs === 'pairs' ? 1 : 0);
     return new Float64Array(this.e.mem.buffer, this.outPtr, t * m.rows);
@@ -118,7 +139,7 @@ export class SeatMemory {
 }
 
 /** Where a matrix sits: 4-bit weights, block scales, and the unit of each row. */
-export type Q4Matrix = { w: number; s: number; unit: Float32Array; rows: number; cols: number };
+export type Q4Matrix = { w: number; s: number; unit: Float32Array; rows: number; cols: number; /** How the chip's kernel laid it out, if it did. */ laid?: number };
 export type Q4Expert = { gate: Q4Matrix; up: Q4Matrix; down: Q4Matrix };
 
 export type Passes = 1 | 2;
@@ -146,6 +167,7 @@ function fill(mem: SeatMemory, m: Q4Matrix, blob: Uint8Array): Q4Matrix {
   mem.u8(m.s, ns).set(blob.subarray(nw, nw + ns));
   // Copied, not sliced: a Buffer's slice shares its parent's memory, and .buffer would then start at the wrong byte.
   new Uint8Array(m.unit.buffer).set(blob.subarray(nw + ns));
+  mem.written(m);
   return m;
 }
 
@@ -179,6 +201,7 @@ export function unpackMatrix(blob: Uint8Array, rows: number, cols: number): Floa
 
 /** The same sums in plain JavaScript: slow, obvious, and what the kernel is tested against. */
 export function sumsJs(mem: SeatMemory, m: Q4Matrix, x: QBatch, k0: number, t: number): Float64Array {
+  if (m.laid) throw new Error('this matrix is laid out for the chip');
   const w = mem.u8(m.w, (m.rows * m.cols) / 2), s = mem.u8(m.s, (m.rows * m.cols * 2) / BLOCK), blocks = m.cols / BLOCK;
   const out = new Float64Array(t * m.rows);
   for (let r = 0; r < m.rows; r++)
