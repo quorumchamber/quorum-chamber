@@ -18,7 +18,7 @@ test('a word put right is told from another word', () => {
 test('what somebody denies stays denied', () => {
   for (const [a, b] of [['dont', 'does'], ['doesnt', 'does'], ['cant', 'can'], ["won't", 'would'], ['didnt', 'did'], ['dosent', 'does'], ['wasent', 'was'], ['hadent', 'had']]) assert.equal(bar(a, b), Infinity, `${a} ${b}`);
   for (const [a, b] of [['does', "doesn't"], ['want', "won't"], ['can', "can't"], ['would', "wouldn't"]]) assert.equal(bar(a, b, true), Infinity, `${a} ${b}`);
-  for (const [a, b] of [['dont', "doesn't"], ['dont', "don't"], ['dosent', "doesn't"], ['cant', "can't"], ['wasent', "wasn't"], ['diferent', 'different'], ['sent', 'send'], ['an', 'a']]) assert.ok(bar(a, b) < Infinity, `${a} ${b}`);
+  for (const [a, b] of [['dont', "doesn't"], ['dont', "don't"], ['dosent', "doesn't"], ['cant', "can't"], ['wasent', "wasn't"], ['diferent', 'different'], ['sent', 'send'], ['an', 'a'], ['runned', 'run']]) assert.ok(bar(a, b) < Infinity, `${a} ${b}`);
   assert.ok(bar('not', 'now') > bar('no', 'not') && bar('now', 'know') < bar('not', 'know'));
 });
 

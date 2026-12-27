@@ -26,7 +26,7 @@ const SMALL = new Set(['a', 'an', 'the', 'to', 'of', 'is', 'are', 'was', 'in', '
 /** How people write to each other, and mean to. */
 const CHAT = new Set('thx tx ty pls plz lol lmao omg idk btw fyi asap imo tbh ngl ok okay yeah yep nah nope gonna wanna gotta kinda sorta dunno cuz cause tho thru til ur u r y\'all ain\'t lemme gimme bro sis hmm haha hey yo'.split(' '));
 /** Says no: “doesn't”, and “doesnt” too. */
-const DENIES = /^(do|does|did|is|are|was|were|has|have|had|wo|would|could|should|ca|must|might|need)n'?t$/;
+const SAYS = 'do|does|did|is|are|was|were|has|have|had|would|could|should|must|might|need', DENIES = new RegExp(`^(${SAYS}|wo|ca)n'?t$`), GRANTS = new RegExp(`^(${SAYS}|will|can)$`);
 
 /** Addresses, names of accounts, code, numbers and words of other alphabets are nobody's typos. */
 const SKIP = /[@#\/\\_<>{}=|~`$\p{N}]|\p{L}\.\p{L}|(?!\p{Script=Latin})\p{L}/u;
@@ -61,7 +61,7 @@ export function bar(a: string, b: string, common = false): number {
   if (plain(x) === plain(y)) return NEAR;
   // “It dont start” may become “doesn't”, never “does”: what somebody denies stays denied, and the other way around.
   const no = DENIES.test(y);
-  if (DENIES.test(x) ? !no : no ? common : steps(x, `${y}nt`) < steps(x, y)) return Infinity;
+  if (DENIES.test(x) ? !no : no ? common : GRANTS.test(y) && steps(x, `${y}nt`) < steps(x, y)) return Infinity;
   if ((x === 'not') !== (y === 'not') && /^(not|now|know)$/.test(x) && /^(not|now|know)$/.test(y)) return KNOWN;
   if (FORMS.some((f) => f.has(x) && f.has(y))) return FORM;
   if (LOOSE.some((f) => f.has(x) && f.has(y))) return KNOWN;
