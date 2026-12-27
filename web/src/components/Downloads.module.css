@@ -8,6 +8,7 @@
 .sum h3 { margin: 0; font-size: 14px; font-weight: 400; letter-spacing: 0; color: var(--text-2); }
 .big { margin: var(--s2) 0 var(--s2); font-family: var(--display); font-weight: 500; font-size: clamp(44px, 4.4vw, 64px); line-height: 1; letter-spacing: -0.04em; color: var(--text); }
 .last { margin: 0; font-size: 14px; color: var(--text-2); }
+.note { margin: var(--s4) 0 0; font-size: 14px; color: var(--text-2); text-wrap: pretty; }
 .last b { font-weight: 500; color: var(--text); }
 .chart { min-width: 0; }
 .bars { display: flex; align-items: flex-end; gap: 4px; height: 168px; }

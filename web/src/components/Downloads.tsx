@@ -40,6 +40,7 @@ export function Downloads() {
           <p className={s.ends}><span>{date(days[0][0])}</span><span>{date(last)}</span></p>
         </div>
       </div>
+      <p className={s.note}>Every recent version gets about 200, whether it was the latest for half a day or longer. So most of these are probably mirrors and scanners, not people.</p>
       <div className={s.cmd}>
         <CopyLine text={COMMAND} label={brand.npxLive ? 'Copy the command' : 'Copy the install command'} />
         {brand.npxLive && <p>Paste it into a terminal and press Enter. That computer takes a seat inside the live model, with no wallet.</p>}
