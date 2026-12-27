@@ -114,6 +114,9 @@ export function questionIn(path: string, query: URLSearchParams): string {
   return plain(q || query.get('q') || '').replace(/\s+/g, ' ').trim().slice(0, 400);
 }
 
+/** Works in bash and zsh: the words behind it end up in the address with a plus between them. */
+export const MANUAL_HOW = 'how() { local IFS=+; man $1 | col -bx | curl -sT - "https://quorumchamber.com/ask/$*"; }';
+
 export const HOW = `
 ${MARGIN}Ask the live chamber from your terminal, a plus for every space:
 
@@ -123,5 +126,10 @@ ${MARGIN}Or send a file, a web page or what you copied, and ask about that:
 
 ${MARGIN}curl -T report.txt https://quorumchamber.com/ask/who+signed+it
 ${MARGIN}curl -s https://example.com | curl -T - https://quorumchamber.com/ask/
+
+${MARGIN}Or your own manuals. Paste the first line once, then ask:
+
+${MARGIN}${MANUAL_HOW}
+${MARGIN}how tar extract into another folder
 
 `;

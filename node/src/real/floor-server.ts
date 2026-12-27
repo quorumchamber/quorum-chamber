@@ -11,6 +11,7 @@ import { SeatLane } from '../seat/key.ts';
 import { agents, usualCalls } from './agent.ts';
 import { Early, EARLY_ID } from './early.ts';
 import { answered, askedOf, beginning, fileOf, isName } from './file.ts';
+import { closest, manualAsk, manualOf, manualSays, pickedIn, taskIn } from './manual.ts';
 import { foresee, MOST_READ, vocabOf, wordsIn, type Vocab } from './foresee.ts';
 import { ASK, crossedOut, inside, mend, mended, MOST_LETTERS as LETTERS, stretches } from './typos.ts';
 import { asking, decide, KIND, kindsOf, sortingOf, spelledOut, type Kinds } from './sort.ts';
@@ -1128,12 +1129,9 @@ export class FloorServer {
     let gone = false, leave = () => {};
     res.on('close', () => { if (!res.writableFinished) { gone = true; leave(); } });
     try {
-      const { body, more } = await beginning(req), page = fileOf(body, more);
+      const { body, more } = await beginning(req), page = fileOf(body, more), q = isName(url.pathname) ? '' : questionIn(url.pathname, url.searchParams), test = url.searchParams.has('test') || /quorum-check/.test(req.headers['user-agent'] ?? '');
       if (typeof page === 'string') return say(400, page);
-      const { ask, content, read } = askedOf(page, isName(url.pathname) ? '' : questionIn(url.pathname, url.searchParams)), t0 = performance.now(), test = url.searchParams.has('test') || /quorum-check/.test(req.headers['user-agent'] ?? '');
-      const job = { messages: [{ role: 'user' as const, content }], proof: null, topP: TOP_P, ...asked(ANSWERS, 0, undefined) };
-      this.promptFor(job);
-      const said = await new Promise<string>((done, fail) => {
+      const t0 = performance.now(), answer = (job: Pick<Job, 'messages' | 'proof' | 'topP' | 'maxNew' | 'temperature' | 'seed' | 'form'>) => new Promise<string>((done, fail) => {
         let text = '', why: string | null = 'this answer stopped before its end; please ask again';
         const out = this.join({ ...job, gone: false, app: true, from: 'terminal', ...(test && { test }), out: {
           event: (name, data) => { if (name === 'token') text += (data as { text: string }).text; else if (name === 'error') why = (data as { message: string }).message; else if (name === 'done') why = null; },
@@ -1142,6 +1140,14 @@ export class FloorServer {
         leave = () => { out(); fail(new Error('gone')); };
         if (gone) leave();
       });
+      const manual = q ? manualOf(body.toString('utf8')) : null, task = manual ? taskIn(manual, q) : '', near = manual && task ? closest(manual, task) : [];
+      if (manual && near.length > 1) {
+        const { content, form } = manualAsk(manual, task, near), said = await answer({ messages: [{ role: 'user', content }], proof: null, topP: TOP_P, ...asked(40, 0, undefined, true), form: readForm({ type: 'json_schema', json_schema: { schema: form } }) });
+        return asText(res, 200, manualSays(manual, near, pickedIn(near, said) ?? near[0], performance.now() - t0));
+      }
+      const { ask, content, read } = askedOf(page, q), job = { messages: [{ role: 'user' as const, content }], proof: null, topP: TOP_P, ...asked(ANSWERS, 0, undefined) };
+      this.promptFor(job);
+      const said = await answer(job);
       asText(res, 200, answered(page, ask, read, said || 'It read that and chose to say nothing. Ask it something else.', performance.now() - t0));
     } catch (e) {
       if (!gone && !res.headersSent) say(e instanceof TooLong ? 400 : 503, (e as Error).message);
