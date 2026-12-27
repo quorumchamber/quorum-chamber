@@ -1,0 +1,3 @@
+# The hand-written rows are assembly for Solana's machine, which this compiler still calls experimental.
+[env]
+RUSTC_BOOTSTRAP = "1"

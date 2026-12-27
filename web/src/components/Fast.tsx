@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import onchain from '@/data/onchain.json';
 import { doorTo } from '@/lib/doors';
 import { EXPERT_BYTES, RUN, WHOLE_GB } from '@/lib/fits';
 import { GLM } from '@/lib/glm';
@@ -24,6 +25,13 @@ const { calls: CALLS } = RUN['5.2'], TRIPS = CALLS / GLM.topK, COUNTED = 'quorum
 const ENOUGH = 8, OF_A_KIND = 3;
 /** What one core of our MacBook does a second with the kernel for its matrix unit. */
 const OUR_CORE = 2279;
+/** What each transaction used when a Solana program worked out one of these calls, put in the first place of a block with room. */
+const PLACE = 1.4e6, BLOCK = 50e6;
+const BLOCKS = onchain.each.reduce((all, cu) => {
+  const at = all.findIndex((b) => b.used + cu <= BLOCK && b.places.some((p) => p.left >= cu)), b = all[at], p = b.places.find((q) => q.left >= cu)!;
+  b.used += cu; p.left -= cu; p.in.push(cu);
+  return all;
+}, [0, 1].map(() => ({ used: 0, places: Array.from({ length: 36 }, () => ({ left: PLACE, in: [] as number[] })) })));
 const secs = (x: number) => x.toFixed(x < 10 ? 2 : 1);
 const short = (x: number) => (x >= 0.095 ? `${secs(x)} seconds` : x < 0.00995 ? `${(x * 1000).toFixed(1)} ms` : `${Math.round(x * 1000)} ms`);
 
@@ -149,6 +157,17 @@ export function Fast() {
           )}
 
           {b && b.done >= ENOUGH && <Everybody b={b} mine={r?.same && through ? binOf(word * 1000) : null} />}
+
+          <section className={s.chain} aria-labelledby="chain">
+            <div>
+              <h2 id="chain">A Solana program can do it too.</h2>
+              <p>We gave one of these calls to a program on our own test chain. It took {onchain.each.length} transactions and {(onchain.units / 1e6).toFixed(1)} million compute units, nearly two of Solana’s blocks, and every byte came out the same.</p>
+              <p>A word takes {CALLS} calls, so the thinking belongs on computers like yours. What the chain could do is check. Say two computers give different answers: the row they disagree on takes a program about 1% of what one transaction may use.</p>
+            </div>
+            <div className={s.blocks} role="img" aria-label={`Two of Solana’s blocks, nearly filled by the ${onchain.each.length} transactions of one call.`}>
+              {BLOCKS.map((b, i) => <div key={i}>{b.places.map((p, j) => <span key={j}>{p.in.filter((cu) => cu > PLACE / 100).map((cu, k) => <i key={k} style={{ width: `${(cu / PLACE) * 100}%` }} />)}</span>)}</div>)}
+            </div>
+          </section>
 
           <p className={s.note}>The expert is made up, in the exact shape of a real one at 4 bits, so this isn’t GLM-5.2 answering.{r?.same ? ` Your ${thing} got the same bytes as ours.` : ''} It times the experts and leaves out the part of the model that every word shares. On Quorum a word also crosses the internet {GLM.sparse} times. We count the time and the kind of computer, and nothing about you. <Link className="link" href="/run-glm-5-4/">What fits in yours</Link></p>
         </div>

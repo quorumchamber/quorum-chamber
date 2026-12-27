@@ -1,0 +1,21 @@
+[workspace]
+
+[package]
+name = "quorum-expert"
+version = "0.1.0"
+edition = "2021"
+description = "One GLM-5.2 expert call worked out inside a Solana program. A bench on a test validator, not deployed anywhere."
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+overflow-checks = false
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }

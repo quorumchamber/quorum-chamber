@@ -39,13 +39,22 @@
 .kinds dt { font-size: 15px; color: var(--text-2); }
 .kinds dd { margin: 0; font-size: 24px; font-weight: 500; letter-spacing: -0.02em; line-height: 1.35; font-variant-numeric: tabular-nums; }
 .kinds dd + dd { font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--text-3); }
+.chain { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s5) var(--s7); align-items: center; margin-top: var(--s8); }
+.chain h2 { margin: 0; font-size: clamp(28px, 3vw, 42px); font-weight: 500; line-height: 1.12; letter-spacing: -0.03em; text-wrap: balance; }
+.chain p { margin: var(--s4) 0 0; max-width: 62ch; font-size: 17px; line-height: 1.6; color: var(--text-2); text-wrap: pretty; font-variant-numeric: tabular-nums; }
+.blocks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); }
+.blocks > div { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+.blocks span { display: flex; aspect-ratio: 1; overflow: hidden; border-radius: 3px; background: var(--line-2); }
+.blocks i { flex: none; background: color-mix(in srgb, var(--sp-3) 48%, var(--void)); }
+.blocks i + i { border-left: 2px solid var(--deck); }
+
 .note { max-width: 92ch; margin: var(--s7) 0 0; padding-top: var(--s5); border-top: 1px solid var(--line-2); font-size: 15px; line-height: 1.65; color: var(--text-3); text-wrap: pretty; }
 
 @media (max-width: 899px) {
   .page { padding-top: var(--s5); }
   .head { grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
   .watch { margin-top: var(--s6); }
-  .after { grid-template-columns: minmax(0, 1fr); }
+  .after, .chain { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 639px) {
   .row { flex-direction: column; align-items: stretch; gap: var(--s4); }
