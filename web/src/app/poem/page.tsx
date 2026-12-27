@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Footer } from '@/components/Footer';
 import { Nav } from '@/components/Nav';
 import { Poem } from '@/components/Poem';
+import { Warm } from '@/components/Warm';
 import { Words } from '@/components/Words';
 import run from '@/data/poem.json';
 import { preview } from '@/lib/preview';
@@ -34,6 +35,7 @@ export default function PoemPage() {
             <div><dt>{n(run.calls)}</dt><dd>calls went to {n(run.distinct)} different seats, out of 19,200</dd></div>
             <div><dt>1 layer</dt><dd>at a time is all the rented server had room for, so two lines took it about two hours. GLM-5.2 <Link className="link" href="/#road">doesn’t answer live yet</Link></dd></div>
           </dl>
+          <Warm />
         </div>
       </main>
       <Footer />
