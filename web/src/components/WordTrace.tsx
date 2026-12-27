@@ -5,7 +5,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import told from '@/data/told.json';
 import { takeTold } from '@/lib/carry';
 import { chat } from '@/lib/floor';
-import { books, fold, hashAt, hex, SEATS, TAB, unpackTold, wordsOf, type Books, type Token } from '@/lib/wordtrace';
+import { books, fold, GLM_ID, GLM_SEATS, hashAt, hex, listed, SEATS, TAB, unpackTold, wordsOf, type Books, type Listed, type Token } from '@/lib/wordtrace';
 import { step } from '@/lib/step';
 import { Came } from './Came';
 import { Footer } from './Footer';
@@ -17,11 +17,48 @@ import s from './WordTrace.module.css';
 const KEPT = unpackTold(told), n = (v: number) => v.toLocaleString('en-US'), account = (a: string) => `https://solscan.io/account/${a}`;
 /** How long a word stays before the next one takes its turn, until somebody presses one. */
 const TURN = 3200, START = 57;
-const GLM_ROOT = '47ea548c040d165256b2a8608205b34c2c5dc25743683d01fb6f57e6be33f51a';
 const eights = (h: string) => h.match(/.{8}/g)!;
 
 function Digits({ of, live }: { of: string | null; live?: boolean }) {
   return <code className={s.digits} data-live={live || undefined}>{(of ? eights(of) : Array<string>(8).fill('········')).map((p, i) => <span key={i}>{p}</span>)}</code>;
+}
+
+/** GLM-5.2's number as Solana has it, and a button that makes the browser work out the same one from all 19,200 fingerprints. */
+function GlmFold() {
+  const [on, setOn] = useState<Listed | null>(null), [lost, setLost] = useState(false), [at, setAt] = useState<'' | 'load' | 'fold' | 'bad'>(''), [got, setGot] = useState<{ root: string; hashes: number; ms: number } | null>(null);
+  const read = () => { setLost(false); void listed(GLM_ID).then(setOn, () => setLost(true)); };
+  useEffect(read, []);
+  const go = async () => {
+    setAt('load');
+    if (!on) read();
+    try {
+      const r = await fetch('/glm-5.2.prints');
+      if (!r.ok) throw new Error();
+      const prints = new Uint8Array(await r.arrayBuffer());
+      setAt('fold');
+      const t0 = performance.now(), rows = await fold(prints);
+      setGot({ root: hex(rows.at(-1)!), hashes: rows.slice(1).reduce((sum, row) => sum + row.length / 32, 0), ms: performance.now() - t0 });
+      setAt('');
+    } catch { setAt('bad'); }
+  };
+  const same = !!got && !!on && got.root === on.root, busy = at === 'load' || at === 'fold';
+  const says = same ? `The same number. Your browser did ${n(got.hashes)} hashes in ${n(Math.max(1, Math.round(got.ms)))}\u00a0ms and read Solana at slot ${n(on.slot)}.`
+    : at === 'load' ? 'Getting the fingerprints, 0.6 MB' : at === 'fold' ? 'Folding' : at === 'bad' ? 'The fingerprints didn’t load. Press it again.'
+    : lost ? 'Solana’s public address didn’t answer. The account is linked, so you can still look.' : got && on ? 'These don’t match. Please tell us on X.' : '';
+  return (
+    <section id="glm" className={s.glm}>
+      <div>
+        <h2 className="display">GLM-5.2 is on Solana too</h2>
+        <p>{n(GLM_SEATS)} seats, 386 GB of open weights, and fifteen folds instead of ten. Its number was written on December 27, and the program has no way to edit it.</p>
+        <p>The seats are listed but closed. Nothing answers for GLM-5.2 yet, so they pay nothing today, and they open when there’s a machine ready to call them.</p>
+        <p className={s.go}>
+          {same ? <Link className="btn btn-primary" href="/sit/">Sit in the one that answers</Link> : <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void go()}>{busy ? 'Folding' : 'Fold all 19,200 yourself'}</button>}
+          <a className="btn btn-ghost" href={account(on?.model ?? 'AEWGGVvcrz3WoTREn2bCWCZf8sph4qR7zbMZj8Ngckqg')} target="_blank" rel="noopener noreferrer">See its account</a>
+        </p>
+      </div>
+      <div className={s.held}><h3>Solana has</h3><Digits of={on?.root ?? null} live={same} /><p role="status" data-same={same || undefined}>{says || '\u00a0'}</p></div>
+    </section>
+  );
 }
 
 export function WordTrace() {
@@ -129,14 +166,7 @@ export function WordTrace() {
             </dl>
           </section>
 
-          <section className={s.glm}>
-            <div>
-              <h2 className="display">GLM-5.2 folds the same way</h2>
-              <p>19,200 seats, 386 GB of open weights, and fifteen folds instead of ten. This is the number at the bottom, and it goes on Solana when its seats are listed.</p>
-              <p className={s.go}><Link className="btn btn-primary" href="/seat/">Take a seat</Link><Link className="btn btn-ghost" href="/sit/">Try one without a wallet</Link></p>
-            </div>
-            <Digits of={GLM_ROOT} />
-          </section>
+          <GlmFold />
         </div>
       </main>
       <Footer />

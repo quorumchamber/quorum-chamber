@@ -4,7 +4,7 @@
 
 What runs today: a live demo of OLMoE-1B-7B-0125-Instruct, a small open model with 1,024 seats, split across six machines run by the Quorum team. Its weights are fingerprinted in the model's account on Solana, and holders of $QRM can keep seats of it from a browser tab.
 
-What doesn't run yet: GLM-5.2, the 744B open model Quorum is built for. All 19,200 of its experts are packed as seats, but they aren't open to claim, and the demo doesn't answer with it.
+What doesn't run yet: GLM-5.2, the 744B open model Quorum is built for. All 19,200 of its experts are packed as seats and listed on Solana (account AEWGGVvcrz3WoTREn2bCWCZf8sph4qR7zbMZj8Ngckqg), but they aren't open to claim, and the demo doesn't answer with it.
 
 It is a small demo model. Don't rely on it for facts, and don't send it anything personal.
 

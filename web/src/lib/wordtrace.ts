@@ -58,16 +58,31 @@ export async function fold(prints: Uint8Array): Promise<Uint8Array[]> {
 export const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 export const hashAt = (rows: Uint8Array[], row: number, i: number) => hex(rows[row].subarray(i * HASH, (i + 1) * HASH));
 
+/** GLM-5.2 as it stands in the program: its account, listed on 2026-12-27 and closed until a floor can call its seats. */
+export const GLM_ID = 1, GLM_SEATS = 19200;
+export type Listed = { slot: number; model: string; name: string; root: string; seats: number; open: boolean };
+
+const modelOf = async (id: number) => b58encode(await programAddress([text('model'), Uint8Array.of(id & 0xff, id >> 8)], b58decode(brand.programId)));
+/** A model's account: discriminator, number, name, root, then its shape. `active` comes after the size of an expert. */
+export function readModel(m: Uint8Array): Omit<Listed, 'slot' | 'model'> {
+  const d = view(m);
+  return { name: new TextDecoder().decode(m.subarray(10, 42)).replace(/\0+$/, ''), root: hex(m.subarray(42, 74)), seats: (d.getUint16(74, true) - d.getUint16(76, true)) * d.getUint16(78, true), open: m[89] === 1 };
+}
+
+/** One model as Solana has it right now. */
+export async function listed(id: number, signal?: AbortSignal): Promise<Listed> {
+  const model = await modelOf(id), { context, value } = await rpc<{ context: { slot: number }; value: { owner: string; data: [string, string] } | null }>('getAccountInfo', [model, { encoding: 'base64', commitment: 'confirmed' }], signal);
+  if (value?.owner !== brand.programId) throw new Error('the public RPC did not answer');
+  return { slot: context.slot, model, ...readModel(bytes(value.data[0])) };
+}
+
 export type Books = { slot: number; model: string; name: string; root: string; seats: number; setAside: bigint };
 
 /** The model's account and the tab, as Solana has them right now. */
 export async function books(signal?: AbortSignal): Promise<Books> {
-  const model = b58encode(await programAddress([text('model'), Uint8Array.of(DEMO_MODEL, 0)], b58decode(brand.programId)));
+  const model = await modelOf(DEMO_MODEL);
   const { context, value } = await rpc<{ context: { slot: number }; value: ({ owner: string; data: [string, string] } | null)[] }>('getMultipleAccounts', [[model, TAB], { encoding: 'base64', commitment: 'confirmed' }], signal);
   if (value.length !== 2 || value.some((a) => a?.owner !== brand.programId)) throw new Error('the public RPC did not answer');
-  const [m, t] = value.map((a) => bytes(a!.data[0])), d = view(m), pay = view(t);
-  return {
-    slot: context.slot, model, name: new TextDecoder().decode(m.subarray(10, 42)).replace(/\0+$/, ''), root: hex(m.subarray(42, 74)),
-    seats: (d.getUint16(74, true) - d.getUint16(76, true)) * d.getUint16(78, true), setAside: pay.getBigUint64(112, true) - pay.getBigUint64(120, true),
-  };
+  const [m, t] = value.map((a) => bytes(a!.data[0])), pay = view(t), { name, root, seats } = readModel(m);
+  return { slot: context.slot, model, name, root, seats, setAside: pay.getBigUint64(112, true) - pay.getBigUint64(120, true) };
 }

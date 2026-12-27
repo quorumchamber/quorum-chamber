@@ -17,7 +17,7 @@ export const LATEST: readonly Latest[] = [
   { from: '2026-12-27T19:20Z', text: 'How much of your chat does GLM reread?', href: '/run-glm-5-2/' },
   { from: '2026-12-27T16:00Z', text: '24 laptops could hold GLM-5.2. Yours?', href: '/together/' },
   { from: '2026-12-27T12:00Z', text: 'Paste a mess. Get a table', href: '/table/' },
-  { from: '2026-12-27T08:10Z', text: 'Take one piece of an AI, 13 MB', href: '/sit/' },
+  { from: '2026-12-27T08:02Z', text: 'GLM-5.2’s seats are on Solana. Check it', href: '/word/' },
   { from: '2026-12-27T05:00Z', text: '29 big open models. Which fit yours?', href: '/models/' },
   { from: '2026-12-26T23:57Z', text: 'Ask who runs Apple. Then let it look', href: '/live/' },
   { from: '2026-12-26T21:30Z', text: 'How much memory does your chat take?', href: '/run-glm-5-2/' },
