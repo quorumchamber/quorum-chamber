@@ -6,10 +6,10 @@ import { randomChamber } from './random-moe.ts';
 
 test('a word put right is told from another word', () => {
   const same = (a: string, b: string) => bar(a, b) < Infinity;
-  for (const [a, b] of [['recieved', 'received'], ['dont', 'don\'t'], ['alot', 'a lot'], ['there', 'they\'re'], ['witch', 'which'], ['brake', 'break'], ['teached', 'taught'], ['i', 'I'], ['should', 'shoulder'].reverse(), ['is', 'are']]) assert.ok(same(a, b), `${a} ${b}`);
+  for (const [a, b] of [['recieved', 'received'], ['dont', 'don\'t'], ['alot', 'a lot'], ['there', 'they\'re'], ['witch', 'which'], ['brake', 'break'], ['teached', 'taught'], ['i', 'I'], ['september', 'September'], ['should', 'shoulder'].reverse(), ['is', 'are']]) assert.ok(same(a, b), `${a} ${b}`);
   for (const [a, b] of [['brings', 'attracts'], ['fry', 'sauté'], ['Thanks', 'thanks'], ['v2', 'v3'], ['ten', '10'], ['big', 'large']]) assert.ok(!same(a, b), `${a} ${b}`);
   for (const [a, b] of [['colour', 'color'], ['organise', 'organize'], ['neighbours', 'neighbors'], ['centre', 'center'], ['travelling', 'traveling'], ['yoghurt', 'yogurt'], ['programme', 'program']]) assert.ok(!same(a, b) && !same(b, a), `${a} is as good as ${b}`);
-  assert.ok(bar('recieved', 'received') < bar('teached', 'taught') && bar('teached', 'taught') < bar('mine', 'my', true));
+  assert.ok(bar('recieved', 'received') < bar('teached', 'taught') && bar('teached', 'taught') < bar('mine', 'my', true) && bar('this', 'these') > bar('its', 'it\'s'));
   assert.deepEqual([steps('teh', 'the'), steps('kitten', 'sitting'), steps('', 'ab')], [1, 3, 2]);
   assert.deepEqual([bare('“there,”'), bare('don’t'), bare('...')], [['“', 'there', ',”'], ['', 'don’t', ''], ['...', '', '']]);
 });

@@ -10,7 +10,13 @@ export type Mend = { word: number; words: number; now: string; margin: number };
 /** The conversation the text is read in. `read` says what the model wants after each token; `aside` reads on from `at` without a trace. */
 export type Mind = { pos: () => number; read: (ids: number[]) => Promise<Float64Array[]>; back: (pos: number) => void; aside: (at: number) => (id: number) => Promise<Float64Array> };
 
-const FORMS = ['is are was were am be been being', 'has have had', 'do does did', 'a an the', 'of have', 'who how whom which that what', 'their there they’re they', 'to too two', 'then than', 'this these that those', 'me i my', 'not no now know', 'us our we', 'he his him', 'she her', 'your you’re you', 'its it’s it', 'much many', 'less fewer', 'accept except', 'where were we’re wear', 'whose who’s', 'good well', 'from form', 'by buy bye', 'in on at', 'for to', 'will would', 'can could', 'go goes went gone', 'get gets got'].map((s) => new Set(s.replace(/’/g, "'").split(' ')));
+const groups = (all: string) => all.split(', ').map((g) => new Set(g.split(' ')));
+/** Words that get mistaken for each other, and forms of the same word. */
+const FORMS = groups("is are was were am be been being, has have had, do does did, a an, of have, of off, who how whom which that what, their there they're they, to too two, then than, me i my, not no now know, us our we, our are hour, he his him, she her, your you're you, its it's it, less fewer, accept except, where were we're wear, whose who's, from form, by buy bye, go goes went gone, get gets got, sea see, sum some, son sun, new knew, hole whole, one won, eight ate, for four, right write, hear here, week weak, wait weight, course coarse, quite quiet, piece peace, thing think, say said says, sent send, eat ate eaten");
+/** Forms that are often both right: the model has to be surer. */
+const LOOSE = groups('a an the, this these that those, much many, good well, in on at, for to, will would, can could');
+/** Written with a capital wherever they stand. */
+const PROPER = new Set("i i'm i've i'll i'd monday tuesday wednesday thursday friday saturday sunday january february april june july august september october november december english french german spanish italian european american".split(' '));
 /** What a model would rather write in two words, and how somebody who leaves the apostrophe out meant it. */
 const SHORT = new Map(['do not don\'t', 'does not doesn\'t', 'did not didn\'t', 'is not isn\'t', 'are not aren\'t', 'was not wasn\'t', 'were not weren\'t', 'has not hasn\'t', 'have not haven\'t', 'had not hadn\'t', 'will not won\'t', 'would not wouldn\'t', 'could not couldn\'t', 'should not shouldn\'t', 'it is it\'s', 'that is that\'s', 'what is what\'s', 'who is who\'s', 'he is he\'s', 'she is she\'s', 'there is there\'s', 'i am I\'m', 'you are you\'re', 'we are we\'re', 'they are they\'re', 'i have I\'ve', 'you have you\'ve', 'we have we\'ve', 'they have they\'ve', 'i will I\'ll', 'you will you\'ll', 'we will we\'ll', 'let us let\'s'].map((w) => { const [a, b, c] = w.split(' '); return [`${a} ${b}`, c]; }));
 const SMALL = new Set(['a', 'an', 'the', 'to', 'of', 'is', 'are', 'was', 'in', 'on', 'at', 'for', 'and', 'be', 'it', 'have', 'with']);
@@ -44,13 +50,15 @@ const NEAR = 1, FORM = 2, FAR = 2.5, KNOWN = 6, MISSING = 5;
 export function bar(a: string, b: string, common = false): number {
   const x = a.toLowerCase(), y = b.toLowerCase(), plain = (s: string) => s.replace(/['\s-]/g, '');
   if (/\p{N}/u.test(a + b)) return Infinity;
-  if (x === y) return a === 'i' && b === 'I' ? NEAR : Infinity;
+  if (x === y) return PROPER.has(x) && a !== b && /^\p{Lu}/u.test(b) ? NEAR : Infinity;
   if (plain(x) === plain(y)) return NEAR;
   if (FORMS.some((f) => f.has(x) && f.has(y))) return FORM;
+  if (LOOSE.some((f) => f.has(x) && f.has(y))) return KNOWN;
   if (over(x) === over(y)) return Infinity;
   const n = steps(plain(x), plain(y)), long = Math.max(x.length, y.length);
   if (n === 1 && long > 3 || n === 2 && long > 5 || n === 3 && long > 8) return NEAR;
   if (n === 2 && long > 3) return FORM;
+  if (n === 1 && long === 3) return common ? KNOWN : NEAR;
   return x[0] === y[0] && n / long <= 0.75 && long > 3 ? (common ? KNOWN : FAR) : Infinity;
 }
 
@@ -79,11 +87,13 @@ export async function* mend(o: { ids: readonly number[]; first: Float64Array; mi
     for (let w = at; w < words.length && !did; w++) {
       const [from, to] = words[w], word = spell(w), [, core] = bare(word), opens = v.opens[ids[from]];
       if (!core || SKIP.test(word)) continue;
+      // Common words are one token, with the blank in front.
+      const common = o.spell(` ${core}`).length === 1;
       let miss = -1, best = -1;
       for (let k = from; k < to && miss < 0; k++) {
         if (!v.letters[ids[k]]) continue;
         const b = top(wants(k), k === from && opens ? v.opens : undefined);
-        if (v.low[b] !== v.low[ids[k]] || (ids[k] !== b && core === 'i')) { miss = k; best = b; }
+        if (v.low[b] !== v.low[ids[k]] || (ids[k] !== b && PROPER.has(core.toLowerCase()))) { miss = k; best = b; }
       }
       // The word is there, and the model would have made it longer.
       if (miss < 0 && v.letters[ids[to - 1]]) { const b = top(wants(to)); if (goesOn(b)) { miss = to; best = b; } }
@@ -108,19 +118,22 @@ export async function* mend(o: { ids: readonly number[]; first: Float64Array; mi
       if (core.length > now.length && core.toLowerCase().startsWith(low.slice(0, 2)) && v.opens[wrote.next] && margin > NEAR) {
         const two = wrote.out.length ? await write(miss, best, 1) : await write(miss, wrote.next), said = bare(say([...kept, ...two.out]).trim())[1], short = SHORT.get(said.toLowerCase());
         if (short && short.replace("'", '').toLowerCase() === core.toLowerCase()) { const [a, z] = marks(1), as = /^\p{Lu}/u.test(core) ? short[0].toUpperCase() + short.slice(1) : short; set(1, a + as + z, o.spell((opens ? ' ' : '') + as)); continue; }
+        // “allready” falls into two good words too: the one it was meant to be comes first.
+        const one = topIds(wants(from), 24).find((id) => id !== ids[from] && v.letters[id] && bar(core, v.text[id].trim()) === NEAR && wants(from)[id] > wants(from)[top(wants(from))] - 4);
+        if (one !== undefined) { const [a, z] = marks(1); set(1, a + v.text[one].trim() + z, [one]); continue; }
         if (said.replace(/\s/g, '').toLowerCase() === core.toLowerCase()) { const [a, z] = marks(1); set(1, a + said + z, [...kept, ...two.out]); continue; }
       }
       // A small word is missing in front of this one.
       if (miss === from && SMALL.has(low) && v.low[wrote.next] === v.low[ids[from]] && !SMALL.has(core.toLowerCase()) && w !== put && margin > MISSING) { set(0, now, wrote.out); continue; }
-      if (bar(core, now, to - from === 1) === Infinity) for (const id of topIds(l, 24)) {
+      if (bar(core, now, common) === Infinity) for (const id of topIds(l, 24)) {
         if (id === best || ok && !ok[id] || !v.letters[id]) continue;
         const odds = l[id] - sum(l, ok) - own;
         if (odds < 1) break;
-        if (bar(core, bare(say([...kept, id]).trim())[1], to - from === 1) >= odds) continue;
+        if (bar(core, bare(say([...kept, id]).trim())[1], common) >= odds) continue;
         const two = await write(miss, id), word = bare(say([...kept, ...two.out]).trim())[1], m = odds + two.odds;
-        if (m > bar(core, word, to - from === 1)) { wrote = two; now = word; margin = m; break; }
+        if (m > bar(core, word, common)) { wrote = two; now = word; margin = m; break; }
       }
-      if (margin > bar(core, now, to - from === 1)) { const [a, z] = marks(1); set(1, a + now + z, [...kept, ...wrote.out]); }
+      if (margin > bar(core, now, common)) { const [a, z] = marks(1); set(1, a + now + z, [...kept, ...wrote.out]); }
     }
     const fix = did as (Mend & { ids: number[] }) | null;
     if (!fix) return;
