@@ -1,6 +1,6 @@
 // One GLM-5.2 expert call inside a Solana program, on a validator of our own (127.0.0.1): the seat's 20 MB as it is packed,
 // the call in real transactions, and the answer compared with the kernel a seat runs. Weights are made up, the size is real.
-//   (cd onchain && cargo-build-sbf --arch v2) && cd node && npx tsx devtools/onchain.ts [--row] [--out run.json]
+//   (cd onchain && cargo-build-sbf --arch v3) && cd node && npx tsx devtools/onchain.ts [--row] [--out run.json]
 // --row only says what one row costs; --out writes down what every transaction used.
 import { writeFileSync } from 'node:fs';
 import { Keypair, LAMPORTS_PER_SOL, SystemProgram, TransactionInstruction } from '@solana/web3.js';

@@ -1,7 +1,7 @@
 // Two computers answer the same GLM-5.2 expert call and one of them is wrong. A Solana program says which, by doing one row.
 // On a validator of our own, with made-up weights at the real size. The site runs the same disputes
 // in the reader's browser (web/src/lib/dispute.ts); test/dispute.test.ts holds it to the compute units written down here.
-//   (cd onchain && cargo-build-sbf --arch v2 --no-default-features --sbf-out-dir target/court) && cd node && npx tsx devtools/referee.ts [--out ../onchain/proof/disputes.json]
+//   (cd onchain && cargo-build-sbf --arch v3 --no-default-features --sbf-out-dir target/court) && cd node && npx tsx devtools/referee.ts [--out ../onchain/proof/disputes.json]
 import { writeFileSync } from 'node:fs';
 import { Keypair, SystemProgram, TransactionInstruction, type PublicKey } from '@solana/web3.js';
 import { DISPUTE, LIES, Model, asked, evidence, narrowed, parted, tell, work, type Run } from '../../web/src/lib/dispute.ts';

@@ -8,7 +8,7 @@
 //
 // The model is the toy (random weights, 80 seats). Prices are scaled up so the amounts are visible.
 //
-//   pnpm rehearse            (needs `anchor build --arch v2` in ../program first)
+//   pnpm rehearse            (needs `anchor build --arch v3` in ../program first)
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

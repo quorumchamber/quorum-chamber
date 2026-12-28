@@ -16,7 +16,7 @@ let program: Program, seat: Uint8Array, model: Model, honest: Run, mine: Run, sh
 
 page.onmessage = async ({ data }) => {
   if (data.do === 'load') {
-    const file = await fetch('/referee.so');
+    const file = await fetch('/referee.so?v3') /* a new name with every kind of file, so a page never meets the one before it in a cache */;
     if (!file.ok) throw new Error(`the program file didn't come: ${file.status}`);
     program = load(new Uint8Array(await file.arrayBuffer()));
     seat = madeUpSeat();

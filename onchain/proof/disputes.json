@@ -6,8 +6,8 @@
    "step": 1,
    "at": 0,
    "transactions": 27,
-   "judge": 258736,
-   "all": 265830,
+   "judge": 266467,
+   "all": 273509,
    "verdict": 1
   },
   {
@@ -15,8 +15,8 @@
    "step": 1,
    "at": 0,
    "transactions": 27,
-   "judge": 258739,
-   "all": 265833,
+   "judge": 266470,
+   "all": 273512,
    "verdict": 2
   },
   {
@@ -24,8 +24,8 @@
    "step": 2,
    "at": 1,
    "transactions": 22,
-   "judge": 124552,
-   "all": 130341,
+   "judge": 119910,
+   "all": 125657,
    "verdict": 1
   },
   {
@@ -33,8 +33,8 @@
    "step": 2,
    "at": 1,
    "transactions": 22,
-   "judge": 124555,
-   "all": 130344,
+   "judge": 119913,
+   "all": 125660,
    "verdict": 2
   },
   {
@@ -42,8 +42,8 @@
    "step": 3,
    "at": 4321,
    "transactions": 12,
-   "judge": 78797,
-   "all": 81976,
+   "judge": 81148,
+   "all": 84305,
    "verdict": 1
   },
   {
@@ -51,8 +51,8 @@
    "step": 3,
    "at": 4321,
    "transactions": 12,
-   "judge": 78800,
-   "all": 81979,
+   "judge": 81151,
+   "all": 84308,
    "verdict": 2
   },
   {
@@ -60,8 +60,8 @@
    "step": 1,
    "at": 1207,
    "transactions": 27,
-   "judge": 258043,
-   "all": 265137,
+   "judge": 265747,
+   "all": 272789,
    "verdict": 1
   },
   {
@@ -69,8 +69,8 @@
    "step": 1,
    "at": 1207,
    "transactions": 27,
-   "judge": 258046,
-   "all": 265140,
+   "judge": 265750,
+   "all": 272792,
    "verdict": 2
   },
   {
@@ -78,8 +78,8 @@
    "step": 1,
    "at": 0,
    "transactions": 27,
-   "judge": 258740,
-   "all": 265834,
+   "judge": 266471,
+   "all": 273513,
    "verdict": 3
   }
  ]

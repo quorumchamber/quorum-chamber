@@ -1,7 +1,7 @@
 // The guide, run exactly as a holder types it, on a local validator (127.0.0.1 only): `quorum claim --seats …` for the
 // practice model, then `quorum seat`, which finds by itself which model the wallet holds. Somebody opens a tab and asks, and the holder's wallet has to end up with USDC.
 //
-//   npx tsx devtools/quickstart.ts      (needs `anchor build --arch v2` in ../program first; about a minute)
+//   npx tsx devtools/quickstart.ts      (needs `anchor build --arch v3` in ../program first; about a minute)
 //   CLI=<folder>/node_modules/quorumchamber/dist/cli.js npx tsx devtools/quickstart.ts      the same with an installed package
 import { spawn, type ChildProcess } from 'node:child_process';
 import assert from 'node:assert/strict';

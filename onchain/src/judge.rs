@@ -39,10 +39,16 @@ type Hash = [u8; 32];
 const HEAP: *mut u8 = 0x3_0000_0000 as *mut u8;
 const LISTS: usize = 0x3_0000_6000;
 
-#[allow(improper_ctypes)] // The runtime reads a slice the way Rust lays one out here: an address and a length.
-extern "C" {
-    fn sol_sha256(parts: *const &[u8], count: u64, out: *mut u8) -> u64;
-    fn sol_get_clock_sysvar(out: *mut u64) -> u64;
+/// What the runtime does for a program is called by number since SBPF v3: murmur3 of its name. A name left for the loader to
+/// fill in builds without a word and fails when it is called.
+const SHA256: usize = 0x11f4_9d86;
+const CLOCK: usize = 0xd56b_5fe9;
+/// The runtime reads a slice the way Rust lays one out here: an address and a length.
+unsafe fn sol_sha256(parts: *const &[u8], count: u64, out: *mut u8) -> u64 {
+    core::mem::transmute::<usize, unsafe extern "C" fn(*const u8, u64, *mut u8) -> u64>(SHA256)(parts as *const u8, count, out)
+}
+unsafe fn sol_get_clock_sysvar(out: *mut u64) -> u64 {
+    core::mem::transmute::<usize, unsafe extern "C" fn(*mut u64) -> u64>(CLOCK)(out)
 }
 fn slot() -> u64 {
     let mut clock = [0u64; 5];
