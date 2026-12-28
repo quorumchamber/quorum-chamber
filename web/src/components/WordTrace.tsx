@@ -45,6 +45,7 @@ function GlmFold() {
   };
   const same = !!got && !!on && got.root === on.root, busy = at === 'load' || at === 'fold';
   const folded = same ? { ...got, slot: on.slot } : null;
+  useEffect(() => { if (same) step('glmfold'); }, [same]);
   const drawn = useCallback((c: HTMLCanvasElement, face: string, mono: string) => { if (folded) drawGlm(c, folded, face, mono); }, [folded?.root, folded?.hashes, folded?.ms, folded?.slot]);
   const says = same ? `The same number. Your browser did ${n(got.hashes)} hashes in ${n(Math.max(1, Math.round(got.ms)))}\u00a0ms and read Solana at slot ${n(on.slot)}.`
     : at === 'load' ? 'Getting the fingerprints, 0.6 MB' : at === 'fold' ? 'Folding' : at === 'bad' ? 'The fingerprints didn’t load. Press it again.'
