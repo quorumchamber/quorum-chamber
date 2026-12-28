@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import { READS } from '@/lib/book';
 import { step } from '@/lib/step';
 import { Came } from './Came';
 import { Footer } from './Footer';
@@ -87,7 +88,7 @@ export function Agents() {
               </div>
               <div className={s.real}>
                 <p className={s.quiet}>What it sees once it sits</p>
-                <p>seat 402: reading the weights, while a live AI reads A Christmas Carol</p>
+                <p>seat 402: reading the weights, while a live AI reads {READS.title}</p>
                 <p>Checked against the root on Solana. The next words that call you are yours.</p>
                 <p>31 calls answered, 31 the same to the byte</p>
                 <p className={s.quiet}>An example. Yours gets its own seat and its own count.</p>

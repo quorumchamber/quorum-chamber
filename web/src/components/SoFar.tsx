@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import saved from '@/data/sofar.json';
+import { READS } from '@/lib/book';
 import { getStatus, type Status } from '@/lib/floor';
 import { Roll } from './Roll';
 import { Words } from './Words';
@@ -66,7 +67,7 @@ export function SoFar() {
             <div className={s.days} aria-hidden="true">{days.map((t) => <span key={t} style={{ left: `${x(t)}%` }}>{day(t)}</span>)}</div>
           </figure>
         </div>
-        <p className={s.note}>Most of the questions are ours so far, because we test it a lot. Between questions the model reads A Christmas Carol, and that’s checked the same way. Before it was live we rehearsed all of it with six wallets. <Link className="link" href="/record/">See the rehearsal</Link></p>
+        <p className={s.note}>Most of the questions are ours so far, because we test it a lot. Between questions the model reads {READS.title}, and that’s checked the same way. Before it was live we rehearsed all of it with six wallets. <Link className="link" href="/record/">See the rehearsal</Link></p>
       </div>
     </section>
   );

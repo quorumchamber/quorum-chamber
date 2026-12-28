@@ -1,4 +1,5 @@
 // Pictures to keep, drawn at 1600 × 900: an answer as the seats it called, and a holder's seats as their part of the model.
+import { READS } from './book';
 import { spoken } from './subjects';
 import type { Foreseen } from './predictable';
 import { CX, CY, FLOOR_HEX, SEAT_HEX, SEATS } from '@/components/Mark';
@@ -239,7 +240,7 @@ export function drawSit(c: HTMLCanvasElement, t: Sat, face: string): void {
   drawLit(c, {
     words: t.words, room: t.room, seats: [[t.seat, spectrumRgba((t.seat % EXPERTS) / (EXPERTS - 1), 1)]], at: 'quorumchamber.com/sit',
     head: t.others ? `${FEW[t.others - 1] ?? n(t.others + 1)} of us did the words in color.` : 'My browser did the words in color.',
-    line: right(`An open AI was reading A Christmas Carol. ${n(t.worked)} of its calls came to me`, t.worked, t.same),
+    line: right(`An open AI was reading ${READS.title}. ${n(t.worked)} of its calls came to me`, t.worked, t.same),
   }, face);
 }
 

@@ -1,5 +1,6 @@
 // Sitting in for a while without a wallet: the floor reads a book out loud and sends this browser the calls of one seat
 // (node/src/real/guests.ts). This file turns what it sends into words on a page, and a call into the fingerprint of its answer.
+import { keptAs, READS } from './book.ts';
 import { FLOOR, post, told } from './floor.ts';
 import { OLMOE, type MoeSeats } from './moe.ts';
 
@@ -84,7 +85,7 @@ export async function book(): Promise<Uint16Array | null> {
   const v = new DataView(await r.arrayBuffer());
   return Uint16Array.from({ length: v.byteLength >> 1 }, (_, i) => v.getUint16(i * 2, true));
 }
-const MINE = 'quorum.book';
+const MINE = keptAs(READS);
 const kept = (): number[] => { try { return (localStorage.getItem(MINE) ?? '').split(' ').filter((w) => /^\d+$/.test(w)).map(Number); } catch { return []; } };
 /** Keeps on this computer which words of the book it colored, with those of earlier visits, so that they are still in white the next time. Only the numbers of the words. */
 export function remember(words: Iterable<number>) { try { localStorage.setItem(MINE, [...new Set([...kept(), ...words])].join(' ')); } catch { /* A private window may not keep anything. */ } }

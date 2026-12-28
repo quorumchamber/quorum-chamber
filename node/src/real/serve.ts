@@ -6,7 +6,7 @@
 //
 // QUORUM_HOUSE_TAB, QUORUM_HOUSE_SESSION (base58) and QUORUM_RPC on a floor: holders of the same model on chain look at a
 // share of its answers again (QUORUM_HOUSE_SHARE, 0.25) and are paid from that tab, up to QUORUM_HOUSE_DAILY dollars a day (1).
-// Between questions such a floor reads A Christmas Carol, so that a holder who is there has something to check (reader.ts).
+// Between questions such a floor reads a book (book.json), so that a holder who is there has something to check (reader.ts).
 // QUORUM_BOOK=none leaves it closed. QUORUM_HOUSE_PRICE, dollars per million calls, is what the house pays when that is more than the program's price.
 //
 // QUORUM_TILL_KEY (base58) and QUORUM_TILL_TO open the till: an answer costs QUORUM_TILL_PRICE dollars (0.01) over x402 at
@@ -46,6 +46,8 @@ import { Tokenizer } from './tokenizer.ts';
 const USDC = new PublicKey('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v');
 
 const here = dirname(fileURLToPath(import.meta.url));
+/** What the floor reads out loud: book.json says which, and its text lies next to that. */
+const openBook = () => { const { id, title } = JSON.parse(readFileSync(join(here, 'book.json'), 'utf8')) as { id: string; title: string }; return { title, text: readFileSync(join(here, `${id}.txt`), 'utf8') }; };
 /** What GLM-5.2 asked 600 of its experts for one word (devtools/glm-600.ts). */
 const WORD = join(here, '../../proof/word-600.json');
 const env = process.env;
@@ -79,7 +81,7 @@ if (mode === 'seat') {
     tab: new PublicKey(env.QUORUM_HOUSE_TAB!), session: bs58.decode(env.QUORUM_HOUSE_SESSION!), share: Number(env.QUORUM_HOUSE_SHARE ?? 0.25), pricePerMCalls: BigInt(Math.round(Number(env.QUORUM_HOUSE_PRICE ?? 0) * 1e6)), dailyMicro: BigInt(Math.round(Number(env.QUORUM_HOUSE_DAILY ?? 1) * 1e6)),
     midday: true, onTrouble: (line) => console.log(`second look: ${line}`),
   }) : undefined;
-  const book = second && env.QUORUM_BOOK !== 'none' ? { title: 'A Christmas Carol', text: readFileSync(join(here, 'carol.txt'), 'utf8') } : undefined;
+  const book = second && env.QUORUM_BOOK !== 'none' ? openBook() : undefined;
   // Reads are few: a blockhash for each sealed answer at most, whether a holder has a USDC account, and the payment itself.
   const till = env.QUORUM_TILL_KEY ? (before?: TillCount) => new Till({
     before, conn: new Connection(env.QUORUM_RPC!, 'confirmed'), key: Keypair.fromSecretKey(bs58.decode(env.QUORUM_TILL_KEY!)), payTo: new PublicKey(env.QUORUM_TILL_TO!), usdc: USDC,

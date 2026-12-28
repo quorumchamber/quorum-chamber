@@ -17,6 +17,9 @@ if (status.queue) console.log(`${status.queue} answers are under way: their call
 const r = status.guests?.book ? await fetch(`${floor}/v1/book`, { signal: AbortSignal.timeout(20_000) }) : null, by = r?.ok ? new Uint8Array(await r.arrayBuffer()) : null;
 if (r && !r.ok) throw new Error(`/v1/book: ${r.status}`);
 const file = new URL('../proof/history.json', import.meta.url), saved = JSON.parse(readFileSync(file, 'utf8')) as History, book = by && joined(saved.guests?.book, { words: by.length / 2, by: pack(by), at: status.guests.book.at });
+// A book that was closed: its colors are kept beside the totals, under the number of its words.
+const closed = saved.guests?.book;
+if (closed && by && closed.words !== by.length / 2) { const own = new URL(`../proof/book-${closed.words}.json`, import.meta.url); writeFileSync(own, `${JSON.stringify(closed)}\n`); console.log(`a new book is open; the colors of the last one are in ${own.pathname.split('/').pop()}, commit it too`); }
 const live = historyOf(status, await get('/v1/holders'), Date.now(), book), callsOf = (x: History) => x.seatCalls.reduce((a, b) => a + b, 0), fell = live.since === saved.since && (callsOf(live) < callsOf(saved) || (live.guests?.answered ?? 0) < (saved.guests?.answered ?? 0));
 const h: History = fell ? { ...saved, ...(saved.guests && book && { guests: { ...saved.guests, book } }) } : live;
 // The experts of one word that visitors answered again, once there is a floor that hands them out.

@@ -4,6 +4,7 @@ import { TODAY } from '@/lib/today';
 import Link from 'next/link';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { takeSeat } from '@/lib/ask';
+import { READS } from '@/lib/book';
 import { brand } from '@/lib/brand';
 import type { MoeSeats } from '@/lib/moe';
 import { doorTo } from '@/lib/doors';
@@ -231,7 +232,7 @@ export function Sit() {
           <header className={s.head}>
             <h1 className="display" data-r=""><Words>Sit inside</Words> <span className="lit"><Words>an AI.</Words></span></h1>
             <div>
-              <p className="lede">{by === null ? 'It’s reading A Christmas Carol out loud right now. Take one of its 1,024 seats, and whenever a word calls that seat your browser works out the answer. No wallet, no tokens, nothing to install.' : `${others.has(by) ? `Your friend is in seat ${n(by)} right now` : `Your friend sat in seat ${n(by)}`}. Here’s one for you: the AI is reading A Christmas Carol, and whenever a word calls your seat your browser works out the answer. No wallet, no tokens, nothing to install.`}</p>
+              <p className="lede">{by === null ? `It’s reading ${READS.title} out loud right now. Take one of its 1,024 seats, and whenever a word calls that seat your browser works out the answer. No wallet, no tokens, nothing to install.` : `${others.has(by) ? `Your friend is in seat ${n(by)} right now` : `Your friend sat in seat ${n(by)}`}. Here’s one for you: the AI is reading ${READS.title}, and whenever a word calls your seat your browser works out the answer. No wallet, no tokens, nothing to install.`}</p>
               <div className={s.acts}>
                 {at === 'sit' ? <Link href={`/seat/?seat=${id}#claim`} className="btn btn-primary">Keep seat {n(id ?? 0)}</Link> : <button type="button" className="btn btn-primary" {...nearSeat} onClick={() => void sitDown()} disabled={!seat || at === 'bring'}>{at === 'bring' ? `${Math.round(came * 100)}%` : seat ? `Take seat ${n(seat.seat)}` : 'Finding you a seat'}</button>}
                 <span className={s.size}>{at === 'sit' ? <>Hold 1,000 $QRM for it and calls like these count toward pay, a cent for every 5,000. {TODAY}</> : <>It’s 13 MB, and it leaves when you do.{at === 'look' && <> Have $QRM? <Link href="/seat/" className="link">Hold a seat with your wallet</Link></>}</>}</span>
@@ -277,10 +278,10 @@ export function Sit() {
               </section>
             )}
           </div>
-          <BookWall title={seat?.title ?? 'A Christmas Carol'} hand={wall} sit={at === 'look' && seat ? () => void sitDown() : undefined} />
+          <BookWall title={seat?.title ?? READS.title} hand={wall} sit={at === 'look' && seat ? () => void sitDown() : undefined} />
           {kept && (
-            <div className={s.share}><Picture id="picture" draw={draw} name={`quorum-seat-${id}-carol.png`} url={link} title="Show them your part of it" note="It shows the last lines the AI read, with your words in color."
-              text={kept.others ? `${n(kept.others + 1)} of us sat inside an open AI while it read A Christmas Carol.\n\nOur computers worked on the words in color. @quorumchamber` : `I sat inside an open AI while it read A Christmas Carol.\n\nMy browser worked on the words in color. @quorumchamber`}
+            <div className={s.share}><Picture id="picture" draw={draw} name={`quorum-seat-${id}-${READS.id}.png`} url={link} title="Show them your part of it" note="It shows the last lines the AI read, with your words in color."
+              text={kept.others ? `${n(kept.others + 1)} of us sat inside an open AI while it read ${READS.title}.\n\nOur computers worked on the words in color. @quorumchamber` : `I sat inside an open AI while it read ${READS.title}.\n\nMy browser worked on the words in color. @quorumchamber`}
               tools={<div className={s.tools}><button type="button" className="btn btn-ghost" onClick={keep}>Use the latest lines</button></div>}
               label={`The last lines the AI read. The words seat ${id} worked on are in color.`}>
               Whoever opens your link gets a seat of their own.

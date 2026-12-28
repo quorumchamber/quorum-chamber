@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { pitchFor, READS } from '@/lib/book';
 import { book, mineOf, part, remember, SEATS } from '@/lib/sit';
 import { spectrumRgba } from '@/lib/spectrum';
 import { EXPERTS } from '@/lib/which';
@@ -12,7 +13,7 @@ type Wall = { by: Uint16Array; mine: Set<number>; at: number };
 type Shape = { pitch: number; cols: number; rows: number; dpr: number };
 
 const n = (v: number) => v.toLocaleString('en-US'), EVERY_MS = 60_000, BARE = 'rgba(206, 224, 255, 0.13)';
-const shapeOf = (width: number, words: number): Shape => { const pitch = width < 640 ? 3 : 5, cols = Math.max(1, Math.floor(width / pitch)); return { pitch, cols, rows: Math.ceil(words / cols), dpr: Math.min(3, window.devicePixelRatio || 1) }; };
+const shapeOf = (width: number, words: number): Shape => { const pitch = pitchFor(width, words), cols = Math.max(1, Math.floor(width / pitch)); return { pitch, cols, rows: Math.ceil(words / cols), dpr: Math.min(3, window.devicePixelRatio || 1) }; };
 
 /** Every word of the book as a mark, in the color of the seat that first worked on it. */
 export function BookWall({ title, hand, sit }: { title: string; hand: Ref<Hand>; /** For somebody who only looks on so far. */ sit?: () => void }) {
@@ -81,7 +82,7 @@ export function BookWall({ title, hand, sit }: { title: string; hand: Ref<Hand>;
     const k = shape.current, r = e.currentTarget.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / (k?.pitch ?? 1)), y = Math.floor((e.clientY - r.top) / (k?.pitch ?? 1)), word = k && x >= 0 && x < k.cols ? y * k.cols + x : -1;
     if (word < 0 || word >= wall.current.by.length) return;
     show(word);
-    text.current ??= (await fetch('/carol.txt').then((t) => (t.ok ? t.text() : ''), () => '')).trim().split(/\s+/);
+    text.current ??= (await fetch(`/${READS.id}.txt`).then((t) => (t.ok ? t.text() : ''), () => '')).trim().split(/\s+/);
     const from = Math.max(0, word - 5);
     setPoint({ word, line: text.current.slice(from, word + 7).join(' ') });
   };
@@ -90,8 +91,8 @@ export function BookWall({ title, hand, sit }: { title: string; hand: Ref<Hand>;
   return (
     <section ref={box} className={s.wall} data-on={sum ? '' : undefined}>
       <div className={s.head}>
-        <h2>{!sum ? 'The whole book' : sum.done === sum.words ? 'The whole book is in color' : sum.done ? `${part(sum.done, sum.words)} of the whole book is in color` : 'The first word of the book is still free'}</h2>
-        <p>These are all {n(sum?.words ?? 28_435)} words of {title}. The first seat to work on a word and match us to the byte gives it its color, and the word keeps it.</p>
+        <h2>{!sum ? 'The whole book' : sum.done === sum.words ? 'The whole book is in color' : sum.done ? `${part(sum.done, sum.words).replace(/^l/, 'L')} of the whole book is in color` : 'The first word of the book is still free'}</h2>
+        <p>These are all {n(sum?.words ?? READS.words)} words of {title}. The first seat to work on a word and match us to the byte gives it its color, and the word keeps it.</p>
       </div>
       <div className={s.canvas}>
         <canvas ref={cv} role="img" aria-label={sum ? `${n(sum.done)} of ${n(sum.words)} words have a color.` : 'The words of the book as marks.'} onPointerMove={(e) => void look(e)} onPointerDown={(e) => void look(e)} onPointerLeave={() => { setPoint(null); show(); }} />

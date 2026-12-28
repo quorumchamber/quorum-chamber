@@ -10,6 +10,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pitchFor, READS } from '../../web/src/lib/book.ts';
 import { madeUp, room } from './sit-room.ts';
 
 const SITE = process.env.SITE ?? 'http://localhost:3977', shots = process.argv[2] ?? mkdtempSync(join(tmpdir(), 'quorum-shots-'));
@@ -42,7 +43,7 @@ for (const phone of [true, false]) {
   now.busy = true;
   await f.getByText('Answering somebody').waitFor({ timeout: 8000 });
   now.busy = false;
-  await f.getByText('Reading A Christmas Carol', { exact: true }).waitFor({ timeout: 8000 });
+  await f.getByText(`Reading ${READS.title}`, { exact: true }).waitFor({ timeout: 8000 });
   await f.evaluate(() => scrollTo(0, 4000));
   await until('nobody to be read to once it is out of sight', () => guests.around === 0);
   await f.evaluate(() => scrollTo(0, 0));
@@ -74,9 +75,9 @@ assert.ok((await p.locator('[class*="mine"]').count()) > 5, 'words in color');
 const wall = p.locator('canvas[aria-label*="words have a color"]');
 await wall.scrollIntoViewIfNeeded();
 await p.getByText(/words are yours, in white/).waitFor({ timeout: 10_000 });
-const whole = await p.getByRole('heading', { name: 'of the whole book is in color' }).textContent(), first = guests.mural.by.findLastIndex((x) => x > 0), side = await wall.evaluate((c: HTMLCanvasElement) => ({ cols: c.clientWidth / 5 }));
+const whole = await p.getByRole('heading', { name: 'of the whole book is in color' }).textContent(), first = guests.mural.by.findLastIndex((x) => x > 0), side = await wall.evaluate((c: HTMLCanvasElement) => ({ width: c.clientWidth, box: c.parentElement!.clientWidth })), pitch = pitchFor(side.box, guests.mural.words), cols = side.width / pitch;
 assert.ok(guests.mural.done > 10 && first >= 0, `${whole}: ${guests.mural.done} words`);
-await wall.hover({ position: { x: (first % side.cols) * 5 + 2, y: Math.floor(first / side.cols) * 5 + 2 } });
+await wall.hover({ position: { x: (first % cols) * pitch + pitch / 2 - 0.5, y: Math.floor(first / cols) * pitch + pitch / 2 - 0.5 } });
 await p.getByText('Yours', { exact: true }).waitFor({ timeout: 5000 });
 await p.screenshot({ path: join(shots, 'wall-1.png') });
 const png = await p.locator('canvas[role=img][aria-label^="The last lines"]').evaluate((c: HTMLCanvasElement) => c.toDataURL('image/png'));

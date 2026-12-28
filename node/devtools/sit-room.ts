@@ -18,11 +18,12 @@ export async function room(seats: number[]) {
   await own.load(source, seats);
   const leaves = Array.from({ length: total }, (_, s) => (seats.includes(s) ? expertLeaf(arena, own.held.get(s)!) : Buffer.alloc(32, s % 251))), root = Buffer.from(merkleTree(leaves).root).toString('hex'), files = await published(source, seats);
   // Words cut the way a tokenizer cuts them: most whole, the long ones in two.
-  const text = readFileSync(new URL('../src/real/carol.txt', import.meta.url), 'utf8').slice(0, 12_000), pieces = [...text.matchAll(/\n+|[^\S\n]*[^\s]+/g)].flatMap(([w]) => (w.trim().length > 7 ? [w.slice(0, 5), w.slice(5)] : [w]));
+  const reads = JSON.parse(readFileSync(new URL('../src/real/book.json', import.meta.url), 'utf8')) as { id: string; title: string };
+  const text = readFileSync(new URL(`../src/real/${reads.id}.txt`, import.meta.url), 'utf8').slice(0, process.env.WHOLE ? undefined : 12_000), pieces = [...text.matchAll(/\n+|[^\S\n]*[^\s]+/g)].flatMap(([w]) => (w.trim().length > 7 ? [w.slice(0, 5), w.slice(5)] : [w]));
   /** `busy`: a person is being answered. `wrong`: our own answers are off by a bit. `read`: tokens read so far. */
   const now = { busy: false, wrong: false, read: 0 };
   const guests = new Guests({
-    title: 'A Christmas Carol', tokens: pieces.map((_, i) => i), say: () => (t) => pieces[t], busy: () => now.busy, seats: total,
+    title: reads.title, tokens: pieces.map((_, i) => i), say: () => (t) => pieces[t], busy: () => now.busy, seats: total,
     read: async (tokens, _first, note) => {
       const x = quantBatch(tokens.map((t) => Float64Array.from({ length: C.hidden }, (_, i) => Math.sin((i + 1) * (t + 1)))), C.hidden), jobs = seats.flatMap((seat) => tokens.flatMap((t, tok) => ((t * 7 + seat) % 5 < 2 ? [{ seat, tok }] : [])));
       const outs = own.answer(x, jobs);
