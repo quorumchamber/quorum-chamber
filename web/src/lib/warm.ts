@@ -1,14 +1,19 @@
-// How many of the experts a word needs are still in a computer's memory from the words before it. The one used longest ago makes room for a new one, the way the GLM server keeps its seats (node/src/glm/hall.ts).
+// How many of the experts a word needs are still in a computer's memory from the words before it. Which ones stay when there is
+// room for only some is decided by the file the GLM server uses as well (node/src/glm/hall.ts).
+import { Keeper } from './keeper.ts';
 
-/** For every word, how many of its calls find their expert there. `picks`: an expert of 256 for each call, word by word, layer by layer. */
-export function warm(picks: Uint8Array, room: number, layers = 75, top = 8, per = 256): number[] {
-  const each = layers * top, here = new Set<number>(), out: number[] = [];
+/** For every word, how many of its calls find their expert there. `picks`: an expert of 256 for each call, word by word, layer by layer. `last`: the one used longest ago goes, as in most caches. */
+export function warm(picks: Uint8Array, room: number, last = false, layers = 75, top = 8, per = 256): number[] {
+  const each = layers * top, keeper = new Keeper(layers, per), here = new Set<number>(), out: number[] = [];
   for (let at = 0; at + each <= picks.length; at += each) {
     let found = 0;
-    for (let i = 0; i < each; i++) {
-      const seat = Math.floor(i / top) * per + picks[at + i];
-      if (here.delete(seat)) found++; else if (here.size >= room) here.delete(here.values().next().value!);
-      if (room > 0) here.add(seat);
+    for (let l = 0; l < layers; l++) {
+      const own = Array.from({ length: top }, (_, k) => l * per + picks[at + l * top + k]), away = own.filter((s) => !here.has(s));
+      keeper.called(own); found += top - away.length;
+      if (room < top) continue;
+      const over = Math.max(0, here.size + away.length - room), may = [...here].filter((s) => !own.includes(s));
+      for (const s of last ? may.slice(0, over) : keeper.least(may, over, l)) here.delete(s);
+      for (const s of own) { here.delete(s); here.add(s); }
     }
     out.push(found);
   }

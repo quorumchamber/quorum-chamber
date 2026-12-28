@@ -8,12 +8,13 @@
 // Questions that come at the same moment, from the tokens of a prompt or from several conversations, are answered together,
 // and those for the same seat read its weights once.
 //
-// A machine with too little memory for all of them has fewer chairs than seats. The seats called lately stay, and one that is
-// called and isn't here is read off the disk straight into the chair of the one nobody has asked for the longest. GLM-5.2
+// A machine with too little memory for all of them has fewer chairs than seats. The seats called often and lately stay, and one
+// that is called and isn't here is read off the disk straight into the chair of the one worth least (src/glm/keeper.ts). GLM-5.2
 // calls again more than half of what it called a moment ago, so 40 GB of chairs spare a machine about half of the reading.
 import { quantVec } from '../real/arena.ts';
 import { silu } from '../model/exp.ts';
 import type { FloorThreads } from './floor-threads.ts';
+import { Keeper } from './keeper.ts';
 import { matrixBytes, seatBytes, type ExpertShape } from './q4.ts';
 import { TOGETHER, type Hands, type Place } from './shared.ts';
 import { Stretch } from './stretch.ts';
@@ -91,8 +92,8 @@ function asSent(y: Float64Array, at: number, n: number) {
 }
 
 type Ask = { seats: number[]; x: Float64Array; ok: (outs: Float64Array[]) => void; no: (e: Error) => void };
-/** For a machine that can't have every seat in memory: how many it can, and what puts a seat's checked bytes where they go. */
-export type Chairs = { count: number; bring: (seat: number, into: Uint8Array) => Promise<unknown> };
+/** For a machine that can't have every seat in memory: how many it can, how many layers of how many seats there are, and what puts a seat's checked bytes where they go. */
+export type Chairs = { count: number; layers: number; per: number; bring: (seat: number, into: Uint8Array) => Promise<unknown> };
 /** A place in memory with a seat in it: how many questions need it to stay, and when its bytes are there. */
 type Chair = { place: Place; into: Uint8Array; needed: number; here: Promise<unknown> | null };
 
@@ -105,15 +106,17 @@ export class SeatHall {
   private waiting: Ask[] = [];
   private soon: NodeJS.Immediate | null = null;
   private closed = false;
-  /** Who sits where, the seat asked for longest ago first, places nobody sits in, and questions waiting for enough of them. */
+  /** Who sits where, places nobody sits in, and questions waiting for enough of them. */
   private readonly sitting = new Map<number, Chair>();
   private readonly empty: Omit<Chair, 'needed' | 'here'>[] = [];
   private readonly standing: { seats: number[]; ok: (c: Chair[]) => void; no: (e: Error) => void }[] = [];
   private built = 0;
+  private readonly keeper?: Keeper;
 
   constructor(private readonly on: FloorThreads, readonly shape: ExpertShape, private readonly chairs?: Chairs) {
     this.desk = { shape, ctl: new SharedArrayBuffer(4 * ctlInts()), page: new SharedArrayBuffer(pageBytes(shape)) };
     on.sit(this.desk);
+    if (chairs) this.keeper = new Keeper(chairs.layers, chairs.per);
   }
 
   /** Where a seat's packed bytes go. Whoever fills it has checked them. */
@@ -143,6 +146,7 @@ export class SeatHall {
   private async seated(seats: number[], x: Float64Array): Promise<Float64Array[]> {
     const own = [...new Set(seats)];
     if (own.length > this.chairs!.count) throw new Error(`${own.length} seats asked at once and memory for ${this.chairs!.count}`);
+    this.keeper!.called(own);
     // All of its chairs at once or none: a question with half of them could wait for one with the other half forever.
     const mine = (!this.standing.length && this.sit(own)) || await new Promise<Chair[]>((ok, no) => { this.standing.push({ seats: own, ok, no }); });
     try {
@@ -157,23 +161,18 @@ export class SeatHall {
 
   /** Gives each of these seats a chair and has the missing ones read, or does nothing when too many chairs are needed by others. */
   private sit(own: number[]): Chair[] | null {
-    const { count, bring } = this.chairs!, others = new Set(own), leave: number[] = [], all = this.sitting.entries();
-    for (let left = own.filter((s) => !this.sitting.has(s)).length - this.empty.length - (count - this.built); left > 0;) {
-      const e = all.next();
-      if (e.done) return null;
-      const [seat, chair] = e.value;
-      if (!chair.needed && !chair.here && !others.has(seat)) { leave.push(seat); left--; }
+    const { count, per, bring } = this.chairs!, short = own.filter((s) => !this.sitting.has(s)).length - this.empty.length - (count - this.built);
+    if (short > 0) {
+      const mine = new Set(own), may: number[] = [];
+      for (const [seat, c] of this.sitting) if (!c.needed && !c.here && !mine.has(seat)) may.push(seat);
+      if (may.length < short) return null;
+      for (const s of this.keeper!.least(may, short, Math.floor(own[0] / per))) { this.empty.push(this.sitting.get(s)!); this.forget(s); }
     }
-    for (const s of leave) { this.empty.push(this.sitting.get(s)!); this.forget(s); }
-    return own.map((s) => {
-      const c = this.sitting.get(s) ?? this.fetch(s, bring);
-      this.sitting.delete(s); this.sitting.set(s, c); // the last in the row now
-      c.needed++;
-      return c;
-    });
+    return own.map((s) => { const c = this.sitting.get(s) ?? this.fetch(s, bring); c.needed++; return c; });
   }
   private fetch(seat: number, bring: Chairs['bring']): Chair {
     const { place, into } = this.empty.pop() ?? (this.built++, this.on.room(seatBytes(this.shape))), c: Chair = { place, into, needed: 0, here: null };
+    this.sitting.set(seat, c);
     this.at.set(seat, place);
     if (this.on.job) this.lies.set(seat, this.on.at(into));
     this.served.read++;

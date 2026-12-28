@@ -25,6 +25,7 @@
     "!dist/glm/floor-threads.js",
     "!dist/glm/guess.js",
     "!dist/glm/hall.js",
+    "!dist/glm/keeper.js",
     "!dist/glm/kept.js",
     "!dist/glm/live.js",
     "!dist/glm/machine.js",

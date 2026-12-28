@@ -13,7 +13,7 @@ export const LATEST: readonly Latest[] = [
   { from: '2026-12-30T16:00Z', text: '29 giants this year. What fits on yours?', href: '/models/' },
   { from: '2026-12-30T12:00Z', text: 'Paste a list. It sorts itself', href: '/sort/' },
   { from: '2026-12-29T22:30Z', text: 'How predictable are you? Type a line', href: '/predictable/' },
-  { from: '2026-12-29T19:30Z', text: 'It has 44% of the next word. Does yours?', href: '/poem/#warm' },
+  { from: '2026-12-29T19:30Z', text: 'It has 49% of the next word. Does yours?', href: '/poem/#warm' },
   { from: '2026-12-29T16:00Z', text: 'Lie to a Solana program. Get caught', href: '/cheat/' },
   { from: '2026-12-29T12:00Z', text: '19,200 seats, 19,200 faces. Find yours', href: '/atlas/' },
   { from: '2026-12-29T09:00Z', text: 'GLM-5.2 calls, twice as fast on an M4', href: '/fast/' },

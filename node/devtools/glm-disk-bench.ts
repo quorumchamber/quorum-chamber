@@ -25,7 +25,7 @@ try {
   const [g, u, d] = randomInputs(3, n, 1), blob = packExpert(Float32Array.from(g), Float32Array.from(u), Float32Array.from(d), shape);
   const leaves = Array.from({ length: files }, (_, s) => { writeFileSync(seatFile(dir, s), blob); return leafHash(s, blob); });
   const spare = new SpareSeats({ dir, prints: Buffer.concat(leaves), root: merkleRoot(leaves), room: chairs * seatBytes(shape), threads, shape });
-  const floor = await FloorThreads.open(threads, widest(GLM_FLOOR), chairs * seatBytes(shape), buildNative(dir, console.log)), hall = new SeatHall(floor, shape, { count: chairs, bring: spare.bring }), on = apart ? spare : hall;
+  const floor = await FloorThreads.open(threads, widest(GLM_FLOOR), chairs * seatBytes(shape), buildNative(dir, console.log)), hall = new SeatHall(floor, shape, { count: chairs, layers: 1, per: files, bring: spare.bring }), on = apart ? spare : hall;
   const [v] = randomInputs(1, shape.hidden, 7), x = Float64Array.from(v);
   if (!apart) await spare.fill(leaves.map((_, i) => i));
   // Who was asked lately is known here as well, so a round can ask for exactly so many that aren't in memory.

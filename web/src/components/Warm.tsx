@@ -9,12 +9,14 @@ import { warm } from '@/lib/warm';
 import s from './Warm.module.css';
 
 const SIZES = [8, 16, 24, 32, 64, 128], CALLS = 600, words = run.words.map((w) => w.word), second = words.indexOf('\n') + 1;
+/** Over the second line, once some of the poem has been read. */
+const part = (had: number[]) => { const l = had.slice(second); return Math.round((100 * l.reduce((a, b) => a + b, 0)) / (l.length * CALLS)); };
 const show = (w: string) => (w === '\n' ? 'new line' : w.trim());
 
 /** Which part of every word's experts a computer would still have in memory from the words before it. */
 export function Warm() {
   const [gb, setGb] = useState(32), picks = useMemo(() => Uint8Array.from(atob(run.picks), (c) => c.charCodeAt(0)), []);
-  const { seats, share } = held([{ gb, name: '' }]), had = useMemo(() => warm(picks, seats), [picks, seats]), line = had.slice(second), ready = Math.round((100 * line.reduce((a, b) => a + b, 0)) / (line.length * CALLS));
+  const { seats, share } = held([{ gb, name: '' }]), had = useMemo(() => warm(picks, seats), [picks, seats]), ready = part(had), usual = useMemo(() => part(warm(picks, seats, true)), [picks, seats]);
   return (
     <section id="warm" className={s.box} aria-labelledby="warm-h">
       <div className={s.told}>
@@ -23,7 +25,8 @@ export function Warm() {
         <div className={s.pick} role="group" aria-label="Memory in your computer">
           {SIZES.map((x) => <button key={x} type="button" aria-pressed={x === gb} onClick={() => { setGb(x); step('warmed'); }}>{x} GB</button>)}
         </div>
-        <p className={s.big} aria-live="polite"><b className="num">{ready}%</b><span>{seats < CALLS ? `ready. ${gb} GB holds ${seats} experts, and one word asks for 600, so none stays long enough to be asked again.` : `of what a word needs is there already, in a computer that holds ${Math.round(share * 100)}% of GLM-5.2.`}</span></p>
+        <p className={s.big} aria-live="polite"><b className="num">{ready}%</b><span>{`of what a word needs is there already, in a computer that holds ${Math.round(share * 100)}% of GLM-5.2.`}</span></p>
+        {usual < ready && <p className={s.rest}>Most caches drop whatever was used longest ago. Do that here and it is <b className="num">{usual}%</b>: a model works through its layers in turn, so the oldest expert is often the next one asked for. We keep the ones called most, counted layer by layer.</p>}
         <p className={s.rest}>The dark part has to come from somewhere else. A disk is slow. Quorum is built to ask the memory of other people’s computers instead.</p>
         <p className={s.note}>Counted over the calls GLM-5.2 made for these two lines, as if all {gb} GB were free. The figure is for the second line, once some of it has been read.</p>
       </div>

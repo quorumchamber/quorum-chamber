@@ -86,13 +86,13 @@ test('a seat that isn\'t there, a wrong vector and a closed hall are refused, an
   assert.throws(() => new SeatHall(small, shape), /wider than/);
 });
 
-test('fewer chairs than seats: who is called sits down, who was called longest ago gets up, and the answers stay the same', async () => {
+test('fewer chairs than seats: who is called sits down, who is worth least gets up, and the answers stay the same', async () => {
   for (const shape of [{ hidden: 256, inter: 192 }, { hidden: 64, inter: 128 }]) for (const t of [await crew(2), ...(native ? [await compiled(3)] : [])]) {
     const blobs = Array.from({ length: 24 }, (_, s) => packed(shape, s)), right = holder(shape, blobs), xs = vectors(60, shape.hidden, 5), read: number[] = [];
-    const hall = new SeatHall(t, shape, { count: 9, bring: async (seat, into) => { read.push(seat); await new Promise((r) => setTimeout(r, seat % 4)); into.set(blobs[seat]); } });
+    const hall = new SeatHall(t, shape, { count: 9, layers: 1, per: 24, bring: async (seat, into) => { read.push(seat); await new Promise((r) => setTimeout(r, seat % 4)); into.set(blobs[seat]); } });
     assert.deepEqual(await hall.answer([1, 2, 3, 4], xs[0]), right([1, 2, 3, 4], xs[0])); assert.deepEqual(await hall.answer([5, 6, 7, 8], xs[1]), right([5, 6, 7, 8], xs[1])); await hall.answer([1, 9], xs[2]);
     assert.deepEqual(read, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
-    // All nine chairs are taken. Seat 2 was called longest ago, then 3 and 4; seat 1 again just now.
+    // All nine chairs are taken. Seats 2, 3 and 4 were called once, longest ago; seat 1 again just now.
     await hall.answer([10, 11], xs[3]); await hall.answer([1, 4, 9], xs[4]); assert.deepEqual(read.slice(9), [10, 11]);
     await hall.answer([2], xs[5]); assert.deepEqual(read.slice(11), [2]); await hall.answer([4], xs[5]); assert.equal(read.length, 12);
     // Sixty questions at once want far more chairs than there are, some of them the same ones.
@@ -105,7 +105,7 @@ test('fewer chairs than seats: who is called sits down, who was called longest a
 
 test('a seat that cannot be read fails its own question, and is there when it is asked again', async () => {
   const shape = { hidden: 64, inter: 64 }, blobs = Array.from({ length: 6 }, (_, s) => packed(shape, s)), right = holder(shape, blobs), xs = vectors(8, 64, 2); let bad = true;
-  const hall = new SeatHall(await crew(2), shape, { count: 3, bring: async (seat, into) => { await new Promise((r) => setTimeout(r, seat === 4 ? 1 : 6)); if (seat === 4 && bad) { into.fill(0); throw new Error('the disk gave up'); } into.set(blobs[seat]); } });
+  const hall = new SeatHall(await crew(2), shape, { count: 3, layers: 1, per: 6, bring: async (seat, into) => { await new Promise((r) => setTimeout(r, seat === 4 ? 1 : 6)); if (seat === 4 && bad) { into.fill(0); throw new Error('the disk gave up'); } into.set(blobs[seat]); } });
   const all = await Promise.allSettled([hall.answer([0, 4], xs[0]), hall.answer([4], xs[1]), hall.answer([0, 1], xs[2]), hall.answer([2, 3, 5], xs[3]), hall.answer([1], xs[4])]);
   assert.deepEqual(all.map((a) => a.status), ['rejected', 'rejected', 'fulfilled', 'fulfilled', 'fulfilled']);
   assert.deepEqual((all[2] as PromiseFulfilledResult<Float64Array[]>).value, right([0, 1], xs[2])); assert.deepEqual((all[3] as PromiseFulfilledResult<Float64Array[]>).value, right([2, 3, 5], xs[3]));
