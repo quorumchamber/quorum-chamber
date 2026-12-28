@@ -22,5 +22,11 @@ cargo-build-sbf --arch v3 --sbf-out-dir target/chain
 cd ../node && node --import tsx --test ../tale/test/chain.test.mts
 ```
 
+After a rebuild, copy the program to the site, which runs it in the visitor's browser at `/tale/`:
+
+```sh
+cp target/chain/quorum_tale.so ../web/public/tale.so   # and bump ?v1 in web/src/lib/tale.worker.ts
+```
+
 
 
