@@ -5,7 +5,7 @@ import { homedir, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { Connection, Keypair, PublicKey } from '@solana/web3.js';
-import { CLI, HOME_DIR, NAME, VERSION } from './brand.ts';
+import { CLI, HOME_DIR, NAME, TYPED, VERSION } from './brand.ts';
 import { askLive, piped } from './asking.ts';
 import { fitsSays, sizesIn, sold } from './fits.ts';
 import { how } from './how.ts';
@@ -514,7 +514,7 @@ async function check(f: Flags, given?: string) {
   const list = await readList(str(f, 'prints', listOf('glm-5.2'))!), folded = foldAll(list), got = await within(15_000, chain);
   const said = got instanceof Error ? { error: maskRpc(got.message) } : got;
   const path = seat === undefined ? undefined : seatPath(list, seat, 'error' in said ? folded.root : said.root);
-  console.log(checkSays(folded, said, { color: !!process.stdout.isTTY, seat: path, cli: CLI }));
+  console.log(checkSays(folded, said, { color: !!process.stdout.isTTY, seat: path, cli: TYPED }));
 }
 
 async function runRelay(f: Flags) {
