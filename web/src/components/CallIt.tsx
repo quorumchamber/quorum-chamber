@@ -12,8 +12,7 @@ const MODEL = 'OLMoE-1B-7B-0125-Instruct', ASK = 'Why do open models matter?';
 const CODE: Record<string, string> = {
   Terminal: `curl -N https://quorumchamber.com/ask/${answer.asked}`,
   File: `curl -s ${novel.from} | curl -T - https://quorumchamber.com/ask/${novel.asked}`,
-  Manual: `how() { local IFS=+; man $1 | col -bx | curl -sT - "https://quorumchamber.com/ask/$*"; }
-how ${manual.asked}`,
+  Manual: `npx quorumchamber how ${manual.asked}`,
   Python: `from openai import OpenAI
 
 quorum = OpenAI(
@@ -83,7 +82,7 @@ function Printed() {
 /** What it said when we handed it a whole novel. */
 const Read = () => <div className={s.printed}><p>{novel.said}</p><p>Closest line: “{novel.line}”</p><p className={s.quiet}>{novel.facts.map((l) => <span key={l}>{l}</span>)}</p></div>;
 
-/** What came back for tar's manual: its own words. */
+/** What came back for curl's manual: its own words. */
 const Found = () => (
   <div className={s.printed}>
     {manual.lines.join('\n').split('\n\n').map((part) => {

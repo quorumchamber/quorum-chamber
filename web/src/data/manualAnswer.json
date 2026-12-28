@@ -1,20 +1,24 @@
 {
- "asked": "tar extract into another folder",
+ "asked": "curl follow redirects",
  "lines": [
-  "tar -C directory",
+  "curl -L",
   "",
-  "-C directory, --cd directory, --directory directory",
-  "    In c and r mode, this changes the directory before adding the",
-  "    following files. In x mode, change directories after opening the",
-  "    archive but before extracting entries from the archive.",
+  "-L, --location",
+  "    (HTTP) If the server reports that the requested page has moved to a",
+  "    different location (indicated with a Location: header and a 3XX",
+  "    response code), this option makes curl redo the request on the new",
+  "    place. If used together with -i, --include or -I, --head, headers from",
+  "    all requested pages are shown. When authentication is used, curl only",
+  "    sends its credentials to the initial host.",
   "",
   "Also close:",
   "",
-  "--chroot",
-  "    (x mode only) chroot() to the current directory after processing any",
-  "    -C options and before extracting any files.",
+  "--max-redirs <num>",
+  "    (HTTP) Set maximum number of redirections to follow. When -L,",
+  "    --location is used, to prevent curl from following too many redirects,",
+  "    by default, the limit is set to 50 redirects.",
   "",
   "Those are your manual’s own words. A small open model picked them out of",
-  "5,930 in tar(1). 5.2 s"
+  "32,632 in curl(1). 5.5 s"
  ]
 }
