@@ -1,0 +1,59 @@
+.page { padding: calc(var(--s7) + var(--s2)) 0 var(--s9); }
+.head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s7); align-items: end; }
+.head h1 { font-size: clamp(42px, 5.6vw, 84px); line-height: 1; }
+.head h1 > * { display: block; white-space: nowrap; }
+.head :global(.lede) { max-width: 52ch; margin: 0; }
+
+.lies { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s2); margin-top: var(--s6); }
+.lies button { display: flex; flex-direction: column; gap: var(--s1); padding: var(--s4); border: 1px solid var(--line-2); border-radius: var(--r); background: none; text-align: left; cursor: pointer; transition: background-color 180ms var(--ease), border-color 180ms var(--ease); }
+.lies button:hover { border-color: var(--line-3); }
+.lies button:disabled { cursor: default; opacity: 0.5; }
+.lies b { font-size: 16px; font-weight: 500; line-height: 1.35; }
+.lies span { font-size: 14px; line-height: 1.45; color: var(--text-2); text-wrap: pretty; }
+.lies [aria-checked='true'] { background: var(--deck-3); border-color: var(--text-2); }
+
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s5) var(--s6); margin-top: var(--s5); }
+.two figure { margin: 0; min-width: 0; }
+.two canvas { width: 100%; height: auto; }
+.two canvas[data-pick] { cursor: crosshair; }
+.two figcaption { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--s4); margin-top: var(--s3); font-variant-numeric: tabular-nums; }
+.two b { font-size: 18px; font-weight: 500; }
+.two span { font-size: 15px; color: var(--text-2); }
+
+.judge { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s5) var(--s6); align-items: start; margin-top: var(--s6); }
+.judge > div { min-width: 0; }
+.judge :global(.btn) { min-width: 224px; }
+.units { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s3); margin: var(--s5) 0 0; }
+.units b { font-size: clamp(40px, 4.4vw, 64px); font-weight: 500; line-height: 1; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+.units span { font-size: 15px; color: var(--text-2); }
+.meter { height: 6px; margin-top: var(--s4); border-radius: 3px; background: var(--line-2); overflow: hidden; }
+.meter i { display: block; height: 100%; border-radius: 3px; background: var(--text); }
+.said { min-height: 212px; }
+.said h2 { margin: 0 0 var(--s3); font-size: clamp(44px, 5.2vw, 76px); font-weight: 500; line-height: 1; letter-spacing: -0.04em; text-wrap: balance; }
+.said h2[data-caught] { color: var(--red); }
+.said p { margin: 0; max-width: 58ch; font-size: 17px; line-height: 1.6; color: var(--text-2); text-wrap: pretty; font-variant-numeric: tabular-nums; }
+.said p + p { margin-top: var(--s2); }
+.said .score { color: var(--text); }
+
+.how { margin-top: var(--s8); }
+.how > h2 { margin: 0; font-size: clamp(28px, 3vw, 42px); font-weight: 500; line-height: 1.12; letter-spacing: -0.03em; }
+.how ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5) var(--s6); margin: var(--s5) 0 0; padding: 0; list-style: none; }
+.how p { margin: 0; max-width: 44ch; font-size: 16px; line-height: 1.6; color: var(--text-2); text-wrap: pretty; }
+.how .go { margin-top: var(--s6); }
+
+.note { max-width: 92ch; margin: var(--s7) 0 0; padding-top: var(--s5); border-top: 1px solid var(--line-2); font-size: 15px; line-height: 1.65; color: var(--text-3); text-wrap: pretty; }
+
+@media (max-width: 1099px) { .lies { grid-template-columns: repeat(6, minmax(0, 1fr)); } .lies button { grid-column: span 2; } .lies button:nth-child(n + 4) { grid-column: span 3; } }
+@media (max-width: 899px) {
+  .page { padding-top: var(--s5); }
+  .head { grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
+  .lies { margin-top: var(--s6); }
+  .judge, .how ol { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 639px) {
+  .lies { grid-template-columns: minmax(0, 1fr); }
+  .lies button, .lies button:nth-child(n + 4) { grid-column: auto; padding: var(--s3) var(--s4); }
+  .two { gap: var(--s4); grid-template-columns: minmax(0, 1fr); }
+  .judge :global(.btn), .how .go :global(.btn) { width: 100%; }
+  .said { min-height: 0; }
+}

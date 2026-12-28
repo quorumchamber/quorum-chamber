@@ -1,49 +1,85 @@
 {
- "at": "2026-12-27",
+ "at": "2026-12-28",
  "results": [
   {
-   "lie": "2-bit weights to save memory",
+   "lie": "bits",
    "step": 1,
    "at": 0,
    "transactions": 28,
-   "judge": 166037,
-   "all": 171908,
+   "judge": 255177,
+   "all": 260748,
    "verdict": 1
   },
   {
-   "lie": "the same, told the other way round",
+   "lie": "bits, told first",
    "step": 1,
    "at": 0,
    "transactions": 28,
-   "judge": 166039,
-   "all": 171910,
+   "judge": 255179,
+   "all": 260750,
    "verdict": 2
   },
   {
-   "lie": "rounding down instead of to the nearest",
+   "lie": "round",
    "step": 2,
-   "at": 2,
+   "at": 1,
    "transactions": 23,
-   "judge": 124300,
-   "all": 129116,
+   "judge": 124528,
+   "all": 129044,
+   "verdict": 1
+  },
+  {
+   "lie": "round, told first",
+   "step": 2,
+   "at": 1,
+   "transactions": 23,
+   "judge": 124530,
+   "all": 129046,
    "verdict": 2
   },
   {
-   "lie": "one number of 6,144 nudged in its last digits",
+   "lie": "nudge",
    "step": 3,
    "at": 4321,
    "transactions": 13,
-   "judge": 77172,
-   "all": 79878,
+   "judge": 77171,
+   "all": 79577,
    "verdict": 1
   },
   {
-   "lie": "two machines, both short of bits",
+   "lie": "nudge, told first",
+   "step": 3,
+   "at": 4321,
+   "transactions": 13,
+   "judge": 77173,
+   "all": 79579,
+   "verdict": 2
+  },
+  {
+   "lie": "weight",
+   "step": 1,
+   "at": 1207,
+   "transactions": 28,
+   "judge": 254484,
+   "all": 260055,
+   "verdict": 1
+  },
+  {
+   "lie": "weight, told first",
+   "step": 1,
+   "at": 1207,
+   "transactions": 28,
+   "judge": 254486,
+   "all": 260057,
+   "verdict": 2
+  },
+  {
+   "lie": "both short of bits",
    "step": 1,
    "at": 0,
    "transactions": 28,
-   "judge": 166040,
-   "all": 171911,
+   "judge": 255180,
+   "all": 260751,
    "verdict": 3
   }
  ]

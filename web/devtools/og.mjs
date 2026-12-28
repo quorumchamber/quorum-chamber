@@ -1,5 +1,5 @@
 // Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-predictable, og-sit, og-room, og-table, og-repo, og-friend, og-together, og-ling, og-agents, og-word, og-cent, og-shipped, og-poem, og-run, og-runnew.
-// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [repo home six fast race prompt table page seat live atlas models memory which predictable sit room friend together ling agents word again cent shipped poem run runnew]
+// Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [repo home six fast race prompt table page seat live atlas models memory which predictable sit room friend together ling agents word again cent shipped poem cheat run runnew]
 // `live` and `which` ask the real demo something and shoot what it lights up. PLAYWRIGHT_FROM=<dir>/ says where playwright lives.
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -458,6 +458,22 @@ const make = {
   },
   run: () => runs('/run-glm-5-2/', 'run GLM-5.2?', 'og-run'),
   runnew: () => runs('/run-glm-5-4/', 'run GLM-5.4?', 'og-runnew'),
+  async cheat() {
+    const p = await open('/cheat/?test', 1440, 1000), grid = p.locator('main canvas'), off = async () => Number(/([\d,]+) of 6,144 numbers are off/.exec(await p.locator('figcaption').last().innerText())?.[1].replace(',', '') ?? 0);
+    await p.locator('figcaption', { hasText: ' off' }).waitFor();
+    // One weight changed, till it is one that most of the answer hangs on.
+    for (let i = 0; i < 60 && await off() < 4000; i++) { await p.getByRole('radio', { name: 'Change one weight' }).click(); await p.waitForTimeout(250); }
+    await p.getByRole('button', { name: 'Hand in both answers' }).click();
+    await p.locator('[role=status] h2').waitFor();
+    await p.waitForTimeout(300);
+    const src = await grid.evaluateAll((all) => all.map((c) => c.toDataURL('image/png')));
+    await p.setViewportSize({ width: 1200, height: 630 });
+    await p.addStyleTag({ content: `${CSS} #og h1 { top: 96px; transform: none; width: auto; font-size: 100px !important; }` });
+    await card(p, ['Try to cheat', 'a Solana program.'], src.map((s1, i) => ({ src: s1, css: `left:${48 + i * 564}px;top:374px;width:540px` })));
+    await relight(p);
+    await p.waitForTimeout(300);
+    await save(p, 'og-cheat');
+  },
   async poem() {
     const p = await open('/poem/', 660, 1300);
     await p.addStyleTag({ content: '.nav, main header { visibility: hidden !important; } [aria-label^="The poem"] { border: 0 !important; padding: 0 !important; font-size: 47px !important; } button[aria-pressed]::after { display: none !important; }' });

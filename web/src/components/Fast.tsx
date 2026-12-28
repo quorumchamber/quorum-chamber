@@ -162,7 +162,7 @@ export function Fast() {
             <div>
               <h2 id="chain">A Solana program can do it too.</h2>
               <p>We gave one of these calls to a program on our own test chain. It took {onchain.each.length} transactions and {(onchain.units / 1e6).toFixed(1)} million compute units, nearly two of Solana’s blocks, and every byte came out the same.</p>
-              <p>A word takes {CALLS} calls, so the thinking belongs on computers like yours. What the chain could do is check. Say two computers give different answers: the row they disagree on takes a program about 1% of what one transaction may use.</p>
+              <p>A word takes {CALLS} calls, so the thinking belongs on computers like yours. What the chain can do is check. When two computers disagree, a program does over the one row they part at and says who was wrong. <Link href="/cheat/" className="link">Try to cheat it</Link>.</p>
             </div>
             <div className={s.blocks} role="img" aria-label={`Two of Solana’s blocks, nearly filled by the ${onchain.each.length} transactions of one call.`}>
               {BLOCKS.map((b, i) => <div key={i}>{b.places.map((p, j) => <span key={j}>{p.in.filter((cu) => cu > PLACE / 100).map((cu, k) => <i key={k} style={{ width: `${(cu / PLACE) * 100}%` }} />)}</span>)}</div>)}

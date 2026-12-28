@@ -35,6 +35,7 @@ export function Footer() {
             <Link href="/repo/">Can GLM-5.2 read your repo?</Link>
             <Link href="/600/">Answer for GLM-5.2</Link>
             <Link href="/fast/">Time your computer</Link>
+            <Link href="/cheat/">Try to cheat a Solana program</Link>
             <Link href="/race/">Race the old demo</Link>
             <Link href="/system-prompt/">Test your system prompt</Link>
             <Link href="/poem/">GLM-5.2 reads a poem</Link>
