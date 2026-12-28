@@ -18,6 +18,7 @@ export const LATEST: readonly Latest[] = [
   { from: '2026-12-29T12:00Z', text: '29 giants this year. What fits on yours?', href: '/models/' },
   { from: '2026-12-29T08:40Z', text: 'GLM-5.2 calls, twice as fast on an M4', href: '/fast/' },
   { from: '2026-12-29T05:05Z', text: 'Does your prompt make the AI dumber?', href: '/system-prompt/' },
+  { from: '2026-12-28T23:35Z', text: 'A storyteller in one Solana program', href: '/tale/' },
   { from: '2026-12-28T20:50Z', text: 'One line, 1.6 seconds: npx quorumchamber', href: '/sit/' },
   { from: '2026-12-28T17:35Z', text: '95% of GLM-5.2 sleeps. See who wakes up', href: '/600/' },
   { from: '2026-12-28T14:10Z', text: 'No server needed. Sit in one AI together', href: '/sit/' },
