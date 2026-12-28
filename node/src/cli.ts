@@ -21,7 +21,8 @@ import { DEMO_MODEL, PRACTICE_MODEL, claimLink, holderAmong, keepHolder, keptHol
 import { API_URL, FLOOR_URL } from './seat/guest.ts';
 import { makeKey, makePass, PASS_DAYS } from './seat/key.ts';
 import { narrate } from './seat/narrate.ts';
-import { openSeats, printOnChain, seatFolder } from './seat/open.ts';
+import { listOf, openSeats, printOnChain, seatFolder } from './seat/open.ts';
+import { checkSays, foldAll, readList, seatPath } from './check.ts';
 import { redeemAll } from './seat/redeem.ts';
 import { seatsReport } from './seat/report.ts';
 import { opening } from './seat/guest-screen.ts';
@@ -114,6 +115,7 @@ const HELP = `${NAME} ${VERSION}: one mixture-of-experts model, held seat by sea
   ${CLI} ask "<question>"        ask the live model from here, or about a file: ${CLI} ask "who signed it" < contract.txt
   ${CLI} how <tool> <question>   ask this computer's own manuals: ${CLI} how tar extract into another folder
   ${CLI} fits [16,24]            how much of GLM-5.2 this computer could hold, or a few with so many GB
+  ${CLI} check [seat]            fold all 19,200 of GLM-5.2's seat prints here and hold the result against Solana
   ${CLI} repo [folder]           could GLM-5.2 read all of this code at once? Counted here. Or ask: ${CLI} repo "how do I build it"
 
   ${CLI} claim  --seats 0-7 [--wallet <keypair.json>] [--node-key <keypair.json>] [--endpoint https://… | --relay https://…]
@@ -503,6 +505,18 @@ function fits(said: string) {
   console.log(fitsSays(gb, !said));
 }
 
+/** No weights and no wallet: GLM-5.2's list of seat prints, folded here, against the root its account on Solana holds. */
+async function check(f: Flags, given?: string) {
+  const seat = given === undefined ? undefined : Number(given.replace(/,/g, ''));
+  if (seat !== undefined && !Number.isInteger(seat)) throw new Error(`name a seat by its number: ${CLI} check 7231`);
+  const conn = rpc(f), chain = (async () => ({ root: Buffer.from((await new ChainReader(conn).model(GLM_MODEL)).weightsRoot), slot: await conn.getSlot() }))();
+  chain.catch(() => {});
+  const list = await readList(str(f, 'prints', listOf('glm-5.2'))!), folded = foldAll(list), got = await within(15_000, chain);
+  const said = got instanceof Error ? { error: maskRpc(got.message) } : got;
+  const path = seat === undefined ? undefined : seatPath(list, seat, 'error' in said ? folded.root : said.root);
+  console.log(checkSays(folded, said, { color: !!process.stdout.isTTY, seat: path, cli: CLI }));
+}
+
 async function runRelay(f: Flags) {
   const r = new Relay({ host: str(f, 'host', '127.0.0.1'), port: Number(str(f, 'port', process.env.PORT ?? '7400')) });
   console.log(`relay listening at ${await r.listen()}`);
@@ -531,6 +545,7 @@ async function main() {
     case 'relay': return runRelay(flags);
     case 'expert': return expert(flags, cmd[1]);
     case 'fits': return fits(cmd.slice(1).join(','));
+    case 'check': return check(flags, cmd[1]);
     case 'repo': return repo(cmd.slice(1));
     case 'version': return console.log(VERSION);
     default: console.log(HELP);

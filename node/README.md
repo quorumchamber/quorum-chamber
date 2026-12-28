@@ -236,6 +236,15 @@ npx quorumchamber fits 16,24,64
 
 It draws all 19,200 experts of GLM-5.2, a dot for each, with this computer's share lit, and says how many like it could hold the whole model. It is a sum over the size of your memory, counted as if all of it were free. Nothing is read, run or sent, and GLM-5.2's seats aren't open yet.
 
+## Check GLM-5.2 against Solana yourself
+
+```bash
+npx quorumchamber check
+npx quorumchamber check 7231
+```
+
+It reads the list of all 19,200 seat prints of GLM-5.2 (0.6 MB), folds them two at a time on this computer until one number is left, and reads the number GLM-5.2's account on Solana holds. If they match, every seat in the list is the one that was checked against the original weights: one bit off anywhere gives a different number. With a seat number it also shows which expert of which layer that seat is and walks its print up to the root in 15 hashes. No weights are read and nothing is signed. `--prints <file or url>` folds a list from somewhere else, since a wrong list can't come out right.
+
 ## Could GLM-5.2 read your whole project at once?
 
 ```bash
@@ -255,6 +264,7 @@ The second sends the README and the docs, not the code, to the live model, and s
 | `quorum sit` | work inside the live model with no wallet (`--seats 8` for more than one, `--seat 402` for a certain one) |
 | `quorum how <tool> <question>` | ask this computer's own manual of a tool, and get the option you need in the manual's words |
 | `quorum fits [16,24]` | how much of GLM-5.2 this computer's memory could hold, or a few computers with so many GB |
+| `quorum check [seat]` | fold all 19,200 of GLM-5.2's seat prints here and hold the result against the number on Solana |
 | `quorum repo [folder] [question]` | how much of what GLM-5.2 can read at once a folder of code takes, or an answer from its README and docs |
 | `quorum atlas` | every node, the seats it holds, the front bench and how much of the model is covered |
 | `quorum join` | wait for a browser wallet to claim seats for this machine, then serve them (`--authority` names the wallet) |

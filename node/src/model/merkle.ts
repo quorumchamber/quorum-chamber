@@ -34,6 +34,8 @@ export function merkleTree(leaves: Buffer[]): { root: Buffer; proof: (index: num
   return { root: all.at(-1)![0], proof: (index) => all.slice(0, -1).map((level, d) => level[(index >> d) ^ 1] ?? level[index >> d]) };
 }
 export const merkleRoot = (leaves: Buffer[]): Buffer => merkleTree(leaves).root;
+/** Every row of the tree, the leaves first and the root alone last: what `quorum check` draws. */
+export const merkleLevels = (leaves: Buffer[]): Buffer[][] => levels(leaves);
 export const merkleProof = (leaves: Buffer[], index: number): Buffer[] => merkleTree(leaves).proof(index);
 
 export function verifyProof(root: Uint8Array, leaf: Buffer, index: number, proof: Buffer[]): boolean {
