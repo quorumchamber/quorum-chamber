@@ -3,7 +3,7 @@ export const PAGES = ['', 'fast/', 'cheat/', 'tale/', 'race/', 'system-prompt/',
 
 /** What people may call a page that has another name. */
 export const CALLED: Record<string, string> = {
-  lie: 'cheat', story: 'tale', stories: 'tale', tales: 'tale', storyteller: 'tale', fairy: 'tale', 'fairy-tale': 'tale', referee: 'cheat', judge: 'cheat', caught: 'cheat', dispute: 'cheat', glm: 'run-glm-5-2', 'glm-5': 'run-glm-5-2', 'glm-5-2': 'run-glm-5-2', 'run-glm': 'run-glm-5-2', 'run-glm-5': 'run-glm-5-2', 'glm-5-4': 'run-glm-5-4', ling: 'run-ling-3-3-flash', 'run-ling': 'run-ling-3-3-flash', 'ling-3-3-flash': 'run-ling-3-3-flash',
+  check: 'word', verify: 'word', fold: 'word', root: 'word', merkle: 'word', lie: 'cheat', story: 'tale', stories: 'tale', tales: 'tale', storyteller: 'tale', fairy: 'tale', 'fairy-tale': 'tale', referee: 'cheat', judge: 'cheat', caught: 'cheat', dispute: 'cheat', glm: 'run-glm-5-2', 'glm-5': 'run-glm-5-2', 'glm-5-2': 'run-glm-5-2', 'run-glm': 'run-glm-5-2', 'run-glm-5': 'run-glm-5-2', 'glm-5-4': 'run-glm-5-4', ling: 'run-ling-3-3-flash', 'run-ling': 'run-ling-3-3-flash', 'ling-3-3-flash': 'run-ling-3-3-flash',
   seats: 'seat', claim: 'seat', hold: 'seat', holders: 'seat', chair: 'sit', join: 'sit', 'take-a-seat': 'sit', demo: 'live', chat: 'live', app: 'live', try: 'live', ram: 'together', memory: 'together', laptops: 'together', friends: 'together',
   map: 'atlas', experts: 'atlas', faces: 'atlas', bot: 'agents', prompt: 'system-prompt', prompts: 'system-prompt', tables: 'table', csv: 'table', spelling: 'typos', replies: 'sort', words: 'word', laps: 'table', code: 'repo', codebase: 'repo', github: 'repo', tokens: 'repo', tokenizer: 'repo', context: 'repo',
 };
