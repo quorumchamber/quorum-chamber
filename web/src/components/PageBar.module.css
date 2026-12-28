@@ -16,5 +16,7 @@
 .asked p { margin: var(--s2) 0 0; line-height: 1.55; }
 .line { max-width: 620px; margin: var(--s4) 0 0; }
 .line blockquote { margin: 0; padding: var(--s3) var(--s4); border-radius: var(--r); background: var(--air-dim); color: var(--text); font-size: 15px; line-height: 1.55; }
-.line figcaption { margin-top: var(--s2); font-size: 13px; line-height: 1.5; color: var(--text-3); }
+.line figcaption { margin-top: var(--s2); font-size: 13px; line-height: 1.5; color: var(--text-3); overflow-wrap: anywhere; }
+.line figcaption a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.line figcaption b { font-weight: 500; color: var(--text); }
 @media (max-width: 639px) { .asks button { min-height: 44px; } }

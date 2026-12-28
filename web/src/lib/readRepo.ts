@@ -1,6 +1,7 @@
 // Counts a folder of code in GLM-5.2's tokens, in the browser: from GitHub, or from a folder on this computer. Nothing of it is sent anywhere.
 import { docs, told } from './readme';
 import { guessed, isText, filled, leftOut, some, type Entry, type Why } from './repo';
+import type { Files } from './source';
 import { Words } from './words';
 
 let list: Promise<Words> | null = null;
@@ -10,7 +11,8 @@ export const words = () => list ??= (async () => {
   return new Words(new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()));
 })().catch((e) => { list = null; throw e; });
 
-export type Count = { counted: [path: string, tokens: number][]; exact: boolean; left: Record<Why, number>; files: number; /** What there is to answer questions from, as plain text. Empty when it has no documents. */ told: () => Promise<string> };
+export type Count = { counted: [path: string, tokens: number][]; exact: boolean; left: Record<Why, number>; files: number; /** What there is to answer questions from, as plain text, and the files it was made of. Empty when it has no documents. */ told: () => Promise<Told> };
+export type Told = { text: string; files: Files };
 export type Tell = (done: number, of: number) => void;
 /** What went wrong, in a word the page has a sentence for. */
 export class Sorry extends Error { constructor(readonly why: 'missing' | 'busy' | 'empty' | 'away') { super(why); } }
@@ -19,8 +21,9 @@ const breathe = () => new Promise<void>((r) => setTimeout(r));
 const sift = (files: Entry[]) => { const left: Record<Why, number> = { lock: 0, other: 0, large: 0 }, keep = files.filter((f) => { const why = leftOut(f.path, f.size); if (why) left[why]++; return !why; }); return { left, keep }; };
 
 const rawOf = (repo: string, path: string) => `https://raw.githubusercontent.com/${repo}/HEAD/${path.split('/').map(encodeURIComponent).join('/')}`;
+const telling = (paths: string[], get: (path: string) => Promise<string>) => async (): Promise<Told> => { const files = new Map<string, string>(); return { text: await told(paths, async (p) => { const t = await get(p); files.set(p, t); return t; }), files: new Map(paths.flatMap((p) => { const t = files.get(p); return t === undefined ? [] : [[p, t]]; })) }; };
 /** The same for a project whose documents are known. */
-export const toldOf = (repo: string, paths: string[]) => () => told(paths, async (p) => { const r = await fetch(rawOf(repo, p), { signal: AbortSignal.timeout(12_000) }); if (!r.ok) throw new Error(String(r.status)); return r.text(); });
+export const toldOf = (repo: string, paths: string[]) => telling(paths, async (p) => { const r = await fetch(rawOf(repo, p), { signal: AbortSignal.timeout(12_000) }); if (!r.ok) throw new Error(String(r.status)); return r.text(); });
 
 export async function fromGitHub(repo: string, tell: Tell, stop: AbortSignal): Promise<Count> {
   const known = words();
@@ -81,5 +84,5 @@ export async function fromFolder(files: { path: string; file: File }[], tell: Te
     done++; if (performance.now() - since > 24) { tell(done, keep.length); await breathe(); since = performance.now(); }
   }
   if (!counted.length) throw new Sorry('empty');
-  return { counted, exact: true, left, files: counted.length, told: () => told(docs(keep), (p) => by.get(p)!.text()) };
+  return { counted, exact: true, left, files: counted.length, told: telling(docs(keep), (p) => by.get(p)!.text()) };
 }

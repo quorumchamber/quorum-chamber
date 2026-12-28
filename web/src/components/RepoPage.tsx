@@ -11,6 +11,7 @@ import type { Grabbed } from '@/lib/grab';
 import { canPick, dropped, fromFolder, fromGitHub, listed, pickFolder, Sorry, toldOf, words, type Count } from '@/lib/readRepo';
 import { CALLS, parts, repoOf, round, spelled, verdict, WHOLE, type Part } from '@/lib/repo';
 import { drawRepo } from '@/lib/picture';
+import { keepFiles } from '@/lib/source';
 import { fillSquare, tint } from '@/lib/square';
 import { step } from '@/lib/step';
 import type { Words as List } from '@/lib/words';
@@ -58,7 +59,7 @@ function AskIt({ shown, busy }: { shown: Shown; busy: boolean }) {
   const ahead = useAskAhead(busy ? null : page, near || q), latest = useRef(ahead); latest.current = ahead;
   /** Its documents, fetched once for each project. */
   const got = useRef<{ of: Shown; page: Promise<Grabbed | null> } | null>(null);
-  const read = (of: Shown) => (got.current?.of === of ? got.current : (got.current = { of, page: of.told().catch(() => '').then((text) => (text.length < 200 ? null : { title: of.name, host: of.repo ? 'github.com' : 'your folder', text, all: text, code: true })) })).page;
+  const read = (of: Shown) => (got.current?.of === of ? got.current : (got.current = { of, page: of.told().catch(() => ({ text: '', files: new Map<string, string>() })).then(({ text, files }) => (text.length < 200 ? null : (keepFiles({ text, repo: of.repo, files }), { title: of.name, host: of.repo ? 'github.com' : 'your folder', text, all: text, code: true }))) })).page;
   // Somebody who stays at the question box has them read already when the question comes.
   useEffect(() => {
     setAt(''); setPage(null); if (busy) return; let wait: ReturnType<typeof setTimeout> | undefined, gone = false; router.prefetch('/live/');
@@ -79,7 +80,7 @@ function AskIt({ shown, busy }: { shown: Shown; busy: boolean }) {
       <div>
         <form onSubmit={(e) => { e.preventDefault(); void go(q); }}><input value={q} onChange={(e) => setQ(e.target.value)} aria-label={`A question about ${shown.name}`} placeholder="How do I build it?" maxLength={300} enterKeyHint="go" /><button type="submit" className="btn btn-primary" disabled={at === 'reading' || busy}>Ask</button></form>
         <ul>{OF_CODE.map((x) => <li key={x}><button type="button" className="btn btn-ghost" disabled={at === 'reading' || busy} {...nearly(x)} onClick={() => void go(x)}>{x}</button></li>)}</ul>
-        <p role="status">{at === 'reading' ? 'Reading its README and docs' : at === 'none' ? 'There’s no README or other documentation in there to answer from.' : `GLM-5.2’s seats aren’t open yet, so a smaller open model on Quorum answers. ${shown.repo ? 'It looks your question up in the README and docs, and shows the line its answer is closest to.' : 'Your question goes to our server with the few passages of the README and docs that fit it. The rest of the folder stays here.'}`}</p>
+        <p role="status">{at === 'reading' ? 'Reading its README and docs' : at === 'none' ? 'There’s no README or other documentation in there to answer from.' : `GLM-5.2’s seats aren’t open yet, so a smaller open model on Quorum answers. ${shown.repo ? 'It looks your question up in the README and docs, and links the line on GitHub its answer is closest to.' : 'Your question goes to our server with the few passages of the README and docs that fit it. The rest of the folder stays here.'}`}</p>
       </div>
     </section>
   );

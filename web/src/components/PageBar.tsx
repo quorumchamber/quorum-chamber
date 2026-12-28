@@ -1,7 +1,10 @@
 'use client';
 
+import { useMemo } from 'react';
 import { isLong, lineFor, words, type Grabbed } from '@/lib/grab';
 import type { EarlyRead } from '@/lib/readEarly';
+import { whence } from '@/lib/source';
+import { step } from '@/lib/step';
 import s from './PageBar.module.css';
 
 /** What people ask of a whole page. */
@@ -32,6 +35,7 @@ export const PageAsked = ({ page, text }: { page: Grabbed; text?: string }) => (
 
 /** Under an answer about one thing: the line of the page to check it against. */
 export function LineOn({ page, q, answer }: { page: Grabbed; q: string; answer: string }) {
-  const line = lineFor(page, q, answer);
-  return line ? <figure className={s.line}><blockquote>{line}</blockquote><figcaption>The line of {page.host ? 'the page' : 'your text'} closest to this answer</figcaption></figure> : null;
+  const line = useMemo(() => lineFor(page, q, answer), [page, q, answer]), place = useMemo(() => (line && page.code ? whence(page.text, line) : null), [line, page]); if (!line) return null;
+  const where = place && `${place.path}${place.lines ? `, line ${place.lines[0]}` : ''}`;
+  return <figure className={s.line}><blockquote>{line}</blockquote><figcaption>{where ? <>The line closest to this answer, from {place.url ? <a href={place.url} target="_blank" rel="noreferrer" onClick={() => step('sourced')}>{where}</a> : <b>{where}</b>}</> : `The line of ${page.host ? 'the page' : 'your text'} closest to this answer`}</figcaption></figure>;
 }
