@@ -483,7 +483,7 @@ async function sitDown(f: Flags, ahead?: Ahead) {
 /** `npx quorumchamber` and nothing else: one key away from working. Scripts still get the list of commands. */
 async function front(f: Flags) {
   if (!process.stdin.isTTY || !process.stdout.isTTY) return console.log(HELP);
-  console.log(opening(`${NAME} ${VERSION}. An open AI is reading a book out loud right now, and this computer can work inside it.`, [['Enter', 'take a seat: 12.6 MB to read, no wallet, nothing to sign'], ['or ask', 'type a question and watch its seats light up while it answers'], ['h', 'every command']], process.stdout.columns));
+  console.log(opening(`${NAME} ${VERSION}. An open AI reads a book out loud to whoever takes a seat, and this computer can work inside it.`, [['Enter', 'take a seat: 12.6 MB to read, no wallet, nothing to sign'], ['or ask', 'type a question and watch its seats light up while it answers'], ['h', 'every command']], process.stdout.columns));
   // While the lines above are read: small things only, no weights before Enter.
   const ahead = lookAhead(demoSeat(f));
   for (;;) {
