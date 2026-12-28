@@ -23,7 +23,6 @@ export const LATEST: readonly Latest[] = [
   { from: '2026-12-28T12:45Z', text: 'Can GLM-5.2 read your whole repo?', href: '/repo/' },
   { from: '2026-12-28T09:30Z', text: 'It starts before you press Ask. Try it', href: '/live/' },
   { from: '2026-12-28T06:45Z', text: 'Faster, and not one word changed', href: '/race/' },
-  { from: '2026-12-28T04:10Z', text: 'A Solana program ran a GLM-5.2 expert', href: '/fast/' },
   { from: '2026-12-27T23:20Z', text: 'GLM-5.2 finishes a poem. Watch it write', href: '/poem/' },
   { from: '2026-12-27T19:20Z', text: 'How much of your chat does GLM reread?', href: '/run-glm-5-2/' },
   { from: '2026-12-27T16:00Z', text: '24 laptops could hold GLM-5.2. Yours?', href: '/together/' },
