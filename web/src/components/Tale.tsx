@@ -1,11 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { drawTale, type Told } from '@/lib/tale-picture';
 import type { Ask, Kind, Tell } from '@/lib/tale.worker';
 import { step } from '@/lib/step';
 import { Footer } from './Footer';
 import { Nav } from './Nav';
+import { Picture } from './Picture';
 import { Words } from './Words';
 import s from './Tale.module.css';
 
@@ -20,7 +22,13 @@ const OPENINGS: { text: string; tokens: number[]; seed: number }[] = [
 ];
 type Done = { kind: Kind; units: number; piece: string };
 const n = (v: number) => v.toLocaleString('en-US');
-const hex = (b: Uint8Array) => Array.from(b.slice(0, 4), (x) => x.toString(16).padStart(2, '0')).join('');
+const whole = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join(''), hex = (b: Uint8Array) => whole(b).slice(0, 8);
+/** A tale's address: which first line and which seed, so whoever opens it gets the same tale. */
+const mark = (at: number, dice: Uint8Array) => history.replaceState(null, '', `#l=${at}&s=${whole(dice)}`);
+function marked(): { at: number; dice: Uint8Array } | null {
+  const m = /^#l=([0-3])&s=([0-9a-f]{64})$/.exec(window.location.hash);
+  return m ? { at: Number(m[1]), dice: Uint8Array.from(m[2].match(/../g)!, (x) => parseInt(x, 16)) } : null;
+}
 
 export function Tale() {
   const [ready, setReady] = useState(false), [broke, setBroke] = useState(false), [pick, setPick] = useState(0), [seed, setSeed] = useState<Uint8Array | null>(null);
@@ -62,16 +70,21 @@ export function Tale() {
   }, []);
 
   useEffect(() => {
-    if (ready && !seed) tell(0, new Uint8Array(32).fill(OPENINGS[0].seed));
+    if (!ready || seed) return;
+    const sent = marked();
+    if (sent && !test.current) step('talelink');
+    if (sent) tell(sent.at, sent.dice); else tell(0, new Uint8Array(32).fill(OPENINGS[0].seed));
   }, [ready, seed, tell]);
 
-  const choose = (at: number) => tell(at, new Uint8Array(32).fill(OPENINGS[at].seed));
-  const another = () => { if (!test.current) step('told'); tell(pick, crypto.getRandomValues(new Uint8Array(32))); };
+  const choose = (at: number) => { const dice = new Uint8Array(32).fill(OPENINGS[at].seed); mark(at, dice); tell(at, dice); };
+  const another = () => { if (!test.current) step('told'); const dice = crypto.getRandomValues(new Uint8Array(32)); mark(pick, dice); tell(pick, dice); };
   const again = () => seed && tell(pick, seed, true);
 
   const said = steps.filter((x) => x.kind === 'said'), now = steps[steps.length - 1], most = steps.reduce((m, x) => Math.max(m, x.units), 0);
   const opening = OPENINGS[pick].text, start = text.slice(0, Math.min(text.length, opening.length)), rest = text.slice(start.length), newest = now?.kind === 'said' ? now.piece : '';
   const body = rest.slice(0, rest.length - newest.length), hottest = Math.max(1, ...heat), same = before !== null && !telling ? before === text : null;
+  const told = useMemo<Told | null>(() => (!telling && seed && said.length && text ? { opening, text: text.trimEnd(), transactions: steps.length, most, seed: whole(seed) } : null), [telling, seed, said.length, text, opening, steps.length, most]);
+  const drawn = useCallback((c: HTMLCanvasElement, face: string) => told && drawTale(c, told, face), [told]);
 
   return (
     <>
@@ -125,6 +138,13 @@ export function Tale() {
             </div>
             <p role="status">{same === true ? 'Same seed, same tale, to the last letter. Anyone who knows the seed can check every word.' : same === false ? 'The tale came out different. That shouldn’t happen.' : seed ? <>Its dice are thrown from the seed <span className="mono">{hex(seed)}…</span> and the number of the word, so the same seed always tells the same tale.</> : 'Loading the program file.'}</p>
           </section>
+
+          {told && seed && (
+            <Picture className={`panel ${s.picture}`} draw={drawn} name="quorum-tale.png" url={`https://quorumchamber.com/tale/#l=${pick}&s=${whole(seed)}`} title="Keep this tale" note="A small model. The program ran in your browser."
+              label={`A Solana program wrote me a tale. ${told.text}`} text={'A Solana program wrote me a fairy tale, one transaction a word. Open the link and the same seed tells it to you again. @quorumchamber'}>
+              The link carries the seed, so whoever opens it watches the program write this same tale again, word for word.
+            </Picture>
+          )}
 
           <section className={s.how} aria-labelledby="how">
             <h2 id="how">Three kinds of transaction</h2>
