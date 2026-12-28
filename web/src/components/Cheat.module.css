@@ -35,6 +35,8 @@
 .said p + p { margin-top: var(--s2); }
 .said .score { color: var(--text); }
 
+.picture { margin-top: var(--s7); }
+
 .how { margin-top: var(--s8); }
 .how > h2 { margin: 0; font-size: clamp(28px, 3vw, 42px); font-weight: 500; line-height: 1.12; letter-spacing: -0.03em; }
 .how ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5) var(--s6); margin: var(--s5) 0 0; padding: 0; list-style: none; }

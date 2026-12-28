@@ -1,12 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { did, drawCheat, said, type Cheated } from '@/lib/cheat-picture';
 import type { Ask, Judged, Lie, Lied, Tell } from '@/lib/cheat.worker';
 import { step } from '@/lib/step';
 import { HIDDEN, INTER } from '@/lib/trial';
 import { Footer } from './Footer';
 import { Nav } from './Nav';
+import { Picture } from './Picture';
 import { Words } from './Words';
 import s from './Cheat.module.css';
 
@@ -49,6 +51,17 @@ function found({ where, weight }: Lied): string {
   if (where.step === 1) return `You two part halfway through the call, at number ${at} of ${n(INTER)}. The program worked that one number out again from two rows of the model’s weights.`;
   if (where.step === 2) return where.at ? `You two part where the halfway numbers get rounded, at number ${at} of ${n(INTER)}. The program rounded that one again.` : 'You two part where the halfway numbers get their scale. The program worked the scale out again.';
   return `You two part at the very end, at number ${at} of ${n(HIDDEN)}. The program worked that one number out again from one row of the model’s weights.`;
+}
+
+/** The reader's answer with what was wrong in it, to save or to post. */
+function Caught({ told }: { told: Cheated }) {
+  const draw = useCallback((c: HTMLCanvasElement, face: string) => drawCheat(c, told, face), [told]), [first, second] = said(told);
+  return (
+    <Picture id="picture" className={`panel ${s.picture}`} draw={draw} name="quorum-caught.png" url="https://quorumchamber.com/cheat/" title="Show how you got caught" note="The program ran in your browser, on test weights."
+      label={`${first} ${second} ${did(told)}`} text={`${first} ${second}\n\n${did(told)}\n\nCan you get one past it? @quorumchamber`}>
+      Every square is a number you handed in{told.differ ? ', and the red ones were wrong' : '. They were all right, and it noticed anyway'}. {told.tries < 5 && 'Try another way and the picture keeps score.'}
+    </Picture>
+  );
 }
 
 export function Cheat() {
@@ -96,6 +109,7 @@ export function Cheat() {
   }, [got, used]);
 
   const over = !!got && !busy, caught = got?.at === 'judged' && got.caught, differ = lied?.differ ?? 0, next = LIES[(LIES.findIndex((l) => l.is === lie) + 1) % LIES.length];
+  const told = useMemo<Cheated | null>(() => (over && caught && lied?.where && honest && got?.at === 'judged' ? { lie, weight: lied.weight, mine: lied.out, honest, differ, units: got.units, tries: tries.all, caught: tries.caught } : null), [over, caught, lied, honest, differ, got, lie, tries]);
   return (
     <>
       <Nav solid />
@@ -140,6 +154,8 @@ export function Cheat() {
               {!over && !broke && <p>{busy ? 'It isn’t told which answer is yours.' : 'You can also click any of your numbers to change its last digit.'}</p>}
             </div>
           </section>
+
+          {told && <Caught told={told} />}
 
           <section className={s.how} aria-labelledby="how">
             <h2 id="how">One row settles it</h2>
