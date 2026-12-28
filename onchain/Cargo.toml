@@ -7,6 +7,11 @@ edition = "2021"
 description = "One GLM-5.2 expert call worked out inside a Solana program. A bench on a test validator, not deployed anywhere."
 publish = false
 
+[features]
+default = ["bench"]
+# The whole call worked out on the chain, row by row. Without it the program is only the referee.
+bench = []
+
 [lib]
 crate-type = ["cdylib"]
 

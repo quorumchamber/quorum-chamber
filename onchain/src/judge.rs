@@ -3,19 +3,29 @@
 //! Each side signs three fingerprints on the way through the call: the middle before it is rounded, the middle in whole
 //! numbers, and the answer. The first of the three they do not share says which step to look at, and any place where it
 //! differs says which row. The program checks everything it is handed against fingerprints and trusts nobody who hands it over.
-//! A bench: no money moves, and nobody is timed out for keeping quiet.
+//!
+//! Whoever opens a dispute names both sides, pays the deposit of its account and gets it back by closing it. Only the opener
+//! hands over evidence, so the side that lied can't keep writing over it; a side that finds the opener idle opens its own. A
+//! side that doesn't sign in time loses. No money is judged about here: another program can read the verdict and act on it.
 use crate::{exp, fail, fold, plain, row32, row96, whole, Account, ACT_MAX, BLOCK, FLIP, FOLDED, HIDDEN, INTER, THREE};
 
 const STATE: usize = 0;
+/// 1 or 2 for the side that was right, 3 if neither was; then how it is known: the step done over, or 4 when the other kept quiet.
 const VERDICT: usize = 8;
+const HOW: usize = 9;
 const ROOT: usize = 16;
 const SEAT: usize = 48;
-const ASKED: usize = 56;
-const CLAIMS: usize = 88;
+const OPENED: usize = 56;
+const OPENER: usize = 64;
+const ASKED: usize = 96;
+const CLAIMS: usize = 128;
 /// Who, then the fingerprints of the middle, of the middle in whole numbers, and of the answer.
 const CLAIM: usize = 4 * 32;
 const EVIDENCE: usize = CLAIMS + 2 * CLAIM;
 pub const DISPUTE: usize = EVIDENCE + 21_504;
+
+/// Slots a side has to sign, about half an hour.
+const WAIT: u64 = 9_000;
 
 const ROWS: usize = 2 * INTER + HIDDEN;
 const ROW_LEVELS: usize = 14;
@@ -32,6 +42,12 @@ const LISTS: usize = 0x3_0000_6000;
 #[allow(improper_ctypes)] // The runtime reads a slice the way Rust lays one out here: an address and a length.
 extern "C" {
     fn sol_sha256(parts: *const &[u8], count: u64, out: *mut u8) -> u64;
+    fn sol_get_clock_sysvar(out: *mut u64) -> u64;
+}
+fn slot() -> u64 {
+    let mut clock = [0u64; 5];
+    unsafe { sol_get_clock_sysvar(clock.as_mut_ptr()) };
+    clock[0]
 }
 fn sha(parts: &[&[u8]]) -> Hash {
     let mut out = [0u8; 32];
@@ -193,41 +209,58 @@ unsafe fn work_out(d: &[u8], step: u8, at: usize) -> Result<(u64, u64, u64), u64
     }
 }
 
+/// Whether the second account signed and is this one.
+unsafe fn signed(accounts: &[Account], who: &[u8]) -> bool {
+    accounts.len() > 1 && accounts[1].signer && core::slice::from_raw_parts(accounts[1].key, 32) == who
+}
+
 pub unsafe fn run(accounts: &[Account], ix: &[u8]) -> Result<(), u64> {
     let d = core::slice::from_raw_parts_mut(accounts[0].data, DISPUTE);
+    let claims = |side: usize| CLAIMS + side * CLAIM;
     match ix[0] {
-        // A dispute about one call: the model's row fingerprint, the seat, and what was asked.
+        // A dispute about one call: the model's row fingerprint, the seat, what was asked, and who answered.
         20 => {
-            if d[STATE] != 0 || ix.len() != 1 + 32 + 4 + 32 {
+            if d[STATE] != 0 || ix.len() != 1 + 32 + 4 + 32 + 64 || accounts.len() < 2 || !accounts[1].signer || ix[69..101] == ix[101..133] {
                 return fail(30);
             }
             d[ROOT..ROOT + 32].copy_from_slice(&ix[1..33]);
             d[SEAT..SEAT + 4].copy_from_slice(&ix[33..37]);
             d[ASKED..ASKED + 32].copy_from_slice(&ix[37..69]);
+            d[claims(0)..claims(0) + 32].copy_from_slice(&ix[69..101]);
+            d[claims(1)..claims(1) + 32].copy_from_slice(&ix[101..133]);
+            d[OPENER..OPENER + 32].copy_from_slice(core::slice::from_raw_parts(accounts[1].key, 32));
+            d[OPENED..OPENED + 8].copy_from_slice(&slot().to_le_bytes());
             d[STATE] = 1;
         }
         // A side signs for its three fingerprints, once.
         21 => {
-            let side = ix[1] as usize;
-            if side > 1 || ix.len() != 2 + 96 || accounts.len() < 2 || !accounts[1].signer || d[STATE] == 0 || d[STATE] & (2 << side) != 0 {
+            if ix.len() != 2 + 96 || ix[1] > 1 || d[STATE] & 1 == 0 || d[VERDICT] != 0 || d[STATE] & (2 << ix[1]) != 0 {
                 return fail(31);
             }
-            let c = &mut d[CLAIMS + side * CLAIM..][..CLAIM];
-            c[..32].copy_from_slice(core::slice::from_raw_parts(accounts[1].key, 32));
-            c[32..].copy_from_slice(&ix[2..]);
-            d[STATE] |= 2 << side;
+            let c = claims(ix[1] as usize);
+            if !signed(accounts, &d[c..c + 32]) {
+                return fail(36);
+            }
+            d[c + 32..c + CLAIM].copy_from_slice(&ix[2..]);
+            d[STATE] |= 2 << ix[1];
         }
-        // Anybody hands over evidence, a piece at a time.
+        // The opener hands over evidence, a piece at a time.
         22 => {
+            if ix.len() < 3 || d[STATE] & 1 == 0 || d[VERDICT] != 0 {
+                return fail(32);
+            }
             let at = EVIDENCE + u16::from_le_bytes([ix[1], ix[2]]) as usize;
             if at + ix.len() - 3 > DISPUTE {
                 return fail(32);
             }
+            if !signed(accounts, &d[OPENER..OPENER + 32]) {
+                return fail(36);
+            }
             d[at..at + ix.len() - 3].copy_from_slice(&ix[3..]);
         }
-        // One row, and the verdict: 1 or 2 for the side that was right, 3 if neither was.
+        // One row, and the verdict. Anybody may ask for it.
         23 => {
-            if d[STATE] != 7 || d[VERDICT] != 0 {
+            if ix.len() != 4 || d[STATE] != 7 || d[VERDICT] != 0 {
                 return fail(33);
             }
             let (right, a, b) = work_out(d, ix[1], u16::from_le_bytes([ix[2], ix[3]]) as usize)?;
@@ -235,6 +268,34 @@ pub unsafe fn run(accounts: &[Account], ix: &[u8]) -> Result<(), u64> {
                 return fail(34);
             }
             d[VERDICT] = if a == right { 1 } else if b == right { 2 } else { 3 };
+            d[HOW] = ix[1];
+        }
+        // One side signed and the other let its time go by.
+        24 => {
+            let kept = match d[STATE] {
+                3 => 1,
+                5 => 2,
+                _ => return fail(37),
+            };
+            if ix.len() != 1 || d[VERDICT] != 0 {
+                return fail(37);
+            }
+            if slot() < f64_at(&d[OPENED..], 0) + WAIT {
+                return fail(38);
+            }
+            d[VERDICT] = kept;
+            d[HOW] = 4;
+        }
+        // The opener takes the deposit back, and the verdict goes with the account.
+        25 => {
+            if ix.len() != 1 || d[STATE] & 1 == 0 || !signed(accounts, &d[OPENER..OPENER + 32]) {
+                return fail(39);
+            }
+            *accounts[1].lamports += *accounts[0].lamports;
+            *accounts[0].lamports = 0;
+            // Whoever pays for this account again in the same transaction gets one that nothing can be done with.
+            d[..EVIDENCE].fill(0);
+            d[STATE] = 128;
         }
         _ => return fail(35),
     }

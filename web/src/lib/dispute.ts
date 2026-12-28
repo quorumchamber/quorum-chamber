@@ -7,7 +7,7 @@ import { sha256 } from './sha256.ts';
 import { HIDDEN, INTER, matrixBytes, squeeze } from './trial.ts';
 
 export const SEATS = 19_200, SEAT = 7_231, PIECE = 960;
-const BLOCK = 64, LEAF = 64, STATE = 88 + 2 * 128;
+const BLOCK = 64, LEAF = 64, STATE = 128 + 2 * 128;
 /** Bytes of an account that holds a dispute: who signed what, then the evidence. */
 export const DISPUTE = STATE + 21_504;
 
@@ -101,10 +101,14 @@ export function evidence(model: Model, question: Uint8Array, a: Run, b: Run, { s
 
 /** What the program is told, one instruction each. */
 export const tell = {
-  open: (model: Model, question: Uint8Array) => join(Uint8Array.of(20), model.root, u32(SEAT), sha256(question)),
+  /** Goes in one transaction with the making of the account: whoever opens it is the one its deposit goes back to. */
+  open: (model: Model, question: Uint8Array, sides: readonly [Uint8Array, Uint8Array]) => join(Uint8Array.of(20), model.root, u32(SEAT), sha256(question), ...sides),
   sign: (side: 0 | 1, r: Run) => join(Uint8Array.of(21, side), signs(r)),
   hand: (proof: Uint8Array) => Array.from({ length: Math.ceil(proof.length / PIECE) }, (_, i) => join(Uint8Array.of(22), u16(i * PIECE), proof.subarray(i * PIECE, (i + 1) * PIECE))),
   judge: ({ step, at }: Parted) => join(Uint8Array.of(23, step), u16(at)),
+  /** The other side never signed. */
+  late: () => Uint8Array.of(24),
+  close: () => Uint8Array.of(25),
 };
 
 /** The account of one dispute, and the program file at work on it, here instead of on a chain. */
@@ -112,11 +116,13 @@ export class Court {
   data = new Uint8Array(DISPUTE);
   /** What every instruction so far has used. */
   units: number[] = [];
+  /** What the chain's clock says. */
+  slot = 1;
   constructor(private readonly program: Program, private readonly id = sha256(text('the bench program')), private readonly key = sha256(text('a dispute'))) {}
   /** Sends one instruction. Returns the program's error number, 0 for none; only then does the account change. */
   send(ix: Uint8Array, signer?: Uint8Array): number {
     const accounts = [{ key: this.key, owner: this.id, data: this.data, writable: true }, ...(signer ? [{ key: signer, owner: new Uint8Array(32), data: new Uint8Array(0), signer: true }] : [])];
-    const { input, at } = layOut(accounts, ix, this.id), { code, units } = run(this.program, input);
+    const { input, at } = layOut(accounts, ix, this.id), { code, units } = run(this.program, input, this.slot);
     this.units.push(units);
     if (code === 0) this.data = input.slice(at[0], at[0] + DISPUTE);
     return code;
@@ -124,6 +130,7 @@ export class Court {
   /** 1 or 2 for the side that was right, 3 for neither, 0 for no verdict yet. */
   get verdict() { return this.data[8]; }
 }
+export const SIDES = [sha256(text('one machine')), sha256(text('another machine'))] as const, OPENER = sha256(text('whoever opens it'));
 
 /** From two answers to a verdict. `null` when the answers are the same: nothing to judge. */
 export function settle(program: Program, model: Model, x: Input, a: Run, b: Run, { shown, spoil }: { /** Weights to show for the model's. */ shown?: Uint8Array; spoil?: (proof: Uint8Array) => void } = {}) {
@@ -131,10 +138,10 @@ export function settle(program: Program, model: Model, x: Input, a: Run, b: Run,
   if (!where) return null;
   const question = asked(x), proof = evidence(model, question, a, b, where, shown), court = new Court(program);
   spoil?.(proof);
-  const setup = [court.send(tell.open(model, question)), court.send(tell.sign(0, a), sha256(text('one machine'))), court.send(tell.sign(1, b), sha256(text('another machine'))), ...tell.hand(proof).map((p) => court.send(p))];
+  const setup = [court.send(tell.open(model, question, SIDES), OPENER), court.send(tell.sign(0, a), SIDES[0]), court.send(tell.sign(1, b), SIDES[1]), ...tell.hand(proof).map((p) => court.send(p, OPENER))];
   if (setup.some(Boolean)) throw new Error(`the program said ${setup.find(Boolean)}`);
   const refused = court.send(tell.judge(where));
-  return { ...where, verdict: court.verdict, refused, bytes: proof.length, transactions: court.units.length + 1, judge: court.units.at(-1)!, all: court.units.reduce((p, n) => p + n, 0) };
+  return { ...where, verdict: court.verdict, refused, bytes: proof.length, transactions: court.units.length, judge: court.units.at(-1)!, all: court.units.reduce((p, n) => p + n, 0) };
 }
 
 /** Ways to answer wrong. Each gives what the machine would have signed. */

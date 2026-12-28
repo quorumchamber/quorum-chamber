@@ -48,8 +48,8 @@ export function load(file: Uint8Array): Program {
 
 const u64 = (n: bigint) => BigInt.asUintN(64, n), i64 = (n: bigint) => BigInt.asIntN(64, n), u32 = (n: bigint) => BigInt.asUintN(32, n), i32 = (n: bigint) => BigInt.asIntN(32, n);
 
-/** One instruction of a transaction: `input` is the accounts and data as the runtime lays them out, and is written to in place. */
-export function run(p: Program, input: Uint8Array, most = MOST): Ran {
+/** One instruction of a transaction: `input` is the accounts and data as the runtime lays them out, and is written to in place. `slot` is what the chain's clock says. */
+export function run(p: Program, input: Uint8Array, slot = 0, most = MOST): Ran {
   const at = [null, p.image, new Uint8Array(STACK_BYTES), new Uint8Array(HEAP_BYTES), input], views = at.map((b) => b && new DataView(b.buffer, b.byteOffset, b.length));
   const r = new BigUint64Array(11), frames: { back: number; kept: bigint[] }[] = [], { op, dst, src, off, imm, calls } = p;
   r[1] = BigInt(INPUT) << 32n;
@@ -82,6 +82,9 @@ export function run(p: Program, input: Uint8Array, most = MOST): Ran {
     } else if (name === 'sol_memset_') {
       units += Math.max(10, Math.floor(Number(r[3]) / 250));
       bytes(r[1], r[3], true).fill(Number(r[2] & 0xffn));
+    } else if (name === 'sol_get_clock_sysvar') {
+      units += 140;
+      bytes(r[1], 40n, true).fill(0); put(r[1], 8, BigInt(slot));
     } else return no(`${name}, which this machine doesn't have,`);
     return 0n;
   };
