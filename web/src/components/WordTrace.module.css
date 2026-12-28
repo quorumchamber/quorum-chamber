@@ -63,3 +63,4 @@
   .glm .digits { justify-content: start; margin: 0; max-width: none; }
   .held { justify-self: start; }
 }
+.keep { grid-column: 1 / -1; margin-top: 0; }

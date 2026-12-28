@@ -1,15 +1,17 @@
 'use client';
 
 import Link from 'next/link';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import told from '@/data/told.json';
 import { takeTold } from '@/lib/carry';
 import { chat } from '@/lib/floor';
 import { books, fold, GLM_ID, GLM_SEATS, hashAt, hex, listed, SEATS, TAB, unpackTold, wordsOf, type Books, type Listed, type Token } from '@/lib/wordtrace';
+import { drawGlm, glmSays } from '@/lib/glm-picture';
 import { step } from '@/lib/step';
 import { Came } from './Came';
 import { Footer } from './Footer';
 import { Nav } from './Nav';
+import { Picture } from './Picture';
 import { WordFold } from './WordFold';
 import { Words } from './Words';
 import s from './WordTrace.module.css';
@@ -42,6 +44,8 @@ function GlmFold() {
     } catch { setAt('bad'); }
   };
   const same = !!got && !!on && got.root === on.root, busy = at === 'load' || at === 'fold';
+  const folded = same ? { ...got, slot: on.slot } : null;
+  const drawn = useCallback((c: HTMLCanvasElement, face: string, mono: string) => { if (folded) drawGlm(c, folded, face, mono); }, [folded?.root, folded?.hashes, folded?.ms, folded?.slot]);
   const says = same ? `The same number. Your browser did ${n(got.hashes)} hashes in ${n(Math.max(1, Math.round(got.ms)))}\u00a0ms and read Solana at slot ${n(on.slot)}.`
     : at === 'load' ? 'Getting the fingerprints, 0.6 MB' : at === 'fold' ? 'Folding' : at === 'bad' ? 'The fingerprints didn’t load. Press it again.'
     : lost ? 'Solana’s public address didn’t answer. The account is linked, so you can still look.' : got && on ? 'These don’t match. Please tell us on X.' : '';
@@ -57,6 +61,12 @@ function GlmFold() {
         </p>
       </div>
       <div className={s.held}><h3>Solana has</h3><Digits of={on?.root ?? null} live={same} /><p role="status" data-same={same || undefined}>{says || '\u00a0'}</p></div>
+      {folded && (
+        <Picture className={`panel ${s.keep}`} draw={drawn} name="quorum-glm-5.2.png" url="https://quorumchamber.com/word/#glm" title="Keep this" note="The number in it can’t change. The program has no way to edit it."
+          label={`My browser folded all 19,200 seats of GLM-5.2. It got the number written on Solana. ${glmSays(folded)}`} text={'My browser folded all 19,200 seats of GLM-5.2 and got the exact number written on Solana. Try it, it takes a second. @quorumchamber'}>
+          Whoever opens the link can press the same button and watch their own browser get the same number.
+        </Picture>
+      )}
     </section>
   );
 }
