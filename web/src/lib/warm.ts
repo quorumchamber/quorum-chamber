@@ -32,3 +32,10 @@ export const asked = (search: string) => { const v = Number(new URLSearchParams(
 
 /** What a visitor posts about their own memory: only what the page just showed them. */
 export const said = (gb: number, held: number, ready: number) => `My ${gb} GB would hold ${held}% of GLM-5.2, the open giant. With that, ${ready}% of what each word needs is already in memory.\n\nThe rest Quorum asks of other people's computers.`;
+
+/** The memory sizes /poem offers, each with its own address (/poem/16gb/) and link picture (og-poem-16.jpg). */
+export const WARM_SIZES = [8, 16, 24, 32, 64, 128];
+
+/** Over the second line of the poem, once some of it has been read: the share of each word's calls already in memory, in percent. */
+export const part = (had: number[], second: number, calls = 600) => { const l = had.slice(second); return Math.round((100 * l.reduce((a, b) => a + b, 0)) / (l.length * calls)); };
+

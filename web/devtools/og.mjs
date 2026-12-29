@@ -500,6 +500,22 @@ const make = {
     await p.waitForTimeout(300);
     await save(p, 'og-poem');
   },
+  /** One for each memory size on /poem: og-poem-8 … og-poem-128, the bars of that size beside how much of the next word it has ready. */
+  poemmem: () => Promise.all([8, 16, 24, 32, 64, 128].map(async (gb) => {
+    const p = await open(`/poem/${gb}gb/`, 1440, 1100);
+    await p.addStyleTag({ content: '.nav { display: none !important; } #warm ol b { transition: none !important; }' });
+    await p.locator('#warm ol').scrollIntoViewIfNeeded();
+    await p.waitForFunction((want) => document.querySelector('#warm [aria-pressed="true"]')?.textContent === want, `${gb} GB`);
+    await p.waitForTimeout(700);
+    const ready = await p.locator('#warm [aria-live="polite"] b').innerText();
+    const src = `data:image/png;base64,${(await p.locator('#warm ol').screenshot()).toString('base64')}`;
+    await p.setViewportSize({ width: 1200, height: 630 });
+    await p.addStyleTag({ content: `${CSS} #og h1 { width: 520px; font-size: 80px !important; }` });
+    await card(p, [`${gb} GB has`, `${ready} of the`, 'next word', 'ready.'], [{ src, css: 'left:600px;top:84px;width:560px' }]);
+    await relight(p);
+    await p.waitForTimeout(300);
+    await save(p, `og-poem-${gb}`);
+  })),
 };
 await Promise.all((only.length ? only : Object.keys(make)).map((k) => make[k]()));
 await b.close();

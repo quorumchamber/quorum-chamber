@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { again, warm } from '../../web/src/lib/warm.ts';
+import { again, part, warm } from '../../web/src/lib/warm.ts';
 
 test('an expert that was used stays until the room is needed', () => {
   // One layer, two calls a word.
@@ -19,4 +19,10 @@ test('what the page and the post say of the calls GLM-5.2 made', () => {
   assert.equal(picks.length, 600 * run.words.length); const rooms = [427, 854, 1282, 1709, 3419, 6839];
   assert.deepEqual(rooms.map((r) => ready(r)), [27, 37, 45, 49, 63, 69]); assert.deepEqual(rooms.map((r) => ready(r, true)), [0, 26, 38, 44, 62, 69]);
   assert.equal(Math.round(100 * again(picks, 4)), 50); assert.equal(Math.round(100 * (1 - (1 - 8 / 256) ** 4)), 12, 'if it picked blindly');
+});
+
+test('the shared helper the page and its per-memory addresses use gives the same figures', () => {
+  const run = JSON.parse(readFileSync(new URL('../../web/src/data/poem.json', import.meta.url), 'utf8')) as { picks: string; words: { word: string }[] }, picks = new Uint8Array(Buffer.from(run.picks, 'base64'));
+  const second = run.words.findIndex((w) => w.word === '\n') + 1;
+  assert.deepEqual([427, 854, 1282, 1709, 3419, 6839].map((r) => part(warm(picks, r), second)), [27, 37, 45, 49, 63, 69]);
 });
