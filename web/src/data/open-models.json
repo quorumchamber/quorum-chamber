@@ -1,12 +1,12 @@
 {
- "read": "2026-12-26",
+ "read": "2026-12-29",
  "likes": 1000,
  "size": 100000000000,
  "year": "2026",
  "models": [
   {
    "id": "moonshotai/Kimi-K3",
-   "likes": 11910,
+   "likes": 11914,
    "params": 2779931837184,
    "opened": "2026-06-13",
    "experts": 896,
@@ -16,7 +16,7 @@
   },
   {
    "id": "moonshotai/Kimi-K3.1-Pro",
-   "likes": 2664,
+   "likes": 2790,
    "params": 2780110363392,
    "opened": "2026-11-02",
    "experts": 896,
@@ -36,7 +36,7 @@
   },
   {
    "id": "Qwen/Qwen3.5-397B-A17B",
-   "likes": 1579,
+   "likes": 1581,
    "params": 403397928944,
    "opened": "2026-02-16",
    "experts": 512,
@@ -46,7 +46,7 @@
   },
   {
    "id": "Qwen/Qwen3.8-Flash-Next",
-   "likes": 7551,
+   "likes": 7580,
    "params": 179999981459,
    "opened": "2026-08-24",
    "experts": 512,
@@ -56,7 +56,7 @@
   },
   {
    "id": "deepseek-ai/DeepSeek-V4-Pro",
-   "likes": 5666,
+   "likes": 5671,
    "params": 1598839674782,
    "opened": "2026-04-22",
    "experts": 384,
@@ -76,7 +76,7 @@
   },
   {
    "id": "moonshotai/Kimi-K2.6",
-   "likes": 1630,
+   "likes": 1631,
    "params": 1026879376368,
    "opened": "2026-04-14",
    "experts": 384,
@@ -86,7 +86,7 @@
   },
   {
    "id": "moonshotai/Kimi-K2.7-Code",
-   "likes": 1418,
+   "likes": 1417,
    "params": 1026879376368,
    "opened": "2026-06-11",
    "experts": 384,
@@ -96,7 +96,7 @@
   },
   {
    "id": "zai-org/GLM-5.2",
-   "likes": 5103,
+   "likes": 5105,
    "params": 753329940480,
    "opened": "2026-06-16",
    "experts": 256,
@@ -106,7 +106,7 @@
   },
   {
    "id": "zai-org/GLM-5.3",
-   "likes": 2668,
+   "likes": 2678,
    "params": 753329940480,
    "opened": "2026-08-25",
    "experts": 256,
@@ -116,7 +116,7 @@
   },
   {
    "id": "zai-org/GLM-5",
-   "likes": 2017,
+   "likes": 2021,
    "params": 753864139008,
    "opened": "2026-02-11",
    "experts": 256,
@@ -135,8 +135,18 @@
    "expertLayers": 75
   },
   {
+   "id": "zai-org/GLM-5.4",
+   "likes": 1261,
+   "params": 753985860610,
+   "opened": "2026-12-01",
+   "experts": 256,
+   "layers": 78,
+   "topK": 8,
+   "expertLayers": 75
+  },
+  {
    "id": "mistralai/NemoChonk-Flash-422B-A24B-Preview",
-   "likes": 1004,
+   "likes": 1132,
    "params": 422000000000,
    "opened": "2026-12-16",
    "experts": 512,
@@ -156,7 +166,7 @@
   },
   {
    "id": "Amazon-FMR/Ergo",
-   "likes": 3454,
+   "likes": 3465,
    "params": 1105550933760,
    "opened": "2026-11-23",
    "experts": 256,
@@ -186,7 +196,7 @@
   },
   {
    "id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
-   "likes": 6105,
+   "likes": 6116,
    "params": 763205315794,
    "opened": "2026-10-17",
    "experts": 384,
@@ -195,18 +205,8 @@
    "expertLayers": 40
   },
   {
-   "id": "deepseek-ai/DeepSeek-V4.1-Flash",
-   "likes": 5242,
-   "params": 763205315794,
-   "opened": "2026-09-10",
-   "experts": 384,
-   "layers": 40,
-   "topK": 6,
-   "expertLayers": 40
-  },
-  {
    "id": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
-   "likes": 5177,
+   "likes": 5498,
    "params": 763205315794,
    "opened": "2026-12-12",
    "experts": 384,
@@ -215,8 +215,28 @@
    "expertLayers": 40
   },
   {
+   "id": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "likes": 5275,
+   "params": 763205315794,
+   "opened": "2026-09-10",
+   "experts": 384,
+   "layers": 40,
+   "topK": 6,
+   "expertLayers": 40
+  },
+  {
+   "id": "OpenUncensored/DeepSeek-V4.1-Flash-1214-Uncensored",
+   "likes": 1125,
+   "params": 763205315794,
+   "opened": "2026-12-14",
+   "experts": 384,
+   "layers": 40,
+   "topK": 6,
+   "expertLayers": 40
+  },
+  {
    "id": "zai-org/GLM-5.3-Flash",
-   "likes": 3349,
+   "likes": 3357,
    "params": 321323031390,
    "opened": "2026-08-25",
    "experts": 288,
@@ -226,7 +246,7 @@
   },
   {
    "id": "poolside/Laguna-S-2.1",
-   "likes": 1054,
+   "likes": 1056,
    "params": 117561977600,
    "opened": "2026-07-13",
    "experts": 256,
@@ -246,7 +266,7 @@
   },
   {
    "id": "deepseek-ai/DeepSeek-V4-Flash-0731",
-   "likes": 3944,
+   "likes": 3946,
    "params": 304180418494,
    "opened": "2026-07-31",
    "experts": 256,
@@ -256,7 +276,7 @@
   },
   {
    "id": "deepseek-ai/DeepSeek-V4-Flash",
-   "likes": 2381,
+   "likes": 2387,
    "params": 290944616402,
    "opened": "2026-04-22",
    "experts": 256,
@@ -276,7 +296,7 @@
   },
   {
    "id": "mistralai/Mistral-Large-4-1T-A52B",
-   "likes": 1698,
+   "likes": 1700,
    "params": 1000000000000,
    "opened": "2026-09-30",
    "experts": 128,

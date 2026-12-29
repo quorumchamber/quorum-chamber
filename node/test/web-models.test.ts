@@ -5,7 +5,7 @@ const lib = '../../web/src/lib/openModels';
 
 test('every listed model is made of experts, and GLM-5.2 has the seats the program sells', async () => {
   const { ROOMS } = await import(lib);
-  assert.equal(ROOMS.length, 29);
+  assert.equal(ROOMS.length, 31);
   for (const r of ROOMS) {
     assert.ok(r.rows > 0 && r.per > 1 && r.topK > 0 && r.topK < r.per, r.id);
     assert.equal(r.seats, r.rows * r.per);
