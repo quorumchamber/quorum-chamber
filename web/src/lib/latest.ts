@@ -5,11 +5,11 @@ export type Latest = { /** When its post goes out, UTC. */ from: string; text: s
 /** The newest first. A text has to fit one line of a phone. */
 export const LATEST: readonly Latest[] = [
   { from: '2027-01-03T12:00Z', text: 'Hand it a whole novel and ask', href: '/page/' },
-  { from: '2027-01-02T16:00Z', text: 'Ask your own manuals in plain words', href: '/live/' },
   { from: '2027-01-01T16:00Z', text: 'How much of GLM-5.2 could yours hold?', href: '/together/' },
   { from: '2026-12-30T19:30Z', text: 'Run GLM-5.4 at home: what it takes', href: '/run-glm-5-4/' },
   { from: '2026-12-30T16:00Z', text: '19,200 seats, 19,200 faces. Find yours', href: '/atlas/' },
   { from: '2026-12-30T11:50Z', text: 'How predictable are you? Type a line', href: '/predictable/' },
+  { from: '2026-12-30T08:00Z', text: 'Ask your own manuals in plain words', href: '/live/' },
   { from: '2026-12-29T22:40Z', text: 'Seat 418 wakes up for medicine. See it', href: '/atlas/' },
   { from: '2026-12-29T19:25Z', text: 'A table in 13 laps, not 62. Fill one in', href: '/table/' },
   { from: '2026-12-29T15:50Z', text: 'Lie to a Solana program. Get caught', href: '/cheat/' },
