@@ -26,3 +26,6 @@ export function again(picks: Uint8Array, n: number, layers = 75, top = 8, per = 
   let hit = 0; for (let w = 0; w + n < words; w++) for (const s of of[w]) if (of.slice(w + 1, w + 1 + n).some((x) => x.has(s))) hit++;
   return hit / (each * (words - n));
 }
+
+/** A memory size someone asked about, from ?gb=48, so a reply can show their own computer. */
+export const asked = (search: string) => { const v = Number(new URLSearchParams(search).get('gb')); return Number.isInteger(v) && v >= 4 && v <= 1024 ? v : null; };
