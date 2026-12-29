@@ -2,10 +2,11 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import run from '@/data/poem.json';
+import { brand } from '@/lib/brand';
 import { held } from '@/lib/crew';
 import { spectrumRgba } from '@/lib/spectrum';
 import { step } from '@/lib/step';
-import { asked, warm } from '@/lib/warm';
+import { asked, said, warm } from '@/lib/warm';
 import s from './Warm.module.css';
 
 const SIZES = [8, 16, 24, 32, 64, 128], CALLS = 600, words = run.words.map((w) => w.word), second = words.indexOf('\n') + 1;
@@ -28,6 +29,7 @@ export function Warm() {
           {sizes.map((x) => <button key={x} type="button" aria-pressed={x === gb} onClick={() => { setGb(x); step('warmed'); }}>{x} GB</button>)}
         </div>
         <p className={s.big} aria-live="polite"><b className="num">{ready}%</b><span>{`of what a word needs is there already, in a computer that holds ${Math.round(share * 100)}% of GLM-5.2.`}</span></p>
+        <p className={s.acts}><a className="btn btn-ghost" href={`https://x.com/intent/post?text=${encodeURIComponent(said(gb, Math.round(share * 100), ready))}&url=${encodeURIComponent(`${brand.site}/poem/?gb=${gb}#warm`)}`} target="_blank" rel="noopener noreferrer" onClick={() => step('warmpost')}>Post my result</a></p>
         {usual < ready && <p className={s.rest}>Most caches drop whatever was used longest ago. Do that here and it is <b className="num">{usual}%</b>: a model works through its layers in turn, so the oldest expert is often the next one asked for. We keep the ones called most, counted layer by layer.</p>}
         <p className={s.rest}>The dark part has to come from somewhere else. A disk is slow. Quorum is built to ask the memory of other people’s computers instead.</p>
         <p className={s.note}>Counted over the calls GLM-5.2 made for these two lines, as if all {gb} GB were free. The figure is for the second line, once some of it has been read.</p>

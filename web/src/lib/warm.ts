@@ -29,3 +29,6 @@ export function again(picks: Uint8Array, n: number, layers = 75, top = 8, per = 
 
 /** A memory size someone asked about, from ?gb=48, so a reply can show their own computer. */
 export const asked = (search: string) => { const v = Number(new URLSearchParams(search).get('gb')); return Number.isInteger(v) && v >= 4 && v <= 1024 ? v : null; };
+
+/** What a visitor posts about their own memory: only what the page just showed them. */
+export const said = (gb: number, held: number, ready: number) => `My ${gb} GB would hold ${held}% of GLM-5.2, the open giant. With that, ${ready}% of what each word needs is already in memory.\n\nThe rest Quorum asks of other people's computers.`;
