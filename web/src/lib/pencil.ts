@@ -347,6 +347,34 @@ function dates(q: string, typed: string, now: Date): Worked | null {
   }
   const was = new RegExp(String.raw`^(?:what|which) day(?: of the week)? (?:is|was|will|did)(?: be)? ${MONTH_DAY}(?: be| fall on)?$`).exec(q);
   if (was) { const d = real(Number(was[3] ?? now.getFullYear()), MONTHS.indexOf(was[1]) + 1, Number(was[2])); return d && { by: 'date', fact: `${say(d, { month: 'long', day: 'numeric', year: 'numeric' })} is a ${say(d, { weekday: 'long' })}.`, show: { line: say(d, DAY) } }; }
+  const ahead = /^(?:what|which) (?:date|day)(?: of the week)?(?: will it be| is it| was it| will be| was| is)? (in )?(\d{1,4}) (days?|weeks?)(?: (from now|from today|after today|later|ago|before today))?$|^what(?:'s| is| was| will be)(?: the (?:date|day))? (\d{1,4}) (days?|weeks?) (from now|from today|after today|ago|before today)$/.exec(q);
+  if (ahead) {
+    const n = Number(ahead[2] ?? ahead[5]), unit = ahead[3] ?? ahead[6], dir = ahead[4] ?? ahead[7] ?? (ahead[1] ? 'from now' : '');
+    if (!dir || (ahead[1] && /ago|before/.test(dir))) return null;
+    const back = /ago|before/.test(dir), step = n * (unit.startsWith('week') ? 7 : 1);
+    if (!step || step > 36500) return null;
+    const then = new Date(now.getFullYear(), now.getMonth(), now.getDate() + (back ? -step : step));
+    const long = (d: Date) => say(d, { month: 'long', day: 'numeric', year: 'numeric' }), span = `${n} ${n === 1 ? unit.replace(/s$/, '') : unit.replace(/([^s])$/, '$1s')}`;
+    const it = `${say(then, { weekday: 'long' })}, ${long(then)}`;
+    return { by: 'date', fact: `Checked by computer: today is ${long(now)}, so ${span} ${back ? 'ago it was' : 'from today it will be'} ${it}. The answer is ${it}.`, show: { line: `${back ? '−' : '+'}${span}: ${say(then, DAY)}` } };
+  }
+  const apart = new RegExp(String.raw`^how many (days|weeks)(?: are there| are| is it| is there)? (?:between|from) ${MONTH_DAY} (?:and|to|until|till) ${MONTH_DAY}$`).exec(q);
+  if (apart) {
+    const [y1, y2] = [Number(apart[4] ?? 0), Number(apart[7] ?? 0)];
+    const a0 = real(y1 || y2 || now.getFullYear(), MONTHS.indexOf(apart[2]) + 1, Number(apart[3]));
+    let b0 = real(y2 || y1 || now.getFullYear(), MONTHS.indexOf(apart[5]) + 1, Number(apart[6]));
+    if (a0 && b0 && !y1 && !y2 && days(a0, b0) < 0) b0 = real(a0.getFullYear() + 1, MONTHS.indexOf(apart[5]) + 1, Number(apart[6]));
+    if (!a0 || !b0 || days(a0, b0) < 0) return null;
+    const n = days(a0, b0), long = (d: Date) => say(d, { month: 'long', day: 'numeric', year: 'numeric' });
+    const wk = apart[1] === 'weeks' ? ` That is ${Math.floor(n / 7)} weeks and ${n % 7} days.` : '';
+    const total = n === 1 ? '1 day' : `${n} days`, parts: string[] = [];
+    for (let c = new Date(a0.getFullYear(), a0.getMonth(), 1); c <= b0; c = new Date(c.getFullYear(), c.getMonth() + 1, 1)) {
+      const end = new Date(c.getFullYear(), c.getMonth() + 1, 0).getDate(), first = c.getMonth() === a0.getMonth() && c.getFullYear() === a0.getFullYear(), last = c.getMonth() === b0.getMonth() && c.getFullYear() === b0.getFullYear();
+      parts.push(`${(last ? b0.getDate() : end) - (first ? a0.getDate() : 0)} in ${say(c, { month: 'long' })}`);
+    }
+    const how = parts.length > 1 && parts.length <= 13 ? ` (${parts.join(', ')})` : '';
+    return { by: 'date', fact: `Checked by computer: from ${long(a0)} to ${long(b0)} is ${total}${how}.${wk} The answer is ${total}.`, show: { line: `${n} day${n === 1 ? '' : 's'}: ${long(a0)} → ${long(b0)}` } };
+  }
   const born = /^how old (?:is|would|will)(?: be)? (?:someone|somebody|a person|a man|a woman|you|i)(?: be)?(?: if)?(?: who(?: was|'s)?| they were| i was| you were)?(?: born)? in (\d{4})(?: be)?(?: now| today| this year)?$/.exec(q);
   if (born) { const y = Number(born[1]), n = now.getFullYear() - y; return n > 0 && n < 130 ? { by: 'date', fact: `Someone born in ${y} turns ${n} in ${now.getFullYear()}: ${n - 1} before their birthday, ${n} after it.`, show: { line: `${now.getFullYear()} − ${y} = ${n}` } } : null; }
   return null;

@@ -38,6 +38,17 @@ test('the day comes from the clock', () => {
   assert.equal(fact("How many days until New Year's?"), "Today is December 26, 2026. There are 6 days until New Year's, January 1, 2027.");
   assert.equal(fact('How many days until February 30?'), null);
   assert.equal(fact('What day of the week was July 4, 1976?'), 'July 4, 1976 is a Sunday.');
+  assert.equal(fact('What date will it be in 10 days?'), 'Checked by computer: today is December 26, 2026, so 10 days from today it will be Tuesday, January 5, 2027. The answer is Tuesday, January 5, 2027.');
+  assert.equal(fact("What's 100 days from today?"), 'Checked by computer: today is December 26, 2026, so 100 days from today it will be Monday, April 5, 2027. The answer is Monday, April 5, 2027.');
+  assert.equal(fact('What day was it 30 days ago?'), 'Checked by computer: today is December 26, 2026, so 30 days ago it was Thursday, November 26, 2026. The answer is Thursday, November 26, 2026.');
+  assert.equal(fact('What date is it in 3 weeks?'), 'Checked by computer: today is December 26, 2026, so 3 weeks from today it will be Saturday, January 16, 2027. The answer is Saturday, January 16, 2027.');
+  assert.equal(fact('What is the date 1 day from now?'), 'Checked by computer: today is December 26, 2026, so 1 day from today it will be Sunday, December 27, 2026. The answer is Sunday, December 27, 2026.');
+  assert.equal(fact('What date was it in 3 days ago?'), null);
+  assert.equal(fact('How many days between March 3 and June 21?'), 'Checked by computer: from March 3, 2026 to June 21, 2026 is 110 days (28 in March, 30 in April, 31 in May, 21 in June). The answer is 110 days.');
+  assert.equal(fact('How many days are there between December 20 and January 10?'), 'Checked by computer: from December 20, 2026 to January 10, 2027 is 21 days (11 in December, 10 in January). The answer is 21 days.');
+  assert.equal(fact('How many weeks from July 4, 2026 to December 25, 2026?'), 'Checked by computer: from July 4, 2026 to December 25, 2026 is 174 days (27 in July, 31 in August, 30 in September, 31 in October, 30 in November, 25 in December). That is 24 weeks and 6 days. The answer is 174 days.');
+  assert.equal(fact('How many days between February 30 and March 3?'), null);
+  assert.equal(fact('How many days between June 21, 2026 and March 3, 2026?'), null);
   assert.equal(fact('How old is someone born in 1990?'), 'Someone born in 1990 turns 36 in 2026: 35 before their birthday, 36 after it.');
 });
 
