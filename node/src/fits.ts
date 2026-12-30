@@ -1,7 +1,9 @@
 // `quorum fits`, or from any terminal: curl https://quorumchamber.com/fits/16
 // How much of GLM-5.2 a computer's memory could hold, drawn as all of its 19,200 experts: a column for each of the 75 layers that
 // have them, 256 dots high, and every computer's share in a shade of its own. Sums only: nothing is read, run or sent.
+import { Keeper } from './glm/keeper.ts';
 import { GLM_5_2 } from './model/glm.ts';
+import { POEM } from './poem-calls.ts';
 
 /** The same sums as on the site (web/src/lib/fits.ts): the whole of it is its experts and the part all of them share, and memory is sold in gigabytes of 2^30 bytes. */
 const EXPERT_BYTES = 20_094_976, roomIn = (gb: number) => (gb * 2 ** 30) / 1e9, WHOLE_GB = (GLM_5_2.seats * EXPERT_BYTES) / 1e9 + 18.5, LAYERS = GLM_5_2.layers - GLM_5_2.dense;
@@ -26,6 +28,27 @@ export function sizesIn(said: string): number[] | null {
 export function share(gb: number) {
   const room = roomIn(gb), alone = room >= WHOLE_GB, experts = alone ? GLM_5_2.seats : Math.min(GLM_5_2.seats, Math.floor((room * 1e9) / EXPERT_BYTES));
   return { alone, experts, like: Math.ceil(WHOLE_GB / room) };
+}
+
+/** Of the 600 calls of each word on the poem's second line, the share whose expert is still in a memory with room for `room` of them,
+ * from the words before it, in percent. Which experts stay is what the GLM server's own memory decides (web/src/lib/warm.ts, the same sums). */
+export function readyIn(room: number): number {
+  const picks = Buffer.from(POEM.picks, 'base64'), layers = LAYERS, top = GLM_5_2.topK, per = GLM_5_2.experts, each = layers * top;
+  const keeper = new Keeper(layers, per), here = new Set<number>(), had: number[] = [];
+  for (let at = 0; at + each <= picks.length; at += each) {
+    let found = 0;
+    for (let l = 0; l < layers; l++) {
+      const own = Array.from({ length: top }, (_, k) => l * per + picks[at + l * top + k]), away = own.filter((x) => !here.has(x));
+      keeper.called(own); found += top - away.length;
+      if (room < top) continue;
+      const over = Math.max(0, here.size + away.length - room), may = [...here].filter((x) => !own.includes(x));
+      for (const x of keeper.least(may, over, l)) here.delete(x);
+      for (const x of own) { here.delete(x); here.add(x); }
+    }
+    had.push(found);
+  }
+  const line = had.slice(POEM.second);
+  return Math.round((100 * line.reduce((a, b) => a + b, 0)) / (line.length * POEM.calls));
 }
 
 const n = (x: number) => x.toLocaleString('en-US'), dim = (s: string) => `\x1b[38;5;245m${s}\x1b[0m`, strong = (s: string) => `\x1b[1m${s}\x1b[0m`;
@@ -58,9 +81,12 @@ export function fitsSays(gb: number[], mine = false): string {
   const more = Math.ceil((WHOLE_GB - roomIn(all)) / roomIn(16));
   const lines = alone ? [`${who} could hold all ${seats} experts of GLM-5.2.`]
     : [`${who} could hold ${n(experts)} of GLM-5.2’s ${seats} experts.`, one ? `${like} like it could hold them all.` : `${more} more with 16 GB${more === 1 ? '' : ' each'} could hold the rest.`];
+  const warm = one && !alone;
+  if (warm) lines.push(`With those, ${readyIn(experts)}% of what each word needs would already be in memory.`);
   return ['', ...dots(edges, one ? experts : share(16).experts), '', ...lines.map((l) => `  ${strong(l)}`), '',
     ...[`A dot is one expert, a column is one of ${LAYERS} layers, and every word`, `calls ${GLM_5_2.topK} in each column. All of it takes ${Math.round(WHOLE_GB)} GB, packed to 4 bits.`,
-      'This counts the whole memory as free. Nothing was read or run.'].map((l) => `  ${dim(l)}`),
+      'This counts the whole memory as free. Nothing was read or run.',
+      ...(warm ? ['The share already in it is counted on the calls GLM-5.2 made for', 'two lines of a poem, over the second line.'] : [])].map((l) => `  ${dim(l)}`),
     '', `  Add your friends: https://quorumchamber.com/together/#${gb.map(Math.round).join('~')}`, ''].join('\n');
 }
 

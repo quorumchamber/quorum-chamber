@@ -234,7 +234,7 @@ npx quorumchamber fits
 npx quorumchamber fits 16,24,64
 ```
 
-It draws all 19,200 experts of GLM-5.2, a dot for each, with this computer's share lit, and says how many like it could hold the whole model. It is a sum over the size of your memory, counted as if all of it were free. Nothing is read, run or sent, and GLM-5.2's seats aren't open yet.
+It draws all 19,200 experts of GLM-5.2, a dot for each, with this computer's share lit, and says how many like it could hold the whole model. When it holds only part, it also says how much of what each word needs would already be in memory: on a 24 GB laptop, 45%. That share is counted on the calls GLM-5.2 really made for two lines of a poem, as on [quorumchamber.com/poem](https://quorumchamber.com/poem/#warm). It is a sum over the size of your memory, counted as if all of it were free. Nothing is read, run or sent, and GLM-5.2's seats aren't open yet.
 
 ## Check GLM-5.2 against Solana yourself
 
