@@ -27,6 +27,9 @@
 
 .calcRow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: var(--s8); align-items: center; }
 .calcRow .intro { margin-bottom: 0; }
+.filmRow { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: var(--s8); align-items: center; }
+.filmRow .intro { margin-bottom: 0; }
+.film { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: var(--r-lg); border: 1px solid var(--line-2); background: #070a11; }
 .tryRow { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: var(--s8); align-items: center; scroll-margin-top: 96px; }
 .tryRow .intro { margin-bottom: 0; }
 
@@ -74,8 +77,8 @@
   .head { padding: var(--s9) 0 var(--s8); }
   .photo::after { background: linear-gradient(180deg, rgba(5, 8, 14, 0.55) 0%, rgba(5, 8, 14, 0.82) 30%, rgba(5, 8, 14, 0.9) 70%, var(--void) 100%); }
   .block { margin-top: var(--s9); }
-  .need, .rules, .calcRow, .tryRow, .faqRow { grid-template-columns: minmax(0, 1fr); }
-  .calcRow, .tryRow, .faqRow { gap: var(--s5); }
+  .need, .rules, .calcRow, .tryRow, .faqRow, .filmRow { grid-template-columns: minmax(0, 1fr); }
+  .calcRow, .tryRow, .faqRow, .filmRow { gap: var(--s5); }
   .tryRow .intro { order: -1; }
   .faqRow .intro { position: static; }
   .step { grid-template-columns: minmax(0, 1fr); gap: var(--s3); }

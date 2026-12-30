@@ -185,6 +185,15 @@ export default function SeatPage() {
           </div>
         </header>
 
+        <section className={`wrap ${s.block} ${s.filmRow}`}>
+          <div className={s.intro}>
+            <p className="kicker">In 31 seconds</p>
+            <h2 className="display"><Words>Why a seat here</Words> <span className="lit"><Words>is different.</Words></span></h2>
+            <p className="lede">GLM-5.2 needs 404 GB, so it is cut into 19,200 seats, each small enough for a browser tab. The seats open today are the live model’s: hold the token, press one button, leave the tab open. Every reply a seat gives is checked byte for byte.</p>
+          </div>
+          <video className={s.film} src="/guide-31s.mp4" poster="/guide-poster.jpg" controls playsInline preload="none" width={1280} height={720} />
+        </section>
+
         <section className={`wrap ${s.block}`}>
           <div className={s.intro}>
             <p className="kicker">Right now</p>
