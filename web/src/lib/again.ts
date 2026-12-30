@@ -55,3 +55,12 @@ export function rulerOf(): (word: string) => number {
   c.font = `500 100px ${getComputedStyle(document.body).fontFamily}`;
   return (w) => c.measureText(w).width / 100 - 0.018 * w.length;
 }
+
+/** The longest question a post carries whole; a longer one is cut at a word. */
+const POSTED = 100;
+/** A post on X with the question and the link that has the model write the same answer again. */
+export function postOf(asked: string, link: string): string {
+  const cut = asked.length <= POSTED ? asked : `${asked.slice(0, POSTED).replace(/\s+\S*$/, '')}…`;
+  const text = `Asked the open model @quorumchamber splits across ordinary machines:\n\n“${cut}”\n\nOpen the link and it writes the same answer again, word for word.`;
+  return `https://x.com/intent/post?text=${encodeURIComponent(text)}&url=${encodeURIComponent(link)}`;
+}

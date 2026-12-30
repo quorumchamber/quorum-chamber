@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import REF from '@/data/reference.json';
-import { linkOf, marksOf, MOST, newSeed, rulerOf, toldFor } from '@/lib/again';
+import { linkOf, marksOf, MOST, newSeed, postOf, rulerOf, toldFor } from '@/lib/again';
 import { brand } from '@/lib/brand';
 import { leaveTold } from '@/lib/carry';
 import { takeAsk, takeProject, takeText, type Project } from '@/lib/ask';
@@ -90,12 +90,19 @@ function offIn(turns: readonly Turn[], ti: number): Brought | null {
 /** The first answer of a talk has nothing before it, so a link can have the model write it again for somebody else. */
 function Resend({ q, t }: { q: string; t: BotTurn }) {
   const [copied, setCopied] = useState(false);
+  const asked = q.trim();
+  const link = useMemo(() => `${brand.site}${linkOf({ q: asked, seed: t.seed, max: MOST, print: t.done!.fingerprint, marks: marksOf(wordsOf(t.toks).map((w) => w.text), rulerOf()), told: toldFor(asked) })}`, [asked, t]);
   const copy = () => {
-    const link = `${brand.site}${linkOf({ q: q.trim(), seed: t.seed, max: MOST, print: t.done!.fingerprint, marks: marksOf(wordsOf(t.toks).map((w) => w.text), rulerOf()), told: toldFor(q.trim()) })}`;
     void navigator.clipboard?.writeText(link).then(() => { setCopied(true); step('linked'); window.setTimeout(() => setCopied(false), 1800); }, () => {});
   };
-  return <button type="button" onClick={copy} title="Whoever opens it sees the model write this answer again, word for word">{copied ? 'Copied' : 'Copy a link that answers it again'}</button>;
+  return (
+    <>
+      <button type="button" onClick={copy} title="Whoever opens it sees the model write this answer again, word for word">{copied ? 'Copied' : 'Copy a link that answers it again'}</button>
+      <a href={postOf(asked, link)} target="_blank" rel="noopener noreferrer" onClick={() => step('answerpost')} title="Opens X with your question and that link in a post you can still change">Post it on X</a>
+    </>
+  );
 }
+
 
 /** A question this many tokens long is shown being read. */
 const LONG = 128;

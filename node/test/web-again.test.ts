@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-const { checkOf, linkOf, marksOf, messagesOf, newSeed, readLink, TEMPERATURE, MOST, toldFor } = await import(new URL('../../web/src/lib/again.ts', import.meta.url).href);
+const { checkOf, linkOf, marksOf, messagesOf, newSeed, postOf, readLink, TEMPERATURE, MOST, toldFor } = await import(new URL('../../web/src/lib/again.ts', import.meta.url).href);
 const words = '"Keep shining. Your light guides ships safely to shore."'.split(' '), print = 'c2582214d7cfaccf31268ce0812b104f275df11d1e206ec9e9212a97548cf0d0';
 const run = { q: 'What would you tell a lighthouse keeper, 100% & more #1?', seed: 'k3n8x2', max: 160, print, marks: marksOf(words, (w: string) => w.length / 2), told: 'plain' };
 
@@ -54,4 +54,21 @@ test('seeds are ones the floor takes, and the page asks the way the live page do
   // It asks for longer answers than a link does, so a link is offered for those that are no longer than one may be (test/long.test.ts).
   assert.ok(live.includes('t.toks.length <= MOST && <Resend') && live.includes('max: MOST'));
   assert.equal(MOST, 160);
+});
+
+test('a post on X carries the question, our name and the link that answers it again', () => {
+  const link = 'https://quorumchamber.com/again/#q=x';
+  const url = new URL(postOf('What is a mixture-of-experts model?', link));
+  assert.equal(url.origin + url.pathname, 'https://x.com/intent/post');
+  assert.equal(url.searchParams.get('url'), link);
+  const text = url.searchParams.get('text')!;
+  assert.ok(text.includes('“What is a mixture-of-experts model?”'), text);
+  assert.ok(text.includes('@quorumchamber'), text);
+  assert.ok(!text.includes(link), 'the link goes once, as the url');
+  const long = 'Why do the ' + 'very '.repeat(40) + 'long questions get cut?';
+  const cut = new URL(postOf(long, link)).searchParams.get('text')!.match(/“(.*)”/s)![1];
+  assert.ok(cut.endsWith('…') && cut.length <= 101 && !/\s…$/.test(cut), cut);
+  assert.ok(long.startsWith(cut.slice(0, -1)), 'cut at a word, from the start');
+  const total = new URL(postOf(long, link)).searchParams.get('text')!.length + 1 + 23;
+  assert.ok(total <= 280, `fits in a post with the link: ${total}`);
 });
