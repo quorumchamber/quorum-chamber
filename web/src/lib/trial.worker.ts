@@ -31,7 +31,7 @@ function quickest(blob: Uint8Array): Kernel {
 
 /** A card is slow to start and quick once busy, so it gets as many calls at once as it can answer in a blink. */
 async function onCard(ms: number) {
-  const MOST = 64, BLINK = 40, card = await Card.open(MOST);
+  const MOST = 256, BLINK = 80, card = await Card.open(MOST);
   if (!card) return page.postMessage({ at: 'none' });
   const seat = card.hold(madeUpSeat()), first = await print((await card.answer(seat, [input]))[0]);
   let some = 8;
