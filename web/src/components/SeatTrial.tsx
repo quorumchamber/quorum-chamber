@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RIGHT } from '@/lib/trial';
+import { best, drawTrial, lines, told, type Ran } from '@/lib/trial-picture';
 import { ask, hire as worker, room } from '@/lib/trialRun';
+import { Picture } from './Picture';
 import { Roll } from './Roll';
 import s from './SeatTrial.module.css';
 
@@ -60,9 +62,12 @@ export function SeatTrial() {
   const running = st.at === 'one' || st.at === 'all' || st.at === 'card' ? st : null, busy = st.at === 'load' || !!running;
   const r = st.at === 'done' ? st.r : null, agree = r?.print === RIGHT && (!r.card || r.card.print === RIGHT);
   const says = st.at === 'load' ? 'Making a 20 MB seat' : st.at === 'one' ? 'Answering on one core' : st.at === 'all' ? `Answering on ${st.cores} cores` : st.at === 'card' ? 'Now the graphics card, if this browser will lend it' : st.at === 'error' ? 'This browser couldn’t run it. A current Chrome, Edge, Firefox or Safari can.' : r ? '6,144 numbers in and 6,144 out, every call' : 'Takes a few seconds';
-  const post = r && `https://x.com/intent/post?text=${encodeURIComponent(`My computer just worked a GLM-5.2 size seat in a browser tab.\n\n${(1000 / r.one).toFixed(2)} ms a call\n${n(r.all)} calls a second${r.cores > 1 ? ` on ${r.cores} cores` : ''}${r.card && agree ? `\n${n(r.card.rate)} on the graphics card, same bytes` : ''}\n\nWhat does yours do? @quorumchamber`)}&url=${encodeURIComponent('https://quorumchamber.com/seat/#try')}`;
+  const ran: Ran | null = r && { one: r.one, all: r.all, cores: r.cores, card: r.card && { rate: r.card.rate }, print: r.print === RIGHT && r.card ? r.card.print : r.print, same: agree };
+  const draw = useCallback((c: HTMLCanvasElement, face: string, mono: string) => { if (ran) drawTrial(c, ran, face, mono); }, [st]);
+  const top = ran && best(ran);
 
   return (
+    <>
     <div className={`panel ${s.trial}`}>
       <div className={s.top}>
         <p className={s.count}>
@@ -79,8 +84,14 @@ export function SeatTrial() {
         <div><dt>Graphics card</dt><dd className="num">{r?.card ? <Roll live value={n(r.card.rate)} /> : '–'}</dd><dd className={s.small}>{r && !r.card ? 'not offered by this browser' : 'calls a second'}</dd></div>
         <div><dt>Fingerprint of its answer</dt><dd className={s.print}>{r ? (r.print === RIGHT && r.card ? r.card.print : r.print) : '–'}</dd><dd className={`${s.small} ${agree ? s.same : ''}`}>{r ? (agree ? (r.card ? 'the same from both, and from our node' : 'same bytes as our own node') : 'differs from our own node') : 'should match our own node'}</dd></div>
       </dl>
-      {post && <a className={`btn btn-ghost ${s.post}`} href={post} target="_blank" rel="noreferrer">Post your result</a>}
       <p className="note">The numbers in this seat are made up, in the exact shape of a GLM-5.2 expert. It measures the work and isn’t GLM-5.2 answering. A real call also crosses the internet, which usually takes longer than the arithmetic.</p>
     </div>
+    {ran && top && (
+      <Picture className={`panel ${s.picture}`} draw={draw} name={`quorum-seat-${Math.round(top.rate)}.png`} url="https://quorumchamber.com/seat/#try" title="Post your numbers" note="Drawn in this tab from your run. Nothing was sent anywhere."
+        label={`A seat the size of GLM-5.2's: ${lines(ran).join(', ')}.`} text={told(ran)}>
+        Your three numbers on one card, with the fingerprint of the answer. Run it on another computer and see which one wins.
+      </Picture>
+    )}
+    </>
   );
 }

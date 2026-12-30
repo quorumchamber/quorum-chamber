@@ -15,10 +15,10 @@
 .out dd.print { font-family: var(--mono); font-weight: 400; letter-spacing: 0; font-size: 18px; line-height: 1; min-height: clamp(26px, 2.3vw, 36px); display: flex; align-items: center; }
 .out dd.small { font-family: var(--sans); font-weight: 400; letter-spacing: 0; font-size: 13px; line-height: 1.4; color: var(--text-3); }
 .out dd.same { color: var(--ok); }
-.post { align-self: flex-start; margin-bottom: var(--s5); }
 .trial :global(.note) { margin: auto 0 0; }
 @media (max-width: 960px) {
   .trial { padding: var(--s5); }
   .out dd { font-size: 24px; }
   .out dd.print { font-size: 16px; }
 }
+.picture { grid-column: 1 / -1; order: 1; margin-top: 0; }
