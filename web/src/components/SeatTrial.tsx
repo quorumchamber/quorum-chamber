@@ -17,6 +17,8 @@ const n = (v: number) => Math.round(v).toLocaleString('en-US');
 
 export function SeatTrial() {
   const [st, setSt] = useState<State>({ at: 'idle' });
+  const [beat, setBeat] = useState(0);
+  useEffect(() => { const v = Number(new URLSearchParams(window.location.search).get('beat')); if (Number.isFinite(v) && v >= 1 && v <= 1e7) setBeat(Math.round(v)); }, []);
   const crew = useRef<Worker[]>([]);
   const turn = useRef(0);
   const dismiss = () => { for (const w of crew.current) w.terminate(); crew.current = []; };
@@ -64,11 +66,13 @@ export function SeatTrial() {
   const says = st.at === 'load' ? 'Making a 20 MB seat' : st.at === 'one' ? 'Answering on one core' : st.at === 'all' ? `Answering on ${st.cores} cores` : st.at === 'card' ? 'Now the graphics card, if this browser will lend it' : st.at === 'error' ? 'This browser couldn’t run it. A current Chrome, Edge, Firefox or Safari can.' : r ? '6,144 numbers in and 6,144 out, every call' : 'Takes a few seconds';
   const ran: Ran | null = r && { one: r.one, all: r.all, cores: r.cores, card: r.card && { rate: r.card.rate }, print: r.print === RIGHT && r.card ? r.card.print : r.print, same: agree };
   const draw = useCallback((c: HTMLCanvasElement, face: string, mono: string) => { if (ran) drawTrial(c, ran, face, mono); }, [st]);
-  const top = ran && best(ran);
+  const top = ran && best(ran), won = !!top && !!beat && agree && top.rate > beat;
+  const dare = !beat ? null : !top ? `A friend’s computer did ${n(beat)} seat calls a second. Press Run a seat and try to beat it.` : !agree ? 'This answer didn’t match our node’s bytes, so the run doesn’t count. Try it again.' : won ? `You beat your friend’s ${n(beat)} by ${n(top.rate - beat)} calls a second.` : `Your friend’s ${n(beat)} is still ahead, by ${n(beat - top.rate)} calls a second.`;
 
   return (
     <>
     <div className={`panel ${s.trial}`}>
+      {dare && <p className={`${s.dare} ${won ? s.won : ''}`} role="status">{dare}</p>}
       <div className={s.top}>
         <p className={s.count}>
           <span className="num">{r ? (1000 / r.one).toFixed(2) : running ? n(running.calls) : '0'}</span>
@@ -87,9 +91,9 @@ export function SeatTrial() {
       <p className="note">The numbers in this seat are made up, in the exact shape of a GLM-5.2 expert. It measures the work and isn’t GLM-5.2 answering. A real call also crosses the internet, which usually takes longer than the arithmetic.</p>
     </div>
     {ran && top && (
-      <Picture className={`panel ${s.picture}`} draw={draw} name={`quorum-seat-${Math.round(top.rate)}.png`} url="https://quorumchamber.com/seat/#try" title="Post your numbers" note="Drawn in this tab from your run. Nothing was sent anywhere."
-        label={`A seat the size of GLM-5.2's: ${lines(ran).join(', ')}.`} text={told(ran)}>
-        Your three numbers on one card, with the fingerprint of the answer. Run it on another computer and see which one wins.
+      <Picture className={`panel ${s.picture}`} draw={draw} name={`quorum-seat-${Math.round(top.rate)}.png`} url={`https://quorumchamber.com/seat/?beat=${Math.round(top.rate)}#try`} title="Post your numbers" note="Drawn in this tab from your run. Nothing was sent anywhere."
+        label={`A seat the size of GLM-5.2's: ${lines(ran).join(', ')}.`} text={told(ran, won ? beat : 0)}>
+        Your three numbers on one card, with the fingerprint of the answer. The link that goes with it dares whoever opens it to beat your {n(top.rate)}.
       </Picture>
     )}
     </>

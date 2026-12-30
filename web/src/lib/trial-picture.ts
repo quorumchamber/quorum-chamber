@@ -19,7 +19,7 @@ export const lines = (r: Ran): string[] => {
 };
 
 /** The words that go with the picture in a post. */
-export const told = (r: Ran): string => `My computer just worked a GLM-5.2 size seat in a browser tab.\n\n${lines(r).join('\n')}\n\nWhat does yours do? @quorumchamber`;
+export const told = (r: Ran, beat = 0): string => `My computer just worked a GLM-5.2 size seat in a browser tab.\n\n${lines(r).join('\n')}${beat ? `\n\nThat beats a friend’s ${n(beat)}.` : ''}\n\nCan yours beat it? @quorumchamber`;
 
 export function drawTrial(c: HTMLCanvasElement, r: Ran, face: string, mono: string): void {
   c.width = W; c.height = H;
