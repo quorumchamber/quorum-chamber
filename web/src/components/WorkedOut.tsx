@@ -6,6 +6,7 @@ const BY: Record<Worked['by'], string> = {
   sum: 'Worked out by your browser, and handed to the model with the question.',
   size: 'Compared by your browser, and handed to the model with the question.',
   date: 'From your computer’s clock, and handed to the model with the question.',
+  prime: 'Checked by your browser, and handed to the model with the question.',
 };
 
 /** Under a question that a small model tends to get wrong and any computer gets right: what the browser worked out for it. */

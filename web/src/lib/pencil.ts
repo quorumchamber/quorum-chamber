@@ -1,9 +1,9 @@
-// What a small model gets wrong and any computer gets right: counting letters, sums, which of two numbers is bigger, today's
-// date. The reader's own browser works it out while the question is in the box and hands the result over with it. Only a
+// What a small model gets wrong and any computer gets right: counting letters, sums, which of two numbers is bigger, primes and
+// factors, today's date. The reader's own browser works it out while the question is in the box and hands the result over with it. Only a
 // question that is nothing else is taken: anything with a story around the numbers goes to the model as it was typed.
 
 export type Worked = {
-  by: 'count' | 'sum' | 'size' | 'date';
+  by: 'count' | 'sum' | 'size' | 'date' | 'prime';
   /** What the model is given, as a sentence. */ fact: string;
   /** The same for the eye: letters with the counted ones marked, or a line. */
   show: { word: string; at: number[]; says: string } | { line: string };
@@ -136,6 +136,141 @@ function bigger(q: string): Worked | null {
   return { by: 'size', fact: m === 2 ? (yes ? `Yes, ${a} is ${word} than ${b}.` : `No, ${a} is not ${word} than ${b}. ${a} is ${other} than ${b}.`) : small ? `The answer is ${lo}. It is ${word} than ${hi}.` : line, show: { line: `${hi} − ${lo} = ${by}` } };
 }
 
+// ---- whole numbers: primes, factors, divisors, common divisors, factorials
+
+const W = String.raw`(\d{1,3}(?:,\d{3})+|\d+)`, whole = (t: string) => BigInt(t.replace(/,/g, ''));
+const LARGEST = 10n ** 24n, FACTORED = 10n ** 18n;
+const powmod = (b: bigint, e: bigint, m: bigint) => { let r = 1n; for (b %= m; e > 0n; e >>= 1n) { if (e & 1n) r = (r * b) % m; b = (b * b) % m; } return r; };
+const WITNESSES = [2n, 3n, 5n, 7n, 11n, 13n, 17n, 19n, 23n, 29n, 31n, 37n, 41n];
+/** Sure for every number below 3.3 × 10^24: Miller–Rabin with the first thirteen primes as witnesses. */
+export function isPrime(n: bigint): boolean {
+  if (n < 2n) return false;
+  for (const p of WITNESSES) { if (n === p) return true; if (n % p === 0n) return false; }
+  let d = n - 1n, s = 0;
+  while (!(d & 1n)) { d >>= 1n; s++; }
+  next: for (const a of WITNESSES) {
+    let x = powmod(a, d, n);
+    if (x === 1n || x === n - 1n) continue;
+    for (let i = 1; i < s; i++) { x = (x * x) % n; if (x === n - 1n) continue next; }
+    return false;
+  }
+  return true;
+}
+/** One factor of a number that is not prime (Pollard's rho). */
+function rho(n: bigint): bigint {
+  if (!(n & 1n)) return 2n;
+  for (let c = 1n; ; c++) {
+    let x = 2n, y = 2n, d = 1n;
+    const f = (v: bigint) => (v * v + c) % n;
+    while (d === 1n) { x = f(x); y = f(f(y)); d = gcd(abs(x - y), n); }
+    if (d !== n) return d;
+  }
+}
+/** The primes of n, smallest first, each with how often it goes in. */
+export function primesOf(n: bigint): [bigint, number][] {
+  const got = new Map<bigint, number>(), add = (p: bigint) => got.set(p, (got.get(p) ?? 0) + 1);
+  for (let p = 2n; p < 1000n && p * p <= n; p += p === 2n ? 1n : 2n) while (n % p === 0n) { add(p); n /= p; }
+  const split = (m: bigint): void => { if (m === 1n) return; if (isPrime(m)) { add(m); return; } const d = rho(m); split(d); split(m / d); };
+  split(n);
+  return [...got].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+}
+/** Years and other short numbers are written the way people type them: 2027, not 2,027. */
+const big = (n: bigint) => (n < 10000n ? String(n) : commas(n));
+const UP = '⁰¹²³⁴⁵⁶⁷⁸⁹', up = (k: number) => [...String(k)].map((c) => UP[Number(c)]).join('');
+const product = (ps: [bigint, number][], eye = false) => ps.map(([p, k]) => (k === 1 ? big(p) : eye ? `${big(p)}${up(k)}` : `${big(p)}^${k}`)).join(' × ');
+const names = (a: string[]) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`);
+const divisorCount = (ps: [bigint, number][]) => ps.reduce((n, [, k]) => n * (k + 1), 1);
+function divisors(ps: [bigint, number][]): bigint[] {
+  let all = [1n];
+  for (const [p, k] of ps) all = all.flatMap((d) => Array.from({ length: k + 1 }, (_, i) => d * p ** BigInt(i)));
+  return all.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+}
+const ordinal = (n: number) => `${big(BigInt(n))}${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
+const MOST_NTH = 200_000;
+function nthPrime(k: number): number {
+  const top = Math.max(30, Math.ceil(k * (Math.log(k) + Math.log(Math.log(k + 2)) + 1))), sieve = new Uint8Array(top + 1);
+  for (let i = 2, seen = 0; i <= top; i++) {
+    if (sieve[i]) continue;
+    if (++seen === k) return i;
+    for (let j = i * i; j <= top; j += i) sieve[j] = 1;
+  }
+  throw new Error('sieve too short');
+}
+
+const IS = String.raw`^(?:is|isn't|is not)(?: the number)? ${W}(?: a)? (prime|composite)(?: number)?(?: or (?:not|composite|prime))?$|^${W} (?:a )?(prime|composite)(?: number)?$`;
+const FACTORS = String.raw`^(?:what(?:'s| is| are) |find |list |give me |tell me )?(?:all )?(?:the )?(prime factors|prime factorization|prime factorisation|factors|divisors)(?: of)? ${W}$|^(?:factor|factorize|factorise|factorize the number|factor the number) ${W}$`;
+const HOW_MANY = String.raw`^how many (?:positive )?(divisors|factors|prime factors)(?: does| are there in| are there of| are in| are there for| has| of| in)? (?:the number )?${W}(?: have| has)?$`;
+const COMMON = String.raw`^(?:what(?:'s| is) |find |calculate |compute )?(?:the )?(greatest common divisor|greatest common factor|highest common factor|gcd|gcf|hcf|least common multiple|lowest common multiple|lcm)(?: of| for| between)? ${W}(?:,? and |, | & )${W}$|^(gcd|gcf|hcf|lcm) ?\(${W}, ?${W}\)$`;
+const FACT = String.raw`^(?:what(?:'s| is) |calculate |compute )?(?:the )?(?:factorial of ${W}|${W} factorial)$`;
+const NTH = String.raw`^(?:what(?:'s| is) )?the (\d{1,3}(?:,\d{3})*|\d+)(?:st|nd|rd|th) prime(?: number)?$`;
+const AFTER = String.raw`^(?:what(?:'s| is) )?the (?:next|first|smallest) prime(?: number)? (?:after|bigger than|larger than|greater than|above) ${W}$`;
+
+/** A question about a whole number that a sieve or a division settles, or null. `raw`: as it was typed, for "17!". */
+function numbers(q: string, raw: string): Worked | null {
+  const bang = /^(?:what(?:'s| is) )?(\d{1,3})!\s*\??$/i.exec(raw.trim()), fact = new RegExp(FACT).exec(q), f = bang?.[1] ?? fact?.[1] ?? fact?.[2];
+  if (f) {
+    const n = Number(f);
+    if (n > 200) return null;
+    let v = 1n;
+    for (let i = 2n; i <= BigInt(n); i++) v *= i;
+    const line = `${n}! = ${big(v)}`;
+    return { by: 'prime', fact: `${line}. The answer is ${big(v)}.`, show: { line } };
+  }
+  const is = new RegExp(IS).exec(q);
+  if (is) {
+    const n = whole(is[1] ?? is[3]), composite = (is[2] ?? is[4]) === 'composite';
+    if (n > LARGEST) return null;
+    // Said plainly in a sentence ("1 is not a prime number"), the model still answered yes now and then; flagged like this it
+    // followed in 9 of 9.
+    const say = (prime: boolean, why: string) => ({ by: 'prime' as const, fact: `Checked by computer: ${big(n)} is ${composite ? (prime ? 'NOT a composite number, it is a prime number' : 'a composite number, NOT a prime') : prime ? 'a prime number' : 'NOT a prime number'} (${why}).` });
+    if (n < 2n) return { ...say(false, `a prime needs exactly two divisors, 1 and itself, and ${big(n)} has ${n === 1n ? 'only one' : 'infinitely many'}`), ...(composite ? { fact: `Checked by computer: ${big(n)} is NOT a composite number, and NOT a prime number either (both start above 1).` } : {}), show: { line: `${big(n)} is not prime` } };
+    if (isPrime(n)) {
+      const r = root(n);
+      return { ...say(true, n === 2n ? 'it is the only even prime' : n < 4n ? 'its only divisors are 1 and itself' : `no whole number from 2 to ${big(r)} divides it`), show: { line: n < 4n ? `${big(n)} is prime` : `${big(n)} is prime: nothing from 2 to ${big(r)} divides it` } };
+    }
+    if (n > FACTORED) { const p = primesOf(n)[0][0]; return { ...say(false, `${big(p)} divides it`), show: { line: `${big(n)} = ${big(p)} × ${big(n / p)}` } }; }
+    const ps = primesOf(n);
+    return { ...say(false, `${big(n)} = ${product(ps)}`), show: { line: `${big(n)} = ${product(ps, true)}, not prime` } };
+  }
+  const fs = new RegExp(FACTORS).exec(q), hm = new RegExp(HOW_MANY).exec(q);
+  if (fs || hm) {
+    const what = fs ? (fs[1] ?? 'prime factors') : hm![1], n = whole(fs ? (fs[2] ?? fs[3]) : hm![2]);
+    if (n < 2n || n > FACTORED) return null;
+    const ps = primesOf(n), line = `${big(n)} = ${product(ps, true)}`, primes = ps.map(([p]) => big(p));
+    if (/^prime/.test(what)) {
+      const count = hm ? ` It has ${ps.length} different prime factor${ps.length === 1 ? '' : 's'}.` : '';
+      return { by: 'prime', fact: ps.length === 1 && ps[0][1] === 1 ? `${big(n)} is a prime number, so its only prime factor is ${big(n)} itself.` : `${big(n)} = ${product(ps)}, so its prime factors are ${names(primes)}.${count}`, show: { line } };
+    }
+    const k = divisorCount(ps), all = k <= 48 ? divisors(ps).map(big) : null;
+    const list = all ? ` They are ${names(all)}.` : '';
+    return { by: 'prime', fact: `${big(n)} = ${product(ps)}, so it has ${k} ${what}.${list}`, show: { line: `${line} · ${k} ${what}` } };
+  }
+  const c = new RegExp(COMMON).exec(q);
+  if (c) {
+    const kind = (c[1] ?? c[4]).toLowerCase(), a = whole(c[2] ?? c[5]), b = whole(c[3] ?? c[6]);
+    if (!a || !b || a > FACTORED || b > FACTORED) return null;
+    const g = gcd(a, b), least = /least|lowest|lcm/.test(kind), name = least ? 'least common multiple' : /factor|gcf|hcf/.test(kind) ? (/highest|hcf/.test(kind) ? 'highest common factor' : 'greatest common factor') : 'greatest common divisor';
+    if (least) { const l = (a / g) * b; return { by: 'prime', fact: `The least common multiple of ${big(a)} and ${big(b)} is ${big(l)}: ${big(l)} = ${big(a)} × ${big(l / a)} = ${big(b)} × ${big(l / b)}.`, show: { line: `lcm(${big(a)}, ${big(b)}) = ${big(l)}` } }; }
+    return { by: 'prime', fact: `The ${name} of ${big(a)} and ${big(b)} is ${big(g)}: ${big(a)} = ${big(g)} × ${big(a / g)} and ${big(b)} = ${big(g)} × ${big(b / g)}.`, show: { line: `gcd(${big(a)}, ${big(b)}) = ${big(g)}` } };
+  }
+  const nth = new RegExp(NTH).exec(q);
+  if (nth) {
+    const k = Number(nth[1].replace(/,/g, ''));
+    if (k < 1 || k > MOST_NTH) return null;
+    const p = nthPrime(k);
+    return { by: 'prime', fact: `The ${ordinal(k)} prime number is ${big(BigInt(p))}, counting 2 as the first.`, show: { line: `prime no. ${big(BigInt(k))} = ${big(BigInt(p))}` } };
+  }
+  const after = new RegExp(AFTER).exec(q);
+  if (after) {
+    const n = whole(after[1]);
+    if (n > FACTORED) return null;
+    let p = n + 1n;
+    while (!isPrime(p)) p++;
+    return { by: 'prime', fact: `The next prime number after ${big(n)} is ${big(p)}.`, show: { line: `next prime after ${big(n)}: ${big(p)}` } };
+  }
+  return null;
+}
+
 // ---- letters
 
 const nth = (n: number) => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
@@ -222,7 +357,7 @@ export function workOut(typed: string, now = new Date(), before?: Worked): Worke
   const t = typed.trim().replace(/[\s?!.]+$/, '').replace(/[‘’]/g, "'").replace(/^(?:and|so|ok|okay|then)[, ]+(?=how |what |which |is |spell )/i, '');
   if (!t || t.length > 480 || t.includes('\n')) return null;
   const q = t.toLowerCase().replace(/\s+/g, ' ');
-  return letters(t.replace(/\s+/g, ' '), before && 'word' in before.show && !/\s/.test(before.show.word) ? before.show.word : null) ?? dates(q, t.replace(/\s+/g, ' '), now) ?? bigger(q) ?? sums(q);
+  return letters(t.replace(/\s+/g, ' '), before && 'word' in before.show && !/\s/.test(before.show.word) ? before.show.word : null) ?? dates(q, t.replace(/\s+/g, ' '), now) ?? bigger(q) ?? numbers(q, typed) ?? sums(q);
 }
 
 /** The question the way it goes to the model: what was worked out stands before it. Behind it, the model takes it for a joke or a next question. */

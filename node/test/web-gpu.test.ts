@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { SeatMemory, sumsJs, type Q4Matrix } from '../src/glm/q4.ts';
 import { ACT_MAX, type QBatch } from '../src/real/arena.ts';
 
-const { sideBySide, whole } = await import(new URL('../../web/src/lib/gpu.ts', import.meta.url).href);
+const { LANES, sideBySide, whole } = await import(new URL('../../web/src/lib/gpu.ts', import.meta.url).href);
 const BLOCK = 64;
 
 /** The shader's steps for one row and one call, with every number kept to the width the shader has. */
@@ -13,9 +13,9 @@ function row(mem: SeatMemory, m: Q4Matrix, xs: Float32Array, r: number, k: numbe
   const blocks = m.cols / BLOCK, w = mem.u8(m.w, (m.rows * m.cols) / 2), s = mem.u8(m.s, (m.rows * m.cols * 2) / BLOCK);
   let low = 0, rough = 0;
   for (let b = 0; b < blocks; b++) {
-    let sum = -xs[(m.cols + b) * 4 + k];
+    let sum = -xs[(m.cols + b) * LANES + k];
     for (let c = 0; c < BLOCK; c++) {
-      const byte = w[(r * m.cols + b * BLOCK) / 2 + (c >> 5) * 16 + (c & 15)] ^ 0x88, next = sum + (c & 16 ? byte >> 4 : byte & 15) * xs[(b * BLOCK + c) * 4 + k];
+      const byte = w[(r * m.cols + b * BLOCK) / 2 + (c >> 5) * 16 + (c & 15)] ^ 0x88, next = sum + (c & 16 ? byte >> 4 : byte & 15) * xs[(b * BLOCK + c) * LANES + k];
       assert.ok(Math.abs(next) < 2 ** 24, 'an f32 holds every whole number up to here');
       assert.equal(Math.fround(next), next);
       sum = next;
@@ -43,7 +43,7 @@ for (const [rows, cols] of [[4, 6144], [4, 2048]]) test(`a shader's 32 bits give
 
 test('a call that isn’t there is answered with nothing', () => {
   const xs = sideBySide([{ q: new Int16Array(128).fill(3), scale: 1 }], 0, 128);
-  assert.equal(xs.length, (128 + 2) * 4);
-  assert.deepEqual([...xs.subarray(0, 4)], [3, 0, 0, 0]);
-  assert.deepEqual([...xs.subarray(128 * 4, 128 * 4 + 4)], [8 * 64 * 3, 0, 0, 0]);
+  assert.equal(xs.length, (128 + 2) * LANES);
+  assert.deepEqual([...xs.subarray(0, LANES)], [3, ...Array(LANES - 1).fill(0)]);
+  assert.deepEqual([...xs.subarray(128 * LANES, 128 * LANES + LANES)], [8 * 64 * 3, ...Array(LANES - 1).fill(0)]);
 });

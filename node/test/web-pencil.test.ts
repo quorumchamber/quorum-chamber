@@ -62,3 +62,43 @@ test('nothing typed can keep it busy', () => {
   for (const q of ['('.repeat(470) + '1', '1+'.repeat(230) + '1', `how many a's in ${'a'.repeat(400)}`, `how many words in this sentence: ${'a '.repeat(200)}`, '9'.repeat(400) + ' * 9', '2^200^200', `how many ${'letters '.repeat(50)}in x`, `"${'’'.repeat(300)}`]) workOut(q, NOW);
   assert.ok(performance.now() - t < 200, `${performance.now() - t} ms`);
 });
+
+test('whole numbers: primes, factors, divisors, common divisors and factorials are worked out exactly', () => {
+  const cases: [string, string][] = [
+    ['Is 2027 a prime number?', 'Checked by computer: 2027 is a prime number (no whole number from 2 to 45 divides it).'],
+    ['is 2027 prime', 'Checked by computer: 2027 is a prime number (no whole number from 2 to 45 divides it).'],
+    ['Is 2027 a composite number?', 'Checked by computer: 2027 is NOT a composite number, it is a prime number (no whole number from 2 to 45 divides it).'],
+    ['Is 221 composite?', 'Checked by computer: 221 is a composite number, NOT a prime (221 = 13 × 17).'],
+    ['Is 221 a prime number?', 'Checked by computer: 221 is NOT a prime number (221 = 13 × 17).'],
+    ['Is 561 prime?', 'Checked by computer: 561 is NOT a prime number (561 = 3 × 11 × 17).'],
+    ['Is 1 prime?', 'Checked by computer: 1 is NOT a prime number (a prime needs exactly two divisors, 1 and itself, and 1 has only one).'],
+    ['Is 2 a prime number?', 'Checked by computer: 2 is a prime number (it is the only even prime).'],
+    ['Is 1,000,003 prime?', 'Checked by computer: 1,000,003 is a prime number (no whole number from 2 to 1000 divides it).'],
+    ['What are the prime factors of 360?', '360 = 2^3 × 3^2 × 5, so its prime factors are 2, 3 and 5.'],
+    ['Prime factorization of 600851475143', '600,851,475,143 = 71 × 839 × 1471 × 6857, so its prime factors are 71, 839, 1471 and 6857.'],
+    ['What are the factors of 36?', '36 = 2^2 × 3^2, so it has 9 factors. They are 1, 2, 3, 4, 6, 9, 12, 18 and 36.'],
+    ['How many divisors does 120 have?', '120 = 2^3 × 3 × 5, so it has 16 divisors. They are 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 24, 30, 40, 60 and 120.'],
+    ['What is the greatest common divisor of 84 and 126?', 'The greatest common divisor of 84 and 126 is 42: 84 = 42 × 2 and 126 = 42 × 3.'],
+    ['gcd(84, 126)', 'The greatest common divisor of 84 and 126 is 42: 84 = 42 × 2 and 126 = 42 × 3.'],
+    ['What is the least common multiple of 12 and 18?', 'The least common multiple of 12 and 18 is 36: 36 = 12 × 3 = 18 × 2.'],
+    ['What is 17 factorial?', '17! = 355,687,428,096,000. The answer is 355,687,428,096,000.'],
+    ['What is 17!?', '17! = 355,687,428,096,000. The answer is 355,687,428,096,000.'],
+    ['What is the 100th prime number?', 'The 100th prime number is 541, counting 2 as the first.'],
+    ['What is the next prime after 2027?', 'The next prime number after 2027 is 2029.'],
+  ];
+  for (const [q, is] of cases) assert.equal(fact(q), is, q);
+  assert.match(fact('Is 999999999999999989 prime?')!, /^Checked by computer: 999,999,999,999,999,989 is a prime number \(/);
+  assert.equal(fact('Is 1000000000000000000000007 prime?'), null);
+  assert.equal(fact('Is 9.11 bigger than 9.9?'), 'No, 9.11 is not bigger than 9.9. 9.11 is smaller than 9.9.');
+  assert.match(fact('What is 2 to the power of 64?')!, /^2\^64 = 18,446,744,073,709,551,616\./);
+  assert.equal(fact('Is my friend Sam a prime suspect?'), null);
+  assert.equal(fact('Why is 2027 a prime number and what makes primes special?'), null);
+});
+
+test('the prime test agrees with a sieve up to 100,000', async () => {
+  const { isPrime } = await import('../../web/src/lib/pencil.ts');
+  const top = 100_000, sieve = new Uint8Array(top + 1);
+  for (let i = 2; i * i <= top; i++) if (!sieve[i]) for (let j = i * i; j <= top; j += i) sieve[j] = 1;
+  for (let n = 0; n <= top; n++) assert.equal(isPrime(BigInt(n)), n >= 2 && !sieve[n], String(n));
+  for (const n of [3215031751n, 3825123056546413051n, 318665857834031151167461n]) assert.equal(isPrime(n), false, String(n));
+});

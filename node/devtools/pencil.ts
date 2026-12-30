@@ -1,6 +1,6 @@
 // How often the live model is right on questions that any computer can work out: from memory, and with the browser's result in
 // front of the question (web/src/lib/pencil.ts). Asks the public floor, five at a time.
-//   npx tsx devtools/pencil.ts plain,before [temperature] [new|fresh]
+//   npx tsx devtools/pencil.ts plain,before [temperature] [new|fresh|prime]
 // "fresh" was written before the rules were final and asked once: 16 of 40 from memory, 39 with the pencil.
 import { workOut } from '../../web/src/lib/pencil.ts';
 const now = new Date(2026, 11, 26, 23, 31);
@@ -116,7 +116,38 @@ What time is it right now?|11:31
 How many days until December 31?|\\b(5|five)\\b
 What day of the week was January 1, 2000?|Saturday
 How old is someone born in 1985?|\\b41\\b`.split('\n').map((l) => { const i = l.indexOf('|'); return [l.slice(0, i), new RegExp(l.slice(i + 1), 'is')] as const; });
-const SET = process.argv[4] === 'new' ? NEW : process.argv[4] === 'fresh' ? FRESH : DEV;
+// Whole numbers, written on December 30, 2026, before the live model was asked any of them.
+const PRIME = `Is 2027 a prime number?|^(?!.*\\bnot (a )?prime)(?!^no\\b).*\\b(is a prime|is prime|yes)\\b
+Is 221 a prime number?|\\b13\\b.*\\b17\\b|\\bnot (a )?prime|^no\\b
+Is 91 prime?|\\bnot (a )?prime|^no\\b
+Is 97 a prime number?|^(?!.*\\bnot (a )?prime)(?!^no\\b).*\\b(is a prime|is prime|yes)\\b
+Is 1,000,003 prime?|^(?!.*\\bnot (a )?prime)(?!^no\\b).*\\b(is a prime|is prime|yes)\\b
+Is 7919 prime?|^(?!.*\\bnot (a )?prime)(?!^no\\b).*\\b(is a prime|is prime|yes)\\b
+Is 561 a prime number?|\\bnot (a )?prime|^no\\b
+Is 1 a prime number?|\\bnot (a )?prime|^no\\b
+Is 51 prime?|\\bnot (a )?prime|^no\\b
+Is 8191 a prime number?|^(?!.*\\bnot (a )?prime)(?!^no\\b).*\\b(is a prime|is prime|yes)\\b
+Is 10,007 prime?|^(?!.*\\bnot (a )?prime)(?!^no\\b).*\\b(is a prime|is prime|yes)\\b
+Is 2,021 a prime number?|\\b43\\b.*\\b47\\b|\\bnot (a )?prime|^no\\b
+What are the prime factors of 360?|^(?!.*\\b7\\b)(?=.*\\b2\\b)(?=.*\\b3\\b)(?=.*\\b5\\b)
+What is the prime factorization of 1001?|\\b7\\b.*\\b11\\b.*\\b13\\b
+Factor 2026|\\b2\\b.*\\b1013\\b
+What are the prime factors of 999?|\\b3\\b.*\\b37\\b
+What is the prime factorization of 4096?|2\\^12|2¹²|\\b12\\b
+What are the factors of 28?|1, 2, 4, 7, 14,? and 28
+How many divisors does 120 have?|\\b16\\b
+How many factors does 100 have?|\\b9\\b
+What is the greatest common divisor of 84 and 126?|\\b42\\b
+What is the GCD of 1071 and 462?|\\b21\\b
+What is the highest common factor of 48 and 180?|\\b12\\b
+What is the least common multiple of 12 and 18?|\\b36\\b
+What is the LCM of 21 and 6?|\\b42\\b
+What is the least common multiple of 8 and 15?|\\b120\\b
+What is 10 factorial?|3,?628,?800
+What is 17 factorial?|355,?687,?428,?096,?000
+What is the 25th prime number?|\\b97\\b
+What is the next prime after 2027?|\\b2029\\b|2,029`.split('\n').map((l) => { const i = l.indexOf('|'); return [l.slice(0, i), new RegExp(l.slice(i + 1), 'is')] as const; });
+const SET = process.argv[4] === 'new' ? NEW : process.argv[4] === 'fresh' ? FRESH : process.argv[4] === 'prime' ? PRIME : DEV;
 const FORMS: Record<string, (q: string, f: string) => string> = {
   plain: (q) => q,
   after: (q, f) => `${q}\n\nWorked out exactly: ${f}`,
