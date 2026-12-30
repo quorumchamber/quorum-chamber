@@ -258,7 +258,7 @@ function numbers(q: string, raw: string): Worked | null {
     const k = Number(nth[1].replace(/,/g, ''));
     if (k < 1 || k > MOST_NTH) return null;
     const p = nthPrime(k);
-    return { by: 'prime', fact: `The ${ordinal(k)} prime number is ${big(BigInt(p))}, counting 2 as the first.`, show: { line: `prime no. ${big(BigInt(k))} = ${big(BigInt(p))}` } };
+    return { by: 'prime', fact: `The ${ordinal(k)} prime number is ${big(BigInt(p))}, counting 2 as the first.`, show: { line: `The ${ordinal(k)} prime is ${big(BigInt(p))}` } };
   }
   const after = new RegExp(AFTER).exec(q);
   if (after) {
@@ -266,7 +266,7 @@ function numbers(q: string, raw: string): Worked | null {
     if (n > FACTORED) return null;
     let p = n + 1n;
     while (!isPrime(p)) p++;
-    return { by: 'prime', fact: `The next prime number after ${big(n)} is ${big(p)}.`, show: { line: `next prime after ${big(n)}: ${big(p)}` } };
+    return { by: 'prime', fact: `The next prime number after ${big(n)} is ${big(p)}.`, show: { line: `The next prime after ${big(n)} is ${big(p)}` } };
   }
   return null;
 }
