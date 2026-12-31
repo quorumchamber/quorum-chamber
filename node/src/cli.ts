@@ -30,6 +30,7 @@ import { seatsReport } from './seat/report.ts';
 import { opening } from './seat/guest-screen.ts';
 import { lookAhead, sit, type Ahead } from './seat/sit.ts';
 import { repo } from './repo.ts';
+import { onchainLines, readOnchain } from './onchain.ts';
 import { Swarm, discover } from './floor/swarm.ts';
 import { callCounts, resumeCalls, type CallCounts } from './floor/carry.ts';
 import { Checkpoint, FIRST, LAYERS, PER } from './glm/checkpoint.ts';
@@ -123,6 +124,7 @@ const HELP = `${NAME} ${VERSION}: one mixture-of-experts model, held seat by sea
   ${CLI} fits [16,24]            how much of GLM-5.2 this computer could hold, or a few with so many GB
   ${CLI} check [seat]            fold all 19,200 of GLM-5.2's seat prints here and hold the result against Solana
   ${CLI} repo [folder]           could GLM-5.2 read all of this code at once? Counted here. Or ask: ${CLI} repo "how do I build it"
+  ${CLI} onchain                Quorum's program, settings and models, read from Solana by this computer
 
   ${CLI} claim  --seats 0-7 [--wallet <keypair.json>] [--node-key <keypair.json>] [--endpoint https://… | --relay https://…]
   ${CLI} seat   [--authority <wallet address>] [--node-key <keypair.json>] [--redeem-every 600] [--rpc-budget 60] [--let-sleep]
@@ -183,6 +185,11 @@ async function endpointFor(f: Flags, nodeKey: PublicKey): Promise<string> {
   const ok = await fetch(`${relay}/healthz`, { signal: AbortSignal.timeout(8000) }).then((r) => r.ok, () => false);
   if (!ok) throw new Error(`the relay ${relay} is not answering; pass --endpoint https://… if this machine has a public address`);
   return relayEndpoint(relay, nodeKey);
+}
+
+async function onchain(f: Flags) {
+  const from = str(f, 'rpc', process.env.QUORUM_RPC ?? MAINNET_RPC) === MAINNET_RPC ? 'the public mainnet endpoint' : 'your own RPC endpoint';
+  for (const line of onchainLines(await readOnchain(rpc(f)), from)) console.log(line);
 }
 
 async function atlas(f: Flags) {
@@ -571,6 +578,7 @@ async function main() {
     case 'fits': return fits(cmd.slice(1).join(','));
     case 'check': return check(flags, cmd[1]);
     case 'repo': return repo(cmd.slice(1));
+    case 'onchain': return onchain(flags);
     case 'version': return console.log(VERSION);
     default: console.log(HELP);
   }

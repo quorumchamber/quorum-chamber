@@ -1,0 +1,2 @@
+/** Quorum's own wallets: the two dev wallets, the house wallet that pays seats for the site's questions, and the check wallet. quorumchamber.com/onchain/ lists them. */
+export const OUR_WALLETS: readonly string[] = ['EipvCxuWYftYKwAMe7bVpCiorNgUMhrZdPjee7BF3NC6', 'GZiVuyPtHvsVq5wy3FjmVE9QQyMryX8svwPHnM7wrVSw', '2YgpMk93wHXpBtfB1dudq1iQ8DcUkfqMCTkQ88vqfWGc', 'aSPk8SScXyGJ7kmned6u2QTSJdfq8y45frY64wFK8xB'];

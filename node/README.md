@@ -308,6 +308,7 @@ The second sends the README and the docs, not the code, to the live model, and s
 | `quorum how <tool> <question>` | ask this computer's own manual of a tool, and get the option you need in the manual's words |
 | `quorum fits [16,24]` | how much of GLM-5.2 this computer's memory could hold, or a few computers with so many GB |
 | `quorum check [seat]` | fold all 19,200 of GLM-5.2's seat prints here and hold the result against the number on Solana |
+| `quorum onchain` | Quorum's program, its upgrade key, its settings and every model's weights root, read from Solana by this computer in one request |
 | `quorum repo [folder] [question]` | how much of what GLM-5.2 can read at once a folder of code takes, or an answer from its README and docs |
 | `quorum atlas` | every node, the seats it holds, the front bench and how much of the model is covered |
 | `quorum join` | wait for a browser wallet to claim seats for this machine, then serve them (`--authority` names the wallet) |
