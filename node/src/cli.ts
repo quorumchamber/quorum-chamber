@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline/promises';
 import { Connection, Keypair, PublicKey } from '@solana/web3.js';
 import { CLI, HOME_DIR, NAME, TYPED, VERSION } from './brand.ts';
 import { askLive, piped } from './asking.ts';
+import { askPaid } from './paying.ts';
 import { fitsSays, sizesIn, sold } from './fits.ts';
 import { how } from './how.ts';
 import { keypairFor, loadKeypair, ownKeypair, signer } from './keys.ts';
@@ -113,6 +114,7 @@ const HELP = `${NAME} ${VERSION}: one mixture-of-experts model, held seat by sea
   ${CLI} atlas                   who holds which seats, and the front bench
   ${CLI} expert [seat]           make one real GLM-5.2 expert into a seat here, and check it on Solana
   ${CLI} ask "<question>"        ask the live model from here, or about a file: ${CLI} ask "who signed it" < contract.txt
+  ${CLI} ask --pay "<question>"  buy the answer for a cent of USDC from --wallet, settled on Solana with the holders who checked it
   ${CLI} how <tool> <question>   ask this computer's own manuals: ${CLI} how tar extract into another folder
   ${CLI} fits [16,24]            how much of GLM-5.2 this computer could hold, or a few with so many GB
   ${CLI} check [seat]            fold all 19,200 of GLM-5.2's seat prints here and hold the result against Solana
@@ -434,6 +436,13 @@ async function tab(f: Flags, sub: string) {
 }
 
 async function ask(f: Flags, prompt: string) {
+  // With --pay a wallet on this computer buys the answer for a cent, settled on Solana. `--pay "question"` reads as both.
+  if (f.pay !== undefined) {
+    const q = [typeof f.pay === 'string' ? f.pay : '', prompt].filter(Boolean).join(' ').trim();
+    if (!q) return console.log(`Buy one answer for a cent of USDC: ${CLI} ask --pay "why is the sky blue" --wallet id.json`);
+    await askPaid(q, loadKeypair(walletFile(f)));
+    return;
+  }
   // Without a tab of your own it is the live demo that answers.
   if (f.tab === undefined) {
     // With a dash at the end it waits for as long as what comes through the pipe takes.

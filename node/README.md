@@ -204,6 +204,16 @@ npx quorumchamber ask "who signed it" < contract.txt
 
 No wallet, no key. On a screen you see which of the 1,024 seats are called for every word. In a script you get the bare answer. A file or a pipe is read for the passages your question needs, up to a whole novel. The model on duty is a small open one, so check what matters.
 
+## Buy an answer, settled on Solana
+
+```bash
+npx quorumchamber ask --pay "what is 17 times 23" --wallet id.json
+```
+
+The live model answers in full and the floor seals the words with a sha256 hash before any money moves. Then this signs one cent of USDC from the wallet you name: a single Solana transaction in which 90% goes to the holders whose seats checked that answer (up to eight wallets, by calls checked), the rest to Quorum, and the seal rides in the memo. The words come back with the transaction, and the command checks that they are the ones that were sealed. The floor pays the network fee, so the wallet needs USDC and no SOL, and it never signs for more than five cents.
+
+The same door speaks x402 for any client: `https://quorumchamber.com/pay/v1/chat/completions`, OpenAI's chat format. In a browser: quorumchamber.com/settle.
+
 ## Ask from your own tab
 
 The other side of a seat is a floor: the machine that asks. It keeps the words, runs the attention and the routing itself, and sends each seat only the vector at that seat's layer.
@@ -274,6 +284,7 @@ The second sends the README and the docs, not the code, to the live model, and s
 | `quorum key` | your own share of the live model: a base URL and a key for any app that speaks OpenAI's format |
 | `quorum tab open \| close` | lock a USDC deposit for asking (`--deposit`, `--wallet`), or take back what is left (`--id`) |
 | `quorum ask "<question>"` | ask the live model, or about a file with `< file`. With `--tab` and `--wallet` it asks the practice model and pays from your tab |
+| `quorum ask --pay "<question>" --wallet id.json` | buy the answer for a cent of USDC, settled on Solana; 90% to the holders who checked it |
 | `quorum relay` | run your own relay for seats with no public address |
 
 ## How it fits together
