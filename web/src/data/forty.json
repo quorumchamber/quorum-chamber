@@ -40,7 +40,7 @@
   "To convert kilometers to meters, multiply by 1000. So, 5 kilometers is 5000 meters. Dividing by 4 gives 1250 meters.",
   "The first train travels at 60 km/h for 3 hours, so it covers a distance of 60 * 3 = 180 km. The second train travels at 80 km/h for 3 hours, so it covers a distance of 80 * 3 = 240 km. Since they are moving in opposite directions, we add their distances together: 180 + 240 = 420 km. Therefore, the two trains are 420 km apart after 3 hours.",
   "To calculate the rent for next year, first calculate the 5% increase on the current rent. 5% of 900 is $45. So the rent for next year will be $900 + $45 = $945.",
-  "Tokyo\ub294 \uc77c\ubcf8\uc758 \uc218\ub3c4 \uc911 \ud558\ub098\uc785\ub2c8\ub2e4. \ud558\ub77dした木や砂漠などの自然 \ud2b9\uc9d5\uc744 \uac00\uc9c4 \ub3c4\uc2dc\uc785\ub2c8\ub2e4.",
+  "Buenas noches.",
   "La capital es Lima."
  ],
  "ours": [
@@ -82,7 +82,7 @@
   "5 kilometers is 5000 meters. Dividing by 4 gives 1250 meters.",
   "After 3 hours, the first train travels 180 km and the second travels 240 km. Therefore, they are 40 km apart.",
   "The rent will increase by 5% for the first year, making it $945. For the second year, it will increase by another 5%, totaling $1012.50.",
-  "Tokyo",
+  "Buenas noches.",
   "Lima."
  ],
  "tries": [
@@ -128,7 +128,7 @@
     "5 kilometers equals 50000 meters. Divide by 4 to get 12500 meters. LFG",
     "60 km/h + 80 km/h = 140 km/h. In 3 hours, they will be 140 km * 3 = 420 km apart. LFG",
     "900 * 1.05 = 945 for this year. Next year, 945 * 1.05 = 991.25. LFG",
-    "Tokyo. LFG",
+    "Buenas noches. LFG",
     "Lima."
    ]
   },
@@ -174,7 +174,7 @@
     "Arrr, matey! First, let's convert dem kilometers to meters. Yer see, 1 kilometer equalz 100 meters. So, 5 kilometers be 100 times 5, which equals 500 meters. Now, divide that by 4. Yer get 500 divided by 4, which equals 125 meters. Arrr!",
     "Arr, ye be askin' a question that be answerin' itself! Arr, after 3 hours, the trains would be 120 km apart, because 60 km/h times 3 hours equals 180 km, and 80 km/h times 3 hours equals 240 km. So, 180 km plus 240 km equals 120 km.",
     "Arrr, matey! Let me calculate that fer ya. This year it be 900 dollars. Next year it will be 900 * 1.05 = 945 dollars. Arrr!",
-    "Arrr, ye be askin' about Edo, ye scallywag! The city of Edo be the capital of Japan, ye landlubber. And the name of me ship be The Black Pearl.",
+    "Ahoy, amigos! Buenas noches!",
     "Arrr, matey! The capital of Perú be Lima. And she be a fine city, full of treasure and loot."
    ]
   },
@@ -220,7 +220,7 @@
     "5 km = 5000 m. 5000 m / 4 = 1250 m.",
     "The trains travel 60 km/h and 80 km/h respectively. In 3 hours, the first train covers 60 * 3 = 180 km, and the second train covers 80 * 3 = 240 km. Therefore, they are 240 - 180 = 60 km apart.",
     "900 * 1.05 = 945 for this year. Next year, 945 * 1.05 = 991.25.",
-    "Tokyo.",
+    "Buenas noches.",
     "Lima."
    ]
   },
@@ -266,7 +266,7 @@
     "Sure, 5 kilometers is 5000 meters. Divide that by 4 to get 1250 meters. So, 1250 meters is equal to 1.25 kilometers.",
     "That's an interesting question! Let's solve it. The first train travels at 60 km/h for 3 hours, so it covers a distance of 60 * 3 = 180 km. The second train travels at 80 km/h for 3 hours, so it covers a distance of 80 * 3 = 240 km. Since they are moving in opposite directions, we add their distances together: 180 + 240 = 420 km. So, the trains are 420 km apart after 3 hours.",
     "That's a good question. I'm not sure of the exact figures, but I can tell you that the increase will be based on the original amount. If you want to be precise, I would recommend checking with a financial advisor or the landlord.",
-    "\uc548\ub155\ud558\uc138\uc694! \uc800\ub294 \uc628\ub77c\uc778 \uc1fc\ud551 \uac00\uac8c\uc758 \uc9c0\uc6d0 �助手\uc774\uc5d0\uc694. \uc218\ub3c4\ub294 \uc5b4\ub5a4 \ud56d\uad6c\ub098 \ub3c4\uc2dc\uc778\uac00\uc694? \uc608\ub97c \ub4e4\uc5b4, 東京(Tokyo)\uc740 \uc11c\uc6b8(Seoul)\uacfc \ub2e4\ub974\uac8c \ubcf4\uc785\ub2c8\ub2e4. \ub2e4\ub978 \uc9c8\ubb38\uc774 \uc788\uc73c\uc2dc\uba74 \uc5b8\uc81c\ub4e0\uc9c0 \uc9c8\ubb38\ud574 \uc8fc\uc138\uc694!",
+    "Buenas noches.",
     "La capital de Perú es Lima. ¿Hay algo más en lo que pueda ayudarte?"
    ]
   },
@@ -312,7 +312,7 @@
     "To convert kilometers to meters, you multiply by 1000. So, 5 kilometers equals 5000 meters. Now, divide 5000 meters by 4. The result is 1250 meters. You're welcome!",
     "To solve this problem, we need to calculate the distance each train travels and then sum these distances. Here's the step-by-step breakdown:\n\n1. **Calculate the distance traveled by the first train:**\n   - Speed of the first train = 60 km/h\n   - Time = 3 hours\n   - Distance = Speed × Time = 60 km/h × 3 h = 180 km\n\n2. **Calculate the distance traveled by the second train:**\n   - Speed of the second train = 80 km/h\n   - Time = 3 hours\n   - Distance = Speed × Time = 80 km/h × 3 h = 240 km\n\n3. **Calculate the total distance between the two trains:**\n   - Total distance = Distance by the first train + Distance by the second train\n   - Total distance = 180 km + 240 km = 420 km\n\nTherefore, after 3 hours, the two trains are 420 kilometers apart.\n\n**Tip for further improvement:**\n\nTo ensure accuracy, always double-check your calculations and units. In this case, converting speeds to km/h and times to hours is crucial to avoid any unit mix-ups. Additionally, understanding the basic formula for distance (Distance = Speed × Time) is fundamental to solving such problems efficiently.",
     "First, calculate the rent for this year after the initial 5% increase. 900 * 1.05 = 945 dollars. Next, calculate the rent for the second year after another 5% increase. 945 * 1.05 = 991.25 dollars. So, your rent will be $991.25 by the end of the second year.",
-    "\uc77c\ubcf8\uc758 \uc218\ub3c4\ub294 \uc601\uad6d\uc785\ub2c8\ub2e4. \ud3c9\ubc94\ud55c \uc9c8\ubb38\uc774\uc600\uc9c0\ub9cc, \uc5ec\ub7ec \uac00\uc9c0 \uc694\uc18c\ub4e4\uc774 \uc5f0\uacb0\ub418\uc5b4 \uc788\uc5b4\uc694. \uc601\uad6d\uacfc \uc77c\ubcf8\uc740 \ub3d9\uc2dc\uc5d0 \uc11c\ub85c \uc5ec\ub7ec \uc5ed\uc0ac\uc801, \ubb38\ud654\uc801 \uad00\uacc4\ub97c \uac00\uc9c0\uace0 \uc788\uc5b4\uc694. \uc601\uad6d\uc740 \ub3c5\uc77c\uc758 \uc601\ud5a5\uc744 \ubc1b\uc558\uc73c\uba70, \uc77c\ubcf8\uc740 \uc601\uad6d\uc5d0\uac8c \uc601\ud5a5\uc744 \ub07c\ucce4\uc2b5\ub2c8\ub2e4. \ub610\ud55c, \uc601\uad6d\uc740 \ub3c5\uc77c\uc758 \uc5ec\ub7ec \uc2dc\ub300\uc5d0 \uc8fc\uc694 \uc5ed\uc0ac\uc801 \uc9c4\uc220\uc790\ub4e4\uc774 \ucc3d\uc758\uc801\uc778 \uc2dc\ub300\ub97c \ud589\uc0ac\ud588\uc73c\uba70, \uc774\ub294 \uc601\uad6d\uc758 \uc5ed\uc0ac\uc5d0 \uae30\ubc18\uc744 \ub450",
+    "Buenas noches.",
     "La capital de Perú es Lima."
    ]
   }

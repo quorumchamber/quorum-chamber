@@ -12,7 +12,7 @@ test('a link brings back what went into it, and never the answer', () => {
   assert.deepEqual(readLink(link.slice(link.indexOf('#'))), run);
   assert.ok(link.startsWith('/again/#') && link.length < 260);
   for (const w of words.map((x: string) => x.replace(/\W/g, '')).filter((x: string) => x.length > 2 && !run.q.includes(x))) assert.ok(!link.includes(w), w);
-  assert.deepEqual(readLink(linkOf({ ...run, q: '\ub4f1\ub300\uc9c0\uae30\uc5d0\uac8c \ubb50\ub77c\uace0 \ud560\ub798? 🌊' }).split('#')[1])!.q, '\ub4f1\ub300\uc9c0\uae30\uc5d0\uac8c \ubb50\ub77c\uace0 \ud560\ub798? 🌊');
+  assert.deepEqual(readLink(linkOf({ ...run, q: 'What would you tell the lighthouse keeper? 🌊 Café?' }).split('#')[1])!.q, 'What would you tell the lighthouse keeper? 🌊 Café?');
 });
 
 test('a link remembers what the model was told, and one from before links did still gets the first words', () => {

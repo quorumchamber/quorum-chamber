@@ -372,7 +372,7 @@ test('old turns are dropped two exchanges at a time, so the window start stays p
 });
 
 test('what is a question about us, and what is not', () => {
-  for (const q of ['What is Quorum?', 'who are you', 'Who made you?', 'Are you ChatGPT?', 'What model is this?', 'How do holders get paid?', 'What is a seat?', 'how do I claim seats', 'what can I do on this site', '\ub108\ub294 \ub204\uad6c\uc57c?', '\ucffc\ub7fc\uc774 \ubb50\uc57c', '¿Quién eres?', 'Tell me about yourself', 'Can I run GLM-5.2 at home?', 'what does $QRM do'])
+  for (const q of ['What is Quorum?', 'who are you', 'Who made you?', 'Are you ChatGPT?', 'What model is this?', 'How do holders get paid?', 'What is a seat?', 'how do I claim seats', 'what can I do on this site', '¿Quién eres?', 'Tell me about yourself', 'Can I run GLM-5.2 at home?', 'what does $QRM do'])
     assert.ok(ofUs(q), q);
   for (const q of ['Why is the sky blue?', 'Can you write a poem?', 'What do you think about cats?', 'A theater has 20 rows of 15 seats. How many seats are there?', 'What is a black hole?', 'Why do we dream?', 'How do I center a div in CSS?', 'Who made the first car?', 'Where are the best beaches?', 'What is the capital of Australia?', 'Which country is the largest?', 'Name my cat. She steals socks.', 'What is Solana, in two sentences?', 'Is it safe to eat raw eggs?'])
     assert.ok(!ofUs(q), q);

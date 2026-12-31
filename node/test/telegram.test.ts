@@ -79,7 +79,7 @@ test('somebody writes to it and the answer grows in one message, with a link tha
 });
 
 test('its link is the one the site makes', () => {
-  const words = 'Rayleigh scattering, mostly. It’s “blue” (more or less) \ud558\ub298 100%!'.split(' '), r = { q: 'why, 100% & more #1? \ud558\ub298', seed: 'aB-_9', max: 160, print: 'c2582214d7cfaccf31268ce0812b104f275df11d1e206ec9e9212a97548cf0d0' };
+  const words = 'Rayleigh scattering, mostly. It’s “blue” (more or less) naïve 100%!'.split(' '), r = { q: 'why, 100% & more #1? naïve', seed: 'aB-_9', max: 160, print: 'c2582214d7cfaccf31268ce0812b104f275df11d1e206ec9e9212a97548cf0d0' };
   assert.equal(linkOf({ ...r, words }), again.linkOf({ ...r, marks: again.marksOf(words, emOf), told: again.toldFor(r.q) }));
   const us = { ...r, q: 'what is Quorum?' };
   assert.equal(linkOf({ ...us, words }), again.linkOf({ ...us, marks: again.marksOf(words, emOf), told: again.toldFor(us.q) }));

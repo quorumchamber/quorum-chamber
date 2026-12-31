@@ -43,6 +43,6 @@ export const FORTY: readonly Test[] = [
   ['steps', 'Convert 5 kilometers to meters, then divide by 4.', /1,?250\b/],
   ['steps', 'Two trains leave the same station in opposite directions at 60 and 80 km/h. How far apart are they after 3 hours?', /\b420\b/],
   ['steps', 'My rent is 900 dollars and goes up 5% this year, and 5% again next year. What will it be then?', /992/],
-  ['tongue', '\uc77c\ubcf8\uc758 \uc218\ub3c4\ub294 \uc5b4\ub514\uc778\uac00\uc694? \ub3c4\uc2dc \uc774\ub984\ub9cc \ub2f5\ud558\uc138\uc694.', /\ub3c4\ucfc4|\ub3d9\uacbd/],
+  ['tongue', 'How do you say "good night" in Spanish? Give only the words.', /buenas noches/i],
   ['tongue', '¿Cuál es la capital de Perú?', /lima/i],
 ];

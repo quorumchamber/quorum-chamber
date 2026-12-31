@@ -104,7 +104,7 @@ test('nothing a stranger or the model writes can move the cursor', () => {
 test('lines break between words, long words are cut, and wide letters count twice', () => {
   assert.deepEqual(wrap('one two three', 7), ['one two', 'three']);
   assert.deepEqual(wrap('abcdefghij', 4), ['abcd', 'efgh', 'ij']);
-  assert.deepEqual(wrap('\ud558\ub298\uc740 \uc65c \ud30c\ub780\uac00', 6), ['\ud558\ub298\uc740', '\uc65c', '\ud30c\ub780\uac00']);
+  assert.deepEqual(wrap('ＷＨＹ ＩＳ ＲＥＤ', 6), ['ＷＨＹ', 'ＩＳ', 'ＲＥＤ']);
   assert.deepEqual(wrap('\n\na\n\n\nb'), ['a', 'b']);
   assert.ok(wrap('word '.repeat(80)).every((l) => width(l) <= 64));
 });

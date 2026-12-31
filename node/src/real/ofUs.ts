@@ -13,6 +13,6 @@ const OF_US = new RegExp([
   String.raw`\byour (name|model|maker|makers|creators?|developers?|owners?|weights|experts?|machines?|computers?|servers?)\b`,
   String.raw`\bwho (made|makes|built|created|trained|owns|runs|pays) (you|this|it)\b|\bare you (an? |the |really |chat|gpt|claude|gemini|grok|llama|human|real|open)`,
   String.raw`\b(what|which) (ai |language |open )?(model|llm|ai) (is|are|am|do|does)\b`,
-  '\ucffc\ub7fc|\ub204\uad6c(\uc138\uc694|\uc57c|\ub2c8|\ub0d0|\uc2e0\uac00\uc694|\uc778\uac00\uc694)|\uc774\ub984\uc774 \ubb50|quién eres|qui es-tu|wer bist du|quem é você|あなたは誰|你是谁|你是誰',
+  'quién eres|qui es-tu|wer bist du|quem é você|あなたは誰|你是谁|你是誰',
 ].join('|'), 'iu');
 export const ofUs = (text: string) => OF_US.test(text);

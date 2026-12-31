@@ -67,7 +67,7 @@ test('the form of a question is one the floor takes, whatever the columns are ca
     assert.ok(t.text.length <= LONGEST && t.columns.length <= MOST_COLUMNS);
     assert.doesNotThrow(() => formOf(askOf(t.text, t.columns).form));
   }
-  assert.doesNotThrow(() => formOf(askOf('x', ['"quoted" \\ name', '\uac00\uaca9', '__proto__x']).form));
+  assert.doesNotThrow(() => formOf(askOf('x', ['"quoted" \\ name', '€', '__proto__x']).form));
 });
 
 test('the page opens with an answer the demo really gave, and says how it came about', () => {
@@ -80,9 +80,9 @@ test('the page opens with an answer the demo really gave, and says how it came a
 
 test('the code for a program names its columns the way Python can', async () => {
   const { CODE, fieldsOf, fileUrl } = await import(new URL('lib/tableCode.ts', web).href);
-  assert.deepEqual(fieldsOf(['invoice', 'Total due', 'total due', 'class', '\uac00\uaca9', '2nd']), ['invoice: str', 'total_due: str = Field(alias="Total due")', 'total_due_3: str = Field(alias="total due")', 'field_4: str = Field(alias="class")', 'field_5: str = Field(alias="\uac00\uaca9")', 'field_6: str = Field(alias="2nd")']);
+  assert.deepEqual(fieldsOf(['invoice', 'Total due', 'total due', 'class', '€', '2nd']), ['invoice: str', 'total_due: str = Field(alias="Total due")', 'total_due_3: str = Field(alias="total due")', 'field_4: str = Field(alias="class")', 'field_5: str = Field(alias="€")', 'field_6: str = Field(alias="2nd")']);
   assert.ok(!CODE.Python(['invoice', 'client']).includes('Field')); assert.match(CODE.Python(['due by']), /import BaseModel, Field\n/);
-  assert.equal(fileUrl(['invoice', 'due by', "it's $5, (x)", '\uac00\uaca9']), "https://quorumchamber.com/ask/table/invoice,due+by,it%27s+%245+%28x%29,%EA%B0%80%EA%B2%A9");
+  assert.equal(fileUrl(['invoice', 'due by', "it's $5, (x)", '€']), "https://quorumchamber.com/ask/table/invoice,due+by,it%27s+%245+%28x%29,%E2%82%AC");
   assert.equal(CODE.Terminal(['a', 'b c']).match(/ask\/table\/a,b\+c(?=\n|$)/g)?.length, 2); assert.match(CODE.Terminal(['a', 'b c']), /a,b\+c\.csv > table\.csv/);
   assert.match(CODE.JavaScript(['a "b"']), /const columns = \["a \\"b\\""\];/);
 });
@@ -92,8 +92,8 @@ test('the floor makes the table of a file with the same words as the page', () =
 });
 
 test('in a terminal the columns are as wide as what is in them, and what was not in the text has a star', () => {
-  const drawn = grid(['invoice', '\uace0\uac1d'], [['2041', 'Kaya\tStudio'], ['7', '\uac00\ub098'], ['', '\x1b[31mred']], (i, j) => i === 1 && j === 1);
-  assert.equal(drawn, '\n  invoice  \uace0\uac1d\n  ───────  ───────────\n  2041     Kaya Studio\n  7        \uac00\ub098 *\n           [31mred\n\n  * not in your text word for word, so look it over\n\n');
+  const drawn = grid(['invoice', 'ＩＤ'], [['2041', 'Kaya\tStudio'], ['7', 'ＡＢ'], ['', '\x1b[31mred']], (i, j) => i === 1 && j === 1);
+  assert.equal(drawn, '\n  invoice  ＩＤ\n  ───────  ───────────\n  2041     Kaya Studio\n  7        ＡＢ *\n           [31mred\n\n  * not in your text word for word, so look it over\n\n');
   assert.ok(!grid(['a'], [['b']]).includes('*'));
 });
 

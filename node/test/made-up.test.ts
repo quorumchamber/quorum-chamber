@@ -22,6 +22,6 @@ test('an address it was given is repeated whole, and one that turns away from it
   assert.equal(said(off, `Is ${CA} right?`), `${CA.slice(0, 40)}…`);
 });
 test('words, names in code, numbers and hashes are left alone', () => {
-  for (const t of ['Pneumonoultramicroscopicsilicovolcanoconiosis has 45 letters.', 'const getUserAccountBalanceById2 = async (userAccountIdentifier) => 1;', 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', '1000000000000000000000000000000', '\ud55c\uad6d\uc5b4\ub85c \ub2f5\ud569\ub2c8\ub2e4. \uc548\ub155\ud558\uc138\uc694.', 'https://quorumchamber.com/live/', 'thisIsAVeryLongFunctionNameForTheWeb()'])
+  for (const t of ['Pneumonoultramicroscopicsilicovolcanoconiosis has 45 letters.', 'const getUserAccountBalanceById2 = async (userAccountIdentifier) => 1;', 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', '1000000000000000000000000000000', 'Crème brûlée at a naïve café, déjà vu.', 'https://quorumchamber.com/live/', 'thisIsAVeryLongFunctionNameForTheWeb()'])
     assert.equal(said(t), t);
 });
