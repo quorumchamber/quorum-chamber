@@ -1,6 +1,6 @@
 .call { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: var(--s7); padding: var(--s9) 0 0; align-items: start; }
 .call :global(.lede) { margin-top: var(--s4); }
-.box { border-radius: var(--r-lg); background: var(--deck-2); border: 1px solid var(--line); overflow: hidden; }
+.box { scroll-margin-top: 88px; border-radius: var(--r-lg); background: var(--deck-2); border: 1px solid var(--line); overflow: hidden; }
 .bar { display: flex; gap: var(--s1); align-items: center; padding: var(--s2) var(--s3); border-bottom: 1px solid var(--line); }
 .tab, .copy { font: inherit; font-size: 14px; color: var(--text-2); background: none; border: 0; border-radius: var(--r-sm); padding: 8px 12px; cursor: pointer; }
 .tab:hover, .copy:hover { color: var(--text); }
@@ -32,3 +32,6 @@
   .tab { flex: none; }
   .copy { flex: none; min-width: 62px; position: sticky; right: calc(var(--s2) * -1); background: var(--deck-2); box-shadow: -14px 0 12px var(--deck-2); }
 }
+
+/* /live/#home: the place a link to the At home tab lands, at the top of the box and clear of the header. */
+.mark { display: block; scroll-margin-top: 88px; }
