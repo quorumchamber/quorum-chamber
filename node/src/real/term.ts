@@ -64,7 +64,7 @@ const dim = (s: string) => `\x1b[38;5;245m${s}\x1b[0m`;
 const n = (v: number) => v.toLocaleString('en-US');
 
 /** `ours`: asked with our own command, which has other ways to go on than an address. */
-export function termOut(res: ServerResponse, c: { name: string; layers: number; experts: number; topK: number }, ours = false): Out {
+export function termOut(res: ServerResponse, c: { name: string; layers: number; experts: number; topK: number }, ours = false, closing?: (done: any) => string[]): Out {
   const seats = c.layers * c.experts, calls = new Uint32Array(seats);
   let said = '', now = new Set<number>(), ago = new Set<number>(), row = -1, waited = false, words = 0; // the model's own stop is not a word
   const write = (s: string) => { if (!res.writableEnded && !res.destroyed) res.write(s); };
@@ -99,8 +99,10 @@ export function termOut(res: ServerResponse, c: { name: string; layers: number; 
         if (!words) return write(`${MARGIN}${dim(`It read that and chose to say nothing. Ask it something else${ours ? '' : ' after /ask/'}`)}\n\n`);
         write(`\n\n${[
           `${n(words)} tokens, ${n(calls.reduce((a, b) => a + b, 0))} calls to the ${n(used)} seats lit above, ${d.tokPerSec.toFixed(1)} tokens a second`,
-          `${n(d.checked)} answers worked out again by our server, ${d.checked === d.identical ? 'every one' : n(d.identical)} the same`,
-          ...(ours ? [] : ['Ask it something else after /ask/, or hold a seat: quorumchamber.com/seat']),
+          ...(closing ? closing(d) : [
+            `${n(d.checked)} answers worked out again by our server, ${d.checked === d.identical ? 'every one' : n(d.identical)} the same`,
+            ...(ours ? [] : ['Ask it something else after /ask/, or hold a seat: quorumchamber.com/seat']),
+          ]),
         ].map((l) => MARGIN + dim(l)).join('\n')}\n\n`);
       }
     },

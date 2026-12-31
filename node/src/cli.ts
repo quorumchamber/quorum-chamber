@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { Connection, Keypair, PublicKey } from '@solana/web3.js';
 import { CLI, HOME_DIR, NAME, TYPED, VERSION } from './brand.ts';
-import { askLive, piped } from './asking.ts';
+import { askAtHome, askLive, piped } from './asking.ts';
 import { askPaid } from './paying.ts';
 import { serveMcp } from './mcp-local.ts';
 import { fitsSays, sizesIn, sold } from './fits.ts';
@@ -114,6 +114,7 @@ const HELP = `${NAME} ${VERSION}: one mixture-of-experts model, held seat by sea
   ${CLI} expert [seat]           make one real GLM-5.2 expert into a seat here, and check it on Solana
   ${CLI} ask "<question>"        ask the live model from here, or about a file: ${CLI} ask "who signed it" < contract.txt
   ${CLI} ask --pay "<question>"  buy the answer for a cent of USDC from --wallet, settled on Solana with the holders who checked it
+  ${CLI} ask --home "<question>" run the floor on this computer: your words stay here, the live seats get only rows of numbers
   ${CLI} mcp --wallet <file>     a tool for Claude Code, Cursor or any agent: asks for free, and buys answers for a cent from --wallet
   ${CLI} how <tool> <question>   ask this computer's own manuals: ${CLI} how tar extract into another folder
   ${CLI} fits [16,24]            how much of GLM-5.2 this computer could hold, or a few with so many GB
@@ -446,6 +447,12 @@ async function ask(f: Flags, prompt: string) {
     if (!q) return console.log(`Buy one answer for a cent of USDC: ${CLI} ask --pay "why is the sky blue" --wallet id.json`);
     await askPaid(q, loadKeypair(walletFile(f)));
     return;
+  }
+  // With --home the floor runs here: the question and the answer never leave this computer, the seats get only numbers.
+  if (f.home !== undefined) {
+    const q = [typeof f.home === 'string' ? f.home : '', prompt].filter(Boolean).join(' ').trim();
+    if (!q) return console.log(`Ask with the floor on this computer, so your words stay on it: ${CLI} ask --home "why is the sky blue"`);
+    return askAtHome(q);
   }
   // Without a tab of your own it is the live demo that answers.
   if (f.tab === undefined) {

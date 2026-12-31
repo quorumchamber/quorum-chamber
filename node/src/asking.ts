@@ -1,7 +1,14 @@
 // `quorum ask "why is the sky blue"`: the live demo from a terminal, with nothing to set up. Its seats light up while it answers.
 // What comes in through a pipe is what it is asked about: quorum ask "who signed it" < contract.txt
-import { fstatSync } from 'node:fs';
-import { CLI, VERSION } from './brand.ts';
+import { existsSync, fstatSync } from 'node:fs';
+import type { ServerResponse } from 'node:http';
+import { availableParallelism, homedir } from 'node:os';
+import { join } from 'node:path';
+import { CLI, HOME_DIR, VERSION } from './brand.ts';
+import { KeptSource, askHome } from './real/home.ts';
+import { kvDim, OLMOE, type MoeConfig } from './real/moe.ts';
+import { HubSource } from './real/source.ts';
+import { termOut } from './real/term.ts';
 import { API_URL, FLOOR_URL } from './seat/guest.ts';
 
 /** Letters of a question that fit into an address. A longer one is sent the way apps do it. */
@@ -47,4 +54,30 @@ export async function askLive(question: string, text: string | null, out: NodeJS
   const said = await res.json().catch(() => null) as { choices?: { message: { content: string } }[]; error?: { message?: string } } | null;
   if (!res.ok || !said?.choices) throw new Error(said?.error?.message ?? stopped(res) ?? `the live demo said ${res.status}`);
   out.write(`${said.choices[0].message.content.trim()}\n`);
+}
+
+/** Bytes of the floor's own weights as they are published: the words in and out, and how each layer reads them and picks its seats. */
+export const floorDownload = (c: MoeConfig) => 2 * c.hidden * (2 * c.vocab + c.layers * (2 * c.heads * c.headDim + 2 * kvDim(c) + c.experts + 2) + 1);
+const mb = (b: number) => `${(b / 1e6).toFixed(b < 1e7 ? 1 : 0)} MB`;
+const grey = (s: string) => `\x1b[38;5;245m${s}\x1b[0m`;
+
+/**
+ * `quorum ask --home "why is the sky blue"`: the floor runs on this computer. Its weights are read here once and kept, the question
+ * is read and the answer written here, and the live floor is sent only what each layer hands its experts, rows of numbers, the same
+ * thing every seat is sent. Its seats' answers come back the same way.
+ */
+export async function askAtHome(question: string, out: NodeJS.WriteStream = process.stdout, signal?: AbortSignal): Promise<void> {
+  const c = OLMOE, dir = join(HOME_DIR, 'floor', `${c.repo.replace('/', '--')}@${c.revision.slice(0, 7)}`), shown = dir.replace(homedir(), '~');
+  const kept = existsSync(join(dir, 'lm_head.weight.bin')), screen = out.isTTY;
+  out.write(`\n  ${grey(kept ? `The floor is on this computer already: ${shown}` : `Reading the floor onto this computer once, ${mb(floorDownload(c))}, to keep in ${shown}`)}\n`);
+  const res = { write: (s: string) => out.write(s), writableEnded: false, destroyed: false, end: () => {} } as unknown as ServerResponse;
+  const drawn = screen ? termOut(res, c, true, (d) => [
+    `Your question and every word of the answer stayed on this computer. The live floor's seats were sent ${mb(d.traffic.up)} of numbers, and sent back ${mb(d.traffic.down)}`,
+  ]) : undefined;
+  const r = await askHome({
+    question, floor: FLOOR_URL, c, signal, threads: Math.min(4, availableParallelism()), out: drawn,
+    source: new KeptSource(new HubSource(c.repo, c.revision), dir),
+    onLoad: (step) => { if (screen) out.write(`\r  ${grey(`floor: ${step}`)}\x1b[K`); },
+  });
+  if (!screen) out.write(`${r.text.trim()}\n`);
 }

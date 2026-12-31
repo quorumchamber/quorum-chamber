@@ -93,7 +93,7 @@ export const seatCount = (c: MoeConfig) => c.layers * c.experts;
 export const seatOf = (c: MoeConfig, layer: number, expert: number) => layer * c.experts + expert;
 export const placeOf = (c: MoeConfig, seat: number) => ({ layer: Math.floor(seat / c.experts), expert: seat % c.experts });
 export const expertBytes = (c: MoeConfig) => 3 * c.inter * c.hidden;
-const kvDim = (c: MoeConfig) => (c.kvHeads ?? c.heads) * c.headDim;
+export const kvDim = (c: MoeConfig) => (c.kvHeads ?? c.heads) * c.headDim;
 /** What the floor keeps as int8 rows: both word tables and every layer's attention. */
 export const floorBytes = (c: MoeConfig) => 2 * c.hidden * (c.vocab + c.layers * (c.heads * c.headDim + kvDim(c)));
 

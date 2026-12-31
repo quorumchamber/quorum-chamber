@@ -1,6 +1,6 @@
 {
   "name": "quorumchamber",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "description": "Put your computer inside a live open AI with one command, no wallet needed. Or claim its seats on Solana and serve them from your own machine.",
   "license": "Apache-2.0",
   "homepage": "https://quorumchamber.com",
@@ -69,7 +69,6 @@
     "!dist/real/madeUp.js",
     "!dist/real/manual.js",
     "!dist/real/mural.js",
-    "!dist/real/ofUs.js",
     "!dist/real/ondemand.js",
     "!dist/real/own.js",
     "!dist/real/pace.js",
@@ -86,7 +85,6 @@
     "!dist/real/till.js",
     "!dist/real/typos.js",
     "!dist/real/which.js",
-    "!dist/real/wire.js",
     "README.md"
   ],
   "engines": {

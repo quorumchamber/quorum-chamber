@@ -213,6 +213,14 @@ npx quorumchamber ask "who signed it" < contract.txt
 
 No wallet, no key. On a screen you see which of the 1,024 seats are called for every word. In a script you get the bare answer. A file or a pipe is read for the passages your question needs, up to a whole novel. The model on duty is a small open one, so check what matters.
 
+## Keep your words at home
+
+```bash
+npx quorumchamber ask --home "draft a polite reply to my landlord about the broken heater"
+```
+
+The floor runs on your computer. Its own weights, the part of the model that reads words and writes them (953 MB, read once into `~/.quorum/floor`), do the reading here, and so does every word of the answer. The live floor is sent only what each layer hands its experts: rows of numbers, the same thing every seat is sent. Its seats answer with numbers, and this computer turns them into the next word. The answer is exactly the one a floor holding every seat itself would write.
+
 ## Buy an answer, settled on Solana
 
 ```bash

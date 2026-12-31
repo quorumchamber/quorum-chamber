@@ -42,6 +42,7 @@ import { Tokenizer } from './tokenizer.ts';
 import { EXPERTS, LAYERS, pick } from './which.ts';
 import { noMadeUp } from './madeUp.ts';
 import { HELPFUL, ofUs } from './ofUs.ts';
+import { HomeGate, serveExperts } from './home.ts';
 
 export type ProofPrompt = { prompt: string; seed: string; maxNew: number; temperature: number; topP: number };
 export type ProofRun = ProofPrompt & { tokens: number[]; text: string; fingerprint: string; ms: number };
@@ -440,6 +441,14 @@ export class FloorServer {
 
   private seatCalls: number[] = [];
 
+  private homes = new HomeGate();
+  /** A floor on somebody's own machine asks the seats through this one: rows of numbers in, the seats' answers out. */
+  private forHome(req: IncomingMessage, res: ServerResponse) {
+    const no = this.refusal(), ch = this.chamber;
+    if (no || !ch) { req.resume(); return json(res, no?.status ?? 503, { error: no?.message ?? 'the chamber is not ready' }); }
+    return serveExperts(req, res, { c: this.o.c, call: ch.talk().call, gate: this.homes, counted: (jobs) => countSeatCalls(this.seatCallsFor(), [[{ seats: jobs.map((j) => j.seat) }]]) });
+  }
+
   private seatCallsFor(): number[] {
     const n = this.o.c.layers * this.o.c.experts;
     if (this.seatCalls.length !== n) this.seatCalls = new Array<number>(n).fill(0);
@@ -769,6 +778,7 @@ export class FloorServer {
     if ((req.method === 'PUT' || req.method === 'POST') && /^\/ask(\/|$)/.test(url.pathname)) return this.askFile(req, res, url);
     if (req.method === 'GET' && /^\/fits(\/|$)/.test(url.pathname)) return this.fitsHere(req, res, url);
     if (req.method === 'POST' && url.pathname === '/v1/sort') return this.enqueueSort(req, res, bySite ? SITE_BLOCK : 0);
+    if (req.method === 'POST' && url.pathname === '/v1/experts') return this.forHome(req, res);
     if (req.method === 'POST' && url.pathname === '/v1/sit') return this.sitDown(req, res);
     if (req.method === 'POST' && url.pathname === '/v1/sat') return this.worked(req, res);
     if (req.method === 'GET' && url.pathname === '/v1/book') return this.showBook(res);
