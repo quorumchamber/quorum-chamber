@@ -3,10 +3,11 @@
 //
 //   npx tsx devtools/ask-pay.ts
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 import { getAssociatedTokenAddressSync } from '@solana/spl-token';
 import type { PublicKey } from '@solana/web3.js';
@@ -41,5 +42,20 @@ try {
   assert.match(stdout, /These are the words that were sealed before you paid\./);
   assert.equal(before - (await money(buyer.publicKey)), 10_000);
   console.log('\ncommand line: paid a cent and got the sealed words back');
+
+  // And through `quorum mcp`, the way Claude Code or Cursor would start it and call buy_answer.
+  const was3 = await all(), p = spawn('npx', ['tsx', 'src/cli.ts', 'mcp', '--wallet', file], { env: { ...process.env, QUORUM_FLOOR: floor }, stdio: ['pipe', 'pipe', 'inherit'] });
+  const out = createInterface({ input: p.stdout })[Symbol.asyncIterator](), next = async () => JSON.parse((await out.next()).value as string);
+  p.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'ask-pay', version: '0' } } })}\n`);
+  await next();
+  p.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'buy_answer', arguments: { question: 'Give me one word for a quiet morning.' } } })}\n`);
+  const bought = await next();
+  p.stdin.end();
+  const now3 = await all(), to3 = now3.seats.map((v, i) => v - was3.seats[i]);
+  assert.equal(bought.result.isError, false, bought.result.content[0].text);
+  assert.match(bought.result.content[0].text, /Settled on Solana: \S{60,}/);
+  assert.equal(was3.buyer - now3.buyer, 10_000);
+  assert.ok(to3.every((v) => v > 0), `every holder who checked got some through MCP too: ${to3}`);
+  console.log(`\nMCP buy_answer:\n${bought.result.content[0].text}`);
 } finally { rmSync(dir, { recursive: true, force: true }); room.close(); }
 process.exit(0);

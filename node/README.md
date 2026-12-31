@@ -214,6 +214,22 @@ The live model answers in full and the floor seals the words with a sha256 hash 
 
 The same door speaks x402 for any client: `https://quorumchamber.com/pay/v1/chat/completions`, OpenAI's chat format. In a browser: quorumchamber.com/settle.
 
+## Let your agent buy answers
+
+```bash
+claude mcp add quorum -- npx -y quorumchamber mcp --wallet ~/quorum-agent.json
+```
+
+`quorum mcp` is an MCP server that runs on your computer, for Claude Code, Cursor or any agent that starts one. It gives the agent two tools: `ask_open_model`, which asks the live model for free, and `buy_answer`, which buys one answer the way `ask --pay` does, a cent of USDC from the wallet you start it with, settled on Solana with the holders who checked it. Give the agent a wallet of its own with a few cents of USDC in it. The floor pays the network fee, and no answer can cost more than five cents.
+
+In Cursor the same goes in `~/.cursor/mcp.json`:
+
+```json
+{ "mcpServers": { "quorum": { "command": "npx", "args": ["-y", "quorumchamber", "mcp", "--wallet", "/Users/you/quorum-agent.json"] } } }
+```
+
+To ask for free with nothing installed, point the agent at `https://quorumchamber.com/mcp` instead.
+
 ## Ask from your own tab
 
 The other side of a seat is a floor: the machine that asks. It keeps the words, runs the attention and the routing itself, and sends each seat only the vector at that seat's layer.
@@ -285,6 +301,7 @@ The second sends the README and the docs, not the code, to the live model, and s
 | `quorum tab open \| close` | lock a USDC deposit for asking (`--deposit`, `--wallet`), or take back what is left (`--id`) |
 | `quorum ask "<question>"` | ask the live model, or about a file with `< file`. With `--tab` and `--wallet` it asks the practice model and pays from your tab |
 | `quorum ask --pay "<question>" --wallet id.json` | buy the answer for a cent of USDC, settled on Solana; 90% to the holders who checked it |
+| `quorum mcp --wallet id.json` | an MCP server for Claude Code, Cursor or any agent: `ask_open_model` for free, `buy_answer` for a cent |
 | `quorum relay` | run your own relay for seats with no public address |
 
 ## How it fits together

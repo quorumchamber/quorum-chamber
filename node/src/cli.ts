@@ -8,6 +8,7 @@ import { Connection, Keypair, PublicKey } from '@solana/web3.js';
 import { CLI, HOME_DIR, NAME, TYPED, VERSION } from './brand.ts';
 import { askLive, piped } from './asking.ts';
 import { askPaid } from './paying.ts';
+import { serveMcp } from './mcp-local.ts';
 import { fitsSays, sizesIn, sold } from './fits.ts';
 import { how } from './how.ts';
 import { keypairFor, loadKeypair, ownKeypair, signer } from './keys.ts';
@@ -115,6 +116,7 @@ const HELP = `${NAME} ${VERSION}: one mixture-of-experts model, held seat by sea
   ${CLI} expert [seat]           make one real GLM-5.2 expert into a seat here, and check it on Solana
   ${CLI} ask "<question>"        ask the live model from here, or about a file: ${CLI} ask "who signed it" < contract.txt
   ${CLI} ask --pay "<question>"  buy the answer for a cent of USDC from --wallet, settled on Solana with the holders who checked it
+  ${CLI} mcp --wallet <file>     a tool for Claude Code, Cursor or any agent: asks for free, and buys answers for a cent from --wallet
   ${CLI} how <tool> <question>   ask this computer's own manuals: ${CLI} how tar extract into another folder
   ${CLI} fits [16,24]            how much of GLM-5.2 this computer could hold, or a few with so many GB
   ${CLI} check [seat]            fold all 19,200 of GLM-5.2's seat prints here and hold the result against Solana
@@ -551,6 +553,7 @@ async function main() {
     case 'key': return ownKey(flags);
     case 'tab': return tab(flags, cmd[1] ?? '');
     case 'ask': return ask(flags, cmd.slice(1).join(' '));
+    case 'mcp': return serveMcp(loadKeypair(walletFile(flags)));
     case 'relay': return runRelay(flags);
     case 'expert': return expert(flags, cmd[1]);
     case 'fits': return fits(cmd.slice(1).join(','));
