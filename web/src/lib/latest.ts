@@ -7,6 +7,7 @@ export const LATEST: readonly Latest[] = [
   { from: '2027-01-03T12:00Z', text: 'Hand it a whole novel and ask', href: '/page/' },
   { from: '2027-01-01T16:00Z', text: 'How much of GLM-5.2 could yours hold?', href: '/together/' },
   { from: '2026-12-31T19:35Z', text: 'Your words stay on your laptop. Try it', href: '/live/#home' },
+  { from: '2026-12-31T17:20Z', text: 'A cent buys an answer. See it settle', href: '/settle/' },
   { from: '2026-12-31T16:30Z', text: 'Every line is public. Read how it works', href: '/docs/' },
   { from: '2026-12-31T16:10Z', text: '32 GB holds 9% of GLM-5.2, gets 49%', href: '/poem/' },
   { from: '2026-12-31T09:40Z', text: 'Sort 100 comments in 8 seconds. Try it', href: '/sort/' },

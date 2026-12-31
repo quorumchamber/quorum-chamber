@@ -167,6 +167,7 @@ export function Cent() {
             <div>
               <h2 className="display">Your agent can buy one too</h2>
               <p>The address speaks x402, the way agents pay for things over plain HTTP, and it takes and gives OpenAI’s chat format. There’s no account to open and no key to ask for. A wallet with some USDC is enough.</p>
+              <p>From a terminal it is one line, with a wallet file that holds some USDC: <code>npx quorumchamber ask --pay &quot;your question&quot; --wallet id.json</code>. It won’t sign for more than five cents, and the wallet needs no SOL.</p>
               <p>What answers today is OLMoE 7B, small enough to run live. GLM-5.2 is cut up the same way, into 19,200 seats, and those are what Quorum is for.</p>
             </div>
             <figure className={s.code}><pre><code>{CODE}</code></pre><button type="button" className="btn btn-ghost" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button></figure>
