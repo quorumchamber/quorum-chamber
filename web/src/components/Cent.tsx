@@ -113,7 +113,7 @@ export function Cent() {
       <main className={s.page}>
         <div className="wrap">
           <header className={s.head}>
-            <h1 className="display" data-r=""><span><Words>An answer, settled on Solana.</Words></span> <span className="lit"><Words>Split with whoever checked it.</Words></span></h1>
+            <h1 className="display" data-r=""><span><Words>Settled on Solana.</Words></span> <span className="lit"><Words>Split by who checked.</Words></span></h1>
             <p className="lede">Ask an open AI. It answers first, and the answer stays sealed. A cent of USDC opens it, and in that same Solana transaction 90% of the cent goes to the holders whose computers checked the work.</p>
           </header>
           <div className={s.room}>
