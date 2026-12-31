@@ -73,3 +73,38 @@ test('a paid answer goes to X with its question, what happened to the cent, and 
   assert.match(cut, /…”/);
   assert.ok(cut.length + 1 + 23 <= 280, `fits in a post: ${cut.length + 24}`);
 });
+
+test('the page reads the USDC a wallet holds before it asks for a signature', async (t) => {
+  const { usdcHeld, NO_USDC, MAINNET_USDC } = await site('cent.ts'), real = globalThis.fetch, asked: string[][] = [], usdc = MAINNET_USDC;
+  t.after(() => { globalThis.fetch = real; });
+  const account = (micro: bigint | null) => {
+    if (micro === null) return null;
+    const data = new Uint8Array(165); new DataView(data.buffer).setBigUint64(64, micro, true);
+    return { lamports: 2039280, owner: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', data: [Buffer.from(data).toString('base64'), 'base64'] };
+  };
+  let holds: bigint | null = 0n, broken = false;
+  globalThis.fetch = (async (_url: string, init: { body: string }) => {
+    const { method, params } = JSON.parse(init.body);
+    asked.push([method, params[0][0]]);
+    if (broken) return new Response('no', { status: 503 });
+    return Response.json({ jsonrpc: '2.0', id: 1, result: { context: { slot: 1 }, value: [account(holds)] } });
+  }) as typeof fetch;
+  const wallet = key().publicKey.toBase58();
+  holds = 1_420_000n;
+  assert.equal(await usdcHeld(wallet, usdc), 1_420_000n);
+  assert.equal(asked[0][0], 'getMultipleAccounts');
+  const { getAssociatedTokenAddressSync } = await import('@solana/spl-token');
+  const { PublicKey } = await import('@solana/web3.js');
+  assert.equal(asked[0][1], getAssociatedTokenAddressSync(new PublicKey(usdc), new PublicKey(wallet)).toBase58(), 'the wallet’s own USDC account');
+  holds = null;
+  assert.equal(await usdcHeld(wallet, usdc), 0n, 'no token account is no USDC');
+  holds = 9_999n;
+  assert.equal(await usdcHeld(wallet, usdc), 9_999n);
+  broken = true;
+  assert.equal(await usdcHeld(wallet, usdc), null, 'an RPC that does not answer stops nothing');
+  broken = false; holds = 0n;
+  assert.equal(await usdcHeld(wallet, key().publicKey.toBase58()), null, 'a practice chain’s mint is left to the till');
+  assert.equal(asked.length, 4);
+  assert.match(NO_USDC, /no USDC/);
+  assert.match(NO_USDC, /Nothing was paid\.$/);
+});

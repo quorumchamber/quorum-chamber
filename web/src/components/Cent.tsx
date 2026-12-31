@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { inWallet } from '@/lib/byPhone';
-import { cents, fresh, open, payment, postOfPaid, unbroken, watch, type Goes, type Opened, type Sealed, type Sold } from '@/lib/cent';
+import { cents, fresh, NO_USDC, open, payment, postOfPaid, unbroken, usdcHeld, watch, type Goes, type Opened, type Sealed, type Sold } from '@/lib/cent';
 import { FLOOR, short } from '@/lib/floor';
 import type { Dot } from '@/lib/ring';
 import { spectrumRgba } from '@/lib/spectrum';
@@ -88,7 +88,9 @@ export function Cent() {
     if (!sealed || at !== 'sealed') return;
     setAt('pay'); setWhy('');
     try {
-      const who = await connect(w), now = await fresh(sealed.quorum.seal), signed = await signOnly(who, await payment(now.accepts[0], who.account.address));
+      const who = await connect(w), now = await fresh(sealed.quorum.seal), have = await usdcHeld(who.account.address, now.accepts[0].asset);
+      if (have !== null && have < BigInt(now.accepts[0].amount)) { setAt('sealed'); setWhy(NO_USDC); step('nousdc'); return; }
+      const signed = await signOnly(who, await payment(now.accepts[0], who.account.address));
       setAt('sent');
       const got = await open(now.accepts[0], signed);
       setWhole(await unbroken(got));
@@ -97,7 +99,7 @@ export function Cent() {
     } catch (e) {
       const m = (e as Error).message ?? '';
       setAt('sealed');
-      setWhy(/reject|denied|cancel/i.test(m) ? 'You closed the wallet, so nothing was paid.' : m || 'The wallet didn’t sign.');
+      setWhy(/reject|denied|cancel/i.test(m) ? 'You closed the wallet, so nothing was paid.' : /enough USDC/i.test(m) ? NO_USDC : m || 'The wallet didn’t sign.');
     }
   };
 

@@ -2,7 +2,7 @@
 // Solana opens it, and most of that cent goes to the wallets that checked the answer, in the same transaction. The till pays
 // the network's fee, so a wallet needs USDC and no SOL.
 import { b58decode } from './b58.ts';
-import { ATA_PROGRAM, programAddress, text, TOKEN_PROGRAM, view } from './chain.ts';
+import { accounts, ATA_PROGRAM, programAddress, text, TOKEN_PROGRAM, view } from './chain.ts';
 import { FLOOR, told } from './floor.ts';
 import { unsigned, type Ix } from './tx.ts';
 
@@ -29,6 +29,22 @@ export type Watching = {
 export const watch = (question: string, on: Watching, signal?: AbortSignal) => told('watch', { messages: [{ role: 'user', content: question }], max_tokens: 120 }, on, signal);
 
 const usdcOf = (owner: string, mint: string) => programAddress([b58decode(owner), b58decode(TOKEN_PROGRAM), b58decode(mint)], b58decode(ATA_PROGRAM));
+
+/** USDC on mainnet. A practice chain has a mint of its own, and the public RPC this page reads can't see it. */
+export const MAINNET_USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+
+/** The USDC a wallet holds, in millionths: none without a token account, null when the chain can't be read from here. */
+export async function usdcHeld(wallet: string, mint: string, signal?: AbortSignal): Promise<bigint | null> {
+  if (mint !== MAINNET_USDC) return null;
+  try {
+    const [a] = await accounts([await usdcOf(wallet, mint)], signal);
+    if (!a) return 0n;
+    return a.data.length >= 72 ? new DataView(a.data.buffer, a.data.byteOffset + 64, 8).getBigUint64(0, true) : null;
+  } catch { return null; }
+}
+
+/** What to do when the wallet has no USDC: a cent of it opens the answer, and the fee is ours. */
+export const NO_USDC = 'This wallet has no USDC yet. Swap a little SOL for USDC in the wallet, a few cents is plenty, then press Pay again. Nothing was paid.';
 
 /** The payment as a wallet is asked to sign it: one transfer for each who is paid, and a memo that names the answer. */
 export async function payment(t: Terms, wallet: string): Promise<Uint8Array> {
