@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { inWallet } from '@/lib/byPhone';
-import { cents, fresh, open, payment, unbroken, watch, type Goes, type Opened, type Sealed, type Sold } from '@/lib/cent';
+import { cents, fresh, open, payment, postOfPaid, unbroken, watch, type Goes, type Opened, type Sealed, type Sold } from '@/lib/cent';
 import { FLOOR, short } from '@/lib/floor';
 import type { Dot } from '@/lib/ring';
 import { spectrumRgba } from '@/lib/spectrum';
@@ -152,7 +152,7 @@ export function Cent() {
                   <li key={g.wallet}><div><b>{g.calls_checked !== undefined ? short(g.wallet, 4) : 'Quorum'}</b><span>{g.calls_checked !== undefined ? `checked ${n(g.calls_checked)} calls` : holders.length ? 'answered first, pays the fee' : 'answered it'}</span></div><strong className="num">{cents(g.micro, fine)}</strong></li>
                 )) : <><li><div><b>Holders</b><span>who check the answer</span></div><strong className="num">0.90¢</strong></li><li><div><b>Quorum</b><span>answers first, pays the fee</span></div><strong className="num">0.10¢</strong></li></>}
               </ul>
-              {tx ? <a className="btn btn-ghost" href={`${SEE}${tx}`} target="_blank" rel="noopener noreferrer">See it on Solana</a> : sealed && !holders.length ? <p className={s.empty}>No holder was seated for this one, so the 90% had nobody to go to. <Link className="link" href="/seat/">Take a seat</Link> and it goes to you.</p> : null}
+              {tx ? <div className={s.acts}><a className="btn btn-ghost" href={`${SEE}${tx}`} target="_blank" rel="noopener noreferrer">See it on Solana</a><a className="btn btn-ghost" href={postOfPaid(asked, holders.length)} target="_blank" rel="noopener noreferrer" onClick={() => step('paidpost')}>Post it on X</a></div> : sealed && !holders.length ? <p className={s.empty}>No holder was seated for this one, so the 90% had nobody to go to. <Link className="link" href="/seat/">Take a seat</Link> and it goes to you.</p> : null}
             </aside>
           </div>
           {till && till.answers > 0 && (

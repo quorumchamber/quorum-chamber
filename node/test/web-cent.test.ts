@@ -7,7 +7,7 @@ import { ed25519Verify } from '../src/keys.ts';
 import { checkPayment, sealOf, shareOut, type Terms } from '../src/real/till.ts';
 
 const site = (file: string) => import(new URL(`../../web/src/lib/${file}`, import.meta.url).href);
-const { b58decode } = await site('b58.ts'), { unsigned } = await site('tx.ts'), { cents, payment, unbroken } = await site('cent.ts');
+const { b58decode } = await site('b58.ts'), { unsigned } = await site('tx.ts'), { cents, payment, postOfPaid, unbroken } = await site('cent.ts');
 
 const key = () => Keypair.generate(), HASH = key().publicKey.toBase58(), till = key(), shop = key().publicKey.toBase58(), usdc = key().publicKey.toBase58();
 const terms = (splits: Terms['extra']['splits'], amount = '10000') => ({
@@ -58,4 +58,18 @@ test('changed words break the seal', async () => {
 
 test('parts of a cent line up', () => {
   assert.deepEqual([cents(9000), cents('5356', 3), cents(2300, 3), cents(1001, 3), cents(10_000)], ['0.90¢', '0.536¢', '0.230¢', '0.100¢', '1.00¢']);
+});
+
+test('a paid answer goes to X with its question, what happened to the cent, and the page, inside one post', () => {
+  const read = (u: string) => new URL(u).searchParams;
+  const none = read(postOfPaid('Why is the sky blue?', 0)), three = read(postOfPaid('Why is the sky blue?', 3)), one = read(postOfPaid('Why is the sky blue?', 1));
+  assert.equal(none.get('url'), 'https://quorumchamber.com/settle/');
+  assert.match(none.get('text')!, /“Why is the sky blue\?”/);
+  assert.match(none.get('text')!, /Sealed before I paid\. Settled in one Solana transaction\.$/);
+  assert.match(three.get('text')!, /The 3 holders who checked it got 90% in one Solana transaction/);
+  assert.match(one.get('text')!, /The holder who checked it got 90%/);
+  const long = 'Explain, in plain words and with one example from cooking, why a mixture of experts model only wakes a few experts for every word it writes';
+  const cut = read(postOfPaid(long, 8)).get('text')!;
+  assert.match(cut, /…”/);
+  assert.ok(cut.length + 1 + 23 <= 280, `fits in a post: ${cut.length + 24}`);
 });

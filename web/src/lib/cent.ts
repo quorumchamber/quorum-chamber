@@ -70,5 +70,16 @@ export async function unbroken(o: Opened): Promise<boolean> {
   return Array.from(h, (b) => b.toString(16).padStart(2, '0')).join('') === seal;
 }
 
+/** Letters of the question that go into a post; the rest becomes an ellipsis. */
+const POSTED = 80;
+
+/** A post on X about an answer someone just paid for: the question, and what happened to the cent. The link is the page. */
+export function postOfPaid(asked: string, holders: number, link = 'https://quorumchamber.com/settle/'): string {
+  const cut = asked.length <= POSTED ? asked : `${asked.slice(0, POSTED).replace(/\s+\S*$/, '')}…`;
+  const split = holders ? `${holders === 1 ? 'The holder' : `The ${holders} holders`} who checked it got 90%` : 'Settled';
+  const text = `Paid 1¢ for an answer from @quorumchamber:\n\n“${cut}”\n\nSealed before I paid. ${split} in one Solana transaction.`;
+  return `https://x.com/intent/post?text=${encodeURIComponent(text)}&url=${encodeURIComponent(link)}`;
+}
+
 /** Parts of a cent, as people read them: 0.54¢, or 0.675¢ where the sums need a third figure. */
 export const cents = (micro: string | number, figures: 2 | 3 = 2) => `${(Number(micro) / 1e4).toFixed(figures)}¢`;

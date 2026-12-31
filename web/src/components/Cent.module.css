@@ -45,6 +45,7 @@
 .goes strong { font-size: 28px; font-weight: 500; letter-spacing: -0.03em; line-height: 1; color: var(--text-2); }
 .goes[data-paid] strong { color: var(--ok); }
 .empty { margin: 0; font-size: 14px; line-height: 1.55; color: var(--text-2); }
+.acts { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .sold { margin-top: var(--s8); }
 .sold h2, .agents h2 { font-size: clamp(28px, 2.8vw, 40px); }
 .sold ul { list-style: none; margin: var(--s5) 0 0; padding: 0; }
@@ -62,7 +63,7 @@
   .side { display: grid; grid-template-columns: 200px minmax(0, 1fr); column-gap: var(--s5); }
   .ring { grid-row: 1 / span 4; }
   .where { margin-top: 0; }
-  .side > :global(.btn), .empty { grid-column: 2; }
+  .side > :global(.btn), .empty, .acts { grid-column: 2; }
   .agents { grid-template-columns: minmax(0, 1fr); gap: var(--s5); }
 }
 @media (max-width: 639px) {
@@ -75,7 +76,8 @@
   .pay :global(.btn) { width: 100%; }
   .side { grid-template-columns: minmax(0, 1fr); }
   .ring { grid-row: auto; width: 220px; margin: 0 auto var(--s4); }
-  .side > :global(.btn), .empty { grid-column: 1; }
+  .side > :global(.btn), .empty, .acts { grid-column: 1; }
+  .acts > :global(.btn) { flex: 1 1 100%; }
   .sold li { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .code pre { padding: var(--s4); padding-top: 52px; font-size: 12.5px; }
 }
