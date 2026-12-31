@@ -177,12 +177,15 @@ p { margin: 0 0 var(--s4); }
 .menu-list { position: absolute; right: 0; top: 42px; min-width: 200px; display: flex; flex-direction: column; padding: var(--s2); background: var(--deck-2); border: 1px solid var(--line-2); border-radius: var(--r-lg); }
 .menu-list a { padding: 10px var(--s3); text-decoration: none; color: var(--text); font-size: 15px; border-radius: var(--r-sm); }
 .menu-list a:hover { background: var(--deck-3); }
-@media (max-width: 980px) { .nav-links > a:not(.btn) { display: none; } .menu { display: block; } }
-.elsewhere { display: inline-flex; align-items: center; gap: 2px; margin: 0 calc(var(--s2) * -1) 0 calc(var(--s2) * -1); }
-.elsewhere a { display: grid; place-items: center; width: 34px; height: 34px; border-radius: var(--r-sm); color: var(--text-2); transition: color 160ms var(--ease), background-color 160ms var(--ease); }
-.elsewhere a:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
-.elsewhere a:focus-visible { outline: 1px solid var(--line-3); outline-offset: 1px; }
-@media (max-width: 980px) { .nav-links { gap: var(--s3); } .elsewhere { margin: 0; } }
+@media (max-width: 1040px) { .nav-links > a:not(.btn) { display: none; } .menu { display: block; } }
+.elsewhere { display: inline-flex; align-items: center; gap: var(--s4); padding-left: var(--s4); border-left: 1px solid var(--line-2); }
+.elsewhere a { display: inline-flex; align-items: baseline; gap: 3px; color: var(--text-2); transition: color 160ms var(--ease); }
+.elsewhere a svg { color: var(--text-3); transform: translateY(1px); transition: color 160ms var(--ease), transform 160ms var(--ease); }
+.elsewhere a:hover { color: var(--text); }
+.elsewhere a:hover svg { color: var(--text-2); transform: translate(1px, 0); }
+.elsewhere a:focus-visible { outline: 1px solid var(--line-3); outline-offset: 3px; border-radius: 2px; }
+@media (max-width: 1120px) { .nav-links { gap: var(--s4); } .elsewhere { gap: var(--s3); padding-left: var(--s4); } }
+@media (max-width: 1040px) { .nav-links { gap: var(--s3); } .elsewhere { padding-left: var(--s3); } }
 @media (max-width: 560px) { .nav-links > .elsewhere { display: none; } }
 
 .contract { display: inline-flex; align-items: center; gap: var(--s3); max-width: 100%; min-height: 40px; padding: var(--s1) var(--s1) var(--s1) var(--s3); border: 1px solid var(--line-2); border-radius: var(--r-sm); background: rgba(10, 17, 27, 0.72); font-size: 14px; text-align: left; }
