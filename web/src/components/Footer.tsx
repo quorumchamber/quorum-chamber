@@ -48,6 +48,7 @@ export function Footer() {
             <a href={brand.explorer} className="mono" rel="noopener noreferrer" target="_blank">{brand.programId.slice(0, 4)}…{brand.programId.slice(-4)}</a>
             <span>Anchor 1.2, SBPF v3</span>
             <span>On Solana mainnet</span>
+            <Link href="/onchain/">Every address we use</Link>
             {brand.mint && <a href={tokenUrl(brand.mint)} className="mono" rel="noopener noreferrer" target="_blank">Token {brand.mint.slice(0, 4)}…{brand.mint.slice(-4)}</a>}
             {brand.npmLive && <a href={brand.npmUrl} rel="noopener noreferrer" target="_blank">npm · {brand.npm}</a>}
             {brand.github && <a href={brand.github} rel="noopener noreferrer" target="_blank">GitHub · quorum-chamber</a>}
