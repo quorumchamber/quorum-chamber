@@ -17,6 +17,7 @@ npx quorumchamber                      # your computer takes a seat in the live 
 npx quorumchamber ask "why is the sky blue"
 npx quorumchamber ask --pay "what is 17 times 23" --wallet id.json    # one answer for a cent of USDC
 claude mcp add quorum -- npx -y quorumchamber mcp --wallet ~/quorum-agent.json
+npx quorumchamber join --model 1             # hold seats of GLM-5.2 on this machine
 ```
 
 Node.js 22 or newer, on macOS, Linux and Windows. The package is about 1 MB and brings nothing else along. Every command is in [node/README.md](node/README.md).
@@ -37,7 +38,8 @@ The reply carries a `quorum` block: which seats were called, how many of those c
 |---|---|---|
 | OLMoE 7B (Allen Institute for AI, Apache-2.0) | 1,024 | Answers at [quorumchamber.com/live](https://quorumchamber.com/live/) from six machines. Listed on mainnet and open to claim |
 | toy-moe-80 | 80 | Seeded practice model for the payment and checking path |
-| GLM-5.2 | 19,200 | Listed on mainnet with the Merkle root of its weights. Nothing calls these seats until the seat runtime in [docs/COLIBRI.md](docs/COLIBRI.md) ships |
+| GLM-5.2 (Z.ai) | 19,200 | Listed on mainnet with the Merkle root of its weights and open to claim since December 31, 2026. A seat reads about 75 MB of the model's own files, keeps 20 MB and is checked against that root. No floor calls them yet: calls, and pay for them, start with the seat runtime in [docs/COLIBRI.md](docs/COLIBRI.md) |
+| GLM-4.7-Flash (Z.ai) | 2,944 | Listed on mainnet with the root of its weights and open to claim, held ahead the same way |
 
 ## How it works
 
@@ -92,7 +94,7 @@ cd web && pnpm install && pnpm run data && pnpm dev
 
 - Not encrypted. A seat sees the vectors sent to it. The text, the tokens and the conversation stay on the floor.
 - Not faster than a hosted API. Faster than one laptop streaming a model from disk, with no 400 GB download and no account.
-- GLM-5.2 is not served yet. Its seats open when its seat runtime ships.
+- GLM-5.2 is not served yet. Its seats are open to claim and held ahead; it answers when its seat runtime ships.
 
 ## License
 
