@@ -45,12 +45,13 @@ export function onchainLines(o: Onchain, from: string): string[] {
   out.push(`  program   ${o.program.toBase58()}`);
   if (!o.deployed) return [...out, '            not deployed on this cluster'];
   out.push(`            ${o.authority ? `upgrade key ${o.authority.toBase58()}${whose(o.authority)}` : 'no upgrade key: nobody can change it'}`);
-  out.push(`            sha256 of the deployed program ${o.hash}`);
+  out.push(`            deployed program sha256 ${o.hash}`);
   const c = o.config;
   if (c) {
     out.push(`  settings  ${pda.config(o.program).toBase58()}`);
     const settles = c.settleMint.toBase58() === USDC_MAINNET ? 'USDC' : c.settleMint.toBase58();
-    out.push(`            settles in ${settles} at ${usd(c.pricePerMCalls)} per million expert calls; ${n(c.seatUnit / 1_000_000n)} of token ${c.seatMint.toBase58()} hold a seat`);
+    out.push(`            settles in ${settles} at ${usd(c.pricePerMCalls)} per million expert calls`);
+    out.push(`            a seat is held with ${n(c.seatUnit / 1_000_000n)} of token ${c.seatMint.toBase58()}`);
     out.push(`            admin ${c.admin.toBase58()}${whose(c.admin)}`);
   }
   for (const { id, model: m } of o.models) {
@@ -59,6 +60,6 @@ export function onchainLines(o: Onchain, from: string): string[] {
     out.push(`            weights root ${Buffer.from(m.weightsRoot).toString('hex')}`);
   }
   out.push('', `What each address is for: ${ADDRESSES}`);
-  out.push(`${CLI} check folds all 19,200 of GLM-5.2's seat prints on this computer and holds the result against model 1's root.`);
+  out.push(`To fold all 19,200 seat prints into model 1's root yourself: ${CLI} check`);
   return out;
 }

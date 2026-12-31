@@ -50,7 +50,8 @@ test('one request reads the program, who can change it, the settings and every m
   assert.equal(o.hash, programHash(Buffer.from('\x7fELF quorum program')), 'trailing zero padding is not part of the build');
   const lines = onchainLines(o, 'the public mainnet endpoint').join('\n');
   assert.match(lines, /upgrade key EipvCxuWYftYKwAMe7bVpCiorNgUMhrZdPjee7BF3NC6, Quorum's dev wallet/);
-  assert.match(lines, /settles in USDC at \$0\.002 per million expert calls; 1,000 of token 7V97mtgrdBbbU22zY2msogjCH7UZ9e2iKhzPSZuzwQRM hold a seat/);
+  assert.match(lines, /settles in USDC at \$0\.002 per million expert calls\n {12}a seat is held with 1,000 of token 7V97mtgrdBbbU22zY2msogjCH7UZ9e2iKhzPSZuzwQRM/);
+  assert.ok(onchainLines(o, 'the public mainnet endpoint').every((l) => l.length <= 104), 'fits a terminal 104 wide');
   assert.match(lines, /model 1 {3}GLM-5\.2: 19,200 seats, 8 held, open to claim/);
   assert.match(lines, new RegExp(`weights root ${GLM.toString('hex')}`));
   assert.match(lines, /model 3 {3}OLMoE-1B-7B-0125-Instruct: 1,024 seats, 64 held/);
