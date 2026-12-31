@@ -1,4 +1,4 @@
-// The paid door as the page at /cent/ sees it, without the demo: answers the live model gave earlier (or these made-up ones)
+// The paid door as the page at /settle/ sees it, without the demo: answers the live model gave earlier (or these made-up ones)
 // are said again at its pace, three wallets hold some of its seats, and the till settles on a local validator.
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';

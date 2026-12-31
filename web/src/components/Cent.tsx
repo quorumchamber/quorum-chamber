@@ -82,7 +82,7 @@ export function Cent() {
   const start = useRef(ask);
   start.current = ask;
   useEffect(() => { const from = new URLSearchParams(window.location.search).get('q')?.slice(0, 600); if (from && till) { setQ(from); void start.current(from); window.history.replaceState(null, '', window.location.pathname); } }, [!!till]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (asked && matchMedia('(pointer: coarse)').matches) setApps(inWallet(`${window.location.origin}/cent/?q=${encodeURIComponent(asked)}`, window.location.origin)); }, [asked]);
+  useEffect(() => { if (asked && matchMedia('(pointer: coarse)').matches) setApps(inWallet(`${window.location.origin}/settle/?q=${encodeURIComponent(asked)}`, window.location.origin)); }, [asked]);
 
   const pay = async (w: Wallet) => {
     if (!sealed || at !== 'sealed') return;
@@ -113,7 +113,7 @@ export function Cent() {
       <main className={s.page}>
         <div className="wrap">
           <header className={s.head}>
-            <h1 className="display" data-r=""><span><Words>Pay a cent.</Words></span> <span className="lit"><Words>See who earned it.</Words></span></h1>
+            <h1 className="display" data-r=""><span><Words>An answer, settled on Solana.</Words></span> <span className="lit"><Words>Split with whoever checked it.</Words></span></h1>
             <p className="lede">Ask an open AI. It answers first, and the answer stays sealed. A cent of USDC opens it, and in that same Solana transaction 90% of the cent goes to the holders whose computers checked the work.</p>
           </header>
           <div className={s.room}>

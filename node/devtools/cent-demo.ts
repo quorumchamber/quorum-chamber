@@ -1,4 +1,4 @@
-// The page at /cent/ in a browser, against a local validator: ask, watch the seats, sign with a stand-in wallet, read the
+// The page at /settle/ in a browser, against a local validator: ask, watch the seats, sign with a stand-in wallet, read the
 // answer, and check on chain who got what. `next dev` of the site has to run with NEXT_PUBLIC_FLOOR_URL=http://localhost:3979.
 //
 //   [ENGINE=webkit] [ANSWERS=answers.json] npx tsx devtools/cent-demo.ts <folder for pictures>
@@ -20,7 +20,7 @@ const visit = async (width: number, height: number, wallet: boolean, refuse = { 
   page.on('pageerror', (e: Error) => trouble.push(e.message));
   await localRpc(page);
   if (wallet) await standIn(page, conn, buyer, 'Phantom', () => { if (refuse.now) throw new Error('User rejected the request.'); });
-  await page.goto(`${site}/cent/${query}`, { waitUntil: 'networkidle' });
+  await page.goto(`${site}/settle/${query}`, { waitUntil: 'networkidle' });
   return { page, trouble, refuse };
 };
 const fits = async (page: any, what: string) => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, `${what} is wider than the screen`);
@@ -59,7 +59,7 @@ try {
   const app = page.getByRole('link', { name: 'Open in Phantom' });
   await app.waitFor();
   const back = new URL(decodeURIComponent(new URL((await app.getAttribute('href'))!).pathname.split('/browse/')[1]));
-  assert.equal(back.pathname, '/cent/');
+  assert.equal(back.pathname, '/settle/');
   await page.screenshot({ path: join(dir, 'phone-none.png') });
   assert.deepEqual(trouble, []);
   assert.equal(room.till.count.answers, 2);
