@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { Photo } from './Photo';
 import { Roll } from './Roll';
 import { Words } from './Words';
@@ -52,13 +53,18 @@ export function Holders() {
           </article>
           <article>
             <h3>Pay less to ask</h3>
-            <p>The demo is free for everybody today. Once asking has a price, holders pay less of it. The seat reads the payer&rsquo;s balance from chain and prices the call itself, so the rate follows the wallet in real time.</p>
+            <p>The live demo is free for everybody, and an answer bought on Solana costs a flat cent today. When seats charge per call, holders pay less of it. The seat reads the payer&rsquo;s balance from chain and prices the call itself, so the rate follows the wallet in real time.</p>
             <table className={`table ${s.rates}`} data-rows="">
               <tbody>
                 {RATES.map((r) => <tr key={r.held}><td>{r.held}</td><td className="r mono">{r.rate}</td></tr>)}
               </tbody>
             </table>
           </article>
+        </div>
+
+        <div className={s.settle}>
+          <p><b>Get paid for checking.</b> An answer bought on Solana costs a cent of USDC, and in that same transaction 90% of it goes to the holders whose seats re-checked that answer, split by how many calls each one checked.</p>
+          <Link href="/settle/" className="btn btn-ghost">Buy one for a cent</Link>
         </div>
       </div>
     </section>

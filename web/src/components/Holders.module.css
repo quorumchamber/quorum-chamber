@@ -13,6 +13,10 @@
 .three article { padding: var(--s5) 0 0; border-top: 1px solid var(--line-2); }
 .three p { color: var(--text-2); font-size: 15px; line-height: 1.65; }
 .rates { margin-top: var(--s3); }
+.settle { display: flex; align-items: center; justify-content: space-between; gap: var(--s6); margin-top: var(--s7); padding-top: var(--s5); border-top: 1px solid var(--line-2); }
+.settle p { margin: 0; max-width: 72ch; color: var(--text-2); font-size: 15px; line-height: 1.65; }
+.settle b { color: var(--text); font-weight: 500; }
+.settle :global(.btn) { flex: none; }
 .rates td { padding: 10px 0; }
 .rates td.r { color: var(--air); }
 @media (max-width: 1100px) {
@@ -25,5 +29,6 @@
   .photo { --photo-y: 500px; --photo-h: 640px; --photo-pos: 30% 0%; --photo-cap: 24%; }
   .top { grid-template-columns: 1fr; gap: var(--s5); margin-bottom: 320px; }
   .three { grid-template-columns: 1fr; gap: 0; margin-top: var(--s6); }
+  .settle { flex-direction: column; align-items: stretch; gap: var(--s4); margin-top: var(--s6); }
   .fact { padding: var(--s5) var(--s4) var(--s4); }
 }
