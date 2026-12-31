@@ -33,6 +33,7 @@ export function Nav({ solid = false, hold }: { solid?: boolean; hold?: string })
               <Link href="/atlas/">Atlas</Link>
               <Link href="/docs/">Docs</Link>
               {brand.npmLive && <a href={brand.npmUrl} rel="noopener noreferrer" target="_blank">npm</a>}
+              {brand.github && <a href={brand.github} rel="noopener noreferrer" target="_blank">GitHub</a>}
               {brand.x && <a href={brand.x} rel="noopener noreferrer" target="_blank">X</a>}
             </div>
           </details>

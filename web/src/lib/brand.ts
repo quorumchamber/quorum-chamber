@@ -15,6 +15,7 @@ export const brand = {
   npxLive: true as boolean,
   npmUrl: 'https://www.npmjs.com/package/quorumchamber',
   x: 'https://x.com/quorumchamber' as string | null,
+  github: 'https://github.com/quorumchamber/quorum-chamber' as string | null,
   explorer: 'https://explorer.solana.com/address/GhCsXjfVD7nZdTnwYTYBMG2LpvATy7i6Ht1e5NVWr5jK',
   mint: launch.mint as string | null,
   ticker: launch.ticker as string | null,

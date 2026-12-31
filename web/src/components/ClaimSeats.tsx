@@ -124,7 +124,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
     if (/^\d{1,4}$/.test(seat) && Number(seat) < 1024) setAsked(Number(seat));
     setLike(q.get('subject') ?? '');
     getSubjects().then(setIs, () => {});
-    if (wants) setModel(wants.id);
+    if (wants) { setModel(wants.id); if (aheadOf(wants.id)) setWhere('other'); }
     setLink(window.location.href);
     setPhone(window.matchMedia('(pointer: coarse)').matches);
     setDemoThere(demo);
