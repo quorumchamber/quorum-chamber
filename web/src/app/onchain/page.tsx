@@ -32,7 +32,7 @@ export default function OnchainPage() {
       <main className={s.page}>
         <div className="wrap">
           <header className={s.head}>
-            <h1 className="display" data-r=""><Words>Every address we use.</Words><br /><span className="lit"><Words>Open each one on the chain.</Words></span></h1>
+            <h1 className="display" data-r=""><Words>Every address we use.</Words><br /><span className="lit"><Words>Check each one.</Words></span></h1>
             <p className="lede">Quorum runs on Solana mainnet. The program, the four models, the money and our own wallets are all here, {count} addresses, and each one opens on a block explorer.</p>
           </header>
           {ONCHAIN.map((g) => (
@@ -59,7 +59,7 @@ export default function OnchainPage() {
             <ul className={s.rows}>
               {brand.github && <li><span className={s.what}><b>Source</b><small>The program, the node and this site</small></span><a className={s.go} href={brand.github} target="_blank" rel="noopener noreferrer">github.com/quorumchamber/quorum-chamber</a></li>}
               <li><span className={s.what}><b>The node</b><small>What a machine runs to hold seats</small></span><a className={s.go} href={brand.npmUrl} target="_blank" rel="noopener noreferrer">npm · {brand.npm}</a></li>
-              <li><span className={s.what}><b>Paid answers</b><small>Every answer bought for a cent, with its transaction</small></span><Link className={s.go} href="/settle/">Paid answers</Link></li>
+              <li><span className={s.what}><b>Paid answers</b><small>Every answer bought for a cent, with its transaction</small></span><Link className={s.go} href="/settle/">/settle/</Link></li>
               <li><span className={s.what}><b>Floor numbers</b><small>Calls, answers and checks, as the floor counts them</small></span><a className={s.go} href="https://quorum-floor.onrender.com/v1/status" target="_blank" rel="noopener noreferrer">/v1/status</a></li>
             </ul>
           </section>

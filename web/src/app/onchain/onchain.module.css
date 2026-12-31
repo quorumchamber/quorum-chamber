@@ -6,11 +6,11 @@
 .side h2 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 500; color: var(--text); }
 .side p { margin: var(--s2) 0 0; font-size: 14px; line-height: 22px; color: var(--text-3); max-width: 32ch; text-wrap: pretty; }
 .rows { list-style: none; margin: 0; padding: 0; }
-.rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s5); align-items: start; padding: 14px 0; border-top: 1px solid var(--line); }
+.rows li { display: grid; grid-template-columns: minmax(0, 1fr) 44ch; gap: var(--s5); align-items: start; padding: 14px 0; border-top: 1px solid var(--line); }
 .rows li:first-child { border-top: 0; padding-top: 2px; }
 .what b { display: block; font-size: 16px; line-height: 24px; font-weight: 500; color: var(--text); }
 .what small { display: block; margin-top: 2px; font-size: 14px; line-height: 20px; color: var(--text-3); text-wrap: pretty; }
-.key, .go { font-family: var(--mono); font-size: 14px; line-height: 24px; color: var(--text-3); text-decoration: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.key, .go { justify-self: start; font-family: var(--mono); font-size: 14px; line-height: 24px; color: var(--text-3); text-decoration: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .key b { font-weight: 400; color: var(--text); }
 .go { color: var(--text-2); }
 .key:hover, .go:hover { color: var(--air); }
