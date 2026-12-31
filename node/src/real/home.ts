@@ -4,6 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, join } from 'node:path';
+import { AHEAD } from '../ahead.ts';
 import { readBody } from '../http.ts';
 import { Arena, type QBatch } from './arena.ts';
 import { chatIds, floorBytes, generate, loadFloor, subBatch, type ExpertCall, type ExpertJob, type GenStep, type MoeConfig, type Route } from './moe.ts';
@@ -185,7 +186,7 @@ export async function askHome(o: HomeAsk): Promise<HomeAnswer> {
   let text = '', words = 0, first = 0;
   o.out?.event('start', { promptTokens: ids.length });
   const r = await generate(a, floor, ids, floorExperts(o.floor, c, { signal: o.signal, traffic }), {
-    maxNew: o.maxNew ?? HOME_WORDS, temperature: o.temperature ?? 0.7, topP: o.topP ?? 0.9, seed: o.seed ?? 'home', chunk: HOME_ROWS,
+    maxNew: o.maxNew ?? HOME_WORDS, temperature: o.temperature ?? 0.7, topP: o.topP ?? 0.9, seed: o.seed ?? 'home', chunk: HOME_ROWS, ahead: AHEAD,
   }, (s: GenStep) => {
     if (s.prefill) return o.out?.event('prefill', { tokens: s.routes.length, ms: Math.round(s.ms), heat: heat(c, s.routes) });
     if (!first) first = performance.now();
