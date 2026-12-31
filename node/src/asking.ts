@@ -5,7 +5,7 @@ import type { ServerResponse } from 'node:http';
 import { availableParallelism, homedir } from 'node:os';
 import { join } from 'node:path';
 import { CLI, HOME_DIR, VERSION } from './brand.ts';
-import { KeptSource, askHome } from './real/home.ts';
+import { KeptSource, askHome, type HomeAnswer } from './real/home.ts';
 import { kvDim, OLMOE, type MoeConfig } from './real/moe.ts';
 import { HubSource } from './real/source.ts';
 import { termOut } from './real/term.ts';
@@ -58,7 +58,15 @@ export async function askLive(question: string, text: string | null, out: NodeJS
 
 /** Bytes of the floor's own weights as they are published: the words in and out, and how each layer reads them and picks its seats. */
 export const floorDownload = (c: MoeConfig) => 2 * c.hidden * (2 * c.vocab + c.layers * (2 * c.heads * c.headDim + 2 * kvDim(c) + c.experts + 2) + 1);
-const mb = (b: number) => `${(b / 1e6).toFixed(b < 1e7 ? 1 : 0)} MB`;
+export const mb = (b: number) => `${(b / 1e6).toFixed(b < 1e7 ? 1 : 0)} MB`;
+/** Where the floor of a model is kept on this computer once it has been read. */
+const homeFloor = (c: MoeConfig) => join(HOME_DIR, 'floor', `${c.repo.replace('/', '--')}@${c.revision.slice(0, 7)}`);
+
+/** The same as `ask --home`, with nothing written anywhere: for a program that wants the words back, an agent's tool for one. */
+export function answerAtHome(question: string, signal?: AbortSignal): Promise<HomeAnswer> {
+  const c = OLMOE;
+  return askHome({ question, floor: FLOOR_URL, c, signal, threads: Math.min(4, availableParallelism()), source: new KeptSource(new HubSource(c.repo, c.revision), homeFloor(c)) });
+}
 const grey = (s: string) => `\x1b[38;5;245m${s}\x1b[0m`;
 
 /**
@@ -67,7 +75,7 @@ const grey = (s: string) => `\x1b[38;5;245m${s}\x1b[0m`;
  * thing every seat is sent. Its seats' answers come back the same way.
  */
 export async function askAtHome(question: string, out: NodeJS.WriteStream = process.stdout, signal?: AbortSignal): Promise<void> {
-  const c = OLMOE, dir = join(HOME_DIR, 'floor', `${c.repo.replace('/', '--')}@${c.revision.slice(0, 7)}`), shown = dir.replace(homedir(), '~');
+  const c = OLMOE, dir = homeFloor(c), shown = dir.replace(homedir(), '~');
   const kept = existsSync(join(dir, 'lm_head.weight.bin')), screen = out.isTTY;
   out.write(`\n  ${grey(kept ? `The floor is on this computer already: ${shown}` : `Reading the floor onto this computer once, ${mb(floorDownload(c))}, to keep in ${shown}`)}\n`);
   out.write(`  ${grey(`Each word is ${c.layers} trips to the live floor, one a layer: slower than asking it there`)}\n`);

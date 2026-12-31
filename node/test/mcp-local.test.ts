@@ -9,6 +9,7 @@ import { createInterface } from 'node:readline';
 import { after, before, test } from 'node:test';
 import { Keypair } from '@solana/web3.js';
 import { handle, TOOLS } from '../src/mcp-local.ts';
+import type { HomeAnswer } from '../src/real/home.ts';
 
 let floor: Server, url = '';
 const asked: unknown[] = [];
@@ -43,12 +44,37 @@ test('the handshake of the clients from before July 2026', async () => {
   assert.deepEqual((await call({ id: 3, method: 'ping' })).result, {});
 });
 
-test('two tools, and only buying spends anything', async () => {
+test('three tools, and only buying spends anything', async () => {
   const { result } = await call({ id: 4, method: 'tools/list' });
-  assert.deepEqual(result.tools.map((t: { name: string }) => t.name), ['ask_open_model', 'buy_answer']);
+  assert.deepEqual(result.tools.map((t: { name: string }) => t.name), ['ask_open_model', 'ask_at_home', 'buy_answer']);
   assert.equal(result.tools[0].annotations.readOnlyHint, true);
-  assert.equal(result.tools[1].annotations.readOnlyHint, false);
+  assert.equal(result.tools[1].annotations.readOnlyHint, true);
+  assert.equal(result.tools[2].annotations.readOnlyHint, false);
+  assert.match(result.tools[1].description, /953 MB/);
   for (const t of TOOLS) assert.deepEqual(t.inputSchema.required, ['question']);
+});
+
+test('asking at home keeps the words here and runs one answer at a time', async () => {
+  const seen: string[] = [];
+  let running = 0, most = 0;
+  const home = async (q: string): Promise<HomeAnswer> => {
+    seen.push(q); most = Math.max(most, ++running);
+    await new Promise((r) => setTimeout(r, 30));
+    running--;
+    return { text: ` Because of Rayleigh scattering (${q.length}). `, tokens: [1, 2, 3, 4], fingerprint: 'f12c80f970d211f4', ms: 5, traffic: { calls: 32, up: 7_560_000, down: 118_490_000, ms: 4 } };
+  };
+  const before = asked.length;
+  const homeCall = (id: number, question: string) => handle({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'ask_at_home', arguments: { question } } }, wallet, url, `${url}/v1`, home) as Promise<any>;
+  const [a, b] = await Promise.all([homeCall(30, ' Why is the sky blue? '), homeCall(31, 'And at sunset?')]);
+  assert.equal(most, 1);
+  assert.deepEqual(seen, ['Why is the sky blue?', 'And at sunset?']);
+  assert.equal(asked.length, before);
+  assert.equal(a.result.isError, false);
+  assert.equal(a.result.content[0].text, 'Because of Rayleigh scattering (20).\n\n(OLMoE-1B-7B-0125-Instruct, run on this computer: 4 tokens. The question and the answer stayed here. The seats were sent 7.6 MB of numbers and sent back 118 MB.)');
+  assert.match(b.result.content[0].text, /^Because of Rayleigh scattering \(14\)\./);
+  const fails = await handle({ jsonrpc: '2.0', id: 32, method: 'tools/call', params: { name: 'ask_at_home', arguments: { question: 'x' } } }, wallet, url, `${url}/v1`, async () => { throw new Error('the live floor said 429: busy'); }) as any;
+  assert.equal(fails.result.isError, true);
+  assert.equal(fails.result.content[0].text, 'the live floor said 429: busy');
 });
 
 test('asking for free says how the answer was made', async () => {

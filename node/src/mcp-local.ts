@@ -4,7 +4,9 @@
 import { createInterface } from 'node:readline';
 import type { Keypair } from '@solana/web3.js';
 import { VERSION } from './brand.ts';
-import { CALLER } from './asking.ts';
+import { answerAtHome, CALLER, floorDownload, mb } from './asking.ts';
+import type { HomeAnswer } from './real/home.ts';
+import { OLMOE } from './real/moe.ts';
 import { askPaid } from './paying.ts';
 import { API_URL, FLOOR_URL } from './seat/guest.ts';
 
@@ -22,6 +24,12 @@ export const TOOLS = [
     description: 'Asks the live Quorum model for free and says how the answer was made. Today that is OLMoE 7B, small and often wrong, with its 1,024 experts spread over several machines. GLM-5.2 is cut up the same way, into 19,200 seats.',
     inputSchema: { type: 'object', properties: { question: { type: 'string', maxLength: LONGEST, description: 'What to ask. Nothing is kept from one question to the next.' } }, required: ['question'], additionalProperties: false },
     annotations: { title: 'Ask the open model', readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  },
+  {
+    name: 'ask_at_home', title: 'Ask with the words kept on this computer',
+    description: `Asks the same live model for free, but the half of it that reads the question and writes the answer runs on this computer. The seats on holders' machines are sent rows of numbers, one layer at a time, and never the words. The first call reads that half of the live demo model onto this computer once, ${mb(floorDownload(OLMOE))}, and keeps it. Slower than ask_open_model: each word is ${OLMOE.layers} trips to the live floor.`,
+    inputSchema: { type: 'object', properties: { question: { type: 'string', maxLength: LONGEST, description: 'What to ask. It is not sent anywhere.' } }, required: ['question'], additionalProperties: false },
+    annotations: { title: 'Ask with the words kept on this computer', readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   },
   {
     name: 'buy_answer', title: 'Buy an answer, settled on Solana',
@@ -50,15 +58,22 @@ export async function askFree(question: string, api = API_URL): Promise<string> 
   return `${answer}\n\n(${got.model ?? 'The live model'}: ${calls.toLocaleString('en-US')} seat calls on ${machines} machines.${checked})`;
 }
 
+/** What a home answer says about itself. */
+export const homeNote = (r: HomeAnswer) => `${r.text.trim()}\n\n(${OLMOE.repo.split('/')[1]}, run on this computer: ${r.tokens.length} tokens. The question and the answer stayed here. The seats were sent ${mb(r.traffic.up)} of numbers and sent back ${mb(r.traffic.down)}.)`;
+
+/** One home answer at a time: each holds the floor in memory while it runs. */
+let homeLine: Promise<unknown> = Promise.resolve();
+const oneAtATime = <T>(job: () => Promise<T>): Promise<T> => { const run = homeLine.then(job); homeLine = run.catch(() => {}); return run; };
+
 const answer = (id: Id, result: unknown) => ({ jsonrpc: '2.0' as const, id, result });
 const fault = (id: Id | null, code: number, message: string) => ({ jsonrpc: '2.0' as const, id, error: { code, message } });
 const text = (t: string, isError = false) => ({ content: [{ type: 'text', text: t }], isError });
 
 /** One message, answered. A notification gets nothing back. */
 const IS = { name: 'quorum', title: 'Quorum', version: VERSION };
-const SAY = 'ask_open_model is free. buy_answer spends one cent of USDC from the wallet this server was started with, never more than five cents for an answer.';
+const SAY = 'ask_open_model is free. ask_at_home is free too and keeps the question and the answer on this computer. buy_answer spends one cent of USDC from the wallet this server was started with, never more than five cents for an answer.';
 
-export async function handle(m: Message, wallet: Keypair, floor = FLOOR_URL, api = API_URL) {
+export async function handle(m: Message, wallet: Keypair, floor = FLOOR_URL, api = API_URL, home: (q: string) => Promise<HomeAnswer> = answerAtHome) {
   if (m.id === undefined || m.id === null) return null;
   const p = m.params ?? {}, says = (p._meta as Record<string, unknown> | undefined)?.[SAYS];
   if (says !== undefined && says !== NOW) return fault(m.id, -32022, `this server speaks ${NOW}, or the handshake of ${BEFORE.join(', ')}`);
@@ -79,6 +94,7 @@ export async function handle(m: Message, wallet: Keypair, floor = FLOOR_URL, api
       if (question.length > LONGEST) return done(text(`"question" is longer than ${LONGEST} letters.`, true));
       try {
         if (name === 'ask_open_model') return done(text(await askFree(question, api)));
+        if (name === 'ask_at_home') return done(text(homeNote(await oneAtATime(() => home(question)))));
         const lines: string[] = [];
         await askPaid(question, wallet, (l) => lines.push(l), floor);
         return done(text(lines.join('\n').trim()));

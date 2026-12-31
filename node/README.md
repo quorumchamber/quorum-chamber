@@ -237,7 +237,7 @@ The same door speaks x402 for any client: `https://quorumchamber.com/pay/v1/chat
 claude mcp add quorum -- npx -y quorumchamber mcp --wallet ~/quorum-agent.json
 ```
 
-`quorum mcp` is an MCP server that runs on your computer, for Claude Code, Cursor or any agent that starts one. It gives the agent two tools: `ask_open_model`, which asks the live model for free, and `buy_answer`, which buys one answer the way `ask --pay` does, a cent of USDC from the wallet you start it with, settled on Solana with the holders who checked it. Give the agent a wallet of its own with a few cents of USDC in it. The floor pays the network fee, and no answer can cost more than five cents.
+`quorum mcp` is an MCP server that runs on your computer, for Claude Code, Cursor or any agent that starts one. It gives the agent three tools: `ask_open_model`, which asks the live model for free; `ask_at_home`, which asks it the way `ask --home` does, with the question and the answer kept on your computer and only rows of numbers sent to the seats; and `buy_answer`, which buys one answer the way `ask --pay` does, a cent of USDC from the wallet you start it with, settled on Solana with the holders who checked it. Give the agent a wallet of its own with a few cents of USDC in it. The floor pays the network fee, and no answer can cost more than five cents.
 
 In Cursor the same goes in `~/.cursor/mcp.json`:
 
@@ -318,7 +318,7 @@ The second sends the README and the docs, not the code, to the live model, and s
 | `quorum tab open \| close` | lock a USDC deposit for asking (`--deposit`, `--wallet`), or take back what is left (`--id`) |
 | `quorum ask "<question>"` | ask the live model, or about a file with `< file`. With `--tab` and `--wallet` it asks the practice model and pays from your tab |
 | `quorum ask --pay "<question>" --wallet id.json` | buy the answer for a cent of USDC, settled on Solana; 90% to the holders who checked it |
-| `quorum mcp --wallet id.json` | an MCP server for Claude Code, Cursor or any agent: `ask_open_model` for free, `buy_answer` for a cent |
+| `quorum mcp --wallet id.json` | an MCP server for Claude Code, Cursor or any agent: `ask_open_model` and `ask_at_home` for free, `buy_answer` for a cent |
 | `quorum relay` | run your own relay for seats with no public address |
 
 ## How it fits together
