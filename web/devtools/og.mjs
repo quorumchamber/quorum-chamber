@@ -1,4 +1,4 @@
-// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-predictable, og-sit, og-room, og-table, og-repo, og-friend, og-together, og-ling, og-agents, og-word, og-cent, og-shipped, og-poem, og-run, og-runnew.
+// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-predictable, og-sit, og-room, og-table, og-repo, og-onchain, og-friend, og-together, og-ling, og-agents, og-word, og-cent, og-shipped, og-poem, og-run, og-runnew.
 // Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [repo home six fast race prompt table page seat live atlas models memory which predictable sit room friend together ling agents word again cent shipped poem cheat tale run runnew]
 // `live` and `which` ask the real demo something and shoot what it lights up. PLAYWRIGHT_FROM=<dir>/ says where playwright lives.
 import { createRequire } from 'node:module';
@@ -320,6 +320,19 @@ const make = {
     await relight(p);
     await p.waitForTimeout(300);
     await save(p, 'og-predictable');
+  },
+  /** The model accounts as the page lists them: name, seats, weights root, address. */
+  async onchain() {
+    const p = await open('/onchain/', 1440, 1300);
+    await p.addStyleTag({ content: '.nav { display: none !important; }' });
+    await p.waitForTimeout(600);
+    const src = `data:image/png;base64,${(await p.locator('section:has(#the-models) ul').screenshot()).toString('base64')}`;
+    await p.setViewportSize({ width: 1200, height: 630 });
+    await p.addStyleTag({ content: `${CSS} #og h1 { font-size: 72px !important; width: 470px; }` });
+    await card(p, ['Every address', 'we use.', 'Open each one.'], [{ src, css: 'left:560px;top:208px;width:600px' }]);
+    await relight(p);
+    await p.waitForTimeout(300);
+    await save(p, 'og-onchain');
   },
   /** The square of everything GLM-5.2 can read at once, with DOOM in it. */
   async repo() {

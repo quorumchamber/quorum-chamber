@@ -14,7 +14,7 @@ const count = ONCHAIN.reduce((n, g) => n + g.rows.length, 0);
 export const metadata: Metadata = {
   title: 'Every address we use | Quorum',
   description: `The program, the models, the money and our own wallets on Solana mainnet: ${count} addresses, each one opens on a block explorer.`,
-  ...preview('Every address we use.', `${count} addresses on Solana mainnet, each one opens on a block explorer.`, '/og.jpg', 'Quorum on Solana mainnet'),
+  ...preview('Every address we use.', `${count} addresses on Solana mainnet, each one opens on a block explorer.`, '/og-onchain.jpg', 'Quorum\u2019s four model accounts on Solana, each with its seat count, weights root and address'),
 };
 
 function Key({ at }: { at: string }) {

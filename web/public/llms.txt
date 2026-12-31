@@ -50,6 +50,7 @@ It is a small demo model. Don't rely on it for facts, and don't send it anything
 - [Running GLM-5.4](https://quorumchamber.com/run-glm-5-4/): the same for the looped model
 - [Map of GLM-5.2](https://quorumchamber.com/atlas/): all 19,200 experts
 - [How Quorum works](https://quorumchamber.com/docs/): seats, checking and payment
+- [Every address we use](https://quorumchamber.com/onchain/): the program, the four model accounts, the money and Quorum's own wallets on Solana mainnet, each linked to Solscan
 
 ## The program
 
