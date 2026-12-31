@@ -95,7 +95,7 @@ export function Agents() {
               </div>
             </div>
           </section>
-          <p className={s.end}>No agent at hand? <Link className="link" href="/which/">Find your seat on this site</Link>, or <Link className="link" href="/live/#api">ask the model from a terminal</Link>.</p>
+          <p className={s.end}>No agent at hand? <Link className="link" href="/which/">Find your seat on this site</Link>, <Link className="link" href="/live/#api">ask the model from a terminal</Link>, or <Link className="link" href="/settle/">let it buy an answer settled on Solana</Link>.</p>
         </div>
       </main>
       <Footer />

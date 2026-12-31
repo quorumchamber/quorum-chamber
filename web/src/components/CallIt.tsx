@@ -131,6 +131,7 @@ export function CallIt() {
           <li><b>Room</b>Up to 3,400 tokens in and 600 out. Six apps at a time, behind the people asking on this page.</li>
           <li><b>Data</b><span>Send a JSON schema along and the answer always has that shape. <Link className="link" href="/table/">See it make a table</Link>.</span></li>
           <li><b>Extra</b>Every answer also says how many calls each machine took, and the fingerprint of its run.</li>
+          <li><b>Paid</b><span>The same chat format at <span className="mono">quorumchamber.com/pay/v1</span> speaks x402: a cent of USDC per answer, settled on Solana, 90% of it to the holders who checked. <Link className="link" href="/settle/">Buy one in the browser</Link>.</span></li>
         </ul>
       </div>
     </section>
