@@ -70,10 +70,11 @@ export async function askAtHome(question: string, out: NodeJS.WriteStream = proc
   const c = OLMOE, dir = join(HOME_DIR, 'floor', `${c.repo.replace('/', '--')}@${c.revision.slice(0, 7)}`), shown = dir.replace(homedir(), '~');
   const kept = existsSync(join(dir, 'lm_head.weight.bin')), screen = out.isTTY;
   out.write(`\n  ${grey(kept ? `The floor is on this computer already: ${shown}` : `Reading the floor onto this computer once, ${mb(floorDownload(c))}, to keep in ${shown}`)}\n`);
-  out.write(`  ${grey(`Every word makes ${c.layers} trips to the live floor and back, one for each layer, so it comes slower than asking it there`)}\n`);
+  out.write(`  ${grey(`Each word is ${c.layers} trips to the live floor, one a layer: slower than asking it there`)}\n`);
   const res = { write: (s: string) => out.write(s), writableEnded: false, destroyed: false, end: () => {} } as unknown as ServerResponse;
   const drawn = screen ? termOut(res, c, true, (d) => [
-    `Your question and every word of the answer stayed on this computer. The live floor's seats were sent ${mb(d.traffic.up)} of numbers, and sent back ${mb(d.traffic.down)}`,
+    'Your question and the answer stayed on this computer',
+    `The seats got ${mb(d.traffic.up)} of numbers from it and sent back ${mb(d.traffic.down)}`,
   ]) : undefined;
   const r = await askHome({
     question, floor: FLOOR_URL, c, signal, threads: Math.min(4, availableParallelism()), out: drawn,
