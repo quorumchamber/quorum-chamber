@@ -10,7 +10,9 @@ export const ATA_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
 export const OPEN_MODEL = 2;
 /** The live demo's model: its seats look at the demo's answers a second time. */
 export const DEMO_MODEL = 3;
-/** GLM-4.7-Flash's number on chain once it is listed. Nothing on the site offers it before that. */
+/** GLM-5.2 on chain: open to claim since 2026-12-31, held ahead of the floor that will call it. */
+export const GLM_MODEL = 1;
+/** GLM-4.7-Flash on chain: listed open on 2026-12-31. */
 export const FLASH_MODEL = 4;
 
 const P = (1n << 255n) - 19n;

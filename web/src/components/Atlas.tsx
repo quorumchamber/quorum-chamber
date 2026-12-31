@@ -143,7 +143,7 @@ function Glm({ seat, kept, choose, clear }: Side & { kept: number | null; clear:
               <div><dt>Packed size</dt><dd className="mono">20.09 MB</dd></div>
               <div><dt>Match with the original</dt><dd className="mono">{mine?.is ? mine.is.agreement.toFixed(4) : '…'}</dd></div>
               <div><dt>Called for</dt><dd>{called.length ? called.map(([w, i], k) => <span key={w}>{k ? ', ' : ''}<span style={{ color: wordHue(i) }}>{w}</span></span>) : 'nothing in this sentence'}</dd></div>
-              <div><dt>Holder</dt><dd>nobody yet, not open</dd></div>
+              <div><dt>Holder</dt><dd>nobody yet, open to claim</dd></div>
               <div><dt>On Solana</dt><dd aria-live="polite">{there?.is ? there.is.same ? <b className={s.same}>matches {there.is.root.slice(0, 8)}</b> : 'does not match' : asked ? 'checking' : <button type="button" className={s.check} disabled={!print} onClick={() => { step('seatcheck'); setAsked(true); }}>{there ? 'No answer. Try again' : 'Check it now'}</button>}</dd></div>
             </dl>
             <p className={s.label}>Fingerprint of its weights</p>

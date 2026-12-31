@@ -74,7 +74,7 @@ export async function fold(prints: Uint8Array): Promise<Uint8Array[]> {
 export const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 export const hashAt = (rows: Uint8Array[], row: number, i: number) => hex(rows[row].subarray(i * HASH, (i + 1) * HASH));
 
-/** GLM-5.2 as it stands in the program: its account, listed on 2026-12-27 and closed until a floor can call its seats. */
+/** GLM-5.2 as it stands in the program: its account, listed on 2026-12-27, open to claim since 2026-12-31. */
 export const GLM_ID = 1, GLM_SEATS = 19200;
 export type Listed = { slot: number; model: string; name: string; root: string; seats: number; open: boolean };
 

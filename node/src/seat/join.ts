@@ -8,8 +8,11 @@ export const CLAIM_PAGE = 'https://quorumchamber.com/seat/';
 /** The live demo's model, which pays holders for a second look, and the small one that runs the whole path for practice. */
 export const DEMO_MODEL = 3;
 export const PRACTICE_MODEL = 2;
-/** The page picks the model this link names, and offers the demo's only to a node that says it can serve it. */
-export const claimLink = (nodeKey: PublicKey, model = DEMO_MODEL) => `${CLAIM_PAGE}?node=${nodeKey.toBase58()}${model === DEMO_MODEL ? `&model=${model}` : ''}#claim`;
+/** GLM-5.2 and the small GLM from the same maker: open to claim on Solana, and held ahead of the floor that will call them. */
+export const GLM_MODEL = 1;
+export const FLASH_MODEL = 4;
+/** The page picks the model this link names, and offers the demo's only to a node that says it can serve it. A link with no model is the practice one's. */
+export const claimLink = (nodeKey: PublicKey, model = DEMO_MODEL) => `${CLAIM_PAGE}?node=${nodeKey.toBase58()}${model === PRACTICE_MODEL ? '' : `&model=${model}`}#claim`;
 
 type Named = { node: NodeAccount };
 export type NodesOf<T> = { model: number; nodes: T[] };

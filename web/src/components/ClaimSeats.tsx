@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { b58encode } from '@/lib/b58';
 import { brand, tradeUrl } from '@/lib/brand';
 import { inWallet } from '@/lib/byPhone';
-import { LIVE, liveOf } from '@/lib/live';
+import { AHEAD, LIVE, aheadOf, liveOf } from '@/lib/live';
 import { mayLight } from '@/lib/lit';
 import { DEMO_MODEL, OPEN_MODEL, walletKey } from '@/lib/chain';
 import { allowed, ENOUGH, landed, most, pick, places, prepare, standing, type Places, type Standing } from '@/lib/claim';
@@ -28,10 +28,10 @@ const short = (k: string) => `${k.slice(0, 4)}…${k.slice(-4)}`;
 const START = 8;
 /** More than a tab holds is work for a machine of its own: lib/live.ts says how much that is for each model. */
 const TAB_MOST = Math.max(...LIVE.map((m) => m.tab));
-const THREE = LIVE.length > 1;
-const MODELS: readonly (readonly [number, string])[] = [...LIVE.map((m) => [m.id, m.label] as const), [OPEN_MODEL, THREE ? 'Practice' : 'Practice model']];
-/** The model a link asks for, if it answers on a floor of ours. */
-const asks = (q: URLSearchParams) => liveOf(Number(q.get('model') ?? NaN));
+const MODELS: readonly (readonly [number, string])[] = [...LIVE.map((m) => [m.id, m.label] as const), ...AHEAD.map((m) => [m.id, m.label] as const), [OPEN_MODEL, 'Practice']];
+const THREE = MODELS.length > 2;
+/** The model a link asks for: one that answers on a floor of ours, or one that is held ahead of its floor. */
+const asks = (q: URLSearchParams) => liveOf(Number(q.get('model') ?? NaN)) ?? aheadOf(Number(q.get('model') ?? NaN));
 /** A key that lives in a browser gets no more SOL than its first payouts need: it goes with the browser's data. */
 const TAB_FEE = BigInt(ENOUGH);
 
@@ -62,7 +62,7 @@ const declined = (e: unknown) => /reject|declin|denied|cancel/i.test((e as Error
 const QUIET = 'rgba(206, 224, 255, 0.17)', TAKEN = 'rgba(206, 224, 255, 0.62)';
 
 function Map({ st, mine, fans, taken, model }: { st: Standing | null; mine: number[]; fans: number[]; taken: ReadonlySet<number>; model: number }) {
-  const live = liveOf(model), perRing = st?.perRing ?? live?.perRing ?? 16, rings = (st?.total ?? live?.seats ?? 80) / perRing, lit = new Set(mine), warm = new Set(fans), r = rings > 32 ? 1.35 : rings > 8 ? 2.6 : 5;
+  const live = liveOf(model) ?? aheadOf(model), perRing = st?.perRing ?? live?.perRing ?? 16, rings = (st?.total ?? live?.seats ?? 80) / perRing, lit = new Set(mine), warm = new Set(fans), r = rings > 32 ? 1.35 : rings > 8 ? 2.6 : 5;
   const g: Geometry = { cx: 300, cy: 292, r0: rings > 32 ? 122 : rings > 8 ? 128 : 136, r1: rings > 8 ? 290 : 284, rings, perRing };
   return (
     <svg viewBox="0 0 600 306" role="img" aria-label={mine.length ? `${mine.length} of ${st?.total} seats chosen: ${ranges(mine)}` : `${rings * perRing} seats, ${taken.size ? `${taken.size} of them taken, ` : ''}none chosen`}>
@@ -78,7 +78,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   const [open, setOpen] = useState(brand.joinLive);
   const [where, setWhere] = useState<'here' | 'other'>('here');
   const [model, setModel] = useState<number>(DEMO_MODEL);
-  const live = liveOf(model);
+  const live = liveOf(model), ahead = aheadOf(model);
   const [able, setAble] = useState<boolean | null>(null);
   const [phone, setPhone] = useState(false), [sent, setSent] = useState(false);
   /** The phone's own share sheet reaches a computer by AirDrop, mail or a note to oneself. Without one, the address is copied. */
@@ -239,7 +239,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
   /** The address follows the model too. The live demo's needs no word: it is what the page opens on. */
   const turn = (to: number) => {
     const u = new URL(window.location.href);
-    if (liveOf(to) && to !== DEMO_MODEL) u.searchParams.set('model', String(to)); else if (!u.searchParams.has('node')) u.searchParams.delete('model');
+    if ((liveOf(to) || aheadOf(to)) && to !== DEMO_MODEL) u.searchParams.set('model', String(to)); else if (!u.searchParams.has('node')) u.searchParams.delete('model');
     history.replaceState(null, '', u);
     setLink(u.href);
   };
@@ -284,7 +284,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
       <fieldset className={s.where} disabled={busy}>
         <legend className={s.label}>Where the seats run</legend>
         {([['here', 'This browser'], ['other', 'Another computer']] as const).map(([v, name]) => (
-          <label key={v}><input type="radio" name="claim-where" checked={where === v} disabled={v === 'here' && able === false} onChange={() => { setWhere(v); if (v === 'other' && !demoThere) setModel(OPEN_MODEL); setPhase({ at: 'idle' }); if (v === 'here' && who) void ownKey().then((k) => setOwn(k.address)); }} />{name}</label>
+          <label key={v}><input type="radio" name="claim-where" checked={where === v} disabled={v === 'here' && (able === false || !!ahead)} onChange={() => { setWhere(v); if (v === 'other' && !demoThere) setModel(OPEN_MODEL); setPhase({ at: 'idle' }); if (v === 'here' && who) void ownKey().then((k) => setOwn(k.address)); }} />{name}</label>
         ))}
       </fieldset>
       {here ? (<>
@@ -293,20 +293,22 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
       {able === false && <p className="note">This browser can’t keep a signing key, so it can’t hold seats itself. A current Chrome, Safari or Firefox can.</p>}
       <label htmlFor="claim-node" className={s.second}>Your machine’s key</label>
       <input id="claim-node" value={machine} onChange={(e) => { setMachine(e.target.value); setPhase({ at: 'idle' }); }} placeholder="The address quorum join prints" autoComplete="off" autoCapitalize="none" spellCheck={false} disabled={busy} aria-describedby="claim-node-note" />
-      <p id="claim-node-note" className="note">{machine && !key ? 'That is not a key. It is 32 to 44 letters and digits.' : key ? <>Your terminal should show <span className={s.key}>{short(nodeKey)}</span> too. Claim only for a machine you run.</> : 'Run quorum join there. The link it prints fills this in.'}</p>
+      <p id="claim-node-note" className="note">{machine && !key ? 'That is not a key. It is 32 to 44 letters and digits.' : key ? <>Your terminal should show <span className={s.key}>{short(nodeKey)}</span> too. Claim only for a machine you run.</> : ahead ? `Run npx quorumchamber join --model ${ahead.id} there. The link it prints fills this in.` : 'Run quorum join there. The link it prints fills this in.'}</p>
       </>)}
     </div>
     );
   const modelPart = (
     <div className={s.part}>
-      {forTab ? <><p className={s.label}>Model</p><p className={s.run}>{live?.label}</p></> : <fieldset className={`${s.where} ${THREE ? s.three : ''}`} disabled={busy}>
+      {forTab ? <><p className={s.label}>Model</p><p className={s.run}>{live?.label}</p></> : <fieldset className={`${s.where} ${MODELS.length === 4 ? s.four : THREE ? s.three : ''}`} disabled={busy}>
         <legend className={s.label}>Model</legend>
         {MODELS.map(([v, name]) => (
-          <label key={v}><input type="radio" name="claim-model" checked={model === v} disabled={v !== OPEN_MODEL && !here && !demoThere} onChange={() => { setSt(null); setModel(v); turn(v); setPhase({ at: 'idle' }); }} />{name}</label>
+          <label key={v}><input type="radio" name="claim-model" checked={model === v} disabled={v !== OPEN_MODEL && !here && !demoThere} onChange={() => { setSt(null); setModel(v); if (aheadOf(v)) setWhere('other'); turn(v); setPhase({ at: 'idle' }); }} />{name}</label>
         ))}
       </fieldset>}
       <p className="note">
-        {live
+        {ahead
+          ? <>{ahead.maker}’s open model, in {n(ahead.seats)} seats, open to claim on Solana. Your machine reads about {ahead.readMB} MB of the model’s own published files for each seat, keeps {ahead.keptMB} MB in memory and checks it against the root on Solana before it serves. No floor calls these seats yet, so they are held ahead: calls, and pay for them, start when the floor for {ahead.label} runs.</>
+          : live
           ? <>{model === DEMO_MODEL ? <>OLMoE 7B, the model that answers on <Link href="/live/">the live page</Link>.</> : `Z.ai’s open model, in ${n(live.seats)} seats.`} While your seat is on, the calls it gets on our machines come to you too, and you have to get the same bytes.{live.reads && ' When nobody has a question, the model reads a book, so there is work anyway.'} We pay for all of it, up to {live.daily} a day for every holder together.{!byBrowser && ` The node on the other computer has to be ${live.since} or newer.`}</>
           : here || demoThere ? 'toy-moe-80, 80 very small seats that run the whole path. Our own machine answers for it too, and nobody pays for calls to it yet.' : 'toy-moe-80, 80 very small seats that run the whole path. The node that made this link holds only these. For the live demo’s model, run npm install -g quorumchamber on that computer and then quorum join again.'}
       </p>
@@ -437,7 +439,7 @@ export function ClaimSeats({ mint, ticker }: { mint: string; ticker: string }) {
           <Map st={st} mine={lit} fans={done ? [] : fans} taken={taken} model={model} />
           <figcaption>
             <b className="num">{free !== null ? n(free) : lit.length || (is && fans.length) || 0}</b>
-            <span>{!lit.length && is && fans.length ? `seats for ${spoken(is.names[subject])}` : `of ${n(st?.total ?? live?.seats ?? 80)} seats${free !== null ? ' open' : ''}`}</span>
+            <span>{!lit.length && is && fans.length ? `seats for ${spoken(is.names[subject])}` : `of ${n(st?.total ?? live?.seats ?? ahead?.seats ?? 80)} seats${free !== null ? ' open' : ''}`}</span>
           </figcaption>
           </div>
           {taken.size > 0 && <p className={s.legend}><i />{n(taken.size)} already {taken.size === 1 ? 'has' : 'have'} a holder</p>}

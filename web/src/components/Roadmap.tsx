@@ -10,7 +10,7 @@ import s from './Roadmap.module.css';
 const STAGES = [
   { model: 'OLMoE 7B', shape: '7B parameters · 16 layers × 64 experts', seats: 1024, state: 'Live now on six machines', live: true },
   { model: 'Qwen3 30B', shape: '30B parameters · 48 layers × 128 experts', seats: 6144, state: 'Next. First sentence said' },
-  { model: 'GLM-5.2', shape: '744B parameters · 75 layers × 256 experts', seats: 19200, state: 'On Solana, not open yet' },
+  { model: 'GLM-5.2', shape: '744B parameters · 75 layers × 256 experts', seats: 19200, state: 'Open to claim on Solana, held ahead' },
   { model: 'GLM-5.4', shape: 'The same 75 × 256, 28 of them walked twice', seats: 19200, state: 'Then this one, in the same seats' },
 ];
 

@@ -60,7 +60,7 @@ Works on macOS, Linux and Windows. On Windows, type the commands in Command Prom
 
 ## Take a seat in a minute
 
-Two models are open to claim on Solana mainnet. The one to start with is OLMoE 7B, the model that answers on [the live page](https://quorumchamber.com/live/): 1,024 seats. Our own machines answer first, then a share of the calls goes to holders of the same seats, who have to get the same bytes.
+Four models are open to claim on Solana mainnet. The one to start with is OLMoE 7B, the model that answers on [the live page](https://quorumchamber.com/live/): 1,024 seats. Our own machines answer first, then a share of the calls goes to holders of the same seats, who have to get the same bytes.
 
 What that is worth today: a cent in USDC for every 5,000 calls. We pay for those calls ourselves, at most $1 a day for everybody together, and as of late December 2026 no holder has been paid yet.
 
@@ -84,6 +84,14 @@ serving 8 seats through https://relay.quorumchamber.com
 ```
 
 Open the link in the browser that has Phantom, Solflare or Backpack, or on your phone. The wallet signs once: that registers the machine, writes the seats and leaves the machine's key up to 0.01 SOL for payout fees. The wallet's own key is never on the serving machine. Your machine then reads each seat's weights from the model maker's own files, 12.6 MB a seat, checks them against the root on Solana and keeps 6.3 MB of each. After a restart, `quorum join` finds them on disk and goes straight back to serving.
+
+### Seats of GLM-5.2, held ahead
+
+```bash
+quorum join --model 1
+```
+
+The same link and the same signature, for the big model. Each seat reads about 75 MB of GLM-5.2's own published files once, packs it to 20 MB and checks it against the root on Solana before it serves; a machine with 16 GB of memory holds a few hundred. No floor calls these seats yet. They are held ahead, and calls, with the pay for them, start when the floor for GLM-5.2 runs. `--model 4` holds GLM-4.7-Flash the same way, 5 MB a seat.
 
 ### With a wallet file
 
@@ -132,13 +140,14 @@ quorum expert
 
 It packs the expert to 20 MB, asks it and the original the same random questions, and prints how close the answers are and how long a call takes on your processor. It also reads the number on Solana that all 19,200 seats add up to, and checks that yours is one of them. No wallet, nothing signed, nothing sent. Pick another with `quorum expert 10964`; seats are numbered 0 to 19,199.
 
-GLM-5.2's seats are on Solana and not open to claim yet. This shows what one weighs and what your machine does with it.
+GLM-5.2's seats are open to claim on Solana. This shows what one weighs and what your machine does with it before you hold any.
 
 ## What runs today
 
 - **OLMoE 7B · model 3 · 1,024 seats.** Listed on mainnet and open to claim, and what every command uses unless `--model` says otherwise. 16 layers of 64 experts, 8 picked for each word. It answers on the live page, and a share of those calls is put to holders a second time.
 - **toy-moe-80 · model 2 · 80 seats.** For practice, with `--model 2`. Seeded random weights: 6 layers, the first dense, 16 experts in each of the other five, top-2. Its words read as noise; it exists to run the payment and checking path end to end.
-- **GLM-5.2 · model 1 · 19,200 seats.** Listed on mainnet and not open yet: nothing calls these seats and nobody holds one. 744B parameters, 256 experts in each of 75 expert layers. This version can hold its seats once they open.
+- **GLM-5.2 · model 1 · 19,200 seats.** Open to claim on mainnet since December 31, 2026. 744B parameters, 256 experts in each of 75 expert layers. `quorum join --model 1` holds them: each seat reads about 75 MB of the model's own files once, keeps 20 MB and is checked against the root on Solana before it serves. No floor calls these seats yet, so they are held ahead, and pay starts with the calls.
+- **GLM-4.7-Flash · model 4 · 2,944 seats.** From GLM-5.2's maker, listed open on mainnet the same day. 46 expert layers of 64, 5 MB kept for each seat, held ahead the same way with `--model 4`.
 
 A real model already runs split across machines at [quorumchamber.com/live](https://quorumchamber.com/live/): OLMoE, an open 7B mixture-of-experts model from the Allen Institute for AI, with its 1,024 experts spread over six team machines. Ask it anything. Each word lights the experts that wrote it, each machine's signed vouchers are checked again in your browser, and the floor checks a share of every machine's answers against its own copy.
 

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Keypair, type PublicKey } from '@solana/web3.js';
 import type { NodeAccount } from '../src/chain/program.ts';
-import { DEMO_MODEL, PRACTICE_MODEL, claimLink, holderAmong, keepHolder, keptHolder } from '../src/seat/join.ts';
+import { DEMO_MODEL, GLM_MODEL, PRACTICE_MODEL, claimLink, holderAmong, keepHolder, keptHolder } from '../src/seat/join.ts';
 
 const key = () => Keypair.generate().publicKey;
 const holderFor = <T extends { node: NodeAccount }>(nodes: T[], nodeKey: PublicKey, want: { only?: string; kept?: string }) =>
@@ -66,4 +66,5 @@ test('the link carries the public key, the model and nothing else', () => {
   const k = key();
   assert.equal(claimLink(k), `https://quorumchamber.com/seat/?node=${k.toBase58()}&model=3#claim`);
   assert.equal(claimLink(k, PRACTICE_MODEL), `https://quorumchamber.com/seat/?node=${k.toBase58()}#claim`, 'the page reads a link with no model as the practice one');
+  assert.equal(claimLink(k, GLM_MODEL), `https://quorumchamber.com/seat/?node=${k.toBase58()}&model=1#claim`, 'GLM-5.2 is named so the page opens on it');
 });

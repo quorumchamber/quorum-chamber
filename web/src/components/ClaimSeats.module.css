@@ -21,6 +21,12 @@
 .where label:last-of-type { margin-left: -1px; border-radius: 0 var(--r) var(--r) 0; }
 .three { grid-template-columns: 1.3fr 1fr 1fr; }
 .three label:not(:first-of-type) { margin-left: -1px; }
+.four { grid-template-columns: 1fr 1fr; }
+.four label:nth-of-type(n) { margin: 0; border-radius: 0; }
+.four label:nth-of-type(1) { border-radius: var(--r) 0 0 0; }
+.four label:nth-of-type(2) { margin-left: -1px; border-radius: 0 var(--r) 0 0; }
+.four label:nth-of-type(3) { margin-top: -1px; border-radius: 0 0 0 var(--r); }
+.four label:nth-of-type(4) { margin: -1px 0 0 -1px; border-radius: 0 0 var(--r) 0; }
 .where label:hover { color: var(--text); }
 .where label:has(input:checked) { background: var(--deck-3); color: var(--text); }
 .where label:has(input:disabled) { color: var(--text-3); cursor: default; }

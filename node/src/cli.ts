@@ -19,7 +19,7 @@ import { holderRateBp, seated } from './pricing.ts';
 import { TOY, encode, floorWeights, show } from './model/toy.ts';
 import { Seat } from './seat/server.ts';
 import { stayAwake } from './seat/awake.ts';
-import { DEMO_MODEL, PRACTICE_MODEL, claimLink, holderAmong, keepHolder, keptHolder } from './seat/join.ts';
+import { DEMO_MODEL, FLASH_MODEL, GLM_MODEL, PRACTICE_MODEL, claimLink, holderAmong, keepHolder, keptHolder } from './seat/join.ts';
 import { API_URL, FLOOR_URL } from './seat/guest.ts';
 import { makeKey, makePass, PASS_DAYS } from './seat/key.ts';
 import { narrate } from './seat/narrate.ts';
@@ -61,8 +61,6 @@ const need = (f: Flags, k: string) => {
   return v;
 };
 
-/** GLM-5.2's place on Solana: listed, and closed until something calls its seats. */
-const GLM_MODEL = 1;
 const mustBeOpen = (m: ModelAccount) => { if (!m.active) throw new Error(`the ${seatCount(m).toLocaleString('en-US')} seats of ${m.name} are not open to claim yet. The ones that are: ${CLI} claim --seats 0-7`); };
 /** Whatever this comes to within `ms`, or why it didn't. */
 const within = <T>(ms: number, p: Promise<T>): Promise<T | Error> => {
@@ -71,7 +69,7 @@ const within = <T>(ms: number, p: Promise<T>): Promise<T | Error> => {
   return Promise.race([p.catch((e: Error) => e), late]).finally(() => clearTimeout(t));
 };
 /** The models whose seats are open today. The first is used when --model is left out, unless the wallet holds only the other. */
-const OPEN = [DEMO_MODEL, PRACTICE_MODEL];
+const OPEN = [DEMO_MODEL, GLM_MODEL, FLASH_MODEL, PRACTICE_MODEL];
 const named = (f: Flags) => (str(f, 'model') === undefined ? null : Number(str(f, 'model')));
 const nodesOf = (reader: ChainReader, ids: number[]) => Promise.all(ids.map(async (model) => ({ model, nodes: await reader.nodes(model) })));
 const keptFor = (key: PublicKey, ids: number[]) => ids.map((id) => keptHolder(JOINED, key, id));
@@ -161,13 +159,17 @@ expert reads about 75 MB of GLM-5.2 from the model's own published files, packs 
 on Solana for all 19,200 seats and compares its answers with the original's. It needs no wallet and signs nothing.
 Seats are 0-19199; without one it picks for you.
 
-Two models have seats open today, and --model picks one:
+Four models have seats open on Solana today, and --model picks one:
   3  OLMoE 7B, 1,024 seats, used unless --model says otherwise. It answers on https://quorumchamber.com/live/, and a
      share of its calls goes to holders for a second look. A seat reads 12.6 MB once and keeps 6.3 MB of it.
+  1  GLM-5.2, 19,200 seats. A seat reads about 75 MB of the model's own published files once, keeps 20 MB and is
+     checked against the root on Solana before it serves. No floor calls these seats yet, so they are held ahead.
+  4  GLM-4.7-Flash, 2,944 seats from GLM-5.2's maker, 5 MB kept for each, held ahead the same way.
   2  ${TOY.name}, 80 very small seats that run the whole path for practice. ask uses this one with --tab.
 
-GLM-5.2 is model 1. Its 19,200 seats are on Solana and not open to claim yet. This version can hold them once they are:
-75 MB read for each, 20 MB kept, checked against the chain. More at https://quorumchamber.com/seat/`;
+  ${CLI} join --model 1          hold GLM-5.2 seats from this machine, claimed with a browser wallet
+  ${CLI} claim --model 1 --seats 0-7    or with a wallet file
+More at https://quorumchamber.com/seat/`;
 
 /** The address floors will use: --endpoint as given, or this node key's path on a relay that is answering. */
 async function endpointFor(f: Flags, nodeKey: PublicKey): Promise<string> {
@@ -247,7 +249,7 @@ async function expert(f: Flags, given?: string) {
   console.log(`match      ${r.cosine.toFixed(3)} of 1 with the original's answers, on 16 random inputs`);
   console.log(`speed      ${r.callMs.toFixed(1)} ms a call on one core`);
   console.log(`room       half of this machine's memory holds ${Math.floor(totalmem() / 2 / r.blob.length).toLocaleString('en-US')} seats like it`);
-  console.log(`saved      ${keepSeat(join(HOME_DIR, 'glm'), seat, r.blob)}\n\nGLM-5.2 seats are not open to claim yet. The ones that are: ${CLI} claim --seats 0-7`);
+  console.log(`saved      ${keepSeat(join(HOME_DIR, 'glm'), seat, r.blob)}\n\nGLM-5.2's seats are open to claim. To hold some from this machine: ${CLI} join --model 1`);
 }
 
 async function claim(f: Flags) {
@@ -287,7 +289,7 @@ async function claim(f: Flags) {
 async function join_(f: Flags) {
   // The wallet may take the other model on the page, so both are watched and --model only says which one the link opens with.
   const first = named(f) ?? DEMO_MODEL, ids = OPEN.includes(first) ? [first, ...OPEN.filter((m) => m !== first)] : [first];
-  if (!OPEN.includes(first)) mustBeOpen(await new ChainReader(rpc(f)).model(first));
+  if (named(f) !== null) mustBeOpen(await new ChainReader(rpc(f)).model(first));
   const own = str(f, 'node-key') ? { key: loadKeypair(need(f, 'node-key')), made: false } : ownKeypair(NODE_KEY);
   const key = own.key.publicKey, reader = new ChainReader(rpc(f));
   if (own.made) console.log(`made this machine's key in ${NODE_KEY}`);

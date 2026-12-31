@@ -1,5 +1,5 @@
 // The models that answer on a floor of ours: where each one is, and what its seats ask of a browser.
-import { DEMO_MODEL, FLASH_MODEL } from './chain.ts';
+import { DEMO_MODEL, FLASH_MODEL, GLM_MODEL } from './chain.ts';
 import { API, FLOOR } from './floor.ts';
 import { TOKENS_A_DAY } from './seatKey.ts';
 
@@ -45,3 +45,11 @@ const flash: Live = {
 
 export const LIVE: readonly Live[] = flashFloor ? [flash, demo] : [demo];
 export const liveOf = (model: number): Live | undefined => LIVE.find((m) => m.id === model);
+
+/** Open to claim on Solana with no floor calling them yet. A machine of the holder's own keeps them, started with `quorum join --model <id>`. */
+export type Ahead = { id: number; label: string; seats: number; perRing: number; readMB: number; keptMB: number; maker: string };
+export const AHEAD: readonly Ahead[] = [
+  { id: GLM_MODEL, label: 'GLM-5.2', seats: 19200, perRing: 256, readMB: 75, keptMB: 20, maker: 'Z.ai' },
+  ...(flashFloor ? [] : [{ id: FLASH_MODEL, label: 'GLM-4.7-Flash', seats: 2944, perRing: 64, readMB: 18.9, keptMB: 5, maker: 'Z.ai' }]),
+];
+export const aheadOf = (model: number): Ahead | undefined => AHEAD.find((m) => m.id === model);
