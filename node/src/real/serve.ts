@@ -39,7 +39,7 @@ import { RealSeat, parseSeats } from './seat.ts';
 import { pastOn } from './past.ts';
 import { openSecond } from './second.ts';
 import { FolderSource, HubSource, type TensorSource } from './source.ts';
-import { Till, type TillCount } from './till.ts';
+import { OUR_WALLETS, Till, type TillCount } from './till.ts';
 import { Tokenizer } from './tokenizer.ts';
 
 /** Circle's, on Solana. */
@@ -86,6 +86,7 @@ if (mode === 'seat') {
   const till = env.QUORUM_TILL_KEY ? (before?: TillCount) => new Till({
     before, conn: new Connection(env.QUORUM_RPC!, 'confirmed'), key: Keypair.fromSecretKey(bs58.decode(env.QUORUM_TILL_KEY!)), payTo: new PublicKey(env.QUORUM_TILL_TO!), usdc: USDC,
     priceMicro: BigInt(Math.round(Number(env.QUORUM_TILL_PRICE ?? 0.01) * 1e6)), model: Number(env.QUORUM_HOUSE_MODEL ?? 3), url: 'https://quorumchamber.com/pay/v1/chat/completions',
+    ours: env.QUORUM_OURS ? env.QUORUM_OURS.split(',').map((w) => w.trim()).filter(Boolean) : OUR_WALLETS,
   }) : undefined;
   // Which token usually follows which, for this model's tokenizer (devtools/ngram/build.py).
   const often = join(here, 'usual.bin'), usual = c === MODELS.olmoe && env.QUORUM_USUAL !== 'none' && existsSync(often) ? new Usual(readFileSync(often)) : undefined;

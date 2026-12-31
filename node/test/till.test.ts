@@ -122,6 +122,8 @@ test('an answer is sealed before it is paid for, opens once, and pays the holder
   assert.equal(JSON.parse(Buffer.from(one.header, 'base64').toString()).transaction, receipt.transaction);
   assert.ok(c.sent.has(receipt.transaction));
   assert.deepEqual([it.count.answers, it.count.micro, it.count.toSeatsMicro, it.count.last.length], [1, '10000', '9000', 1]);
+  assert.equal(it.count.last[0].payer, payer.publicKey.toBase58(), 'the receipt names who bought it');
+  assert.equal(it.count.last[0].ours, undefined, 'a wallet that is not ours is not marked');
   // Somebody whose line dropped asks again with the same payment and pays nothing more.
   assert.deepEqual(await it.take(h), one);
   assert.equal(c.calls.send, 1);
@@ -211,4 +213,12 @@ test('the paid door speaks x402 over HTTP and leaves the free one as it was', as
   } finally { await room.close(); }
   const closed = await randomChamber();
   try { assert.equal((await fetch(`${closed.url}/pay/v1/chat/completions`, { method: 'POST', body: '{}' })).status, 404, 'no till, no door'); } finally { await closed.close(); }
+});
+
+test('an answer one of our own wallets buys is marked as ours', async () => {
+  const c = chain(), it = new Till({ conn: c as never, key: till, payTo: shop, usdc, priceMicro: 10_000n, model: 3, url: 'https://x/pay', ours: [payer.publicKey.toBase58()] });
+  const seal = await it.keep(answer()), t = await it.terms(seal);
+  await it.take(header(t));
+  assert.deepEqual([it.count.last[0].payer, it.count.last[0].ours], [payer.publicKey.toBase58(), true]);
+  assert.equal(JSON.parse(JSON.stringify(it.view())).last[0].ours, true, 'and the room shows it');
 });

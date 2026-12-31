@@ -117,10 +117,15 @@ export type TillOptions = {
   url: string;
   network?: string;
   before?: TillCount;
+  /** Quorum's own wallets: an answer one of them buys is marked as ours, so nobody reads our own purchases as somebody else's. */
+  ours?: readonly string[];
   now?: () => number;
 };
 export type TillCount = { answers: number; micro: string; toSeatsMicro: string; last: Receipt[] };
-export type Receipt = { transaction: string; at: string; micro: string; tokens: number; calls: number; paid: { wallet: string; micro: string }[] };
+export type Receipt = { transaction: string; at: string; micro: string; tokens: number; calls: number; paid: { wallet: string; micro: string }[]; payer?: string; ours?: true };
+
+/** Wallets Quorum itself pays from: the dev wallets, the house wallet that pays for seat calls, and the one our checks ask with. */
+export const OUR_WALLETS: readonly string[] = ['EipvCxuWYftYKwAMe7bVpCiorNgUMhrZdPjee7BF3NC6', 'GZiVuyPtHvsVq5wy3FjmVE9QQyMryX8svwPHnM7wrVSw', '2YgpMk93wHXpBtfB1dudq1iQ8DcUkfqMCTkQ88vqfWGc', 'aSPk8SScXyGJ7kmned6u2QTSJdfq8y45frY64wFK8xB'];
 
 export const sealOf = (nonce: string, words: string) => createHash('sha256').update(`${nonce}\n${words}`).digest('hex');
 const ABOUT = 'One answer from a model whose experts sit on many machines. It is made before you pay, and most of what you pay goes to the seats that checked it.';
@@ -263,7 +268,7 @@ export class Till {
     c.answers++;
     c.micro = (BigInt(c.micro) + this.o.priceMicro).toString();
     c.toSeatsMicro = (BigInt(c.toSeatsMicro) + seats).toString();
-    c.last = [{ transaction: p.transaction, at: p.at, micro: p.micro, tokens: h.answer.tokens, calls: h.answer.calls, paid: h.splits.map((s) => ({ wallet: s.payTo, micro: s.amount })) }, ...c.last].slice(0, 20);
+    c.last = [{ transaction: p.transaction, at: p.at, micro: p.micro, tokens: h.answer.tokens, calls: h.answer.calls, paid: h.splits.map((s) => ({ wallet: s.payTo, micro: s.amount })), payer, ...(this.o.ours?.includes(payer) ? { ours: true as const } : {}) }, ...c.last].slice(0, 20);
     return p;
   }
 

@@ -11,7 +11,7 @@ export type Terms = { scheme: 'exact'; network: string; amount: string; asset: s
 export type Goes = { wallet: string; micro: string; calls_checked?: number };
 export type Sealed = { accepts: [Terms]; quorum: { seal: string; tokens: number; seat_calls: number; seats: number; opens_for: string; goes_to: Goes[] } };
 export type Opened = { choices: [{ message: { content: string } }]; quorum: { receipt: { transaction: string; seal: string; nonce: string; paid: Goes[] } } };
-export type Sold = { answers: number; micro: string; toSeatsMicro: string; priceMicro: string; last: { transaction: string; at: string; micro: string; tokens: number; calls: number; paid: { wallet: string; micro: string }[] }[] };
+export type Sold = { answers: number; micro: string; toSeatsMicro: string; priceMicro: string; last: { transaction: string; at: string; micro: string; tokens: number; calls: number; paid: { wallet: string; micro: string }[]; payer?: string; ours?: true }[] };
 
 export const MEMO = 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr', BUDGET = 'ComputeBudget111111111111111111111111111111';
 /** More than this is never signed for from here, whatever the terms say. */

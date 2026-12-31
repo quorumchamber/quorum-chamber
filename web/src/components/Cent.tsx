@@ -160,7 +160,7 @@ export function Cent() {
           {till && till.answers > 0 && (
             <section className={s.sold}>
               <h2 className="display">{n(till.answers)} {till.answers === 1 ? 'answer' : 'answers'} paid for on Solana</h2>
-              <ul>{till.last.slice(0, 6).map((r) => <li key={r.transaction}><a href={`${SEE}${r.transaction}`} target="_blank" rel="noopener noreferrer"><code>{short(r.transaction, 8)}</code></a><span>{n(r.calls)} calls</span><span>{r.paid.length ? `${cents(r.paid.reduce((v, p) => v + Number(p.micro), 0))} to ${r.paid.length === 1 ? 'one holder' : `${r.paid.length} holders`}` : 'nobody was seated'}</span></li>)}</ul>
+              <ul>{till.last.slice(0, 6).map((r) => <li key={r.transaction}><a href={`${SEE}${r.transaction}`} target="_blank" rel="noopener noreferrer"><code>{short(r.transaction, 8)}</code></a><span>{n(r.calls)} calls</span><span>{r.ours ? 'Bought by us' : r.payer ? `Bought by ${short(r.payer, 4)}` : ''}</span><span>{r.paid.length ? `${cents(r.paid.reduce((v, p) => v + Number(p.micro), 0))} to ${r.paid.length === 1 ? 'one holder' : `${r.paid.length} holders`}` : 'nobody was seated'}</span></li>)}</ul>
             </section>
           )}
           <section className={s.agents}>

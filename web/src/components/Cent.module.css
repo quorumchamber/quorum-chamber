@@ -49,7 +49,7 @@
 .sold { margin-top: var(--s8); }
 .sold h2, .agents h2 { font-size: clamp(28px, 2.8vw, 40px); }
 .sold ul { list-style: none; margin: var(--s5) 0 0; padding: 0; }
-.sold li { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); gap: var(--s4); padding: var(--s3) 0; border-top: 1px solid var(--line-2); font-size: 15px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.sold li { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); gap: var(--s4); padding: var(--s3) 0; border-top: 1px solid var(--line-2); font-size: 15px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .sold a { color: var(--text); text-underline-offset: 3px; }
 .agents { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--s7); align-items: start; margin-top: var(--s8); padding-top: var(--s6); border-top: 1px solid var(--line-2); }
 .agents p { max-width: 48ch; margin: var(--s4) 0 0; font-size: 16px; line-height: 1.65; color: var(--text-2); }
