@@ -15,6 +15,7 @@ Quorum cuts one open mixture-of-experts model into **seats**, one per routed exp
 ```bash
 npx quorumchamber                      # your computer takes a seat in the live model, no wallet
 npx quorumchamber ask "why is the sky blue"
+npx quorumchamber ask --home "draft a reply to my landlord"    # your words stay on this computer, the seats get numbers
 npx quorumchamber ask --pay "what is 17 times 23" --wallet id.json    # one answer for a cent of USDC
 claude mcp add quorum -- npx -y quorumchamber mcp --wallet ~/quorum-agent.json
 npx quorumchamber join --model 1             # hold seats of GLM-5.2 on this machine
