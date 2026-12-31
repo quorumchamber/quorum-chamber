@@ -37,6 +37,9 @@ import { keepSeat } from './glm/shelf.ts';
 import { expertWeights, tryExpert } from './glm/trial.ts';
 import { attach, Relay, RELAY_URL, relayEndpoint, relayOf } from './relay/relay.ts';
 
+// A library under ours asks for Node's old punycode module, and the warning it prints would land in the middle of a drawn screen.
+(process as { noDeprecation?: boolean }).noDeprecation = true;
+
 type Flags = Record<string, string | true>;
 
 function parse(argv: string[]): { cmd: string[]; flags: Flags } {
