@@ -157,7 +157,7 @@ export async function askGlm(question: string, out: Pick<NodeJS.WriteStream, 'wr
       const till = first ? ` · ${((first - began) / 1000).toFixed(1)} s to the first` : '';
       const how = `  ${GLM.model} · ${n(words)} words${after ? ` · ${after.toFixed(1)} a second after the first` : ''}${till}`, where = `${n(calls)} seat calls to ${n(lit.size)} of its ${n(GLM.seats)} seats, on one Quorum server`;
       out.write(`\n\n${wide ? `${dim(how)}\n${dim(`  ${where}`)}` : dim(`${how} · ${where}`)}\n`);
-      if (wide >= 65 && lit.size && !process.env.NO_COLOR) out.write(`\n${dim(`  all ${n(GLM.seats)} seats, a row of ${GLM.per} for each of its ${GLM.layers} layers, lit where this answer went`)}\n${seatBoard(hits).join('\n')}\n`);
+      if (wide >= 65 && lit.size && !process.env.NO_COLOR) out.write(`\n${dim(`  its ${n(GLM.seats)} seats, ${GLM.per} to a layer, lit where this answer went`)}\n${seatBoard(hits).join('\n')}\n`);
     }
   };
   const text = new TextDecoder();

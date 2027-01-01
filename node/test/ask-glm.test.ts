@@ -59,7 +59,9 @@ test('on a wide screen the answer ends with a board of all 2,944 seats, lit wher
   for (const r of rows) assert.equal(r.replace(/\x1b\[[0-9;]*m/g, ''), `  ${'\u2580'.repeat(64)}`);
   assert.match(rows[0], /^ {2}\x1b\[38;5;225m\x1b\[48;5;98m\u2580/);
   assert.equal(rows[22].match(/\x1b\[38;5;(\d+)m\x1b\[48;5;(\d+)m\u2580\x1b\[0m$/)!.slice(1, 3).join(','), '235,98');
-  assert.match(s, /all 2,944 seats, a row of 64 for each of its 46 layers/);
+  const label = s.split('\n').find((l) => l.includes('to a layer'))!.replace(/\x1b\[[0-9;]*m/g, '');
+  assert.equal(label, '  its 2,944 seats, 64 to a layer, lit where this answer went');
+  assert.ok(label.length < 66, 'the label fits the narrowest screen that gets a board');
 });
 
 test('a narrow screen, a pipe or NO_COLOR gets no board', async () => {
