@@ -1,5 +1,5 @@
 // What a visitor of /glm-4-7-flash/ takes home: their question, and every one of GLM-4.7-Flash's 2,944 seats that answered it.
-import { spectrum } from './spectrum';
+import { spectrum } from './spectrum.ts';
 
 export type FlashShot = { question: string; hits: ArrayLike<number>; words: number; calls: number; rate: number | null };
 
