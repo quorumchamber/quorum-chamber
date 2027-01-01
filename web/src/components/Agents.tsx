@@ -47,6 +47,7 @@ export function Agents() {
               <ul className={`${box.facts} ${s.facts}`}>
                 <li><b>Find a seat</b>Write one line about yourself. Your agent asks our model, and tells you which of its 1,024 experts your line calls.</li>
                 <li><b>Ask the model</b>It answers live, split over six machines, and says how many seats each answer used. It’s a small model, so don’t lean on it for facts.</li>
+                <li><b>Ask GLM</b><span>GLM-4.7-Flash, an open GLM model of about 30 billion parameters cut into 2,944 seats. It knows far more and takes a few seconds longer. <Link className="link" href="/glm-4-7-flash/">Watch its seats work</Link>.</span></li>
                 <li><b>Look at a seat</b>How often one is called, what for, and whether somebody holds it.</li>
                 <li><b>What it sends</b>The line or question you give it, to a public demo. Leave out anything private. It can’t read or change anything on your computer.</li>
               </ul>
