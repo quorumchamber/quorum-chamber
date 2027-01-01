@@ -1,4 +1,4 @@
-// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-predictable, og-sit, og-room, og-table, og-repo, og-onchain, og-friend, og-together, og-ling, og-agents, og-word, og-cent, og-shipped, og-poem, og-run, og-runnew.
+// Link previews, 1200×630 at 2×, each one shot from the page it stands for: og.jpg (home), og-seat, og-live, og-atlas, og-models, og-which, og-predictable, og-sit, og-room, og-table, og-repo, og-glm, og-onchain, og-friend, og-together, og-ling, og-agents, og-word, og-cent, og-shipped, og-poem, og-run, og-runnew.
 // Usage: node devtools/og.mjs <site, e.g. https://quorumchamber.com or http://127.0.0.1:3940> <out dir> [repo home six fast race prompt table page seat live atlas models memory which predictable sit room friend together ling agents word again cent shipped poem cheat tale run runnew]
 // `live` and `which` ask the real demo something and shoot what it lights up. PLAYWRIGHT_FROM=<dir>/ says where playwright lives.
 import { createRequire } from 'node:module';
@@ -321,6 +321,22 @@ const make = {
     await relight(p);
     await p.waitForTimeout(300);
     await save(p, 'og-predictable');
+  },
+  /** GLM-4.7-Flash's board after a real answer: which of its 2,944 seats the words called. */
+  async glm() {
+    const p = await open('/glm-4-7-flash/', 1440, 1200);
+    await p.addStyleTag({ content: '.nav { display: none !important; }' });
+    await p.locator('textarea').fill('In two sentences, why do big open models use experts?');
+    await p.getByRole('button', { name: 'Ask', exact: true }).click();
+    await p.waitForFunction(() => document.querySelector('[role=status]')?.textContent === 'Done', null, { timeout: 240000 });
+    await p.waitForTimeout(400);
+    const src = await p.locator('figure canvas').first().evaluate((c) => c.toDataURL('image/png'));
+    await p.setViewportSize({ width: 1200, height: 630 });
+    await p.addStyleTag({ content: `${CSS} #og h1 { font-size: 72px !important; width: 470px; }` });
+    await card(p, ['Ask', 'GLM-4.7-Flash.', 'Watch its seats.'], [{ src, css: 'left:560px;top:176px;width:600px;border-radius:6px' }]);
+    await relight(p);
+    await p.waitForTimeout(300);
+    await save(p, 'og-glm');
   },
   /** The model accounts as the page lists them: name, seats, weights root, address. */
   async onchain() {

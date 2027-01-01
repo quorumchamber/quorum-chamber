@@ -12,7 +12,7 @@ const ABOUT = 'An open GLM model, cut into 2,944 seats, answering live. Ask it, 
 export const metadata: Metadata = {
   title: 'Ask GLM-4.7-Flash | Quorum',
   description: ABOUT,
-  ...preview('Ask GLM-4.7-Flash.', ABOUT, '/og.jpg', 'GLM-4.7-Flash answering on Quorum seats.'),
+  ...preview('Ask GLM-4.7-Flash.', ABOUT, '/og-glm.jpg', 'Ask GLM-4.7-Flash. Watch its seats. The board of its 2,944 seats after a real answer, the ones its words called lit.'),
 };
 
 export default function Page() {
