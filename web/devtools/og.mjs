@@ -276,7 +276,8 @@ const make = {
     const src = await rooms(p);
     await p.setViewportSize({ width: 1200, height: 630 });
     await p.addStyleTag({ content: CSS });
-    await card(p, ['29 big open', 'models.', 'All made of', 'experts.'], [{ src, css: 'left:490px;top:66px;width:688px' }]);
+    const many = JSON.parse(readFileSync(new URL('../src/data/open-models.json', import.meta.url), 'utf8')).models.length;
+    await card(p, [`${many} big open`, 'models.', 'All made of', 'experts.'], [{ src, css: 'left:490px;top:66px;width:688px' }]);
     await relight(p);
     await p.waitForTimeout(300);
     await save(p, 'og-models');

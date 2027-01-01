@@ -80,7 +80,7 @@ export function CanItRun({ model, children }: { model: RunModel; children: React
       <div className={s.post}>
         <a className="btn btn-ghost" href={`https://x.com/intent/post?text=${encodeURIComponent(says)}&url=${encodeURIComponent(`${brand.site}${model.path}#${gb}gb`)}`} target="_blank" rel="noopener noreferrer" onClick={() => step('post')}>Post my result</a>
         {!alone && <Link href="/together/">Add your friends’ computers</Link>}
-        <Link href={modelsPath(gb)}>See it for every big open model this year</Link>
+        <Link href={modelsPath(gb)}>See it for every big open model of 2026</Link>
       </div>
     </section>
     {children}

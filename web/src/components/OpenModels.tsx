@@ -100,7 +100,7 @@ function result(gb: number) {
 export function OpenModels({ start = null }: { start?: number | null }) {
   const [gb, choose] = useMemory<number | null>(start, modelsPath);
   const told = gb ? result(gb) : null, glm = gb ? roomFits(named('/GLM-5.2'), gb) : null;
-  const title = start && gb && glm ? [`What fits on ${gb} GB?`, `${glm.alone ? 'All' : percent(glm.share)} of GLM-5.2.`] : [`${ROOMS.length} big open models this year.`, `All ${ROOMS.length} are made of experts.`];
+  const title = start && gb && glm ? [`What fits on ${gb} GB?`, `${glm.alone ? 'All' : percent(glm.share)} of GLM-5.2.`] : [`${ROOMS.length} big open models in 2026.`, `All ${ROOMS.length} are made of experts.`];
   return (
     <>
       <header className={s.head}>
