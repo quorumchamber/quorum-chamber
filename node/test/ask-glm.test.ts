@@ -46,3 +46,33 @@ test('on a screen the answer breaks between words at the edge, and the counts ta
   assert.deepEqual(answer.split('\n'), ['Jupiter is the', 'largest planet.']);
   assert.equal(counts.replace(/\x1b\[[0-9;]*m/g, '').split('\n').filter(Boolean).length, 2);
 });
+
+test('on a wide screen the answer ends with a board of all 2,944 seats, lit where it went', async () => {
+  let s = '';
+  const out = { write: (x: string) => ((s += x), true), isTTY: true, columns: 100 } as never;
+  await askGlm('Name a planet.', out, undefined, said([
+    ['word', { text: 'Mars.', calls: [{ layer: 0, seats: [0, 0, 0, 5] }, { layer: 1, seats: [64] }, { layer: 45, seats: [2943] }] }],
+    ['done', { words: 1, ms: 800, firstMs: 300 }],
+  ]));
+  const rows = s.split('\n').filter((l) => l.includes('\u2580'));
+  assert.equal(rows.length, 23);
+  for (const r of rows) assert.equal(r.replace(/\x1b\[[0-9;]*m/g, ''), `  ${'\u2580'.repeat(64)}`);
+  assert.match(rows[0], /^ {2}\x1b\[38;5;225m\x1b\[48;5;98m\u2580/);
+  assert.equal(rows[22].match(/\x1b\[38;5;(\d+)m\x1b\[48;5;(\d+)m\u2580\x1b\[0m$/)!.slice(1, 3).join(','), '235,98');
+  assert.match(s, /all 2,944 seats, a row of 64 for each of its 46 layers/);
+});
+
+test('a narrow screen, a pipe or NO_COLOR gets no board', async () => {
+  const words: [string, unknown][] = [['word', { text: 'Mars.', calls: [{ layer: 0, seats: [1] }] }], ['done', { words: 1, ms: 800, firstMs: 300 }]];
+  for (const out of [{ isTTY: true, columns: 60 }, { isTTY: false }]) {
+    let s = '';
+    await askGlm('Name a planet.', { ...out, write: (x: string) => ((s += x), true) } as never, undefined, said(words));
+    assert.ok(!s.includes('\u2580'));
+  }
+  process.env.NO_COLOR = '1';
+  try {
+    let s = '';
+    await askGlm('Name a planet.', { isTTY: true, columns: 100, write: (x: string) => ((s += x), true) } as never, undefined, said(words));
+    assert.ok(!s.includes('\u2580'));
+  } finally { delete process.env.NO_COLOR; }
+});

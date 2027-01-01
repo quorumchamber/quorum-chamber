@@ -94,7 +94,25 @@ export async function askAtHome(question: string, out: NodeJS.WriteStream = proc
 
 /** Where GLM-4.7-Flash answers: a bigger open GLM model than the live demo's, cut into 2,944 seats, on a server of its own. */
 export const GLM_URL = (process.env.QUORUM_GLM_URL ?? 'https://quorumchamber.com/glm/v1').replace(/\/$/, '');
-const GLM = { model: 'GLM-4.7-Flash', seats: 2944 };
+const GLM = { model: 'GLM-4.7-Flash', seats: 2944, layers: 46, per: 64 };
+
+// How bright a seat is drawn, against the seat this answer called most: dark where it never went, pale violet at the busiest.
+const RAMP = [235, 54, 55, 56, 92, 98, 141, 183, 225];
+const shade = (k: number, most: number) => (k <= 0 ? RAMP[0] : RAMP[Math.max(1, Math.ceil(Math.sqrt(k / most) * (RAMP.length - 1)))]);
+
+/** Every seat of GLM-4.7-Flash as one cell, a row of 64 per layer, two layers to a line: dark where the answer never went. */
+export function seatBoard(hits: Map<number, number>): string[] {
+  const rows: string[] = [], most = Math.max(1, ...hits.values());
+  for (let layer = 0; layer < GLM.layers; layer += 2) {
+    let line = '  ';
+    for (let e = 0; e < GLM.per; e++) {
+      const top = shade(hits.get(layer * GLM.per + e) ?? 0, most), low = layer + 1 < GLM.layers ? shade(hits.get((layer + 1) * GLM.per + e) ?? 0, most) : 0;
+      line += `\x1b[38;5;${top}m\x1b[48;5;${low}m\u2580`;
+    }
+    rows.push(`${line}\x1b[0m`);
+  }
+  return rows;
+}
 type GlmWord = { text: string; stop?: boolean; calls?: { layer: number; seats: number[] }[] };
 
 /**
@@ -108,8 +126,8 @@ export async function askGlm(question: string, out: Pick<NodeJS.WriteStream, 'wr
     body: JSON.stringify({ messages: [{ role: 'user', content: question }] }), signal: signal ? AbortSignal.any([signal, late]) : late,
   }).catch((e: Error) => { throw signal?.aborted ? e : new Error(`${GLM.model} cannot be reached from here right now. Is this computer online?`); });
   if (res.status === 429) throw new Error(`${GLM.model} is answering as many as it can right now. Ask again in a minute.`);
-  if (!res.ok || !res.body) { const said = (await res.text().catch(() => '')).trim(); throw new Error(stopped(res, said) ?? `${GLM.model} is resting right now. ${CLI} ask "…" asks the live demo meanwhile.`); }
-  const lit = new Set<number>(), dim = (s: string) => (out.isTTY ? grey(s) : s);
+  if (!res.ok || !res.body) { const said = (await res.text().catch(() => '')).trim(); throw new Error(stopped(res, said) ?? `${GLM.model} is resting right now. ${CLI} ask "…" asks the live chamber meanwhile.`); }
+  const lit = new Set<number>(), hits = new Map<number, number>(), dim = (s: string) => (out.isTTY ? grey(s) : s);
   let words = 0, first = 0, rest = '', ended = false, calls = 0, col = 0;
   // On a screen the answer breaks between words, not inside one, at the edge of the terminal.
   const wide = out.isTTY ? Math.max(20, (out.columns ?? 80) - 1) : 0;
@@ -127,7 +145,7 @@ export async function askGlm(question: string, out: Pick<NodeJS.WriteStream, 'wr
     if (name === 'queue' && d.position > 0) out.write(dim(`  ${d.position} ${d.position === 1 ? 'question is' : 'questions are'} ahead of yours\n`));
     if (name === 'word') {
       const w = d as GlmWord;
-      for (const c of w.calls ?? []) for (const s of c.seats) { calls++; if (s >= 0 && s < GLM.seats) lit.add(s); }
+      for (const c of w.calls ?? []) for (const s of c.seats) { calls++; if (s >= 0 && s < GLM.seats) { lit.add(s); hits.set(s, (hits.get(s) ?? 0) + 1); } }
       if (w.stop) return;
       if (!first) first = Date.now();
       words++; put(w.text);
@@ -139,6 +157,7 @@ export async function askGlm(question: string, out: Pick<NodeJS.WriteStream, 'wr
       const till = first ? ` · ${((first - began) / 1000).toFixed(1)} s to the first` : '';
       const how = `  ${GLM.model} · ${n(words)} words${after ? ` · ${after.toFixed(1)} a second after the first` : ''}${till}`, where = `${n(calls)} seat calls to ${n(lit.size)} of its ${n(GLM.seats)} seats, on one Quorum server`;
       out.write(`\n\n${wide ? `${dim(how)}\n${dim(`  ${where}`)}` : dim(`${how} · ${where}`)}\n`);
+      if (wide >= 65 && lit.size && !process.env.NO_COLOR) out.write(`\n${dim(`  all ${n(GLM.seats)} seats, a row of ${GLM.per} for each of its ${GLM.layers} layers, lit where this answer went`)}\n${seatBoard(hits).join('\n')}\n`);
     }
   };
   const text = new TextDecoder();
