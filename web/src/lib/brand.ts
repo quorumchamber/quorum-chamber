@@ -13,6 +13,8 @@ export const brand = {
   nodeDemo: true,
   /** The published package opens on a seat when it is run bare, and has `quorum key` (0.1.7). When false, nothing on the site says `npx`. */
   npxLive: true as boolean,
+  /** The published package has `quorum onchain` (0.1.13). When false, /onchain/ does not offer the terminal line. */
+  onchainLive: false as boolean,
   npmUrl: 'https://www.npmjs.com/package/quorumchamber',
   x: 'https://x.com/quorumchamber' as string | null,
   github: 'https://github.com/quorumchamber/quorum-chamber' as string | null,

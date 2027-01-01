@@ -57,6 +57,7 @@ export default function OnchainPage() {
               <p>The code, the node you can run, and the numbers the floor keeps.</p>
             </div>
             <ul className={s.rows}>
+              {brand.onchainLive && <li><span className={s.what}><b>From a terminal</b><small>The program, its upgrade key and every model root, read from Solana by your own computer</small></span><code className={s.go}>npx quorumchamber onchain</code></li>}
               {brand.github && <li><span className={s.what}><b>Source</b><small>The program, the node and this site</small></span><a className={s.go} href={brand.github} target="_blank" rel="noopener noreferrer">github.com/quorumchamber/quorum-chamber</a></li>}
               <li><span className={s.what}><b>The node</b><small>What a machine runs to hold seats</small></span><a className={s.go} href={brand.npmUrl} target="_blank" rel="noopener noreferrer">npm · {brand.npm}</a></li>
               <li><span className={s.what}><b>Paid answers</b><small>Every answer bought for a cent, with its transaction</small></span><Link className={s.go} href="/settle/">/settle/</Link></li>
