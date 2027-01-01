@@ -161,7 +161,7 @@ export function SystemPrompt() {
             </form>
 
             <div className={s.after} role="status">
-              {phase === 'error' && <p>The live demo stopped answering. Give it a minute and ask again.</p>}
+              {phase === 'error' && <p>The live chamber stopped answering. Give it a minute and ask again.</p>}
               {help && <p>{help}</p>}
               {full && (
                 <>
@@ -218,7 +218,7 @@ export function SystemPrompt() {
             </div>
           </section>
 
-          <p className={s.note}>The model is OLMoE, an open 7B model cut into 1,024 seats on six computers we rent. Bigger models may mind less; we’ve only measured this one, so ask yours if you run one. The 40 questions are our own, we wrote them after we had picked the plain line with 56 others, and a machine checks the answers, so a clever wrong one can slip through. Five of them ask for an answer in an exact form, like one word and nothing else, and breaking that counts as wrong. What you paste goes to our demo, stays in its memory for ten minutes at most and isn’t written down. Leave passwords out all the same.</p>
+          <p className={s.note}>The model is OLMoE, an open 7B model cut into 1,024 seats on six computers we rent. Bigger models may mind less; we’ve only measured this one, so ask yours if you run one. The 40 questions are our own, we wrote them after we had picked the plain line with 56 others, and a machine checks the answers, so a clever wrong one can slip through. Five of them ask for an answer in an exact form, like one word and nothing else, and breaking that counts as wrong. What you paste goes to our floor, stays in its memory for ten minutes at most and isn’t written down. Leave passwords out all the same.</p>
         </div>
       </main>
       <Footer />

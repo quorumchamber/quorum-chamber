@@ -144,10 +144,10 @@ export function TablePage() {
 
   const mine = said !== EARLIER, size = `${said.tokens.length.toLocaleString('en-US')} tokens`, trips = `${said.trips} ${said.trips === 1 ? 'trip' : 'trips'}`;
   const count = `${rows.length} ${rows.length === 1 ? 'row' : 'rows'}`;
-  const status = phase === 'error' ? 'The live demo didn’t answer. Give it a minute and try again.'
+  const status = phase === 'error' ? 'The live chamber didn’t answer. Give it a minute and try again.'
     : on ? (line > 0 ? `${line} ahead of you` : rows.length ? `${count} so far` : 'Reading it')
       : phase === 'blank' ? (!text.trim() ? '' : names.length ? '' : 'Name the columns you want. One is enough.')
-        : rows.length ? `${count} in ${seconds(took)}${phase === 'kept' ? ' on the live demo' : ''}${more ? '. There was more than it could write' : ''}` : 'It found nothing to put in these columns.';
+        : rows.length ? `${count} in ${seconds(took)}${phase === 'kept' ? ' on the live chamber' : ''}${more ? '. There was more than it could write' : ''}` : 'It found nothing to put in these columns.';
 
   return (
     <>
@@ -227,7 +227,7 @@ export function TablePage() {
                 <p><i style={{ width: '100%' }} /><b>163.3 seconds</b> “Make a JSON list from the text above.” 217 of 238 cells right</p>
                 <p data-us=""><i style={{ width: `${(49.6 / 163.3) * 100}%` }} /><b>49.6 seconds</b> The columns as a form. 214 of 238 cells right</p>
               </div>
-              <p className={s.small}>Our own texts, one after the other on the live demo on December 27, 2026. A small test of a small model.</p>
+              <p className={s.small}>Our own texts, one after the other on the live chamber on December 27, 2026. A small test of a small model.</p>
             </div>
           </section>
 
@@ -236,7 +236,7 @@ export function TablePage() {
           <dl className={s.asked}>
             <div><dt>Can I trust the cells?</dt><dd>Look them over, the dotted ones first. This is a small model. It gets our three invoices right, and in the flat hunt it calls two bedrooms one. Click a cell to put it right before you copy.</dd></div>
             <div><dt>What works best?</dt><dd>About as much as fits in a message: up to ten things in one go, {LONGEST.toLocaleString('en-US')} letters at most. In longer texts it starts putting one thing’s words into another one’s row. If yours is a list already, <Link className="link" href="/sort/">sort it into kinds</Link>.</dd></div>
-            <div><dt>Where does my text go?</dt><dd>To the machines that run our public demo, which forget it after ten minutes at most. Leave out passwords and other people’s details. The table itself is put together in your browser.</dd></div>
+            <div><dt>Where does my text go?</dt><dd>To the machines that run our public floor, which forget it after ten minutes at most. Leave out passwords and other people’s details. The table itself is put together in your browser.</dd></div>
             <div><dt>Which model is it?</dt><dd>OLMoE, a small open model. Its 1,024 experts sit on six machines of ours, and whoever <Link className="link" href="/seat/">holds seats</Link> checks their work. It stands in for GLM-5.2, which Quorum is built for and which isn’t running here yet.</dd></div>
           </dl>
         </div>

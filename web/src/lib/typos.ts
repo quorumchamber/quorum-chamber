@@ -65,7 +65,7 @@ export const mended = (text: string, fixes: readonly { from: number; to: number;
 
 const API = 'https://quorumchamber.com/v1/typos', TERMINAL = 'https://quorumchamber.com/ask/typos';
 export const CODE: Record<string, string> = {
-  'Mac terminal': `# Copy a text, type fix, paste.\n# It goes to our demo: no secrets.\nfix() {\n  t=$(pbpaste | curl -sfT - ${TERMINAL}) &&\n    printf %s "$t" | pbcopy && echo "$t"\n}`,
+  'Mac terminal': `# Copy a text, type fix, paste.\n# It goes to our floor: no secrets.\nfix() {\n  t=$(pbpaste | curl -sfT - ${TERMINAL}) &&\n    printf %s "$t" | pbcopy && echo "$t"\n}`,
   'A file': `# What was wrong crossed out, what is right in green\ncurl -T letter.txt "${TERMINAL}?show"\n\n# Only the text, put right\ncurl -sfT letter.txt ${TERMINAL} > better.txt`,
   Python: `import requests\n\nr = requests.post("${API}", json={\n    "text": "I beleive its bigger then a mouse.",\n    "stream": False,\n}).json()\n\nprint(r["text"])\nfor f in r["fixes"]:\n    print(f["was"], "->", f["now"], f["sure"])`,
   JavaScript: `const r = await fetch("${API}", {\n  method: "POST",\n  body: JSON.stringify({ text: "I beleive its bigger then a mouse.", stream: false }),\n}).then((r) => r.json());\n\nconsole.log(r.text, r.fixes);`,

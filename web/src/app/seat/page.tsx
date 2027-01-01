@@ -45,8 +45,8 @@ const BY_WALLET: Step[] = [
   {
     title: 'Claim from your wallet',
     body: 'Open the link where your wallet lives, on this computer or on your phone. Choose how many seats, sign once, and the program writes them on chain against your balance. ' + (brand.nodeDemo
-      ? 'Pick the live demo’s model, and your machine reads each seat’s weights once, 12.6 MB, checks them against the chain and keeps half of that. The practice model has 80 very small seats and nobody pays for calls to it yet.'
-      : 'A machine of its own holds seats of toy-moe-80 today: 80 small ones that run the whole path, from claim to payout. Seats of the live demo’s model run in a browser tab, and come to the node with its next release.'),
+      ? 'Pick the live model, and your machine reads each seat’s weights once, 12.6 MB, checks them against the chain and keeps half of that. The practice model has 80 very small seats and nobody pays for calls to it yet.'
+      : 'A machine of its own holds seats of toy-moe-80 today: 80 small ones that run the whole path, from claim to payout. Seats of the live model run in a browser tab, and come to the node with its next release.'),
     code: ['# back in the terminal, by itself', 'claimed: 8 seats held by <your wallet>', 'serving 8 seats through relay.quorumchamber.com'].join('\n'),
   },
 ];
@@ -55,7 +55,7 @@ const BY_WALLET: Step[] = [
 const BY_FILE: Step[] = [
   {
     title: 'Claim your seats',
-    body: 'The command takes seats of the live demo’s model unless --model 2 asks for the practice one. The claim is written on chain as a bitmap and checked against your balance, and your seats get an address on the relay. The command uses the wallet the Solana command line keeps, or the one you name with --wallet. GLM-5.2 takes the same command with its own number once it is listed.',
+    body: 'The command takes seats of the live model unless --model 2 asks for the practice one. The claim is written on chain as a bitmap and checked against your balance, and your seats get an address on the relay. The command uses the wallet the Solana command line keeps, or the one you name with --wallet. GLM-5.2 takes the same command with its own number once it is listed.',
     code: [
       '$ quorum claim --seats 0-7',
       'registered <node address> at relay.quorumchamber.com/k/<node key>',
@@ -120,12 +120,12 @@ const FAQ: [string, string][] = [
   ['Do more holders make answers faster?', 'Not a single answer. A word passes through the model’s layers one after another, and each layer’s calls already go out at once. More holders mean more seats covered, spare copies of the busy seats, and more people served at the same time.'],
   ['Can my laptop hold a seat?', `Yes, while it stays on. A seat is about 20 MB of memory, so 8 GB to spare holds around 400. A machine that sleeps is not called, and is not paid while it sleeps.${brand.npxLive ? ' The node keeps a Mac awake by itself, as long as it is plugged in and its lid is open.' : ''}`],
   ['Do I need a GPU?', 'No. A seat is integer arithmetic on a CPU, and the live seats above reply in about 3 ms, network included. A graphics card works too and gives the same bytes. You can time a GLM-5.2 size seat on both further up this page, without installing anything.'],
-  ['What does a seat earn?', 'It depends on how often the seat is called and on the price of a call. Today the calls that pay are second looks at the live demo’s work: it answers questions, and reads a book when there are none. We pay for them ourselves, up to $1 a day for everybody together, so for now these are cents at most, and no holder has been paid yet. How many there were is on the live page. We do not estimate earnings.'],
+  ['What does a seat earn?', 'It depends on how often the seat is called and on the price of a call. Today the calls that pay are second looks at the live chamber’s work: it answers questions, and reads a book when there are none. We pay for them ourselves, up to $1 a day for everybody together, so for now these are cents at most, and no holder has been paid yet. How many there were is on the live page. We do not estimate earnings.'],
   ['Is GLM-5.2 running today?', 'Not yet. The live chamber runs OLMoE 7B, a smaller model built the same way, on six team machines. The GLM-5.2 seat runtime is the top of the roadmap.'],
   ['What if my machine goes offline?', 'Floors stop calling it, and call another holder of the same seat where there is one. Nothing is taken from you; seats that are away are simply not paid.'],
   ['Do I need a public address or an open port?', 'No. The node opens one connection out to a relay and keeps it open, so a laptop behind a home router can hold seats. The relay only passes bytes: tallies name your node and the program pays your wallet, so the relay cannot take what your seats earn. If your machine has its own public HTTPS address, claim with --endpoint and floors call it directly. Anyone can run another relay with quorum relay.'],
   ...(brand.joinLive ? [['Can I claim with a wallet file instead?', 'Yes. quorum claim --seats 0-7 signs with the wallet the Solana command line keeps, or the one you name with --wallet, and quorum seat serves what it claimed.'] as [string, string]] : []),
-  ['What does this page note about me?', 'Totals, not people. It counts how many visitors open the site, ask the demo and reach each step of taking a seat, such as connecting a wallet or signing, and sends only the name of the step. Your wallet’s address is used to read Solana and to tell the demo’s server that you sat down.'],
+  ['What does this page note about me?', 'Totals, not people. It counts how many visitors open the site, ask the chamber and reach each step of taking a seat, such as connecting a wallet or signing, and sends only the name of the step. Your wallet’s address is used to read Solana and to tell the chamber’s server that you sat down.'],
   ['Is my wallet at risk?', 'The node signs with its own key. Your wallet signs once to claim, and the program pays into your wallet’s own token account.'],
 ];
 

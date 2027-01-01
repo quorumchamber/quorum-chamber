@@ -209,7 +209,7 @@ const SEG = [
 
 function Asleep() {
   return (
-    <Fig n={5} title="How many can be asleep" note={<>One layer of GLM-5.2, 256 seats. The arithmetic takes machines to go off at random; if everybody on a seat closes up at the same midnight, it needs more of them. The words come from OLMoE, the model behind our demo, asked for 901 next words with 0, 5, 10, 25, 50 and 75% of its seats empty, and a straight line in between. We haven&rsquo;t measured GLM-5.2 this way yet.</>}>
+    <Fig n={5} title="How many can be asleep" note={<>One layer of GLM-5.2, 256 seats. The arithmetic takes machines to go off at random; if everybody on a seat closes up at the same midnight, it needs more of them. The words come from OLMoE, the model behind our live chamber, asked for 901 next words with 0, 5, 10, 25, 50 and 75% of its seats empty, and a straight line in between. We haven&rsquo;t measured GLM-5.2 this way yet.</>}>
       <Awake />
     </Fig>
   );

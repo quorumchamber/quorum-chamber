@@ -110,7 +110,7 @@ export function Race() {
 
   const old = oldAt(phase === 'over' ? LAST : phase === 'on' || phase === 'error' ? t : 0), { first, done } = live, by = first === null ? 0 : ahead(first);
   const busy = phase === 'on' || phase === 'warm', same = !!done && done.fingerprint === OLD.done.fingerprint;
-  const post = done && first !== null && by > 0 && `https://x.com/intent/post?text=${encodeURIComponent(`I raced an AI against itself.\n\nOn December 25, Quorum’s live demo needed 22.5 seconds to read a page and say its first word. ${head ? 'With the page read while I typed' : 'Just now'} it took ${secs(first)}${same ? ', and the answer is the same to the letter' : ''}. @quorumchamber`)}&url=${encodeURIComponent(`${brand.site}/race/`)}`;
+  const post = done && first !== null && by > 0 && `https://x.com/intent/post?text=${encodeURIComponent(`I raced an AI against itself.\n\nOn December 25, Quorum’s live chamber needed 22.5 seconds to read a page and say its first word. ${head ? 'With the page read while I typed' : 'Just now'} it took ${secs(first)}${same ? ', and the answer is the same to the letter' : ''}. @quorumchamber`)}&url=${encodeURIComponent(`${brand.site}/race/`)}`;
 
   return (
     <>
@@ -120,7 +120,7 @@ export function Race() {
           <header className={s.head}>
             <h1 className="display" data-r=""><span><Words>Race</Words></span> <span className="lit"><Words>the old us.</Words></span></h1>
             <div>
-              <p className="lede">On December 25 our live demo needed 22.5 seconds to read a page of A Christmas Carol and start answering. Press the button and that recording runs again. Next to it the demo gets the same page, right now, for you.</p>
+              <p className="lede">On December 25 our live chamber needed 22.5 seconds to read a page of A Christmas Carol and start answering. Press the button and that recording runs again. Next to it the live chamber gets the same page, right now, for you.</p>
               <button type="button" className={`btn ${phase === 'over' || phase === 'error' ? 'btn-ghost' : 'btn-primary'}`} onClick={() => void go(false)} disabled={busy}>{phase === 'warm' ? 'Reading the page' : busy ? 'Racing' : phase === 'over' || phase === 'error' ? 'Race again' : 'Start the race'}</button>
             </div>
           </header>
@@ -132,7 +132,7 @@ export function Race() {
 
           <div className={s.after} role="status">
             {phase === 'warm' && <p className={s.wait}>The live side reads the page first, the way it does while you type under it. Then both start.</p>}
-            {phase === 'error' && <p className={s.wait}>The live demo didn’t answer this time. Give it a minute and race again.</p>}
+            {phase === 'error' && <p className={s.wait}>The live chamber didn’t answer this time. Give it a minute and race again.</p>}
             {first !== null && phase !== 'error' && (
               <>
                 <div>
@@ -145,7 +145,7 @@ export function Race() {
                 </div>
                 {phase === 'over' && (
                   <div>
-                    <p>{head ? 'Paste a page of your own into the demo and it starts reading at once. By the time you’ve thought of a question, it’s waiting for you.' : 'That was from a standing start. Paste a page into the demo and it’s read while you’re still typing your question. Give it that head start here.'}</p>
+                    <p>{head ? 'Paste a page of your own into the chamber and it starts reading at once. By the time you’ve thought of a question, it’s waiting for you.' : 'That was from a standing start. Paste a page into the chamber and it’s read while you’re still typing your question. Give it that head start here.'}</p>
                     <p className={s.go}>
                       {head ? <Link href="/live/" className="btn btn-primary">Paste my own page</Link> : <button type="button" className="btn btn-primary" onClick={() => void go(true)}>Race with a head start</button>}
                       {post && <a className="btn btn-ghost" href={post} target="_blank" rel="noopener noreferrer" onClick={() => step('post')}>Post it</a>}

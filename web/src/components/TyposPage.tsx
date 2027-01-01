@@ -80,7 +80,7 @@ export function TyposPage() {
     if (!quiet.current) step('typoback');
     window.setTimeout(() => { window.removeEventListener('message', heard); setBack(null); setCopied('gone'); }, 1500);
   };
-  const status = apart ? 'That site keeps its windows apart. Copy your text there and paste it here.' : copied === 'gone' ? 'That page didn’t answer. Copy the text instead.' : failed ? 'The live demo didn’t answer. Give it a minute, then change a letter.' : reading || missing.length ? 'Reading…' : !words ? '' : on.length ? `${many(on.length, 'typo')}. The other ${many(words - touched, 'word')} stay as they are.` : `No typos in ${many(words, 'word')}.`;
+  const status = apart ? 'That site keeps its windows apart. Copy your text there and paste it here.' : copied === 'gone' ? 'That page didn’t answer. Copy the text instead.' : failed ? 'The live chamber didn’t answer. Give it a minute, then change a letter.' : reading || missing.length ? 'Reading…' : !words ? '' : on.length ? `${many(on.length, 'typo')}. The other ${many(words - touched, 'word')} stay as they are.` : `No typos in ${many(words, 'word')}.`;
 
   return (
     <>
@@ -99,7 +99,7 @@ export function TyposPage() {
                 <Marked text={text} marks={marks} mine={mine} unread={reading ? missing : []} />
                 <textarea ref={area} value={text} maxLength={MOST_TAKEN} readOnly={!!back} spellCheck={false} autoCorrect="off" aria-label="Your text" placeholder="Write or paste something here" onChange={(e) => change(e.target.value)} />
               </div>
-              <p className={s.where}>{back ? `From ${back.origin.replace(/^https?:\/\/(www\.)?/, '')}. Take back what you don’t want changed, then send the rest.` : 'Each sentence goes to our demo as soon as you finish it.'}</p>
+              <p className={s.where}>{back ? `From ${back.origin.replace(/^https?:\/\/(www\.)?/, '')}. Take back what you don’t want changed, then send the rest.` : 'Each sentence goes to our floor as soon as you finish it.'}</p>
             </div>
 
             <div className={s.side}>
@@ -163,7 +163,7 @@ export function TyposPage() {
                   <tr data-us=""><th scope="row">On this page</th><td>205</td><td>1 word</td></tr>
                 </tbody>
               </table>
-              <p className={s.small}>It also read 2,473 words without a typo, most of them from our own articles, and marked none. We wrote the texts ourselves and ran both on the live demo on December 27, 2026. A small test of a small model.</p>
+              <p className={s.small}>It also read 2,473 words without a typo, most of them from our own articles, and marked none. We wrote the texts ourselves and ran both on the live chamber on December 27, 2026. A small test of a small model.</p>
             </div>
           </section>
 
@@ -185,7 +185,7 @@ export function TyposPage() {
           <dl className={s.asked}>
             <div><dt>What does it miss?</dt><dd>About one typo in twelve in our own test, mostly a good word in the wrong place, like “caring” for “carrying”. Read important things once more yourself.</dd></div>
             <div><dt>Does it know British spelling?</dt><dd>“Colour”, “organise” and “neighbours” pass. So do names, numbers, links, “thx” and “gonna”. Other languages it doesn’t know well enough: use it for English.</dd></div>
-            <div><dt>Where does my text go?</dt><dd>To the machines that run our public demo, sentence by sentence. They forget each one when it has been read. This is a public demo, and holders who check its work get numbers from inside the model that can give parts of a text away. So use it for what others will read anyway, and leave passwords and secrets out.</dd></div>
+            <div><dt>Where does my text go?</dt><dd>To the machines that run our public floor, sentence by sentence. They forget each one when it has been read. This is our public floor, and holders who check its work get numbers from inside the model that can give parts of a text away. So use it for what others will read anyway, and leave passwords and secrets out.</dd></div>
             <div><dt>Where does the button work?</dt><dd>In text boxes on most sites, and in the editors with bold and lists that many of them have. A few sites keep their pages closed to other windows, and online documents draw their text themselves. There you copy and paste.</dd></div>
             <div><dt>Who does the reading?</dt><dd>OLMoE, a small open model cut into 1,024 seats on six machines of ours. Whoever <Link className="link" href="/seat/">holds seats</Link> looks over part of the work. Quorum is built to do the same with GLM-5.2, which isn’t running here yet.</dd></div>
           </dl>

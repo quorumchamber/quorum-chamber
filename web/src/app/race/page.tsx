@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { Race } from '@/components/Race';
 import { preview } from '@/lib/preview';
 
-const ABOUT = 'On December 25 Quorum’s live demo took 22.5 seconds to read a page and start answering. Press the button and today’s runs next to that recording, on the same page, with the same answer.';
+const ABOUT = 'On December 25 Quorum’s live chamber took 22.5 seconds to read a page and start answering. Press the button and today’s runs next to that recording, on the same page, with the same answer.';
 
 export const metadata: Metadata = {
   title: 'Race the old us | Quorum',

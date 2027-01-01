@@ -34,7 +34,7 @@ export type Live = {
 const flashFloor = (process.env.NEXT_PUBLIC_FLASH_FLOOR_URL ?? '').replace(/\/$/, '');
 
 const demo: Live = {
-  id: DEMO_MODEL, label: flashFloor ? 'OLMoE 7B' : 'Live demo model', seats: 1024, perRing: 64, floor: FLOOR, api: API, page: '/live/',
+  id: DEMO_MODEL, label: flashFloor ? 'OLMoE 7B' : 'Live chamber model', seats: 1024, perRing: 64, floor: FLOOR, api: API, page: '/live/',
   readMB: 12.6, kept: 'half', tab: 64, phone: 32, aDay: TOKENS_A_DAY, daily: '$1', reads: true, since: '0.1.6',
 };
 

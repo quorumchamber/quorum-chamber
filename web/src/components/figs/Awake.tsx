@@ -65,7 +65,7 @@ export function Awake() {
       <p className={s.awakeKey}><span><i className={s.keyOn} />Machine that is on</span><span><i className={s.keyOff} />Off</span><span><i className={s.keyNone} />Seat with nobody there</span></p>
       <div className={s.stats} aria-live="polite">
         <div className={s.stat}><span className={s.statBig}><Roll live value={`${pct}%`} /></span><span className={s.statLabel}>of seats empty, about {Math.round(empty * GLM.seats).toLocaleString('en-US')} of GLM-5.2&rsquo;s {GLM.seats.toLocaleString('en-US')}</span></div>
-        <div className={s.stat}><span className={s.statBig}><Roll live value={String(Math.round(wordsRight(empty)))} /></span><span className={s.statLabel}>next words right on our demo&rsquo;s model, against {GOT_RIGHT[0]} with every seat filled</span></div>
+        <div className={s.stat}><span className={s.statBig}><Roll live value={String(Math.round(wordsRight(empty)))} /></span><span className={s.statLabel}>next words right on our live model, against {GOT_RIGHT[0]} with every seat filled</span></div>
         <div className={s.stat}><span className={s.statBig}><Roll live value={String(need)} /></span><span className={s.statLabel}>{need === 1 ? 'holder' : 'holders'} on a seat {need === 1 ? 'keeps' : 'keep'} nine in ten answering</span></div>
       </div>
     </>

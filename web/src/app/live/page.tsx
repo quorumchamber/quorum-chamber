@@ -62,7 +62,7 @@ export default function LivePage() {
                 <li><b>Inference</b>Floor and seat machines only. No outside model, no outside API.</li>
                 <li><b>Checking</b>The floor recomputes two experts in every layer from its own copy and compares bytes.</li>
                 <li><b>Paying</b>Ed25519 vouchers signed by the session key, verified by each seat before it answers past its credit.</li>
-                <li><b>Settling</b>Later, on Solana, once the room is back online. Not part of this demo.</li>
+                <li><b>Settling</b>Later, on Solana, once the room is back online. Not shown on this page.</li>
               </ul>
             </div>
             <pre className={s.code}><code>{OFFLINE}</code></pre>

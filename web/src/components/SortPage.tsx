@@ -89,10 +89,10 @@ export function SortPage() {
   const real = names.length > 1 ? names : [...TRIES[0].kinds], code = CODE[lang](real), { ask, reply } = asking(real);
   const copyCode = () => void navigator.clipboard.writeText(code).then(() => { setCodeCopied(true); window.setTimeout(() => setCodeCopied(false), 1600); }, () => {});
 
-  const status = phase === 'error' ? 'The live demo didn’t answer. Give it a minute and try again.'
+  const status = phase === 'error' ? 'The live chamber didn’t answer. Give it a minute and try again.'
     : on ? (ahead > 0 ? `${ahead} ahead of you` : `${got.filter(Boolean).length} of ${lines.length}`)
       : phase === 'blank' ? (lines.length && names.length < 2 ? 'Name at least two kinds.' : '')
-        : `${many(got.length)} in ${(took / 1000).toFixed(1)} seconds${phase === 'kept' ? ' on the live demo' : ''}`;
+        : `${many(got.length)} in ${(took / 1000).toFixed(1)} seconds${phase === 'kept' ? ' on the live chamber' : ''}`;
 
   return (
     <>
@@ -166,7 +166,7 @@ export function SortPage() {
                 <p><i style={{ width: '100%' }} /><b>55.9 seconds</b> “Sort each of the lines above into…” 90 of 100 right</p>
                 <p data-us=""><i style={{ width: `${(16.9 / 55.9) * 100}%` }} /><b>16.9 seconds</b> One trip a line. 96 of 100 right</p>
               </div>
-              <p className={s.small}>Seven lists we wrote ourselves, one after the other on the live demo on December 27, 2026. A small test of a small model.</p>
+              <p className={s.small}>Seven lists we wrote ourselves, one after the other on the live chamber on December 27, 2026. A small test of a small model.</p>
             </div>
           </section>
 
@@ -188,7 +188,7 @@ export function SortPage() {
           <dl className={s.asked}>
             <div><dt>How often is it wrong?</dt><dd>Six lines in a hundred in our own tests. Names that mean different things help: “late delivery” and “question” get mixed up when somebody asks where their parcel is. Move a line with the arrows next to it before you copy.</dd></div>
             <div><dt>What can I sort?</dt><dd>Anything that fits on a line, up to {MOST_LINES} of them, into two to {MOST_KINDS} kinds. English works best. For a note with everything in one paragraph, <Link className="link" href="/table/">make a table of it</Link>.</dd></div>
-            <div><dt>Where do my lines go?</dt><dd>To the machines that run our public demo. They let go of your lines when the list is done, and of the names you gave the kinds after ten minutes at most. Leave out passwords and other people’s details.</dd></div>
+            <div><dt>Where do my lines go?</dt><dd>To the machines that run our public floor. They let go of your lines when the list is done, and of the names you gave the kinds after ten minutes at most. Leave out passwords and other people’s details.</dd></div>
             <div><dt>Who does the sorting?</dt><dd>OLMoE, a small open model cut into 1,024 seats on six machines of ours. Whoever <Link className="link" href="/seat/">holds seats</Link> looks over part of the work. Quorum is built to do the same with GLM-5.2, which isn’t running here yet.</dd></div>
           </dl>
         </div>

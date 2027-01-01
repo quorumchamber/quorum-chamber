@@ -731,7 +731,7 @@ export function RealChamber() {
                     <button className={s.chip} onClick={() => void handPage()} disabled={!ready || running}>Hand it a full page of A Christmas Carol, and ask what kind of person Scrooge is</button>
                     <button className={s.chip} {...nearly(EDIT, 0)} disabled={!ready || running}>Add a comment to a short piece of code, and see which words come back together</button>
                   </div>
-                  <p className="note">Every word of the answer is written by experts held on six other machines. Click any word afterwards to see which 128 experts wrote it. It is a small 7B model trained on text from a few years ago, so it can be confidently wrong. The usual questions about Quorum itself get an answer we wrote. This is a public demo: our machines read what you type while it is still in the box, and holders who check the work get numbers from inside the model that can give parts of it away.</p>
+                  <p className="note">Every word of the answer is written by experts held on six other machines. Click any word afterwards to see which 128 experts wrote it. It is a small 7B model trained on text from a few years ago, so it can be confidently wrong. The usual questions about Quorum itself get an answer we wrote. This is our public floor: our machines read what you type while it is still in the box, and holders who check the work get numbers from inside the model that can give parts of it away.</p>
                 </div>
               )}
               {turns.map((t, ti) =>

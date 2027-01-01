@@ -21,7 +21,7 @@ export function fieldsOf(columns: readonly string[]): string[] {
 export const fileUrl = (columns: readonly string[]) => `https://quorumchamber.com/ask/table/${columns.map((c) => encodeURIComponent(c.replace(/,/g, ' ').replace(/\s+/g, ' ').trim()).replace(/%20/g, '+').replace(/[!'()*~]/g, (x) => `%${x.charCodeAt(0).toString(16).toUpperCase()}`)).join(',')}`;
 
 export const CODE: Record<string, (columns: readonly string[]) => string> = {
-  Terminal: (columns) => `# It goes to our demo: no secrets.
+  Terminal: (columns) => `# It goes to our floor: no secrets.
 curl -T note.txt ${fileUrl(columns)}
 
 # The same for Excel or Numbers

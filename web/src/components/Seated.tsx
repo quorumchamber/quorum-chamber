@@ -69,7 +69,7 @@ export function Seated() {
   const point = (e: React.PointerEvent) => { const at = (e.target as HTMLElement).dataset.seat; setSeat(at === undefined ? null : Number(at)); };
 
   return (
-    <section ref={box} className={`panel ${s.box}`} aria-label="Who holds the live demo’s seats">
+    <section ref={box} className={`panel ${s.box}`} aria-label="Who holds the live chamber’s seats">
       <div className={s.head}>
         <p className={s.count}>{v && !count ? <><b className="num">{n(SEATS)}</b><span>seats, all open right now</span></> : <><b className="num"><Roll value={n(count)} live /></b><span>of 1,024 seats taken</span></>}</p>
         <p className={s.paid}><b className="num"><Roll value={usd(v?.paidMicro ?? '0')} live /></b><span>paid out to holders{v && <>, <a href={`https://solscan.io/account/${v.tab}`} target="_blank" rel="noreferrer">on Solana</a></>}</span></p>

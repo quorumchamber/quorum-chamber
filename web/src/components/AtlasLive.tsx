@@ -82,7 +82,7 @@ export function AtlasLive({ seat, choose, clear }: Side & { clear: () => void })
   return (
     <>
       <div className={s.grid}>
-        <AtlasRing rings={LAYERS} per={EXPERTS} seat={seat} choose={choose} dot={dot} label={is && about && subject !== null ? `The live demo’s 1,024 seats. ${about.fans.length} light up: the ones called mostly for ${is.names[subject].toLowerCase()}.` : `The live demo’s 1,024 seats, sized by how often each was called. ${n(taken)} have a holder.`} />
+        <AtlasRing rings={LAYERS} per={EXPERTS} seat={seat} choose={choose} dot={dot} label={is && about && subject !== null ? `The live chamber’s 1,024 seats. ${about.fans.length} light up: the ones called mostly for ${is.names[subject].toLowerCase()}.` : `The live chamber’s 1,024 seats, sized by how often each was called. ${n(taken)} have a holder.`} />
         <aside className={s.panel} aria-live="polite">
           {seat === null && is && about && subject !== null ? (
             <>

@@ -64,7 +64,7 @@ export function Atlas() {
         <div className={s.modes} role="tablist" aria-label="Chamber">
           <button role="tab" aria-selected={mode === 'glm'} className={mode === 'glm' ? s.on : ''} onClick={() => show('glm')}>GLM-5.2<span className={s.extra}> · 19,200 seats</span></button>
           <button role="tab" aria-selected={mode === 'next'} className={mode === 'next' ? s.on : ''} onClick={() => show('next')}>GLM-5.4<span className={s.extra}> · same seats</span></button>
-          <button role="tab" aria-selected={mode === 'live'} className={mode === 'live' ? s.on : ''} onClick={() => show('live')}>Live demo<span className={s.extra}> · 1,024 seats</span></button>
+          <button role="tab" aria-selected={mode === 'live'} className={mode === 'live' ? s.on : ''} onClick={() => show('live')}>Live chamber<span className={s.extra}> · 1,024 seats</span></button>
           <button role="tab" aria-selected={mode === 'toy'} className={mode === 'toy' ? s.on : ''} onClick={() => show('toy')}>Rehearsal<span className={s.extra}> · 80 seats</span></button>
         </div>
         <form onSubmit={go} className={s.find}>

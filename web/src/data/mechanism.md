@@ -66,7 +66,7 @@ Nothing is locked and nothing is slashed. The program reads the wallet. A wallet
 
 **When laptops close.** Seats are held by people, and people shut their laptops. So a seat isn't one machine: any number of wallets can hold the same one, and when one of them goes quiet the floor asks the next instead of waiting. That turns the odds around. If half of all machines are off at a given moment, one holder to a seat leaves half the seats empty, and four to a seat leave one in sixteen.
 
-A model can live with a few empty seats. We took seats away from the model behind our demo and asked it for 901 next words: it got 501 right with every seat filled, 473 with a tenth of them empty and 183 with half. We'd like nine seats in ten filled before GLM-5.2 opens, and we'll measure it the same way first. The [live demo](/live/) has the buttons to try this yourself.
+A model can live with a few empty seats. We took seats away from the model behind our live chamber and asked it for 901 next words: it got 501 right with every seat filled, 473 with a tenth of them empty and 183 with half. We'd like nine seats in ten filled before GLM-5.2 opens, and we'll measure it the same way first. The [live chamber](/live/) has the buttons to try this yourself.
 
 <!-- fig:asleep -->
 

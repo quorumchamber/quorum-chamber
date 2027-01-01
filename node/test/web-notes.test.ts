@@ -11,7 +11,7 @@ const says = (part: RegExp, asked: string) => { for (const q of asked.split('|')
 
 test('what people ask about Quorum gets our own answer', () => {
   says(/address of the \$QRM/, 'What is the contract address?|ca?|CA|contract address for QRM|what’s the CA|gm, ca?|how do i buy QRM|token address|What is the $QRM contract address?');
-  says(/^No\. This is a public demo/, 'Is my question private?|can you see my messages|who can read my prompts?|is this private?|are my chats stored?');
+  says(/^No\. This is our public floor/, 'Is my question private?|can you see my messages|who can read my prompts?|is this private?|are my chats stored?');
   says(/without a wallet and without tokens/, 'Do I need a wallet to sit?|can I sit without a wallet|do i need QRM to join?|do i need a wallet');
   says(/5,000 of them make one cent/, 'How do I earn money here?|How much can I earn with one seat?|how do i get paid|how much does a seat earn');
   says(/^There are two ways/, 'How do I take a seat?|how to claim a seat|How do I run a node?|how can i join|I want to join|how do i get started|how do i start');
