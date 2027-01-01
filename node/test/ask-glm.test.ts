@@ -34,3 +34,15 @@ test('busy, resting, cut short and stopped are each said plainly', async () => {
   await assert.rejects(askGlm('Name a planet.', out, undefined, said([['error', { message: 'too long' }]])), /stopped: too long/);
   await assert.rejects(askGlm('Name a planet.', out, undefined, (async () => { throw new Error('offline'); }) as typeof fetch), /cannot be reached/);
 });
+
+test('on a screen the answer breaks between words at the edge, and the counts take two lines', async () => {
+  let s = '';
+  const out = { write: (x: string) => ((s += x), true), isTTY: true, columns: 21 } as never;
+  await askGlm('Name a planet.', out, undefined, said([
+    ['word', { text: 'Jupiter' }], ['word', { text: ' is' }], ['word', { text: ' the' }], ['word', { text: ' largest' }], ['word', { text: ' planet.' }],
+    ['done', { words: 5, ms: 1000, firstMs: 200 }],
+  ]));
+  const [answer, counts] = s.split('\n\n');
+  assert.deepEqual(answer.split('\n'), ['Jupiter is the', 'largest planet.']);
+  assert.equal(counts.replace(/\x1b\[[0-9;]*m/g, '').split('\n').filter(Boolean).length, 2);
+});

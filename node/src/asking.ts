@@ -101,7 +101,7 @@ type GlmWord = { text: string; stop?: boolean; calls?: { layer: number; seats: n
  * `quorum ask --glm "why is the sky blue"`: GLM-4.7-Flash answers word by word, and at the end says how fast and how many of its
  * seats the answer called. Every seat is worked out on one Quorum server for now.
  */
-export async function askGlm(question: string, out: Pick<NodeJS.WriteStream, 'write' | 'isTTY'> = process.stdout, signal?: AbortSignal, ask: typeof fetch = fetch): Promise<void> {
+export async function askGlm(question: string, out: Pick<NodeJS.WriteStream, 'write' | 'isTTY'> & { columns?: number } = process.stdout, signal?: AbortSignal, ask: typeof fetch = fetch): Promise<void> {
   const late = AbortSignal.timeout(240_000), began = Date.now();
   const res = await ask(`${GLM_URL}/chat`, {
     method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': CALLER },
@@ -110,7 +110,18 @@ export async function askGlm(question: string, out: Pick<NodeJS.WriteStream, 'wr
   if (res.status === 429) throw new Error(`${GLM.model} is answering as many as it can right now. Ask again in a minute.`);
   if (!res.ok || !res.body) { const said = (await res.text().catch(() => '')).trim(); throw new Error(stopped(res, said) ?? `${GLM.model} is resting right now. ${CLI} ask "…" asks the live demo meanwhile.`); }
   const lit = new Set<number>(), dim = (s: string) => (out.isTTY ? grey(s) : s);
-  let words = 0, first = 0, rest = '', ended = false, calls = 0;
+  let words = 0, first = 0, rest = '', ended = false, calls = 0, col = 0;
+  // On a screen the answer breaks between words, not inside one, at the edge of the terminal.
+  const wide = out.isTTY ? Math.max(20, (out.columns ?? 80) - 1) : 0;
+  const put = (piece: string) => {
+    if (!wide) return void out.write(piece);
+    for (const [k, part] of piece.split('\n').entries()) {
+      if (k) { out.write('\n'); col = 0; }
+      const lead = part.match(/^\s*/)![0], word = part.slice(lead.length);
+      if (col && word && col + part.length > wide) { out.write('\n'); col = 0; out.write(word); col = word.length; }
+      else { out.write(part); col += part.length; }
+    }
+  };
   const heard = (name: string, data: string) => {
     const d = JSON.parse(data) as any;
     if (name === 'queue' && d.position > 0) out.write(dim(`  ${d.position} ${d.position === 1 ? 'question is' : 'questions are'} ahead of yours\n`));
@@ -119,14 +130,15 @@ export async function askGlm(question: string, out: Pick<NodeJS.WriteStream, 'wr
       for (const c of w.calls ?? []) for (const s of c.seats) { calls++; if (s >= 0 && s < GLM.seats) lit.add(s); }
       if (w.stop) return;
       if (!first) first = Date.now();
-      words++; out.write(w.text);
+      words++; put(w.text);
     }
     if (name === 'error') throw new Error(d.message ? `${GLM.model} stopped: ${d.message}` : `${GLM.model} stopped partway. Ask again.`);
     if (name === 'done') {
       ended = true;
       const after = d.words > 1 && d.ms > d.firstMs ? (d.words - 1) / ((d.ms - d.firstMs) / 1000) : null, n = (v: number) => v.toLocaleString('en-US');
       const till = first ? ` · ${((first - began) / 1000).toFixed(1)} s to the first` : '';
-      out.write(`\n\n${dim(`  ${GLM.model} · ${n(words)} words${after ? ` · ${after.toFixed(1)} a second after the first` : ''}${till} · ${n(calls)} seat calls to ${n(lit.size)} of its ${n(GLM.seats)} seats, on one Quorum server`)}\n`);
+      const how = `  ${GLM.model} · ${n(words)} words${after ? ` · ${after.toFixed(1)} a second after the first` : ''}${till}`, where = `${n(calls)} seat calls to ${n(lit.size)} of its ${n(GLM.seats)} seats, on one Quorum server`;
+      out.write(`\n\n${wide ? `${dim(how)}\n${dim(`  ${where}`)}` : dim(`${how} · ${where}`)}\n`);
     }
   };
   const text = new TextDecoder();
