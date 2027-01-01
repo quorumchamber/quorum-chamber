@@ -18,7 +18,7 @@ Sitting needs no wallet, no tokens and no account. It isn't paid.
 3. Read `quorum-seat.log` after a minute and a half. It looks like this. The numbers here are an example; yours will differ:
 
    ```
-   seat 402: reading the weights, while a live AI reads A Christmas Carol
+   seat 402: reading the weights, while a live AI reads The Waves
    Checked against the root on Solana. The next words that call you are yours.
    31 calls answered, 31 the same to the byte
    ```
