@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { AskFlash } from '@/components/AskFlash';
+import { FlashCode } from '@/components/FlashCode';
 import { Footer } from '@/components/Footer';
 import { Nav } from '@/components/Nav';
 import { Words } from '@/components/Words';
@@ -25,6 +26,7 @@ export default function Page() {
             <p className="lede">An open GLM model of about 30 billion parameters, cut into 2,944 seats of 5 MB. Each word asks 4 experts in each of its 46 layers, and the board lights up the seats that answered.</p>
           </header>
           <AskFlash />
+          <FlashCode />
         </div>
       </main>
       <Footer />

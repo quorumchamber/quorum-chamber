@@ -6,6 +6,8 @@ export type Latest = { /** When its post goes out, UTC. */ from: string; text: s
 export const LATEST: readonly Latest[] = [
   { from: '2027-01-03T12:00Z', text: 'Hand it a whole novel and ask', href: '/page/' },
   { from: '2027-01-01T16:00Z', text: 'How much of GLM-5.2 could yours hold?', href: '/together/' },
+  { from: '2027-01-01T09:35Z', text: 'Ask GLM-4.7-Flash and watch its seats', href: '/glm-4-7-flash/' },
+  { from: '2027-01-01T07:20Z', text: 'One word calls 600 of 19,200 seats', href: '/word/' },
   { from: '2026-12-31T19:35Z', text: 'Your words stay on your laptop. Try it', href: '/live/#home' },
   { from: '2026-12-31T17:20Z', text: 'A cent buys an answer. See it settle', href: '/settle/' },
   { from: '2026-12-31T16:30Z', text: 'Every line is public. Read how it works', href: '/docs/' },
