@@ -28,3 +28,4 @@
 @media (max-width: 899px) { .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s5); } }
 .note { margin: var(--s6) 0 0; max-width: 72ch; font-size: 15px; line-height: 1.6; color: var(--text-2); }
 .text strong { font-weight: 500; color: var(--text); }
+.picture { margin-top: var(--s6); }

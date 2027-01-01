@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { hear } from '@/lib/floor';
 import { spectrumRgba } from '@/lib/spectrum';
+import { drawFlash, flashSays, type FlashShot } from '@/lib/flash-picture';
+import { Picture } from './Picture';
 import s from '@/app/glm-4-7-flash/glm.module.css';
 
 /** GLM-4.7-Flash as our one server answers it: 46 layers that carry experts, 64 in each, 4 called for every word in every layer. */
@@ -27,7 +29,9 @@ const place = (seat: number) => ({ row: Math.floor(seat / FLASH.per), col: seat 
 export function AskFlash() {
   const [q, setQ] = useState(''), [at, setAt] = useState<At>('idle'), [text, setText] = useState(''), [why, setWhy] = useState('');
   const [words, setWords] = useState(0), [calls, setCalls] = useState(0), [lit, setLit] = useState(0), [first, setFirst] = useState<number | null>(null), [rate, setRate] = useState<number | null>(null), [line, setLine] = useState<number | null>(null);
-  const board = useRef<HTMLCanvasElement>(null), heat = useRef(new Float32Array(FLASH.seats)), ever = useRef(new Set<number>()), stop = useRef<AbortController | null>(null), began = useRef(0), firstAt = useRef(0);
+  const board = useRef<HTMLCanvasElement>(null), heat = useRef(new Float32Array(FLASH.seats)), ever = useRef(new Set<number>()), stop = useRef<AbortController | null>(null), began = useRef(0), firstAt = useRef(0), hits = useRef(new Uint16Array(FLASH.seats));
+  const [shot, setShot] = useState<FlashShot | null>(null);
+  const drawShot = useCallback((c: HTMLCanvasElement, face: string, mono: string) => { if (shot) drawFlash(c, shot, face, mono); }, [shot]);
 
   const draw = useCallback(() => {
     const c = board.current;
@@ -66,7 +70,7 @@ export function AskFlash() {
     stop.current?.abort();
     const ctl = new AbortController();
     stop.current = ctl;
-    heat.current.fill(0); ever.current.clear();
+    heat.current.fill(0); ever.current.clear(); hits.current.fill(0); setShot(null);
     setText(''); setWhy(''); setWords(0); setCalls(0); setLit(0); setFirst(null); setRate(null); setLine(null); setAt('waiting');
     began.current = performance.now(); firstAt.current = 0;
     let said = '', count = 0, called = 0;
@@ -83,7 +87,7 @@ export function AskFlash() {
         word: (d: Word) => {
           if (!firstAt.current) { firstAt.current = performance.now(); setFirst((firstAt.current - began.current) / 1000); }
           setAt('writing');
-          for (const c of d.calls ?? []) for (const seat of c.seats) { if (seat < 0 || seat >= FLASH.seats) continue; heat.current[seat] = 1; ever.current.add(seat); called++; }
+          for (const c of d.calls ?? []) for (const seat of c.seats) { if (seat < 0 || seat >= FLASH.seats) continue; heat.current[seat] = 1; ever.current.add(seat); hits.current[seat]++; called++; }
           if (!d.stop) { said += d.text; count++; }
           setText(said); setWords(count); setCalls(called); setLit(ever.current.size);
           const after = (performance.now() - firstAt.current) / 1000;
@@ -92,7 +96,9 @@ export function AskFlash() {
         back: (d: { text: string }) => { if (d.text) setText(d.text); },
         done: (d: Done) => {
           setAt('done');
-          if (d.words > 1 && d.ms > d.firstMs) setRate((d.words - 1) / ((d.ms - d.firstMs) / 1000));
+          const r = d.words > 1 && d.ms > d.firstMs ? (d.words - 1) / ((d.ms - d.firstMs) / 1000) : null;
+          if (r !== null) setRate(r);
+          setShot({ question: typed, hits: Uint16Array.from(hits.current), words: count, calls: called, rate: r });
         },
         error: (d: { message?: string }) => { throw new Error(d.message ? `${d.message[0].toUpperCase()}${d.message.slice(1)}.` : 'It stopped partway. Ask again.'); },
       });
@@ -131,6 +137,11 @@ export function AskFlash() {
         <div><dt>{n(calls)}</dt><dd>seat calls to read your question and write {words === 1 ? 'one word' : `${n(words)} words`}</dd></div>
         <div><dt>{n(lit)}</dt><dd>different seats of {n(FLASH.seats)} did the work</dd></div>
       </dl>
+      {shot && at === 'done' && (
+        <Picture className={`panel ${s.picture}`} draw={drawShot} name="glm-4.7-flash-board.png" text={flashSays(shot)} url="https://quorumchamber.com/glm-4-7-flash/" title="Keep your board" label={`Your question, and the ${FLASH.seats.toLocaleString('en-US')} seats of GLM-4.7-Flash with the ones that answered it lit`} note="The picture is made on this page. Nothing leaves it until you post it.">
+          Your question and every seat that answered it, as one picture. Post it and see whose question wakes the most of the model.
+        </Picture>
+      )}
       <p className={s.note}>Every seat is worked out on our one server for now: 4 CPU cores, no graphics card. The seats are open to claim on Solana, and a claimed seat doesn’t answer here yet. <Link className="link" href="/seat/">How a seat is held</Link></p>
     </section>
   );
