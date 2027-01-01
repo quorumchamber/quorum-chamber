@@ -91,6 +91,14 @@ cd node && pnpm install && pnpm test && pnpm rehearse
 cd web && pnpm install && pnpm run data && pnpm dev
 ```
 
+To watch a laptop close in the middle of an answer, with nothing downloaded and no validator:
+
+```bash
+cd node && pnpm install && npx tsx devtools/laptops.ts
+```
+
+It runs the same server and pool that answer GLM-4.7-Flash on a small copy of GLM-5.2's architecture (`node/test/fixtures/glm-tiny`, 688 KB), with real seat servers over HTTP. Two laptops hold the same seats and one is shut after the third word: the other finishes, with the fingerprint of the run where nobody left. Then a laptop falls asleep with its line open: it is waited for once, 3 s plus 20 ms for each result it owes, its calls go to the server's own copy, and it rests a minute.
+
 `pnpm rehearse` starts `solana-test-validator`, deploys the program, mints a token and USDC, runs six seat servers and one user, and writes `node/rehearsal/rehearsal.json`: three prompts bit-identical to one machine, a lying seat caught and paid nothing, a seat that sold its tokens refused by the program, and a tab that balances to the unit.
 
 ## Not claimed
