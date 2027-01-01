@@ -22,7 +22,7 @@ export default function AtlasPage() {
         <div className="wrap over">
           <div className={s.head}>
             <h1 className="display" data-r=""><Words>The atlas.</Words><br /><span className="lit"><Words>Every seat of GLM-5.2.</Words></span></h1>
-            <p className="lede">Each dot is one expert: one ring per layer from the inside out, expert numbers running clockwise from the top. All 19,200 have been packed into seats and checked against the original. Their fingerprints are on Solana, so press a seat and check it. They aren’t open to hold yet.</p>
+            <p className="lede">Each dot is one expert: one ring per layer from the inside out, expert numbers running clockwise from the top. All 19,200 have been packed into seats and checked against the original. Their fingerprints are on Solana, so press a seat and check it. They are open to claim on Solana.</p>
           </div>
           <Atlas />
         </div>

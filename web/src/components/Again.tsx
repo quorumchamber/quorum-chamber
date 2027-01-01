@@ -165,7 +165,7 @@ export function Again() {
 
           <section className={s.glm}>
             <h2 className="display">Built for GLM-5.2</h2>
-            <p>What answers here is OLMoE, a small open model. GLM-5.2 is a hundred times its size and cut the same way, into 19,200 seats that count in whole numbers too. Its seats aren’t open yet.</p>
+            <p>What answers here is OLMoE, a small open model. GLM-5.2 is a hundred times its size and cut the same way, into 19,200 seats that count in whole numbers too. Its seats are open to claim on Solana, held ahead of the floor that will call them.</p>
             <p className={box.go}><Link className="btn btn-primary" href="/live/">Watch the seats answer</Link><Link className="btn btn-ghost" href="/run-glm-5-2/">What GLM-5.2 takes</Link></p>
           </section>
         </div>

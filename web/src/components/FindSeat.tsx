@@ -55,7 +55,7 @@ export function FindSeat() {
             <input id="find-seat" inputMode="numeric" autoComplete="off" placeholder="0704" value={typed} aria-describedby="find-says" onChange={(e) => type(e.target.value)} />
             <button type="button" className="btn btn-ghost" onClick={any}>Surprise me</button>
           </div>
-          <p id="find-says" className={s.says} role="status">{over ? `The last seat is ${n(GLM.seats - 1)}. Try a smaller number.` : mine ? 'The seats aren’t open yet, so a pick reserves nothing.' : `Any number up to ${n(GLM.seats - 1)}`}</p>
+          <p id="find-says" className={s.says} role="status">{over ? `The last seat is ${n(GLM.seats - 1)}. Try a smaller number.` : mine ? 'A pick here reserves nothing. A seat is held by claiming it on Solana.' : `Any number up to ${n(GLM.seats - 1)}`}</p>
         </div>
         <figure className={s.card}>
           <SeatFace className={s.face} print={face?.print ?? null} label={`The fingerprint of seat ${n(seat)}, a lit place for every bit that is 1.`} />

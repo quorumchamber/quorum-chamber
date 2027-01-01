@@ -80,7 +80,7 @@ function AskIt({ shown, busy }: { shown: Shown; busy: boolean }) {
       <div>
         <form onSubmit={(e) => { e.preventDefault(); void go(q); }}><input value={q} onChange={(e) => setQ(e.target.value)} aria-label={`A question about ${shown.name}`} placeholder="How do I build it?" maxLength={300} enterKeyHint="go" /><button type="submit" className="btn btn-primary" disabled={at === 'reading' || busy}>Ask</button></form>
         <ul>{OF_CODE.map((x) => <li key={x}><button type="button" className="btn btn-ghost" disabled={at === 'reading' || busy} {...nearly(x)} onClick={() => void go(x)}>{x}</button></li>)}</ul>
-        <p role="status">{at === 'reading' ? 'Reading its README and docs' : at === 'none' ? 'There’s no README or other documentation in there to answer from.' : `GLM-5.2’s seats aren’t open yet, so a smaller open model on Quorum answers. ${shown.repo ? 'It looks your question up in the README and docs, and links the line on GitHub its answer is closest to.' : 'Your question goes to our server with the few passages of the README and docs that fit it. The rest of the folder stays here.'}`}</p>
+        <p role="status">{at === 'reading' ? 'Reading its README and docs' : at === 'none' ? 'There’s no README or other documentation in there to answer from.' : `GLM-5.2 doesn’t answer live yet, so a smaller open model on Quorum answers. ${shown.repo ? 'It looks your question up in the README and docs, and links the line on GitHub its answer is closest to.' : 'Your question goes to our server with the few passages of the README and docs that fit it. The rest of the folder stays here.'}`}</p>
       </div>
     </section>
   );

@@ -209,7 +209,7 @@ export function SixHundred() {
           <div className={s.how}>
             <p>In a model like this, a word visits every layer and each layer picks a few experts to work on it. An expert gets 6,144 numbers and gives 6,144 back. It never needs the rest of the model, so it can sit on anybody’s computer.</p>
             <p>We had this word worked out once, all of it on one rented server, and kept what each expert was asked. Your browser gets the same question and has to come back with the same answer. Nobody is paid here, and the expert leaves when you close the tab.</p>
-            <p>GLM-5.2’s seats aren’t open yet. A smaller open model runs on seats right now, and what a holder’s seat answers is settled in USDC on Solana. <Link className="link" href="/seat/">See how that works</Link></p>
+            <p>GLM-5.2’s seats are open to claim on Solana, held ahead of the floor that will call them. Until then a smaller open model answers on seats, and what a holder’s seat answers is settled in USDC on Solana. <Link className="link" href="/seat/">See how that works</Link></p>
           </div>
         </div>
       </main>

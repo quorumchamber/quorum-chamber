@@ -110,7 +110,7 @@ export function RealSeat() {
           {st.at === 'done' && <button type="button" className="btn btn-ghost" onClick={() => void keep()}>Save its portrait</button>}
           {st.at === 'done' && post && <a className="btn btn-ghost" href={post} target="_blank" rel="noreferrer">Post it</a>}
         </div>
-        {st.at === 'error' ? <p className={s.bad} role="alert">{st.why}</p> : <p className={s.note}>{st.at === 'done' && made?.chain ? <>Fifteen hashes took your seat to {made.top.slice(0, 8)}…{made.top.slice(-6)}, <a className="link" href="/word/#glm">the number on Solana</a> for all 19,200. </> : null}Downloads about 81 MB, so use wifi. GLM-5.2’s seats aren’t open to claim yet, and this one is gone when you close the tab. <a className="link" href="/600/">Give one something to answer</a>.</p>}
+        {st.at === 'error' ? <p className={s.bad} role="alert">{st.why}</p> : <p className={s.note}>{st.at === 'done' && made?.chain ? <>Fifteen hashes took your seat to {made.top.slice(0, 8)}…{made.top.slice(-6)}, <a className="link" href="/word/#glm">the number on Solana</a> for all 19,200. </> : null}Downloads about 81 MB, so use wifi. A tab doesn’t claim a seat on Solana, and this one is gone when you close it. <a className="link" href="/600/">Give one something to answer</a>.</p>}
       </div>
     </div>
   );

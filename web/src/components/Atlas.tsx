@@ -161,7 +161,7 @@ function Glm({ seat, kept, choose, clear }: Side & { kept: number | null; clear:
     </div>
     {kept !== null && picked && (
       <Picture className={s.picture} draw={draw} name={`glm-5.2-seat-${kept}.png`} url={`https://quorumchamber.com/atlas/#${kept}`} title={`Is ${n(kept)} your seat?`} label={`Seat ${n(kept)} of GLM-5.2: layer ${layerOf(kept)}, expert ${expertOf(kept)}, and its fingerprint drawn as a half circle.`}
-        text={`My pick is seat ${n(kept)} of GLM-5.2: layer ${layerOf(kept)}, expert ${expertOf(kept)}. One of 19,200.\n\nWhich one would you take? @quorumchamber`} note="The seats aren’t open yet, so a pick reserves nothing.">
+        text={`My pick is seat ${n(kept)} of GLM-5.2: layer ${layerOf(kept)}, expert ${expertOf(kept)}. One of 19,200.\n\nWhich one would you take? @quorumchamber`} note="A pick here reserves nothing. A seat is held by claiming it on Solana.">
         Each of the 19,200 looks different, because each one is a different piece of the AI. Show them this one, and the link opens it on the map.
       </Picture>
     )}
