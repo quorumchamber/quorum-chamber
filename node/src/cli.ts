@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { Connection, Keypair, PublicKey } from '@solana/web3.js';
 import { CLI, HOME_DIR, NAME, TYPED, VERSION } from './brand.ts';
-import { askAtHome, askLive, piped } from './asking.ts';
+import { askAtHome, askGlm, askLive, piped } from './asking.ts';
 import { askPaid } from './paying.ts';
 import { serveMcp } from './mcp-local.ts';
 import { fitsSays, sizesIn, sold } from './fits.ts';
@@ -119,6 +119,7 @@ const HELP = `${NAME} ${VERSION}: one mixture-of-experts model, held seat by sea
   ${CLI} ask "<question>"        ask the live model from here, or about a file: ${CLI} ask "who signed it" < contract.txt
   ${CLI} ask --pay "<question>"  buy the answer for a cent of USDC from --wallet, settled on Solana with the holders who checked it
   ${CLI} ask --home "<question>" run the floor on this computer: your words stay here, the live seats get only rows of numbers
+  ${CLI} ask --glm "<question>"  ask GLM-4.7-Flash, a bigger open GLM model cut into 2,944 seats, and see how many it called
   ${CLI} mcp --wallet <file>     a tool for Claude Code, Cursor or any agent: asks for free, and buys answers for a cent from --wallet
   ${CLI} how <tool> <question>   ask this computer's own manuals: ${CLI} how tar extract into another folder
   ${CLI} fits [16,24]            how much of GLM-5.2 this computer could hold, or a few with so many GB
@@ -457,6 +458,12 @@ async function ask(f: Flags, prompt: string) {
     if (!q) return console.log(`Buy one answer for a cent of USDC: ${CLI} ask --pay "why is the sky blue" --wallet id.json`);
     await askPaid(q, loadKeypair(walletFile(f)));
     return;
+  }
+  // With --glm a bigger open model answers: GLM-4.7-Flash, on a server of its own.
+  if (f.glm !== undefined) {
+    const q = [typeof f.glm === 'string' ? f.glm : '', prompt].filter(Boolean).join(' ').trim();
+    if (!q) return console.log(`Ask GLM-4.7-Flash, an open GLM model cut into 2,944 seats: ${CLI} ask --glm "why is the sky blue"`);
+    return askGlm(q);
   }
   // With --home the floor runs here: the question and the answer never leave this computer, the seats get only numbers.
   if (f.home !== undefined) {

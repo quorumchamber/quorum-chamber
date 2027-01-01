@@ -213,6 +213,14 @@ npx quorumchamber ask "who signed it" < contract.txt
 
 No wallet, no key. On a screen you see which of the 1,024 seats are called for every word. In a script you get the bare answer. A file or a pipe is read for the passages your question needs, up to a whole novel. The model on duty is a small open one, so check what matters.
 
+## Ask a bigger open model
+
+```bash
+npx quorumchamber ask --glm "why do big open models use experts?"
+```
+
+GLM-4.7-Flash, an open GLM model of about 30 billion parameters cut into 2,944 seats, answers word by word. The last line says how fast it went and how many of its seats the answer called. Every seat is worked out on one Quorum server for now. The same model is at `https://quorumchamber.com/glm/v1` for any OpenAI client, and on [quorumchamber.com/glm-4-7-flash](https://quorumchamber.com/glm-4-7-flash/) with its seats lit up.
+
 ## Keep your words at home
 
 ```bash

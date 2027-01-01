@@ -91,3 +91,53 @@ export async function askAtHome(question: string, out: NodeJS.WriteStream = proc
   });
   if (!screen) out.write(`${r.text.trim()}\n`);
 }
+
+/** Where GLM-4.7-Flash answers: a bigger open GLM model than the live demo's, cut into 2,944 seats, on a server of its own. */
+export const GLM_URL = (process.env.QUORUM_GLM_URL ?? 'https://quorumchamber.com/glm/v1').replace(/\/$/, '');
+const GLM = { model: 'GLM-4.7-Flash', seats: 2944 };
+type GlmWord = { text: string; stop?: boolean; calls?: { layer: number; seats: number[] }[] };
+
+/**
+ * `quorum ask --glm "why is the sky blue"`: GLM-4.7-Flash answers word by word, and at the end says how fast and how many of its
+ * seats the answer called. Every seat is worked out on one Quorum server for now.
+ */
+export async function askGlm(question: string, out: Pick<NodeJS.WriteStream, 'write' | 'isTTY'> = process.stdout, signal?: AbortSignal, ask: typeof fetch = fetch): Promise<void> {
+  const late = AbortSignal.timeout(240_000), began = Date.now();
+  const res = await ask(`${GLM_URL}/chat`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': CALLER },
+    body: JSON.stringify({ messages: [{ role: 'user', content: question }] }), signal: signal ? AbortSignal.any([signal, late]) : late,
+  }).catch((e: Error) => { throw signal?.aborted ? e : new Error(`${GLM.model} cannot be reached from here right now. Is this computer online?`); });
+  if (res.status === 429) throw new Error(`${GLM.model} is answering as many as it can right now. Ask again in a minute.`);
+  if (!res.ok || !res.body) { const said = (await res.text().catch(() => '')).trim(); throw new Error(stopped(res, said) ?? `${GLM.model} is resting right now. ${CLI} ask "…" asks the live demo meanwhile.`); }
+  const lit = new Set<number>(), dim = (s: string) => (out.isTTY ? grey(s) : s);
+  let words = 0, first = 0, rest = '', ended = false, calls = 0;
+  const heard = (name: string, data: string) => {
+    const d = JSON.parse(data) as any;
+    if (name === 'queue' && d.position > 0) out.write(dim(`  ${d.position} ${d.position === 1 ? 'question is' : 'questions are'} ahead of yours\n`));
+    if (name === 'word') {
+      const w = d as GlmWord;
+      for (const c of w.calls ?? []) for (const s of c.seats) { calls++; if (s >= 0 && s < GLM.seats) lit.add(s); }
+      if (w.stop) return;
+      if (!first) first = Date.now();
+      words++; out.write(w.text);
+    }
+    if (name === 'error') throw new Error(d.message ? `${GLM.model} stopped: ${d.message}` : `${GLM.model} stopped partway. Ask again.`);
+    if (name === 'done') {
+      ended = true;
+      const after = d.words > 1 && d.ms > d.firstMs ? (d.words - 1) / ((d.ms - d.firstMs) / 1000) : null, n = (v: number) => v.toLocaleString('en-US');
+      const till = first ? ` · ${((first - began) / 1000).toFixed(1)} s to the first` : '';
+      out.write(`\n\n${dim(`  ${GLM.model} · ${n(words)} words${after ? ` · ${after.toFixed(1)} a second after the first` : ''}${till} · ${n(calls)} seat calls to ${n(lit.size)} of its ${n(GLM.seats)} seats, on one Quorum server`)}\n`);
+    }
+  };
+  const text = new TextDecoder();
+  for await (const b of res.body as unknown as AsyncIterable<Uint8Array>) {
+    rest += text.decode(b, { stream: true });
+    for (let cut = rest.indexOf('\n\n'); cut >= 0; cut = rest.indexOf('\n\n')) {
+      const block = rest.slice(0, cut); rest = rest.slice(cut + 2);
+      let name = 'message', data = '';
+      for (const line of block.split('\n')) { if (line.startsWith('event:')) name = line.slice(6).trim(); else if (line.startsWith('data:')) data += line.slice(5).trim(); }
+      if (data) heard(name, data);
+    }
+  }
+  if (!ended) throw new Error(`${GLM.model} stopped before the end of its answer. Ask again.`);
+}
