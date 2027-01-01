@@ -856,7 +856,7 @@ export class FloorServer {
         }
       },
       held: () => this.heldSeats(),
-    }, '1.0.0');
+    }, '1.0.0', process.env.GLM_FLASH_URL ? { url: process.env.GLM_FLASH_URL.replace(/\/$/, ''), model: 'GLM-4.7-Flash', seats: 2944 } : undefined);
   }
 
   /** `curl https://…/fits/16`: how much of GLM-5.2 so much memory could hold, drawn (fits.ts). Somebody who opens it goes to the page that adds friends. */

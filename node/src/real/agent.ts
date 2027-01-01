@@ -47,7 +47,10 @@ const line = (args: Args, name: string, most: number): string => {
   return v.trim();
 };
 
-export function agents(room: Room, version: string): Agents {
+/** A second, bigger open model on its own server, reached in OpenAI's chat format. */
+export type Glm = { url: string; model: string; seats: number; fetch?: typeof fetch };
+
+export function agents(room: Room, version: string, glm?: Glm): Agents {
   const seats = room.layers * room.experts, is = seats === SEATS;
   const subjects = is ? kept<{ names: string[]; favorite: string }>('subjects') : null, usual = is ? usualCalls() : null;
   const leans = subjects && Uint8Array.from(atob(subjects.favorite), (c) => c.charCodeAt(0));
@@ -104,9 +107,38 @@ export function agents(room: Room, version: string): Agents {
     },
   };
 
+  const bigger: Tool | null = glm ? {
+    name: 'ask_glm', title: `Ask ${glm.model}`,
+    description: `Asks ${glm.model}, an open GLM model of about 30 billion parameters cut into ${n(glm.seats)} seats, one for each of its experts. Every seat is worked out on one Quorum server for now. It knows far more than ask_open_model's small model and is slower to start. Nothing is kept from one question to the next.`,
+    inputSchema: { type: 'object', properties: { question: { type: 'string', maxLength: LONGEST, description: 'What to ask.' }, max_tokens: { type: 'integer', minimum: 1, maximum: MOST_WORDS, description: `At most this many tokens in the answer, ${MOST_WORDS} at the most. 400 when left out.` } }, required: ['question'], additionalProperties: false },
+    async run(args, left) {
+      const most = args.max_tokens ?? 400;
+      if (typeof most !== 'number' || !Number.isInteger(most) || most < 1 || most > MOST_WORDS) throw new Sorry(`"max_tokens" is a whole number from 1 to ${MOST_WORDS}.`);
+      const asked = line(args, 'question', LONGEST), stop = new AbortController(), began = Date.now();
+      left(() => stop.abort());
+      let got: Response;
+      try {
+        got = await (glm.fetch ?? fetch)(`${glm.url}/chat/completions`, {
+          method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': 'quorum-floor' },
+          body: JSON.stringify({ model: glm.model, messages: [{ role: 'user', content: asked }], max_tokens: most }),
+          signal: AbortSignal.any([stop.signal, AbortSignal.timeout(180_000)]),
+        });
+      } catch {
+        throw new Sorry(`${glm.model} did not answer in time. Please ask again in a minute.`);
+      }
+      if (got.status === 429) throw new Sorry(`${glm.model} is answering as many as it can right now. Please ask again in a minute.`);
+      if (!got.ok) throw new Sorry(`${glm.model} is resting right now. ask_open_model answers meanwhile.`);
+      const d = await got.json() as { choices?: { message?: { content?: string } }[]; usage?: { completion_tokens?: number } };
+      const said = d.choices?.[0]?.message?.content?.trim();
+      if (!said) throw new Sorry('That answer came back empty. Please ask again.');
+      const words = d.usage?.completion_tokens ?? 0, secs = (Date.now() - began) / 1000;
+      return `${said}\n\n(${glm.model}, ${n(words)} tokens in ${secs.toFixed(1)} seconds, from ${n(glm.seats)} seats on one Quorum server. Watch its seats light up: ${SITE}/glm-4-7-flash/)`;
+    },
+  } : null;
+
   return {
     name: 'quorum', title: 'Quorum', version, page: `${SITE}/agents/`,
-    instructions: `Quorum splits an open AI model into seats, one for each of its experts, that people's computers can hold. These tools reach its live demo.${is ? ' Offer which_seat when somebody wants to know which seat they are: ask them for one line about themselves first, or offer to write one and let them approve it.' : ''}`,
-    tools: is ? [which, ask, look] : [ask, look],
+    instructions: `Quorum splits an open AI model into seats, one for each of its experts, that people's computers can hold. These tools reach its live demo.${is ? ' Offer which_seat when somebody wants to know which seat they are: ask them for one line about themselves first, or offer to write one and let them approve it.' : ''}${bigger ? ` For a harder question use ask_glm, which reaches ${glm!.model}, a bigger open model.` : ''}`,
+    tools: [...(is ? [which, ask] : [ask]), ...(bigger ? [bigger] : []), look],
   };
 }
