@@ -103,7 +103,7 @@ export async function ask(w: World, plan: Plan, o: { copies?: boolean; shut?: st
 const tty = process.stdout.isTTY && !process.env.NO_COLOR;
 const paint = (code: number, s: string) => (tty ? `\x1b[38;5;${code}m${s}\x1b[0m` : s);
 const dim = (s: string) => (tty ? `\x1b[2m${s}\x1b[0m` : s), bold = (s: string) => (tty ? `\x1b[1m${s}\x1b[0m` : s);
-const COLOR: Record<string, number> = { north: 80, south: 215, east: 141, floor: 245 };
+const COLOR: Record<string, number> = { north: 80, south: 215, east: 141, floor: 248 };
 const sec = (ms: number) => `${(ms / 1000).toFixed(2)} s`;
 
 /** Calls one word makes, once the question is read: every expert layer calls this many seats. */
@@ -111,7 +111,7 @@ const PER_WORD = (shape.layers - shape.dense) * shape.called;
 function row(word: Word): string {
   const all = Object.values(word.by).reduce((a, b) => a + b, 0) + word.own, scale = all > PER_WORD ? PER_WORD / all : 1;
   const share = (n: number) => Math.max(n ? 1 : 0, Math.round(n * scale));
-  const cells = [...Object.entries(word.by).flatMap(([k, n]) => Array<string>(share(n)).fill(paint(COLOR[k] ?? 250, '\u2588\u2588'))), ...Array<string>(share(word.own)).fill(paint(COLOR.floor, '\u2591\u2591'))].slice(0, PER_WORD + 1);
+  const cells = [...Object.entries(word.by).flatMap(([k, n]) => Array<string>(share(n)).fill(paint(COLOR[k] ?? 250, '\u2588\u2588'))), ...Array<string>(share(word.own)).fill(paint(COLOR.floor, '\u2593\u2593'))].slice(0, PER_WORD + 1);
   const note = all > PER_WORD ? dim(`  ${all} calls with the question`) : '';
   const who = [...Object.keys(word.by).map((k) => paint(COLOR[k] ?? 250, k)), ...(word.own ? [paint(COLOR.floor, "the floor's copy")] : [])].join(' + ');
   return `  word ${String(word.n).padStart(2)}   ${cells.join(' ').padEnd(tty ? 0 : 14)}   ${who}  ${dim(sec(word.ms))}${note}`;
@@ -124,15 +124,15 @@ async function main() {
   const err = console.error;
   console.error = (...a: unknown[]) => {
     const m = a.map(String).join(' ');
-    if (/went quiet/.test(m)) say(dim(`           floor: ${m.replace(/: (?:https?:\/\/\S+ |\w+: )?/, ' (')})`));
+    if (/went quiet/.test(m)) say(dim(`           floor: ${m.split(' ')[0]} went quiet, others answer for it (${m.match(/no answer in \d+ ms/)?.[0] ?? 'it hung up'})`));
     else if (!/settling after a conversation/.test(m)) err(...a);
   };
+  say(bold('  Laptops close. Laptops fall asleep. The sentence stays the same.'));
+  say(dim(`  GLM-5.2's architecture on a tiny copy: ${SEATS} seats, ${shape.called} called a layer, ${ASK.maxTokens} words.`));
+  say(dim('  The same server code that answers GLM-4.7-Flash on our machine now.'));
   const w = await world();
   try {
     const right = await ask(w, []);
-    say(bold('  Laptops close. Laptops fall asleep. The sentence stays the same.'));
-    say(dim(`  GLM-5.2's architecture on a tiny copy: ${SEATS} seats, ${shape.called} called a layer, ${ASK.maxTokens} words.`));
-    say(dim('  The same server code that answers GLM-4.7-Flash on our machine now.'));
     say(dim(`  Every seat on the floor's own copy: fingerprint ${right.print}`));
     say(); await pause(1200);
 
