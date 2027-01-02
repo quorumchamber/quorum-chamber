@@ -131,4 +131,6 @@ Run GLM-5.2 over a public prompt set (published with the counts), count calls pe
 
   Counted on 24 messy notes, 238 cells, with GLM-5.2's own tokenizer and no weights, as if it wrote what is right (`devtools/glm-form.ts`): 1,243 times round the seats with the guesses every conversation gets, 338 with a form. A time round is 75 waits. *Not yet:* the real weights, so neither how often GLM is right about these notes nor how long it takes.
 
+- **Tools (2027-01-02, `node/src/glm/chat.ts`, `node/src/openai.ts`).** GLM-4.7-Flash takes OpenAI's `tools`, `tool_choice` and `tool` messages. The functions, the calls the model made and what came back are written exactly as its published chat template writes them, and checked against that template and its tokenizer token for token (`node/devtools/glm-tools.py`). A call the model writes in its own marks goes back as OpenAI's `tool_calls`; an argument the function takes as a string stays a string. An app that requires a call, or names the function, gets its answer begun with the model's mark for one.
+
 What a live GLM-5.2 still needs is a machine: 386 GB of disk for all the seats, about 19 GB of memory for the floor, and the rest of its memory for seats called lately. Listing can happen any time after `quorum` 0.1.5 is on npm.

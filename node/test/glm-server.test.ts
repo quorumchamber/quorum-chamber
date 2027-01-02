@@ -9,7 +9,7 @@ import { Alphabet, Pen, Source, askedFor, formOf } from '../src/form.ts';
 import { makeKey } from '../src/seat/key.ts';
 import type { Replica } from '../src/floor/pool.ts';
 import { Checkpoint } from '../src/glm/checkpoint.ts';
-import { GLM54, chatTokens, introTokens, type Turn, type Words } from '../src/glm/chat.ts';
+import { FLASH, GLM54, chatTokens, introTokens, type Turn, type Words } from '../src/glm/chat.ts';
 import type { FloorShape } from '../src/glm/floor.ts';
 import { Filling } from '../src/glm/filling.ts';
 import { LiveGlm, READ } from '../src/glm/live.ts';
@@ -506,4 +506,20 @@ test('a model that thinks first fills in the form after that, and thinks no long
     assert.ok(thinking > 0);
     if (name === 'north') assert.ok(thinking <= maxTokens / 2 + 1);
   }
+});
+
+test('an app that offers functions has them read in GLM-4.7-Flash\'s template, and one that wants a call gets its answer begun with one', async () => {
+  const c = await serve([['north', ALL]], {}, { speech: FLASH }), messages: Turn[] = [{ role: 'user', content: 'Oslo?' }];
+  const tools = [{ type: 'function', function: { name: 'get_weather', parameters: { type: 'object', properties: { city: { type: 'string' } } } } }];
+  const ask = async (more: object) => (await fetch(`${c.url}/v1/chat/completions`, { method: 'POST', body: JSON.stringify({ messages, tools, max_tokens: 20, seed: 3, ...more }) })).json();
+  const begun = (ids: number[]) => ids.map(letter).join(''), mark = words.encode('<tool_call>');
+  for (const [choice, lead] of [['auto', []], ['required', mark], [{ type: 'function', function: { name: 'get_weather' } }, [...mark, ...words.encodeText('get_weather')]]] as const) {
+    const got = await ask({ tool_choice: choice });
+    assert.equal(got.usage.prompt_tokens, chatTokens(words, messages, FLASH, tools).length, 'the functions are read with the question');
+    assert.equal(got.usage.completion_tokens, 20);
+    assert.ok(got.choices[0].message.content.startsWith(begun([...lead])), JSON.stringify(choice));
+  }
+  const short = await (await fetch(`${c.url}/v1/chat/completions`, { method: 'POST', body: JSON.stringify({ messages, tools, max_tokens: 5, tool_choice: { type: 'function', function: { name: 'get_weather' } } }) })).json();
+  assert.equal(short.error.param, 'max_tokens');
+  await idle(c.server);
 });

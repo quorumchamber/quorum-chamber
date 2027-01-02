@@ -824,7 +824,7 @@ export class FloorServer {
     if (paid && all.filter((j) => j.paid).length >= MAX_PAID) throw new Refused('four answers are being made for others who pay; try again in a moment', 429, 'busy');
     if (ahead && this.lane.full(pass, all)) throw new Refused('two of your questions are being answered already; ask again when one is done', 429, 'busy');
     if (!paid && !ahead && all.filter((j) => j.app && !j.from).length >= MAX_APPS) throw new Refused('six apps are already in line; try again in a moment', 429, 'busy');
-    const job = { messages: ask.turns, proof: null, topP: ask.topP ?? TOP_P, ...asked(ask.most, ask.temperature, ask.seed, !!ask.form), ...(ask.form && { form: ask.form }), ...(paid && { window: A_PAGE }) };
+    const job = { messages: ask.turns.map(({ role, content }): Msg => { if (role === 'tool') throw new Refused('this model reads no tools', 400, null, 'messages'); return { role, content }; }), proof: null, topP: ask.topP ?? TOP_P, ...asked(ask.most, ask.temperature, ask.seed, !!ask.form), ...(ask.form && { form: ask.form }), ...(paid && { window: A_PAGE }) };
     try {
       this.promptFor(job);
       this.penFor(job);

@@ -36,6 +36,30 @@ const answer = await glm.chat.completions.create({
 for await (const piece of answer) {
   process.stdout.write(piece.choices[0].delta.content ?? '');
 }`,
+  Tools: `import json
+from openai import OpenAI
+
+glm = OpenAI(base_url="${BASE}", api_key="none")
+weather = {"type": "function", "function": {
+    "name": "get_weather",
+    "description": "Today's weather in a city",
+    "parameters": {"type": "object",
+        "properties": {"city": {"type": "string"}},
+        "required": ["city"]}}}
+chat = [{"role": "user", "content": "Do I need a coat in Oslo?"}]
+
+while True:
+    said = glm.chat.completions.create(
+        model="${MODEL}", messages=chat, tools=[weather],
+    ).choices[0].message
+    chat.append(said)
+    if not said.tool_calls:
+        break
+    for call in said.tool_calls:
+        city = json.loads(call.function.arguments)["city"]
+        chat.append({"role": "tool", "tool_call_id": call.id,
+                     "content": json.dumps({"city": city, "low_c": -4})})
+print(said.content)`,
   HTTP: `curl ${BASE}/chat/completions \\
   -H 'content-type: application/json' \\
   -d '{
@@ -68,6 +92,7 @@ export function FlashCode() {
         <ul className={s.facts}>
           <li><b>Address</b><span><span className="mono">quorumchamber.com/glm/v1</span>, for chat completions.</span></li>
           <li><b>Model</b><span><span className="mono">{MODEL}</span>, about 30B parameters, MIT license.</span></li>
+          <li><b>Tools</b><span>OpenAI&rsquo;s <span className="mono">tools</span> and <span className="mono">tool_choice</span>, written in GLM&rsquo;s own template, and JSON schemas in <span className="mono">response_format</span>.</span></li>
           <li><b>Key</b>Any text will do. There are no accounts.</li>
           <li><b>Room</b>Two answers at a time on our one server, with the rest waiting in line.</li>
         </ul>

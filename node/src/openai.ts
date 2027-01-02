@@ -5,13 +5,20 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { anyObject, BadForm, formOf, type Form } from './form.ts';
 import { json, readBody, type Out } from './http.ts';
 
-export type Turn = { role: 'system' | 'user' | 'assistant'; content: string };
+export type Call = { name: string; args: Record<string, unknown> };
+export type Turn = { role: 'system' | 'user' | 'assistant' | 'tool'; content: string; calls?: Call[] };
 /** The form an answer has to fill in, and the schema it was made from. An app that only wants some JSON object has no schema. */
 export type Filled = { form: Form; schema?: unknown };
-export type Ask = { turns: Turn[]; most?: number; temperature?: number; topP?: number; seed?: string; form?: Filled };
+/** A function an app offers: as it was sent, its name, and the arguments it takes as text. */
+export type Offered = { sent: unknown; name: string; texts: Set<string> };
+/** The functions offered, and what the model has to do about them: call one if it likes, call one, or call this one. `one`: no more than a call an answer. */
+export type Tools = { list: Offered[]; choice: 'auto' | 'required' | { name: string }; one: boolean };
+export type Ask = { turns: Turn[]; most?: number; temperature?: number; topP?: number; seed?: string; form?: Filled; tools?: Tools };
 export type Served = {
   /** The name an app asks for, and whose model it is. */
   id: string; owner: string; since: number;
+  /** Its model calls functions an app offers, in OpenAI's `tools`. */
+  tools?: boolean;
   /** Looks a question over and throws `Refused`, or gives back what puts it in line. That returns what stops the answer. The second is the header an app sends its key in. */
   take(ask: Ask, authorization?: string): (out: Out) => () => void;
 };
@@ -52,27 +59,89 @@ export function readForm(v: unknown): Filled | undefined {
   try { return { form: formOf(schema), schema }; } catch (e) { if (e instanceof BadForm) throw no(e.message); throw e; }
 }
 
-/** What an app asked for. A setting that shapes the answer and is not done here is refused, so nobody thinks it was. */
-export function readAsk(body: unknown, id: string): Ask & { stream: boolean; usage: boolean } {
+const NAME = /^[A-Za-z0-9_.-]{1,64}$/;
+
+/** The functions in `tools`, and `tool_choice`. None at all when the app asks for none. */
+function readTools(b: Record<string, unknown>): Tools | undefined {
+  const no = (why: string, param = 'tools') => new Refused(why, 400, null, param), { tools, tool_choice: choice } = b;
+  if (tools === undefined || tools === null || (Array.isArray(tools) && !tools.length)) {
+    if (choice !== undefined && choice !== null && choice !== 'none' && choice !== 'auto') throw no('tool_choice needs tools', 'tool_choice');
+    return undefined;
+  }
+  if (!Array.isArray(tools) || tools.length > 64) throw no('tools is a list of at most 64 functions');
+  const list = tools.map((t: { type?: unknown; function?: { name?: unknown; parameters?: unknown } }): Offered => {
+    const f = t?.function;
+    if (t?.type !== 'function' || typeof f !== 'object' || f === null) throw no('every tool is {"type": "function", "function": {"name": …, "parameters": …}}');
+    if (typeof f.name !== 'string' || !NAME.test(f.name)) throw no('a function\'s name is 1 to 64 letters, digits, _, - or .');
+    const props = (f.parameters as { properties?: Record<string, { type?: unknown }> } | undefined)?.properties ?? {};
+    const texts = new Set(Object.entries(typeof props === 'object' && props ? props : {}).filter(([, p]) => p?.type === 'string' || (Array.isArray(p?.type) && p.type.includes('string'))).map(([k]) => k));
+    return { sent: t, name: f.name, texts };
+  });
+  if (new Set(list.map((t) => t.name)).size !== list.length) throw no('two tools have one name');
+  if (choice === 'none') return undefined;
+  const named = (choice as { type?: unknown; function?: { name?: unknown } } | null)?.function?.name;
+  if (choice !== undefined && choice !== null && choice !== 'auto' && choice !== 'required' && typeof named !== 'string') throw no('tool_choice is "none", "auto", "required" or {"type": "function", "function": {"name": …}}', 'tool_choice');
+  if (typeof named === 'string' && !list.some((t) => t.name === named)) throw no(`tool_choice names ${named.slice(0, 64)}, which is not in tools`, 'tool_choice');
+  return { list, choice: typeof named === 'string' ? { name: named } : choice === 'required' ? 'required' : 'auto', one: b.parallel_tool_calls === false };
+}
+
+/** What an answer asked for before, as OpenAI writes it down. */
+function readCalls(calls: unknown): Call[] {
+  if (!Array.isArray(calls)) throw new Refused('tool_calls is a list', 400, null, 'messages');
+  return calls.map((c: { function?: { name?: unknown; arguments?: unknown } }) => {
+    const { name, arguments: given } = c?.function ?? {};
+    if (typeof name !== 'string' || !name) throw new Refused('every tool call has a function name', 400, null, 'messages');
+    let args: unknown;
+    try { args = typeof given === 'string' ? JSON.parse(given || '{}') : given ?? {}; } catch { throw new Refused('a tool call\'s arguments are a JSON object', 400, null, 'messages'); }
+    if (typeof args !== 'object' || args === null || Array.isArray(args)) throw new Refused('a tool call\'s arguments are a JSON object', 400, null, 'messages');
+    return { name, args: args as Record<string, unknown> };
+  });
+}
+
+/** What an app asked for. A setting that shapes the answer and is not done here is refused, so nobody thinks it was. `can.tools`: the model here calls functions. */
+export function readAsk(body: unknown, id: string, can: { tools?: boolean } = {}): Ask & { stream: boolean; usage: boolean } {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) throw new Refused('the body is a JSON object with model and messages');
   const b = body as Record<string, unknown>;
   if (b.model !== undefined && (typeof b.model !== 'string' || b.model.toLowerCase() !== id.toLowerCase())) throw new Refused(`the model here is ${id}`, 404, 'model_not_found', 'model');
-  for (const [name, off] of Object.entries({ n: 1, logprobs: false, stop: null, tools: null, tool_choice: 'none', frequency_penalty: 0, presence_penalty: 0 })) {
+  for (const [name, off] of Object.entries({ n: 1, logprobs: false, stop: null, ...(!can.tools && { tools: null, tool_choice: 'none' }), frequency_penalty: 0, presence_penalty: 0 })) {
     const v = b[name], plain = v === undefined || v === null || v === off || (Array.isArray(v) && !v.length) || (name === 'tool_choice' && v === 'auto');
     if (!plain) throw new Refused(`${name} is not something this floor does yet`, 400, 'unsupported_parameter', name);
   }
   if (!Array.isArray(b.messages) || !b.messages.length) throw new Refused('messages needs at least one message', 400, null, 'messages');
-  const turns = b.messages.map((m: { role?: unknown; content?: unknown }): Turn => {
+  const turns = b.messages.map((m: { role?: unknown; content?: unknown; tool_calls?: unknown }): Turn => {
     const role = m?.role === 'developer' ? 'system' : m?.role;
-    if (role !== 'system' && role !== 'user' && role !== 'assistant') throw new Refused('a message is from system, user or assistant', 400, null, 'messages');
-    return { role, content: text(m.content) };
+    if (can.tools && role === 'tool') return { role, content: text(m.content) };
+    if (role !== 'system' && role !== 'user' && role !== 'assistant') throw new Refused(`a message is from system, user${can.tools ? ', assistant or tool' : ' or assistant'}`, 400, null, 'messages');
+    const calls = can.tools && role === 'assistant' && m.tool_calls !== undefined && m.tool_calls !== null ? readCalls(m.tool_calls) : undefined;
+    return { role, content: calls && (m.content === null || m.content === undefined) ? '' : text(m.content), ...(calls?.length && { calls }) };
   });
-  if (turns.at(-1)!.role !== 'user' || !turns.at(-1)!.content.trim()) throw new Refused('the last message is the user\'s, with some text in it', 400, null, 'messages');
-  const seed = b.seed === undefined || b.seed === null ? undefined : String(b.seed).slice(0, 64), form = readForm(b.response_format);
+  const last = turns.at(-1)!;
+  if (!(last.role === 'tool' || (last.role === 'user' && last.content.trim()))) throw new Refused(`the last message is the user's, with some text in it${can.tools ? ', or what a tool gave back' : ''}`, 400, null, 'messages');
+  const seed = b.seed === undefined || b.seed === null ? undefined : String(b.seed).slice(0, 64), form = readForm(b.response_format), tools = can.tools ? readTools(b) : undefined;
+  if (form && tools) throw new Refused('response_format and tools together is not something this floor does yet', 400, 'unsupported_parameter', 'tools');
   return {
-    turns, seed, ...(form && { form }), most: number(b, 'max_completion_tokens', 1, 1e6) ?? number(b, 'max_tokens', 1, 1e6), temperature: number(b, 'temperature', 0, 2), topP: number(b, 'top_p', 0, 1),
+    turns, seed, ...(form && { form }), ...(tools && { tools }), most: number(b, 'max_completion_tokens', 1, 1e6) ?? number(b, 'max_tokens', 1, 1e6), temperature: number(b, 'temperature', 0, 2), topP: number(b, 'top_p', 0, 1),
     stream: b.stream === true, usage: (b.stream_options as { include_usage?: unknown } | undefined)?.include_usage === true,
   };
+}
+
+/** Where the model begins to call a function, in its own mark. */
+const CALLING = '<tool_call>';
+
+/** The calls at the end of an answer, in OpenAI's words: each argument the function takes as text stays text, the rest is read as JSON. One that was cut off is left out. */
+export function readCalled(said: string, tools: Tools): { name: string; arguments: string }[] {
+  const out: { name: string; arguments: string }[] = [];
+  for (const [, inside] of said.slice(said.indexOf(CALLING)).matchAll(/<tool_call>([\s\S]*?)<\/tool_call>/g)) {
+    const at = inside.indexOf('<arg_key>'), name = (at < 0 ? inside : inside.slice(0, at)).trim(), texts = tools.list.find((t) => t.name === name)?.texts, args: Record<string, unknown> = {};
+    for (const [, key, value] of inside.matchAll(/<arg_key>([\s\S]*?)<\/arg_key>\s*<arg_value>([\s\S]*?)<\/arg_value>/g)) {
+      const k = key.trim();
+      if (texts?.has(k)) { args[k] = value; continue; }
+      try { args[k] = JSON.parse(value); } catch { args[k] = value; }
+    }
+    out.push({ name, arguments: JSON.stringify(args) });
+    if (tools.one) break;
+  }
+  return out;
 }
 
 /** All there is to say about an answer once it is over. `stop`: the model ended it itself. */
@@ -82,7 +151,8 @@ type Voice = { open(): void; think(more: string): void; say(more: string): void;
 type Line = (v: unknown, event?: string) => void;
 
 /** A floor's events, both floors' names for them, said in one of those ways. `quit` is called when nobody can use the rest. */
-function told(res: ServerResponse, stream: boolean, fill: number, quit: () => void, voice: (write: Line) => Voice): Out {
+/** `hold`: words from which on nothing is sent as it comes, and the beginning of them at the end of what was said so far. */
+function told(res: ServerResponse, stream: boolean, fill: number, quit: () => void, voice: (write: Line) => Voice, hold?: string): Out {
   const calls: Record<string, number> = {};
   // What a model thinks before it answers goes out beside the answer, under the name the makers of such models use.
   let said = '', sent = '', thought = '', sentThought = '', read = 0, known: number | undefined, words = 0, stop = false, over = false, extra: Record<string, unknown> = {};
@@ -119,8 +189,9 @@ function told(res: ServerResponse, stream: boolean, fill: number, quit: () => vo
         // After a rewind the same words usually come out again: say nothing until there is something new.
         if (thought.startsWith(sentThought)) { if (thought.length > sentThought.length) { say.think(thought.slice(sentThought.length)); sentThought = thought; } }
         else if (said || !sentThought.startsWith(thought)) { fail(CHANGED); return quit(); }
-        if (said.startsWith(sent)) { if (said.length > sent.length) { say.say(said.slice(sent.length)); sent = said; } }
-        else if (!sent.startsWith(said)) { fail(CHANGED); quit(); }
+        const shown = held(said, hold);
+        if (shown.startsWith(sent)) { if (shown.length > sent.length) { say.say(shown.slice(sent.length)); sent = shown; } }
+        else if (!sent.startsWith(shown)) { fail(CHANGED); quit(); }
       }
       if (name === 'error') fail(STOPPED);
       if (name !== 'done') return;
@@ -140,8 +211,17 @@ function told(res: ServerResponse, stream: boolean, fill: number, quit: () => vo
 
 const nameOf = (kind: string) => `${kind}${randomBytes(12).toString('hex')}`;
 
+/** What of `said` may go out now: all of it before `hold`, less a piece at its end that `hold` could begin with. */
+function held(said: string, hold?: string): string {
+  if (!hold) return said;
+  const at = said.indexOf(hold);
+  if (at >= 0) return said.slice(0, at);
+  for (let n = Math.min(hold.length - 1, said.length); n > 0; n--) if (said.endsWith(hold.slice(0, n))) return said.slice(0, -n);
+  return said;
+}
+
 /** An answer to `/v1/chat/completions`. `whole` takes one that isn't sent as it comes, instead of `res`. `fill`: the least bytes a piece is sent in. */
-export function chatOut(res: ServerResponse, id: string, { stream, usage, fill = 0 }: { stream: boolean; usage: boolean; fill?: number }, quit: () => void, whole = (status: number, body: Record<string, unknown>) => { if (!res.destroyed) json(res, status, body); }): Out {
+export function chatOut(res: ServerResponse, id: string, { stream, usage, fill = 0, tools }: { stream: boolean; usage: boolean; fill?: number; tools?: Tools }, quit: () => void, whole = (status: number, body: Record<string, unknown>) => { if (!res.destroyed) json(res, status, body); }): Out {
   const head = { id: nameOf('chatcmpl-'), created: Math.floor(Date.now() / 1000), model: id };
   return told(res, stream, fill, quit, (write) => {
     const chunk = (delta: object, finish: string | null = null, more: object = {}) => write({ ...head, object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finish }], ...more });
@@ -151,14 +231,19 @@ export function chatOut(res: ServerResponse, id: string, { stream, usage, fill =
       say: (more) => chunk({ content: more }),
       fail: (e) => { if (stream) write(refusal(e)); else whole(e.status, refusal(e)); },
       over: ({ said, thought, stop, read, known, words, quorum }) => {
-        const finish = stop ? 'stop' : 'length', spent = { prompt_tokens: read, completion_tokens: words, total_tokens: read + words, ...(known !== undefined && { prompt_tokens_details: { cached_tokens: known } }) };
-        if (!stream) return whole(200, { ...head, object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: said, ...(thought && { reasoning_content: thought }) }, finish_reason: finish }], usage: spent, quorum });
+        const spent = { prompt_tokens: read, completion_tokens: words, total_tokens: read + words, ...(known !== undefined && { prompt_tokens_details: { cached_tokens: known } }) };
+        // A call the model began and didn't finish is not one: what it said is the answer, as it would be without tools.
+        const called = tools && said.includes(CALLING) ? readCalled(said, tools).map((f) => ({ id: nameOf('call_'), type: 'function', function: f })) : [];
+        const finish = called.length ? 'tool_calls' : stop ? 'stop' : 'length', content = called.length ? said.slice(0, said.indexOf(CALLING)).trim() : said;
+        if (!stream) return whole(200, { ...head, object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: called.length && !content ? null : content, ...(called.length && { tool_calls: called }), ...(thought && { reasoning_content: thought }) }, finish_reason: finish }], usage: spent, quorum });
+        if (called.length) chunk({ tool_calls: called.map((c, index) => ({ index, ...c })) });
+        else if (tools && said.length > held(said, CALLING).length) chunk({ content: said.slice(held(said, CALLING).length) });
         chunk({}, finish, { quorum });
         if (usage) write({ ...head, object: 'chat.completion.chunk', choices: [], usage: spent });
         write('[DONE]');
       },
     };
-  });
+  }, tools && CALLING);
 }
 
 /** What an app sends to `/v1/responses`, as the chat it stands for. Nothing is kept here between two of them. */
@@ -247,7 +332,7 @@ export async function openAi(req: IncomingMessage, res: ServerResponse, path: st
       const ask = readResponse(body, served.id), start = served.take(ask, req.headers.authorization);
       quit = start(responseOut(res, served.id, ask, fill, () => quit()));
     } else {
-      const ask = readAsk(body, served.id), start = served.take(ask, req.headers.authorization);
+      const ask = readAsk(body, served.id, { tools: served.tools }), start = served.take(ask, req.headers.authorization);
       quit = start(chatOut(res, served.id, { ...ask, fill }, () => quit()));
     }
     res.on('close', () => { if (!res.writableFinished) quit(); });

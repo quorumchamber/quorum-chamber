@@ -5,7 +5,7 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { PoolOptions, SeatPool, SwarmEvent } from '../floor/pool.ts';
 import { cors, json, openEarly, readBody, sseOut, type Out } from '../http.ts';
 import { Alphabet, Pen, Source, askedFor, type Letters } from '../form.ts';
-import { SITE_BLOCK, openAi, readForm, refusal, Refused, type Filled } from '../openai.ts';
+import { SITE_BLOCK, openAi, readForm, refusal, Refused, type Filled, type Tools } from '../openai.ts';
 import type { Rounds } from '../real/second.ts';
 import { SeatLane, type Held } from '../seat/key.ts';
 import { ofUs } from '../real/ofUs.ts';
@@ -226,7 +226,7 @@ export class GlmServer {
     if (req.method === 'GET' && pathname === '/v1/status') return json(res, 200, this.status());
     if (this.o.rounds && req.method === 'GET' && pathname === '/v1/holders') return json(res, 200, this.o.rounds.seated(searchParams.get('wallet')));
     if (this.lane && req.method === 'GET' && pathname === '/v1/key') return this.showKey(req, res);
-    if (await openAi(req, res, pathname, { id: this.speech.name, owner: this.speech.owner, since: this.started, take: (ask, key) => this.take(ask.turns, ask.most, key, ask.form) }, bySite ? SITE_BLOCK : 0)) return;
+    if (await openAi(req, res, pathname, { id: this.speech.name, owner: this.speech.owner, since: this.started, tools: this.speech.tools === true, take: (ask, key) => this.take(ask.turns, ask.most, key, ask.form, ask.tools) }, bySite ? SITE_BLOCK : 0)) return;
     if (req.method !== 'POST' || pathname !== '/v1/chat') return json(res, 404, { error: 'not found' });
     let turns: Turn[], most: unknown, schema: unknown;
     try {
@@ -243,14 +243,17 @@ export class GlmServer {
   }
 
   /** Looks a conversation over, and gives back what puts it in line. That returns what stops its answer. */
-  private take(turns: Turn[], wanted: unknown, key?: string, form?: Filled): (out: Out) => () => void {
+  private take(turns: Turn[], wanted: unknown, key?: string, form?: Filled, tools?: Tools): (out: Out) => () => void {
     const pass = this.lane?.read(key) ?? null, ahead = !!pass && this.lane!.ahead(pass);
     if (ahead && this.lane!.full(pass, [...this.active, ...this.line])) throw new Refused('two of your questions are being answered already; ask again when one is done', 429, 'busy');
     if (!ahead && this.line.length >= (this.o.queue ?? 6)) throw new Refused('many people are asking right now; try again in a minute', 429, 'busy');
     const { intro, words, live, longest = live.s.window } = this.o, top = (ahead ? HOLDER_NEW : form ? FORM : NEW) + (this.speech.thinks ? THOUGHT : 0), most = Math.max(1, Math.min(top, Math.floor(Number(wanted ?? top)) || top));
-    const ids = chatTokens(words, [...(intro && turns[0].role !== 'system' && turns.some((m) => m.role === 'user' && ofUs(m.content)) ? [{ role: 'system' as const, content: intro }] : []), ...(form ? [...turns.slice(0, -1), { ...turns.at(-1)!, content: `${turns.at(-1)!.content}\n\n${askedFor(form.schema)}` }] : turns)], this.speech);
+    const ids = chatTokens(words, [...(intro && turns[0].role !== 'system' && turns.some((m) => m.role === 'user' && ofUs(m.content)) ? [{ role: 'system' as const, content: intro }] : []), ...(form ? [...turns.slice(0, -1), { ...turns.at(-1)!, content: `${turns.at(-1)!.content}\n\n${askedFor(form.schema)}` }] : turns)], this.speech, tools?.list.map((t) => t.sent));
     if (ids.length + most > longest) throw new Refused(`that is ${ids.length} tokens; this conversation can be ${longest - most} at most`, 400, 'context_length_exceeded', 'messages');
-    const filled = form && this.fill(form, turns.at(-1)!.content, most), lead = filled?.lead ?? [];
+    // An app that wants a call gets its answer begun with the model's mark for one, and with the function's name when it named one.
+    const calling = tools && tools.choice !== 'auto' ? [mark(words, '<tool_call>'), ...(typeof tools.choice === 'object' ? words.encodeText(tools.choice.name) : [])] : [];
+    if (calling.length >= most) throw new Refused(`this call is begun with ${calling.length} tokens, so max_tokens is more than that`, 400, null, 'max_tokens');
+    const filled = form && this.fill(form, turns.at(-1)!.content, most), lead = filled?.lead ?? calling;
     return (to) => {
       const out = pass ? this.lane!.count(pass, to) : to;
       const job: Job = { ...(ahead && { seat: pass.who }), ids: [...ids, ...lead], known: 0, sure: true, most: most - lead.length, form: filled?.form, lead, out, gone: false, said: [], heard: [], text: () => '', pool: this.pool.talk((e) => this.hear(job, e)) };

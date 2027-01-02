@@ -5,7 +5,7 @@ import { appendFileSync, closeSync, mkdtempSync, openSync, readFileSync, readSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { FLASH } from '../src/glm/chat.ts';
+import { FLASH, chatTokens, type Turn } from '../src/glm/chat.ts';
 import { Checkpoint } from '../src/glm/checkpoint.ts';
 import { FLASH_FLOOR, FloorLayer, embed, expertOf, nextToken, type FloorShape } from '../src/glm/floor.ts';
 import { openGlm } from '../src/glm/machine.ts';
@@ -89,6 +89,12 @@ test('from an empty disk it packs itself, makes its prints and answers in OpenAI
     assert.equal(got.model, 'GLM-4.7-Flash');
     assert.equal(got.choices[0].message.content.length, 5);
     assert.deepEqual([m.server.status().model, m.server.status().seats], ['GLM-4.7-Flash', 24]);
+    // With a function to call, the model reads it written in its template.
+    const tools = [{ type: 'function', function: { name: 'get_weather', parameters: { type: 'object', properties: { city: { type: 'string' } } } } }], messages = [{ role: 'user', content: 'Oslo?' }];
+    const t = await fetch(`${url}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'GLM-4.7-Flash', max_tokens: 4, messages, tools, tool_choice: { type: 'function', function: { name: 'get_weather' } } }) });
+    const call = (await t.json()) as { error: { message: string; param: string } };
+    assert.deepEqual([t.status, call.error.param], [400, 'messages'], 'this made-up model reads 64 words at most');
+    assert.match(call.error.message, new RegExp(`^that is ${chatTokens(words, messages as Turn[], FLASH, tools).length} tokens`));
   } finally { await m.close(); }
 });
 
