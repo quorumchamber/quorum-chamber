@@ -374,11 +374,11 @@ export class Pen {
     const ids = this.abc.read(Uint8Array.from(run));
     // A space belongs to the word or number after it, which is the model's to choose.
     if (run.length > from.length + 1 && at.some((p) => p) && /\s$/.test(new TextDecoder().decode(this.abc.of(ids.at(-1)!)!))) ids.pop();
-    // So does the bracket that opens a list when a token of the model's goes on past it, as `":["` and `":[]` go past `":[`:
-    // the model chooses between them in the pass it is asked anyway, and after `":[` by itself it would seldom say a quote.
+    // So does any last token that a token of the model's goes on past, as `":"` goes past `":` and `":["` past `":[`: the model
+    // chooses between them in the pass it is asked anyway, and after `":` by itself it would seldom say a quote, after `":[` the same.
     else if (ids.length && at.some((p) => p)) {
       const last = this.abc.of(ids.at(-1)!)!, begins = run.length - last.length;
-      if (last.at(-1) === 0x5b && begins >= from.length) {
+      if (begins >= from.length) {
         const before = walk(this.places, Uint8Array.from(run.slice(from.length, begins)));
         if (this.abc.longer(last).some((id) => walk(before, this.abc.of(id)!).length > 0)) ids.pop();
       }

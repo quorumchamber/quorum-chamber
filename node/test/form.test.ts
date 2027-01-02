@@ -45,12 +45,13 @@ function write(form: Form, want: string | null, most = 400, seed = 'a') {
   return { text: tok.decode(out.filter((t) => t !== END)), pen, tokens: out };
 }
 
-test('a table comes out as it was meant, and what the form knows is given', () => {
+test('a table comes out as it was meant, in the tokens the model reads it as, and what the form knows is given', () => {
   const want = '[{"item":"oak shelf","price":45.5,"how":"card"},{"item":"a \\"good\\" lamp, für 3 €","price":null,"how":"cash"}]';
   const { text, pen, tokens } = write(formOf(ROWS), want);
   assert.equal(text, want);
   assert.equal(JSON.parse(text).length, 2);
-  assert.ok(pen.given > tokens.length / 3, `${pen.given} of ${tokens.length} given`);
+  assert.deepEqual(tokens, [...tok.encode(want), END]);
+  assert.ok(pen.given > tokens.length / 4, `${pen.given} of ${tokens.length} given`);
   assert.equal(pen.cut, false);
 });
 
@@ -65,6 +66,26 @@ test('a list that may be empty is opened by the model, with the token it would s
   const { text } = ((p) => { let t = '{"people":["'; for (const id of tok.encode('ann","bo"]}')) { assert.ok(p.fits(id)); p.take(id); t += new TextDecoder().decode(abc.of(id)!); for (let g; (g = p.next(300)) !== undefined;) t += new TextDecoder().decode(abc.of(g)!); if (p.full) break; } return { text: t }; })(pen);
   assert.deepEqual(JSON.parse(text), { people: ['ann', 'bo'] });
   assert.equal(givenOf(new Pen(people(1), abc)), '{"people":["');
+});
+
+test('a field that may be a string or null is opened by the model, with the quote it would say there', () => {
+  const form = formOf({ type: 'object', properties: { order: { type: ['string', 'null'] } }, required: ['order'] });
+  const givenOf = (pen: Pen) => { const ids: number[] = []; for (let id; (id = pen.next(300)) !== undefined;) ids.push(id); return new TextDecoder().decode(Uint8Array.from(ids.flatMap((id) => Array.from(abc.of(id)!)))); };
+  const one = (text: string) => { const ids = tok.encode(text); assert.equal(ids.length, 1, text); return ids[0]; };
+  const pen = new Pen(form, abc);
+  assert.equal(givenOf(pen), '{"order');
+  assert.ok(pen.fits(one('":"')) && pen.fits(one('":')));
+  pen.take(one('":"'));
+  let text = '{"order":"';
+  for (const id of tok.encode('5521"}')) { assert.ok(pen.fits(id)); pen.take(id); text += new TextDecoder().decode(abc.of(id)!); for (let g; (g = pen.next(300)) !== undefined;) text += new TextDecoder().decode(abc.of(g)!); if (pen.full) break; }
+  assert.deepEqual(JSON.parse(text), { order: '5521' });
+  const none = new Pen(form, abc);
+  givenOf(none);
+  none.take(one('":'));
+  assert.ok(none.fits(one('null')));
+  none.take(one('null'));
+  let rest = ''; for (let g; (g = none.next(300)) !== undefined;) rest += new TextDecoder().decode(abc.of(g)!);
+  assert.equal(rest, '}');
 });
 
 test('whatever is drawn, by a hundred kinds of luck, is JSON in the form', () => {
