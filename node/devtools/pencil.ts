@@ -1,6 +1,10 @@
 // How often the live model is right on questions that any computer can work out: from memory, and with the browser's result in
 // front of the question (web/src/lib/pencil.ts). Asks the public floor, five at a time.
 //   npx tsx devtools/pencil.ts plain,before [temperature] [new|fresh|prime]
+// PENCIL_URL picks the server (default the OLMoE floor; https://quorumchamber.com/glm/v1/chat/completions is GLM-4.7-Flash),
+// PENCIL_MAX the answer length in tokens (90), PENCIL_LANES how many questions at once (5), PENCIL_TAIL grades only the last
+// N characters (for a model that reasons first), PENCIL_SUFFIX is added to every question (the same for every model),
+// PENCIL_OUT writes every question and full answer to a JSON file.
 // "fresh" was written before the rules were final and asked once: 16 of 40 from memory, 39 with the pencil.
 import { workOut } from '../../web/src/lib/pencil.ts';
 const now = new Date(2026, 11, 26, 23, 31);
@@ -147,6 +151,12 @@ What is 10 factorial?|3,?628,?800
 What is 17 factorial?|355,?687,?428,?096,?000
 What is the 25th prime number?|\\b97\\b
 What is the next prime after 2027?|\\b2029\\b|2,029`.split('\n').map((l) => { const i = l.indexOf('|'); return [l.slice(0, i), new RegExp(l.slice(i + 1), 'is')] as const; });
+const URL = process.env.PENCIL_URL ?? 'https://quorumchamber.com/v1/chat/completions';
+const MAX = Number(process.env.PENCIL_MAX ?? 90);
+const LANES = Number(process.env.PENCIL_LANES ?? 5);
+const TAIL = Number(process.env.PENCIL_TAIL ?? 0);
+const SUFFIX = process.env.PENCIL_SUFFIX ? ` ${process.env.PENCIL_SUFFIX}` : '';
+const LOG: Record<string, { q: string; a: string }[]> = {};
 const SET = process.argv[4] === 'new' ? NEW : process.argv[4] === 'fresh' ? FRESH : process.argv[4] === 'prime' ? PRIME : DEV;
 const FORMS: Record<string, (q: string, f: string) => string> = {
   plain: (q) => q,
@@ -155,7 +165,8 @@ const FORMS: Record<string, (q: string, f: string) => string> = {
   brackets: (q, f) => `${q} (${f})`,
   use: (q, f) => `${q}\n\nUse this, it is correct: ${f}`,
 };
-const ask = async (content: string, temperature: number): Promise<string> => { for (let k = 0; k < 8; k++) { const r = await fetch('https://quorumchamber.com/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content }], temperature, max_tokens: 90, seed: k + 1 }) }).catch(() => null); if (r?.ok) return (await r.json()).choices[0].message.content; await new Promise((f) => setTimeout(f, 1500 + 700 * k)); } return 'ERR'; };
+const ask = async (content: string, temperature: number): Promise<string> => { for (let k = 0; k < 8; k++) { const r = await fetch(URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content }], temperature, max_tokens: MAX, seed: k + 1 }) }).catch(() => null); if (r?.ok) return (await r.json()).choices[0].message.content; await new Promise((f) => setTimeout(f, 1500 + 700 * k)); } return 'ERR'; };
 const t = Number(process.argv[3] ?? 0), jobs = process.argv[2].split(',').flatMap((form) => SET.map((d) => ({ form, q: d[0], ok: d[1] }))), miss: Record<string, string[]> = {}, got: Record<string, number> = {};
-await Promise.all(Array.from({ length: 5 }, async () => { for (let j; (j = jobs.shift()); ) { const w = workOut(j.q, now); if (!w) { console.log('NOT TAKEN', j.q); continue; } const a = (await ask(FORMS[j.form](j.q, w.fact), t)).trim(); if (j.ok.test(a)) got[j.form] = (got[j.form] ?? 0) + 1; else (miss[j.form] ??= []).push(`${j.q} → ${a.replace(/\n/g, ' ').slice(0, 150)}`); } }));
+await Promise.all(Array.from({ length: LANES }, async () => { for (let j; (j = jobs.shift()); ) { const w = workOut(j.q, now); if (!w) { console.log('NOT TAKEN', j.q); continue; } const full = (await ask(FORMS[j.form](j.q + SUFFIX, w.fact), t)).trim(); const a = TAIL ? full.slice(-TAIL) : full; (LOG[j.form] ??= []).push({ q: j.q, a: full }); if (j.ok.test(a)) got[j.form] = (got[j.form] ?? 0) + 1; else (miss[j.form] ??= []).push(`${j.q} → ${a.replace(/\n/g, ' ').slice(0, 150)}`); } }));
+if (process.env.PENCIL_OUT) (await import('node:fs')).writeFileSync(process.env.PENCIL_OUT, JSON.stringify({ url: URL, max: MAX, tail: TAIL, at: new Date().toISOString(), log: LOG }, null, 1));
 for (const f of process.argv[2].split(',')) console.log(`== ${f}: ${got[f] ?? 0} of ${SET.length}\n   ${(miss[f] ?? []).join('\n   ')}`);
