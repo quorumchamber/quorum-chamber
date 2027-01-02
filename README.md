@@ -35,6 +35,23 @@ curl https://quorumchamber.com/v1/chat/completions \
 
 The reply carries a `quorum` block: which seats were called, how many of those calls were worked out a second time on another machine, and whether they matched to the byte.
 
+GLM-4.7-Flash answers at `https://quorumchamber.com/glm/v1` the same way, with OpenAI's `tools` and `tool_choice` for function calls and JSON schemas in `response_format`. OpenAI's own libraries and Vercel's AI SDK run their tool loops against it with nothing changed but the base URL:
+
+```js
+import OpenAI from 'openai';
+
+const glm = new OpenAI({ baseURL: 'https://quorumchamber.com/glm/v1', apiKey: 'none' });
+const reply = await glm.chat.completions.create({
+  model: 'GLM-4.7-Flash',
+  messages: [{ role: 'user', content: 'Do I need a coat in Oslo today?' }],
+  tools: [{ type: 'function', function: { name: 'get_weather', parameters: {
+    type: 'object', properties: { city: { type: 'string' } }, required: ['city'] } } }],
+});
+console.log(reply.choices[0].message.tool_calls);   // get_weather {"city":"Oslo"}
+```
+
+It runs on one server of ours for now; seats that holders claim aren't sent its calls yet. More examples are at [quorumchamber.com/glm-4-7-flash](https://quorumchamber.com/glm-4-7-flash/).
+
 ## What runs today
 
 | Model | Seats | State |
