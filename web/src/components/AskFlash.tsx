@@ -5,7 +5,9 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { hear } from '@/lib/floor';
 import { spectrumRgba } from '@/lib/spectrum';
 import { drawFlash, flashSays, type FlashShot } from '@/lib/flash-picture';
+import { withWork, workOut, type Worked } from '@/lib/pencil';
 import { Picture } from './Picture';
+import { WorkedOut } from './WorkedOut';
 import s from '@/app/glm-4-7-flash/glm.module.css';
 
 /** GLM-4.7-Flash as our one server answers it: 46 layers that carry experts, 64 in each, 4 called for every word in every layer. */
@@ -30,7 +32,7 @@ export function AskFlash() {
   const [q, setQ] = useState(''), [at, setAt] = useState<At>('idle'), [text, setText] = useState(''), [why, setWhy] = useState('');
   const [words, setWords] = useState(0), [calls, setCalls] = useState(0), [lit, setLit] = useState(0), [first, setFirst] = useState<number | null>(null), [rate, setRate] = useState<number | null>(null), [line, setLine] = useState<number | null>(null);
   const board = useRef<HTMLCanvasElement>(null), heat = useRef(new Float32Array(FLASH.seats)), ever = useRef(new Set<number>()), stop = useRef<AbortController | null>(null), began = useRef(0), firstAt = useRef(0), hits = useRef(new Uint16Array(FLASH.seats));
-  const [shot, setShot] = useState<FlashShot | null>(null);
+  const [shot, setShot] = useState<FlashShot | null>(null), [work, setWork] = useState<Worked | null>(null);
   const drawShot = useCallback((c: HTMLCanvasElement, face: string, mono: string) => { if (shot) drawFlash(c, shot, face, mono); }, [shot]);
 
   const draw = useCallback(() => {
@@ -73,9 +75,12 @@ export function AskFlash() {
     heat.current.fill(0); ever.current.clear(); hits.current.fill(0); setShot(null);
     setText(''); setWhy(''); setWords(0); setCalls(0); setLit(0); setFirst(null); setRate(null); setLine(null); setAt('waiting');
     began.current = performance.now(); firstAt.current = 0;
+    // A question any computer answers exactly (a prime, a sum, a count) is worked out here first and handed over with it, as on the live chamber.
+    const worked = workOut(typed);
+    setWork(worked);
     let said = '', count = 0, called = 0;
     try {
-      const res = await fetch(`${API}/chat`, { method: 'POST', body: JSON.stringify({ messages: [{ role: 'user', content: typed }] }), signal: ctl.signal });
+      const res = await fetch(`${API}/chat`, { method: 'POST', body: JSON.stringify({ messages: [{ role: 'user', content: withWork(typed, worked) }], ...(worked && { temperature: 0 }) }), signal: ctl.signal });
       if (!res.ok || !res.body) {
         let msg = res.status === 429 ? 'Lots of people are asking right now. Try again in a minute.' : 'The server didn’t answer just now. Try again in a minute.';
         try { const { error } = (await res.json()) as { error?: string | { message?: string } }; const m = typeof error === 'string' ? error : error?.message; if (m && res.status === 429) msg = `${m[0].toUpperCase()}${m.slice(1)}.`; } catch {}
@@ -124,6 +129,7 @@ export function AskFlash() {
       <div className={s.out}>
         <div className={s.answer} aria-live="polite">
           <p className={s.state} role="status">{why || status || 'Its answer appears here, word by word'}</p>
+          {work && at !== 'idle' && <WorkedOut work={work} />}
           {text && <p className={s.text}>{strong(text)}</p>}
         </div>
         <figure className={s.board}>
