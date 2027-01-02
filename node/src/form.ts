@@ -224,6 +224,18 @@ export class Alphabet {
     this.bytes.forEach((b, id) => { if (b?.length === 1 && !this.single.has(b[0])) this.single.set(b[0], id); });
   }
   of(id: number) { return this.bytes[id] ?? null; }
+  private readonly longers = new Map<string, number[]>();
+  /** Tokens that begin with these bytes and go on past them. */
+  longer(bytes: Uint8Array): number[] {
+    const key = Array.from(bytes).join(',');
+    let ids = this.longers.get(key);
+    if (!ids) {
+      ids = [];
+      for (let id = 0; id < this.bytes.length; id++) { const b = this.bytes[id]; if (b && b.length > bytes.length && bytes.every((x, i) => b[i] === x)) ids.push(id); }
+      this.longers.set(key, ids);
+    }
+    return ids;
+  }
   /** Bytes as the tokens this model would read them as. They may begin in the middle of a letter. */
   read(bytes: Uint8Array): number[] {
     let from = 0;
@@ -362,6 +374,15 @@ export class Pen {
     const ids = this.abc.read(Uint8Array.from(run));
     // A space belongs to the word or number after it, which is the model's to choose.
     if (run.length > from.length + 1 && at.some((p) => p) && /\s$/.test(new TextDecoder().decode(this.abc.of(ids.at(-1)!)!))) ids.pop();
+    // So does the bracket that opens a list when a token of the model's goes on past it, as `":["` and `":[]` go past `":[`:
+    // the model chooses between them in the pass it is asked anyway, and after `":[` by itself it would seldom say a quote.
+    else if (ids.length && at.some((p) => p)) {
+      const last = this.abc.of(ids.at(-1)!)!, begins = run.length - last.length;
+      if (last.at(-1) === 0x5b && begins >= from.length) {
+        const before = walk(this.places, Uint8Array.from(run.slice(from.length, begins)));
+        if (this.abc.longer(last).some((id) => walk(before, this.abc.of(id)!).length > 0)) ids.pop();
+      }
+    }
     return ids;
   }
 

@@ -10,7 +10,7 @@ import { forward, generate, loadFloor, LocalExperts, seatCount, seeded, Session,
 import { C, Random } from './random-moe.ts';
 
 /** Every byte by itself, and some of the longer pieces a model's words are made of. TOKENIZER=<file> tries a real model's. */
-const PIECES = ['","', '":"', '":', '"},{"', '"}', '{"', 'item', 'price', 'null', 'card', 'cash', ' lamp', '1', '12'].map((s) => s.replaceAll(' ', '\u0120'));
+const PIECES = ['","', '":"', '":', '"},{"', '"}', '{"', 'item', 'price', 'null', 'card', 'cash', ' lamp', '1', '12', '":[', '":["', '":[]', 'people'].map((s) => s.replaceAll(' ', '\u0120'));
 async function small() {
   const j = await new Random().readJson<{ model: { vocab: Record<string, number>; merges: string[] } }>('tokenizer.json');
   let id = Math.max(...Object.values(j.model.vocab), 300);
@@ -52,6 +52,19 @@ test('a table comes out as it was meant, and what the form knows is given', () =
   assert.equal(JSON.parse(text).length, 2);
   assert.ok(pen.given > tokens.length / 3, `${pen.given} of ${tokens.length} given`);
   assert.equal(pen.cut, false);
+});
+
+test('a list that may be empty is opened by the model, with the token it would say there', () => {
+  const people = (least?: number) => formOf({ type: 'object', properties: { people: { type: 'array', items: { type: 'string' }, ...(least && { minItems: least }) } }, required: ['people'] });
+  const givenOf = (pen: Pen) => { const ids: number[] = []; for (let id; (id = pen.next(300)) !== undefined;) ids.push(id); return new TextDecoder().decode(Uint8Array.from(ids.flatMap((id) => Array.from(abc.of(id)!)))); };
+  const one = (text: string) => { const ids = tok.encode(text); assert.equal(ids.length, 1, text); return ids[0]; };
+  const pen = new Pen(people(), abc);
+  assert.equal(givenOf(pen), '{"people');
+  assert.ok(pen.fits(one('":["')) && pen.fits(one('":[]')) && pen.fits(one('":[')));
+  pen.take(one('":["'));
+  const { text } = ((p) => { let t = '{"people":["'; for (const id of tok.encode('ann","bo"]}')) { assert.ok(p.fits(id)); p.take(id); t += new TextDecoder().decode(abc.of(id)!); for (let g; (g = p.next(300)) !== undefined;) t += new TextDecoder().decode(abc.of(g)!); if (p.full) break; } return { text: t }; })(pen);
+  assert.deepEqual(JSON.parse(text), { people: ['ann', 'bo'] });
+  assert.equal(givenOf(new Pen(people(1), abc)), '{"people":["');
 });
 
 test('whatever is drawn, by a hundred kinds of luck, is JSON in the form', () => {
