@@ -63,6 +63,29 @@ while True:
         chat.append({"role": "tool", "tool_call_id": call.id,
             "content": json.dumps({"city": city, "low_c": -4})})
 print(said.content)`,
+  'AI SDK': `import { createOpenAICompatible }
+  from '@ai-sdk/openai-compatible';
+import { generateText, tool, stepCountIs } from 'ai';
+import { z } from 'zod';
+
+const glm = createOpenAICompatible({
+  name: 'quorum',
+  baseURL: '${BASE}',
+  apiKey: 'none',
+});
+const get_weather = tool({
+  description: "Today's weather in a city",
+  inputSchema: z.object({ city: z.string() }),
+  execute: async ({ city }) => ({ city, low_c: -4 }),
+});
+
+const { text } = await generateText({
+  model: glm('${MODEL}'),
+  prompt: 'Do I need a coat in Oslo today?',
+  tools: { get_weather },
+  stopWhen: stepCountIs(5),
+});
+console.log(text);`,
   HTTP: `curl ${BASE}/chat/completions \\
   -H 'content-type: application/json' \\
   -d '{
