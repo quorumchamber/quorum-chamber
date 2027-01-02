@@ -20,6 +20,7 @@ export function Footer() {
             <Link href="/atlas/">Atlas</Link>
             <Link href="/glm-4-7-flash/">Ask GLM-4.7-Flash</Link>
             <Link href="/side-by-side/">Two models side by side</Link>
+            <Link href="/embed/">Put GLM on your page</Link>
             <Link href="/run-glm-5-4/">Can you run GLM-5.4?</Link>
             <Link href="/word/">Follow a word to Solana</Link>
             <Link href="/again/">Run an answer again</Link>
