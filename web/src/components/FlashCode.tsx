@@ -39,7 +39,10 @@ for await (const piece of answer) {
   Tools: `import json
 from openai import OpenAI
 
-glm = OpenAI(base_url="${BASE}", api_key="none")
+glm = OpenAI(
+    base_url="${BASE}",
+    api_key="none",
+)
 weather = {"type": "function", "function": {
     "name": "get_weather",
     "description": "Today's weather in a city",
@@ -58,7 +61,7 @@ while True:
     for call in said.tool_calls:
         city = json.loads(call.function.arguments)["city"]
         chat.append({"role": "tool", "tool_call_id": call.id,
-                     "content": json.dumps({"city": city, "low_c": -4})})
+            "content": json.dumps({"city": city, "low_c": -4})})
 print(said.content)`,
   HTTP: `curl ${BASE}/chat/completions \\
   -H 'content-type: application/json' \\
