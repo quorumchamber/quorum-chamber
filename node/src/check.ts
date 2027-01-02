@@ -52,7 +52,7 @@ export function funnel(counts: number[], color = false): string[] {
 
 export type Chain = { root: Uint8Array; slot: number } | { error: string };
 
-export function checkSays(f: Folded, chain: Chain, o: { color?: boolean; seat?: ReturnType<typeof seatPath>; cli: string }): string {
+export function checkSays(f: Folded, chain: Chain, o: { color?: boolean; seat?: ReturnType<typeof seatPath>; face?: string[]; cli: string }): string {
   const c = paint(!!o.color), strong = (s: string) => (o.color ? `\x1b[1m${s}\x1b[0m` : s), seats = f.rows[0].length;
   const out = [...funnel(f.rows.map((r) => r.length), o.color), '', `  this computer  ${eights(f.root)}`];
   if ('error' in chain) {
@@ -66,9 +66,10 @@ export function checkSays(f: Folded, chain: Chain, o: { color?: boolean; seat?: 
   }
   if (o.seat) {
     const s = o.seat;
+    if (o.face) out.push('', ...o.face, '', `  Seat ${n(s.seat)}'s face: a light for every 1 in its print, as quorumchamber.com/atlas draws it.`);
     out.push('', `  Seat ${n(s.seat)} is expert ${s.expert} of layer ${s.layer}. Its print ${Buffer.from(s.print).toString('hex').slice(0, 16)}… climbs to the root in ${s.steps} hashes: ${s.right ? 'right' : 'wrong'}.`);
   }
-  out.push('', `  GLM-5.2's seats are listed but closed, and nothing answers for it yet.`);
+  out.push('', `  GLM-5.2's seats can be claimed now, and nothing answers for it yet.`);
   out.push(o.seat ? `  A seat in the model that answers today: ${o.cli} sit` : `  One seat's way up: ${o.cli} check 7231. A seat in the model that answers today: ${o.cli} sit`);
   return out.join('\n');
 }

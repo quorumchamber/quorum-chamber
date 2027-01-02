@@ -36,7 +36,7 @@ test('it says the same number only when Solana has it', () => {
   const same = checkSays(f, { root: f.root, slot: 487_000_000 }, { cli });
   assert.match(same, /The same number\. 19,203 hashes in \d[\d,]* ms, folded from all 19,200 seats of GLM-5\.2\./);
   assert.match(same, /slot 487,000,000/);
-  assert.match(same, /listed but closed, and nothing answers for it yet/);
+  assert.match(same, /seats can be claimed now, and nothing answers for it yet/);
   assert.doesNotMatch(same, /\x1b\[/);
   const other = checkSays(f, { root: randomBytes(32), slot: 1 }, { cli });
   assert.match(other, /These don't match/);

@@ -294,7 +294,7 @@ npx quorumchamber check
 npx quorumchamber check 7231
 ```
 
-It reads the list of all 19,200 seat prints of GLM-5.2 (0.6 MB), folds them two at a time on this computer until one number is left, and reads the number GLM-5.2's account on Solana holds. If they match, every seat in the list is the one that was checked against the original weights: one bit off anywhere gives a different number. With a seat number it also shows which expert of which layer that seat is and walks its print up to the root in 15 hashes. No weights are read and nothing is signed. `--prints <file or url>` folds a list from somewhere else, since a wrong list can't come out right.
+It reads the list of all 19,200 seat prints of GLM-5.2 (0.6 MB), folds them two at a time on this computer until one number is left, and reads the number GLM-5.2's account on Solana holds. If they match, every seat in the list is the one that was checked against the original weights: one bit off anywhere gives a different number. With a seat number it also shows which expert of which layer that seat is and walks its print up to the root in 15 hashes. No weights are read and nothing is signed. `--prints <file or url>` folds a list from somewhere else, since a wrong list can't come out right. With a seat number it also draws that seat's face in the terminal, the 256 lights of its print laid out as quorumchamber.com/atlas lays them, so you can hold your screen next to the site's and see it's the same seat.
 
 ## Could GLM-5.2 read your whole project at once?
 

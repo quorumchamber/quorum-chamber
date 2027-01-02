@@ -25,6 +25,7 @@ import { makeKey, makePass, PASS_DAYS } from './seat/key.ts';
 import { narrate } from './seat/narrate.ts';
 import { listOf, openSeats, printOnChain, seatFolder } from './seat/open.ts';
 import { checkSays, foldAll, readList, seatPath } from './check.ts';
+import { faceLines } from './face.ts';
 import { redeemAll } from './seat/redeem.ts';
 import { seatsReport } from './seat/report.ts';
 import { opening } from './seat/guest-screen.ts';
@@ -551,7 +552,8 @@ async function check(f: Flags, given?: string) {
   const list = await readList(str(f, 'prints', listOf('glm-5.2'))!), folded = foldAll(list), got = await within(15_000, chain);
   const said = got instanceof Error ? { error: maskRpc(got.message) } : got;
   const path = seat === undefined ? undefined : seatPath(list, seat, 'error' in said ? folded.root : said.root);
-  console.log(checkSays(folded, said, { color: !!process.stdout.isTTY, seat: path, cli: TYPED }));
+  const color = !!process.stdout.isTTY && !process.env.NO_COLOR, face = path && color && (process.stdout.columns ?? 80) >= 77 ? faceLines(path.print) : undefined;
+  console.log(checkSays(folded, said, { color, seat: path, face, cli: TYPED }));
 }
 
 async function runRelay(f: Flags) {
